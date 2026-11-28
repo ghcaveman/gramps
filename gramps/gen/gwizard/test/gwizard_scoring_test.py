@@ -94,6 +94,19 @@ class ScoreTest(unittest.TestCase):
         name_only = RecordQuery(given="Mary", surnames=["Smith"])
         self.assertLess(_score(name_only, "Edward", "Smith"), 60.0)
 
+    def test_different_given_name_halves_the_score(self) -> None:
+        """
+        A given name with no credit halves the score, so a close birth year
+        does not lift Joseph above a weaker Mary.
+        """
+        query = RecordQuery(given="Mary", surnames=["Smith"], birth_year=1884)
+        joseph = _score(query, "Joseph", "Smith", 1894)
+        self.assertAlmostEqual(joseph, 35 / 90 * 100 / 2, places=1)
+        far_mary = _score(query, "Mary", "Smith", 1901)
+        self.assertGreater(far_mary, joseph)
+        # A near spelling keeps its credit and is not halved.
+        self.assertGreater(_score(query, "Marie", "Smith", 1884), 95.0)
+
     def test_birth_years_far_apart_halve_the_score(self) -> None:
         """Up to 10 years apart loses the birth credit; past 10 halves it."""
         query = RecordQuery(given="John", surnames=["Smith"], birth_year=1855)
