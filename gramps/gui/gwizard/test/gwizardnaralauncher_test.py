@@ -810,6 +810,7 @@ class TestNaraLauncher(unittest.TestCase):
                 "birth_year": "1887",
                 "death_year": "1891",
             },
+            checked={"birth_year": True, "death_year": True},
         )
         dialog.limit_spin.get_value.return_value = 25
         dialog.material_combo.get_active_id.return_value = None
@@ -829,6 +830,45 @@ class TestNaraLauncher(unittest.TestCase):
             status,
         )
         self.assertIn("rule them out", status)
+
+    def test_unchecked_years_rule_nothing_out(self) -> None:
+        """
+        Verify unchecked years neither rule records out nor count in the
+        scores, so records the tree's dates forbid can still be seen.
+        """
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = [
+            hit("201", "[Pennsylvania] Smith, John - 213th Infantry, Company K"),
+            hit("203", "Smith, John; YOB 1950; #11151"),
+        ]
+        dialog = NaraSearchDialog(client=mock_client)
+        _use_terms(
+            dialog,
+            {
+                "first_name": "John",
+                "last_name": "Smith",
+                "birth_year": "1887",
+                "death_year": "1891",
+            },
+            checked={"birth_year": False, "death_year": False},
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual(sorted(row[0] for row in rows), ["201", "203"])
+        # Match text is column 9: the YOB 1950 row is scored by name only.
+        by_naid = {row[0]: row[9] for row in rows}
+        self.assertEqual(by_naid["203"], "100% (name only)")
+        status = dialog.status_label.set_text.call_args[0][0]
+        self.assertNotIn("rule them out", status)
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""

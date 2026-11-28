@@ -758,7 +758,10 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("YYYY"),
                 _(
                     "Birth year. When checked, only records dated in or after "
-                    "this year are found (the record's date, not the person's)."
+                    "this year are found (the record's date, not the person's), "
+                    "records the person's years rule out are left out, and the "
+                    "year counts in the Match score. Uncheck it when the "
+                    "tree's date is in doubt."
                 ),
                 6,
             ),
@@ -775,7 +778,9 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("YYYY"),
                 _(
                     "Death year. When checked, only records dated up to the "
-                    "chosen number of years after it are found."
+                    "chosen number of years after it are found, records the "
+                    "person's years rule out are left out, and the year "
+                    "counts in the Match score."
                 ),
                 6,
             ),
@@ -1079,7 +1084,10 @@ class NaraSearchDialog(Gtk.Dialog):
             '("Howard White").\n'
             "• <b>Birth and Death Year:</b> Filter by the records' dates, not the "
             "person's: from the birth year, and up to the chosen number of years after "
-            "the death year (ten by default).\n"
+            "the death year (ten by default). Checked years also leave out military, "
+            "pension, draft and naturalization records the person could not be in "
+            "(a Civil War soldier born in 1855, a naturalization for a child), and "
+            "count in the Match score; unchecked, they do neither.\n"
             "• <b>Birth and Death City:</b> A record must also mention each checked "
             "city.\n"
             "• <b>Material Type:</b> Narrow records to textual files, photographs, maps, etc.\n"
@@ -1101,15 +1109,19 @@ class NaraSearchDialog(Gtk.Dialog):
 
     def _match_query(self) -> MatchQuery:
         """
-        Return the details to score results against: the names and years in
-        the search boxes (filled from the target person), checked or not.
+        Return the details to score results against: the names in the
+        search boxes (filled from the target person), checked or not, and
+        the years only when checked. An unchecked year is left out of the
+        scores and of ruling records out (see cannot_have_served), so
+        records the tree's dates would rule out can be seen when the dates
+        are in doubt.
         """
 
         def text(key: str) -> str:
             return str(self.term_entries[key].get_text()).strip()
 
         def year(key: str) -> int | None:
-            value = text(key)
+            value = self._term_value(key)
             return int(value) if len(value) == 4 and value.isdigit() else None
 
         surnames = [name for name in (text("last_name"), text("married_name")) if name]

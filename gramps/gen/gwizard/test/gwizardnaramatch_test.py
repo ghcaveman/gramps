@@ -235,6 +235,54 @@ class TestCandidates(unittest.TestCase):
             "in range",
         )
 
+    def test_ranges_starting_with_a_bare_surname(self) -> None:
+        """Verify "Smith - Smith, G. (1 of 3)" is a range of Smiths up to G."""
+        title = "Smith - Smith, G. (1 of 3)"
+        self.assertIsNotNone(name_range(title))
+        self.assertEqual(_names(title), [])
+        mary = MatchQuery(given="Annie", surnames=["Smith"])
+        result = best_match(mary, {"title": title})
+        self.assertEqual(match_text(result), "in range")
+        self.assertEqual(result.candidate.display(), "Smith ... Smith, G")
+        henry = MatchQuery(given="Henry", surnames=["Smith"])
+        self.assertEqual(
+            match_text(best_match(henry, {"title": title})), "not in range"
+        )
+        # A place after a name, or before one, is not a range.
+        self.assertIsNone(name_range("Smith, John - Tennessee"))
+        self.assertIsNone(name_range("Ohio - Smith, John"))
+        self.assertIsNone(name_range("Smith, Anna - Hungary"))
+
+    def test_titles_starting_with_a_year(self) -> None:
+        """Verify "1862 - Smith, John H - File No. N503" names John H Smith."""
+        self.assertEqual(
+            _names("1862 - Smith, John H - File No. N503"), ["Smith, John H"]
+        )
+
+    def test_dependents_pension_titles(self) -> None:
+        """Verify a dependents' pension file names the soldier."""
+        found = candidates_from_record(
+            {
+                "title": "Approved Pension Application File for Dependents of "
+                "John Henry Smith, Company A, 1st Infantry"
+            }
+        )
+        self.assertEqual([c.display() for c in found], ["Smith, John Henry"])
+        self.assertEqual(found[0].role, "dependents")
+
+    def test_court_indexes_are_not_people(self) -> None:
+        """Verify "Springfield, IL Civil Dockets, Index A-Z" names nobody."""
+        self.assertEqual(_names("Springfield, IL Civil Dockets, Index A-Z"), [])
+
+    def test_no_match_shows_a_dash(self) -> None:
+        """Verify a named person who does not match at all shows "-"."""
+        query = MatchQuery(given="Annie", surnames=["Smith"])
+        result = best_match(
+            query, {"title": "Petition for Naturalization of Margaret Jones"}
+        )
+        self.assertEqual(result.score, 0.0)
+        self.assertEqual(match_text(result), "-")
+
     def test_court_case_titles(self) -> None:
         """Verify "U.S. v. Smith, Mary" names the defendant."""
         self.assertEqual(_names("U.S. v. Smith, Mary"), ["Smith, Mary"])

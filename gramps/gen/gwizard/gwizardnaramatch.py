@@ -120,14 +120,23 @@ _SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
 _PARTICLES = {"mac", "mc", "van", "von", "de", "del", "della", "di", "la", "le", "o"}
 # Words that show a title part is not a person's given name, as in
 # "Ohio, 8th Congressional District, Class No. 1" (a draft register).
+# Also court indexes, as in "Anniston, AL Civil Dockets, Index A-Z".
 _NOT_GIVEN_WORDS = {
+    "cases",
+    "civil",
     "class",
     "congressional",
     "county",
+    "criminal",
     "department",
     "district",
     "division",
+    "docket",
+    "dockets",
+    "files",
+    "index",
     "no",
+    "records",
     "regiment",
     "vol",
     "volume",
@@ -252,13 +261,40 @@ def _service_file_name(text: str, source: str) -> Candidate | None:
 
 
 # A box or folder of index cards titled with the first and last names it
-# holds: "White, Edward - Whitehouse, Leroy S. (2 of 3)".
-_RANGE = re.compile(r"^(.+?,.+?) - (.+?,.+?)(?:\s*\(\d+ of \d+\))?\s*$")
+# holds: "White, Edward - Whitehouse, Leroy S. (2 of 3)", or with a bare
+# surname at one end: "White - White, G. (1 of 3)".
+_RANGE = re.compile(r"^(.+?) - (.+?)(?:\s*\(\d+ of \d+\))?\s*$")
+_BARE_SURNAME = re.compile(r"^[A-Z][A-Za-z'\-]+$")
 
 
 def _sort_key(surname: str, given: str) -> str:
     """Return a name's alphabetical filing key, "white, mary"."""
     return f"{surname.strip()}, {given.strip()}".casefold()
+
+
+def _range_end(text: str) -> Candidate | None:
+    """Return one end of a range title: "Smith, Mary" or a bare "Smith"."""
+    text = text.strip()
+    if _BARE_SURNAME.match(text):
+        return Candidate(surname=text, role="range", source="title")
+    candidate = _inverted_name(text, "range", "title")
+    if candidate and candidate.given:
+        return candidate
+    return None
+
+
+def _end_key(end: Candidate) -> str:
+    """
+    Return a range end's filing key. A bare surname, which only starts a
+    range, files before every given name ("White" before "White, Annie").
+    """
+    return _sort_key(end.surname, end.given)
+
+
+def _end_text(end: Candidate) -> str:
+    """Return a range end as written: "Smith, Mary" or "Smith"."""
+    given = " ".join(part for part in (end.given, end.middle) if part)
+    return f"{end.surname}, {given}" if given else end.surname
 
 
 def name_range(title: str) -> tuple[Candidate, Candidate] | None:
@@ -270,11 +306,16 @@ def name_range(title: str) -> tuple[Candidate, Candidate] | None:
     match = _RANGE.match(title.strip())
     if not match:
         return None
-    first = _inverted_name(match.group(1), "range", "title")
-    last = _inverted_name(match.group(2), "range", "title")
-    if not first or not last or not first.given or not last.given:
+    first = _range_end(match.group(1))
+    last = _range_end(match.group(2))
+    # Both ends must be names. Only the first may be a bare surname, and
+    # then both start with the same letter: "White - White, G." is a range,
+    # "Smith, John - Tennessee" and "Ohio - Smith, John" are not.
+    if not first or not last or not last.given:
         return None
-    if _sort_key(first.surname, first.given) > _sort_key(last.surname, last.given):
+    if not first.given and first.surname[:1].casefold() != last.surname[:1].casefold():
+        return None
+    if _end_key(first) > _end_key(last):
         return None
     return first, last
 
@@ -285,8 +326,8 @@ def in_name_range(query: RecordQuery, title: str) -> bool:
     if ends is None or not query.given:
         return False
     first, last = ends
-    low = _sort_key(first.surname, first.given)
-    high = _sort_key(last.surname, last.given)
+    low = _end_key(first)
+    high = _end_key(last)
     return any(
         low <= _sort_key(surname, query.given) <= high
         for surname in query.surnames
@@ -361,8 +402,10 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
     """
     found: list[Candidate] = []
     title = str(parsed.get("title") or "").strip()
-    # Drop a leading bracketed note, as in "[Connecticut] Hine, Lewis - ...".
+    # Drop a leading bracketed note, as in "[Connecticut] Hine, Lewis - ...",
+    # and a leading year, as in "1862 - Neill, Thomas H - File No. N503".
     title = re.sub(r"^\[[^\]]*\]\s*", "", title)
+    title = re.sub(r"^(1[5-9]\d\d|20\d\d)\s*[-–]\s*", "", title)
     note = str(parsed.get("scope_note") or "")
 
     for heading in parsed.get("person_creators") or []:
@@ -382,7 +425,8 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
     for match in re.finditer(
-        r"\b(widow|son|daughter|mother|father|child|children|wife|husband) of " r"(.+)",
+        r"\b(widow|son|daughter|mother|father|child|children|wife|husband"
+        r"|dependents?) of (.+)",
         title,
         re.I,
     ):
@@ -544,13 +588,8 @@ def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
         ends = name_range(title)
         assert ends is not None
         first, last = ends
-
-        def given_of(end: Candidate) -> str:
-            return " ".join(part for part in (end.given, end.middle) if part)
-
         label = Candidate(
-            given=f"{given_of(first)} ... {last.surname}, {given_of(last)}",
-            surname=first.surname,
+            surname=f"{_end_text(first)} ... {_end_text(last)}",
             role="range",
             source="title",
         )
@@ -569,4 +608,7 @@ def match_text(result: MatchResult) -> str:
         return result.note or "-"
     if result.candidate.role == "range":
         return "in range"
+    if result.score <= 0:
+        # A name that does not match at all ("Margaret Richmond" for Annie).
+        return "-"
     return record_match_text(RecordScore(result.score, result.compared_years))
