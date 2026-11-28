@@ -206,6 +206,7 @@ class TestCandidates(unittest.TestCase):
         result = best_match(inside, {"title": title})
         self.assertEqual(match_text(result), "in range")
         self.assertEqual(result.score, 50.0)
+        assert result.candidate is not None
         self.assertEqual(result.candidate.display(), "Smith, Ann ... Smithers, Paul S")
         self.assertEqual(
             match_text(best_match(before, {"title": title})), "not in range"
@@ -226,6 +227,7 @@ class TestCandidates(unittest.TestCase):
         inside = best_match(smith, {"title": "Surnames starting with Smi"})
         self.assertEqual(match_text(inside), "in range")
         self.assertEqual(inside.score, 50.0)
+        assert inside.candidate is not None
         self.assertEqual(inside.candidate.display(), "Smi...")
         outside = best_match(smith, {"title": "Surnames starting with McKi"})
         self.assertEqual(match_text(outside), "not in range")
@@ -245,6 +247,7 @@ class TestCandidates(unittest.TestCase):
         mary = MatchQuery(given="Annie", surnames=["Smith"])
         result = best_match(mary, {"title": title})
         self.assertEqual(match_text(result), "in range")
+        assert result.candidate is not None
         self.assertEqual(result.candidate.display(), "Smith ... Smith, G")
         henry = MatchQuery(given="Henry", surnames=["Smith"])
         self.assertEqual(
