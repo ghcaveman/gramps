@@ -1192,6 +1192,8 @@ NAME_NO_MATCH = 0.6
 # halved, as for a gender mismatch.
 BIRTH_YEARS_APART = 10
 DEATH_YEARS_APART = 5
+# The factor for a given name with no credit ("Joseph" for "Annie").
+GIVEN_NO_MATCH_FACTOR = 0.5
 
 
 def sharpened(similarity: float) -> float:
@@ -1235,10 +1237,18 @@ def _score_record(
     if query.surnames and candidate.surnames:
         possible += 35.0
         score += 35.0 * sharpened(record_surname_similarity(query, candidate))
+    # Halves the score for a given name that cannot belong to the same
+    # person.
+    name_factor = 1.0
     if query.given and candidate.given:
         possible += 30.0
         use_middle = tier is None or need_middle
-        score += 30.0 * sharpened(record_given_similarity(query, candidate, use_middle))
+        given_credit = sharpened(record_given_similarity(query, candidate, use_middle))
+        score += 30.0 * given_credit
+        if given_credit == 0.0:
+            # "Joseph" for "Annie": a shared surname and a close year
+            # should not lift a different person above a weaker match.
+            name_factor = GIVEN_NO_MATCH_FACTOR
     compared_years = False
     # Halves the score for years that cannot belong to the same person.
     years_factor = 1.0
@@ -1258,7 +1268,7 @@ def _score_record(
             score += 10.0 * (1.0 - diff * 0.25)
         elif diff > DEATH_YEARS_APART:
             years_factor = 0.5
-    gender_factor = years_factor
+    gender_factor = name_factor * years_factor
     wanted = query.gender.casefold()
     found = candidate.gender.casefold()
     if wanted in ("male", "female") and found in ("male", "female"):
