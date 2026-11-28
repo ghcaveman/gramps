@@ -990,6 +990,122 @@ def record_date(parsed: dict[str, Any]) -> Date | None:
 # when checking that a record's year fits the person (see year_problem).
 YEAR_SLACK = 5
 
+# Titles of military service records ("White, Milton - 213th Infantry,
+# Company K", "29th Militia", "163rd National Guard", "First Cavalry").
+_MILITARY = re.compile(
+    r"\b(infantry|cavalry|artillery|militia|regiment|national guard"
+    r"|volunteers|service number|soldiers)\b",
+    re.IGNORECASE,
+)
+# Records about service that others file later (widows' pensions, bounty
+# land): the person named may have been born long after the war.
+_FILED_LATER = re.compile(r"\b(pension|bounty land|widow)", re.IGNORECASE)
+# Wars a record's title or series may name ("Indexes to the Carded Records
+# of Soldiers Who Served in Volunteer Organizations During the Civil War"),
+# with their years.
+_WARS: tuple[tuple[re.Pattern[str], str, int, int], ...] = (
+    (
+        re.compile(r"revolutionary war|continental army", re.I),
+        "Revolutionary War",
+        1775,
+        1783,
+    ),
+    (re.compile(r"war of 1812", re.I), "War of 1812", 1812, 1815),
+    (re.compile(r"mexican war|war with mexico", re.I), "Mexican War", 1846, 1848),
+    (
+        re.compile(r"civil war|union soldiers|confederate|union army", re.I),
+        "Civil War",
+        1861,
+        1865,
+    ),
+    (
+        re.compile(
+            r"war with spain|spanish.american war|philippine insurrection", re.I
+        ),
+        "Spanish-American War",
+        1898,
+        1902,
+    ),
+    (
+        re.compile(r"world war i\b|world war 1\b|first world war", re.I),
+        "World War I",
+        1917,
+        1918,
+    ),
+    (
+        re.compile(r"world war ii\b|world war 2\b|second world war", re.I),
+        "World War II",
+        1941,
+        1945,
+    ),
+)
+# The youngest age at which a person can have a military service record.
+MIN_SERVICE_AGE = 15
+
+
+def wars_of(parsed: dict[str, Any]) -> list[tuple[str, int, int]]:
+    """Return the (name, first year, last year) of each war a record names."""
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return [
+        (name, first, last)
+        for pattern, name, first, last in _WARS
+        if pattern.search(text)
+    ]
+
+
+def is_service_record(parsed: dict[str, Any]) -> bool:
+    """
+    Return whether a record is about someone's own military service (not a
+    pension or bounty-land file, which others filed long after).
+    """
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return bool(_MILITARY.search(text)) and not _FILED_LATER.search(text)
+
+
+def service_problem(
+    parsed: dict[str, Any], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why a military service record cannot be the person's, or ''.
+
+    It cannot be when the person died younger than MIN_SERVICE_AGE, or when
+    the record names wars (in its title or series) and in none of them was
+    the person at least MIN_SERVICE_AGE before it ended and alive when it
+    began. Pension and bounty-land records are never ruled out. Without a
+    birth or death year nothing is ruled out.
+    """
+    if not is_service_record(parsed):
+        return ""
+    if birth_year and death_year and death_year - birth_year < MIN_SERVICE_AGE:
+        return _(
+            "This is a military service record, but the person died at about "
+            "%(age)d (%(birth)d-%(death)d)."
+        ) % {"age": death_year - birth_year, "birth": birth_year, "death": death_year}
+    wars = wars_of(parsed)
+    if not wars or not (birth_year or death_year):
+        return ""
+    for _name, first, last in wars:
+        old_enough = not birth_year or birth_year + MIN_SERVICE_AGE <= last
+        alive = not death_year or death_year >= first
+        if old_enough and alive:
+            return ""
+    name, first, last = wars[0]
+    if birth_year and birth_year + MIN_SERVICE_AGE > last:
+        return _(
+            "This is a %(war)s (%(first)d-%(last)d) service record, but the "
+            "person was born in %(birth)d, so was at most %(age)d when it ended."
+        ) % {
+            "war": name,
+            "first": first,
+            "last": last,
+            "birth": birth_year,
+            "age": max(0, last - birth_year),
+        }
+    return _(
+        "This is a %(war)s (%(first)d-%(last)d) service record, but the person "
+        "died in %(death)d, before it began."
+    ) % {"war": name, "first": first, "last": last, "death": death_year or 0}
+
 
 def event_date(parsed: dict[str, Any]) -> Date | None:
     """
@@ -1487,11 +1603,16 @@ class NaraRecordAttacher:
         census is, because pension, estate and index records are often made
         after someone died. An estimated birth or death ("about 1753")
         allows five years either way.
+
+        A military service record is also checked against the wars it
+        names (see service_problem), as its title seldom has a year.
         """
         person = self.db.get_person_from_handle(person_handle)
-        date_obj = event_date(parsed)
-        if person is None or date_obj is None:
+        if person is None:
             return ""
+        date_obj = event_date(parsed)
+        if date_obj is None:
+            return self.service_problem(person_handle, parsed)
         year = date_obj.get_year()
         name = person.get_primary_name().get_regular_name().strip() or (
             name_displayer.display(person)
@@ -1515,7 +1636,29 @@ class NaraRecordAttacher:
                         "This %(year)d census is from after %(name)s died "
                         "(%(death)d)."
                     ) % {"year": year, "name": name, "death": death.get_year()}
-        return ""
+        return self.service_problem(person_handle, parsed)
+
+    def service_problem(self, person_handle: str, parsed: dict[str, Any]) -> str:
+        """
+        Return a warning when a military service record cannot be the
+        person's by their birth and death years (see service_problem, the
+        module function), or ''. An estimated birth or death ("about
+        1753") allows five years either way.
+        """
+        person = self.db.get_person_from_handle(person_handle)
+        if person is None:
+            return ""
+        birth_year = death_year = None
+        birth = person_birth_date(self.db, person)
+        if birth is not None and birth.get_year() > 0:
+            slack = YEAR_SLACK if is_estimated_date(birth) else 0
+            birth_year = birth.get_year() - slack
+        death_event = get_death_or_fallback(self.db, person)
+        death = death_event.get_date_object() if death_event else None
+        if death is not None and death.get_year() > 0:
+            slack = YEAR_SLACK if is_estimated_date(death) else 0
+            death_year = death.get_year() + slack
+        return service_problem(parsed, birth_year, death_year)
 
     # ------------------------------------------------------------------
     # Merging through the GWizard merge window

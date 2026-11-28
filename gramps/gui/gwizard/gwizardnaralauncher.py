@@ -58,6 +58,8 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     NaraCatalogInterface,
     NaraGWizard,
     NaraRecordAttacher,
+    service_problem,
+    wars_of,
 )
 
 _ = glocale.translation.sgettext
@@ -273,31 +275,16 @@ def outside_years(parsed: dict[str, Any], start: str, end: str) -> bool:
     return bool(end) and first > int(end)
 
 
-# Titles of military service records ("White, Milton - 213th Infantry,
-# Company K", "29th Militia", "163rd National Guard", "First Cavalry").
-_MILITARY = re.compile(
-    r"\b(infantry|cavalry|artillery|militia|regiment|national guard"
-    r"|volunteers|service number)\b",
-    re.IGNORECASE,
-)
-# The youngest age at which a person can have a military service record.
-MIN_SERVICE_AGE = 15
-
-
-def too_young_for(
+def cannot_have_served(
     parsed: dict[str, Any], birth_year: int | None, death_year: int | None
 ) -> bool:
     """
-    Return whether a record is a military service record and the person
-    died younger than MIN_SERVICE_AGE, so it cannot be theirs. Such records
-    are dated by their series (often 1899-1927 for Civil War cards), so the
-    year check alone keeps them.
+    Return whether a military service record cannot be the person's by
+    their birth and death years (see gwizardnaramerge.service_problem).
+    Such records are dated by their series (often 1899-1927 for Civil War
+    cards), so the year check alone keeps them.
     """
-    if not birth_year or not death_year:
-        return False
-    if death_year - birth_year >= MIN_SERVICE_AGE:
-        return False
-    return bool(_MILITARY.search(str(parsed.get("title") or "")))
+    return bool(service_problem(parsed, birth_year, death_year))
 
 
 def _is_naid(text: str) -> bool:
@@ -974,16 +961,16 @@ class NaraSearchDialog(Gtk.Dialog):
         start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
         rows: list[list[Any]] = []
         outside = 0
-        too_young = 0
+        not_served = 0
         for hit in hits:
             parsed = NaraCatalogInterface.parse_record(hit)
             if outside_years(parsed, start_year, end_year):
                 outside += 1
                 continue
-            if not _is_naid(query) and too_young_for(
+            if not _is_naid(query) and cannot_have_served(
                 parsed, match_query.birth_year, match_query.death_year
             ):
-                too_young += 1
+                not_served += 1
                 continue
             people = parsed["person_creators"]
             digital_str = _media_summary(parsed["digital_objects"])
@@ -1029,17 +1016,13 @@ class NaraSearchDialog(Gtk.Dialog):
                 )
                 % outside
             )
-        if too_young:
+        if not_served:
             message += " " + (
                 _(
-                    "%(count)d military service records were left out, as the "
-                    "person died at about %(age)d."
+                    "%d military service records were left out, as the person's "
+                    "birth and death years rule out service then."
                 )
-                % {
-                    "count": too_young,
-                    "age": (match_query.death_year or 0)
-                    - (match_query.birth_year or 0),
-                }
+                % not_served
             )
         self.status_label.set_text(message)
 

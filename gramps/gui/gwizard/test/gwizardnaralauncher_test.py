@@ -235,7 +235,8 @@ if TYPE_CHECKING:
         format_size,
         outside_years,
         record_span,
-        too_young_for,
+        cannot_have_served,
+        wars_of,
         NaraSearchDialog,
         ask_nara_parameters,
         load_nara_gwizard,
@@ -250,7 +251,8 @@ _IMPORTED_NAMES = (
     "format_size",
     "outside_years",
     "record_span",
-    "too_young_for",
+    "cannot_have_served",
+    "wars_of",
     "NaraSearchDialog",
     "ask_nara_parameters",
     "load_nara_gwizard",
@@ -502,17 +504,39 @@ class TestNaraLauncher(unittest.TestCase):
         self.assertFalse(outside_years(draft, "", "1973"))
         self.assertFalse(outside_years(census, "1847", ""))
 
-    def test_too_young_for_military_records(self) -> None:
-        """Verify service records are ruled out for a child who died young."""
-        regiment = {"title": "[Pennsylvania] Smith, John - 213th Infantry, Company K"}
-        guard = {"title": "[Ohio] Smith, John - 163rd National Guard, Infantry"}
+    def test_cannot_have_served(self) -> None:
+        """Verify service records are ruled out when the years forbid service."""
+        union = "Compiled Military Service Records of Volunteer Union Soldiers"
+        spain = "Compiled Military Service Records ... During the War With Spain"
+        regiment = {
+            "title": "[Pennsylvania] Smith, John - 213th Infantry, Company K",
+            "series_title": union,
+        }
+        spanish = {"title": "Smith, John - 4th Infantry", "series_title": spain}
+        undated = {"title": "Smith, John - 29th Militia"}
+        pension = {
+            "title": "Smith, Mary - Widow of John Smith, 4th Infantry",
+            "series_title": "Case Files of Approved Pension Applications ... "
+            "Who Served Mainly in the Civil War",
+        }
         census = {"title": "Pennsylvania: Allegheny County, Enumeration District 7"}
-        self.assertTrue(too_young_for(regiment, 1887, 1891))
-        self.assertTrue(too_young_for(guard, 1887, 1891))
-        self.assertFalse(too_young_for(census, 1887, 1891))
-        self.assertFalse(too_young_for(regiment, 1840, 1910))
-        self.assertFalse(too_young_for(regiment, 1887, None))
-        self.assertFalse(too_young_for(regiment, None, 1891))
+        self.assertEqual(wars_of(regiment), [("Civil War", 1861, 1865)])
+        self.assertEqual(wars_of(spanish), [("Spanish-American War", 1898, 1902)])
+        # Born 1855: 6 to 10 during the Civil War, 43 in 1898.
+        self.assertTrue(cannot_have_served(regiment, 1855, 1910))
+        self.assertFalse(cannot_have_served(spanish, 1855, 1910))
+        # Born 1822: 39 to 43 during the Civil War.
+        self.assertFalse(cannot_have_served(regiment, 1822, 1898))
+        # Died before the war began.
+        self.assertTrue(cannot_have_served(regiment, 1800, 1850))
+        # No war named: only a child who died young is ruled out.
+        self.assertFalse(cannot_have_served(undated, 1855, 1910))
+        self.assertTrue(cannot_have_served(undated, 1887, 1891))
+        # Pensions are filed later by others; censuses are not service.
+        self.assertFalse(cannot_have_served(pension, 1870, 1940))
+        self.assertFalse(cannot_have_served(census, 1887, 1891))
+        # Without years nothing is ruled out.
+        self.assertFalse(cannot_have_served(regiment, None, None))
 
     def test_extract_defaults_leave_out_nicknames(self) -> None:
         """Verify nicknames in quotes or brackets stay out of the names."""
@@ -790,7 +814,7 @@ class TestNaraLauncher(unittest.TestCase):
             if call.args[0].startswith("Found")
         ]
         self.assertIn("1 military service records were left out", status)
-        self.assertIn("died at about 4", status)
+        self.assertIn("rule out service", status)
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""

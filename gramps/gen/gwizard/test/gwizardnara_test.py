@@ -1461,6 +1461,60 @@ class TestNaraYearProblem(unittest.TestCase):
         self._event(EventType.DEATH, "1940")
         self.assertIn("after", self._problem(**self.CENSUS))
 
+    CARD = {
+        "title": "[Pennsylvania] Smith, John - 213th Infantry, Company K",
+        "series_title": "Indexes to the Carded Records of Soldiers Who Served "
+        "in Volunteer Organizations During the Civil War",
+        "date_str": "1899-1927",
+    }
+
+    def test_civil_war_card_for_someone_too_young(self) -> None:
+        """A Civil War card is not for someone born in 1855."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        self.assertEqual(
+            self._problem(**self.CARD),
+            "This is a Civil War (1861-1865) service record, but the person was "
+            "born in 1855, so was at most 10 when it ended.",
+        )
+
+    def test_civil_war_card_for_someone_old_enough(self) -> None:
+        """A Civil War card can be for someone born in 1822."""
+        self._event(EventType.BIRTH, "1822")
+        self._event(EventType.DEATH, "1898")
+        self.assertEqual(self._problem(**self.CARD), "")
+
+    def test_estimated_birth_allows_five_years_for_service(self) -> None:
+        """Born about 1852 may have been 15 by 1865."""
+        self._event(EventType.BIRTH, "abt 1852")
+        self.assertEqual(self._problem(**self.CARD), "")
+
+    def test_service_record_for_a_child(self) -> None:
+        """Any service record is ruled out for someone who died at 4."""
+        self._event(EventType.BIRTH, "1887")
+        self._event(EventType.DEATH, "1891")
+        problem = self._problem(
+            title="Smith, John - 29th Militia", series_title="", date_str="1899-1927"
+        )
+        self.assertIn("died at about 4", problem)
+
+    def test_pension_files_are_not_ruled_out(self) -> None:
+        """A widow's pension file may name someone born after the war."""
+        self._event(EventType.BIRTH, "1870")
+        problem = self._problem(
+            title="Smith, Mary - Widow of John Smith, 4th Infantry",
+            series_title="Case Files of Approved Pension Applications of Widows "
+            "... Who Served Mainly in the Civil War",
+            date_str="1861-1934",
+        )
+        self.assertEqual(problem, "")
+
+    def test_died_before_the_war(self) -> None:
+        """A Civil War card is not for someone who died in 1850."""
+        self._event(EventType.BIRTH, "1800")
+        self._event(EventType.DEATH, "1850")
+        self.assertIn("died in 1850, before it began", self._problem(**self.CARD))
+
     def test_census_after_the_death(self) -> None:
         self._event(EventType.BIRTH, "1880")
         self._event(EventType.DEATH, "1940")
