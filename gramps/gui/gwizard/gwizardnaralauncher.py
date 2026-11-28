@@ -50,9 +50,14 @@ from gi.repository import Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
 from gramps.gen.gwizard.gwizard_filemerge_media import base_path_configured
+from gramps.gen.display.place import displayer as place_displayer
 from gramps.gen.gwizard.gwizardnaramatch import (
+    CENSUS_COUNTY_SCORE,
+    CENSUS_SAME_COUNTY,
+    CENSUS_STATE_SCORE,
     MatchQuery,
     best_match,
+    census_place_match,
     match_text,
     without_birth_years,
 )
@@ -970,6 +975,7 @@ class NaraSearchDialog(Gtk.Dialog):
             return
 
         match_query = self._match_query()
+        places = self._person_places()
         # A record asked for by its NAID is always shown.
         start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
         rows: list[list[Any]] = []
@@ -988,6 +994,19 @@ class NaraSearchDialog(Gtk.Dialog):
             people = parsed["person_creators"]
             digital_str = _media_summary(parsed["digital_objects"])
             match = best_match(match_query, parsed)
+            text = match_text(match)
+            score = match.score
+            if match.candidate is None and not match.note:
+                # A census page names no one in its title: rank it by
+                # whether it is for the person's county or state.
+                census = census_place_match(str(parsed["title"] or ""), places)
+                if census:
+                    text = census
+                    score = (
+                        CENSUS_COUNTY_SCORE
+                        if census == CENSUS_SAME_COUNTY
+                        else CENSUS_STATE_SCORE
+                    )
             if people:
                 person_text = "; ".join(people)
             elif match.candidate is not None:
@@ -1008,8 +1027,8 @@ class NaraSearchDialog(Gtk.Dialog):
                     digital_str,
                     hit,
                     bool(people),
-                    match_text(match) if self._has_query(match_query) else "-",
-                    match.score if self._has_query(match_query) else -1.0,
+                    text if self._has_query(match_query) else "-",
+                    score if self._has_query(match_query) else -1.0,
                 ]
             )
 
@@ -1089,7 +1108,9 @@ class NaraSearchDialog(Gtk.Dialog):
             "(a Civil War soldier born in 1855, a naturalization for a child), and "
             "count in the Match score; unchecked, they do neither.\n"
             "• <b>Birth and Death City:</b> A record must also mention each checked "
-            "city.\n"
+            "city. Checked or not, census pages for the person's birth or death "
+            'county are ranked first ("same county"), then those for the state '
+            '("same state").\n'
             "• <b>Material Type:</b> Narrow records to textual files, photographs, maps, etc.\n"
             "• <b>Online Only:</b> Restrict results to records with digitized online assets (images/documents).\n"
             "• Set the <b>NARA_API_KEY</b> environment variable before launching Gramps to authenticate with the catalog.\n\n"
@@ -1132,6 +1153,31 @@ class NaraSearchDialog(Gtk.Dialog):
             birth_year=year("birth_year"),
             death_year=year("death_year"),
         )
+
+    def _person_places(self) -> list[str]:
+        """
+        Return the person's birth and death places, to rank census pages
+        by, checked or not (they only order the results): the cities in the
+        search boxes, and the full places of the target's birth and death
+        events ("Philadelphia, Philadelphia, Pennsylvania, USA"), which
+        give the county and state.
+        """
+        places = [
+            str(self.term_entries[key].get_text()).strip()
+            for key in ("birth_place", "death_place")
+        ]
+        if self._has_target():
+            db = self.dbstate.db
+            try:
+                person = db.get_person_from_handle(self.target_handle)
+                refs = (person.get_birth_ref(), person.get_death_ref())
+                for ref in refs if person else ():
+                    event = db.get_event_from_handle(ref.ref) if ref else None
+                    if event is not None:
+                        places.append(place_displayer.display_event(db, event))
+            except Exception as err:  # pylint: disable=broad-except
+                LOG.debug("Could not read the target's places: %s", err)
+        return [place for place in places if place]
 
     @staticmethod
     def _has_query(query: MatchQuery) -> bool:

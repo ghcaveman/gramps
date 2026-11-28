@@ -870,6 +870,38 @@ class TestNaraLauncher(unittest.TestCase):
         status = dialog.status_label.set_text.call_args[0][0]
         self.assertNotIn("rule them out", status)
 
+    def test_census_pages_ranked_by_place(self) -> None:
+        """Verify census pages in the person's county, then state, come first."""
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = [
+            hit("301", "Ohio: ATHENS County, Enumeration District 4, Sheet 2"),
+            hit("302", "Pennsylvania: BUCKS County, Enumeration District 1, Sheet 3"),
+            hit("303", "Pennsylvania: PHILADELPHIA County, Enumeration District 9"),
+        ]
+        dialog = NaraSearchDialog(client=mock_client)
+        # The places are used to rank even when unchecked.
+        _use_terms(
+            dialog,
+            {
+                "first_name": "Mary",
+                "last_name": "Smith",
+                "birth_place": "Philadelphia, Philadelphia County, Pennsylvania",
+            },
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual([row[0] for row in rows], ["303", "302", "301"])
+        self.assertEqual([row[9] for row in rows], ["same county", "same state", "-"])
+
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""
         mock_client = Mock()

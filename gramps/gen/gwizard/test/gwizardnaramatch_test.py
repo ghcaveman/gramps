@@ -41,6 +41,8 @@ from ..gwizardnaramatch import (
     best_match,
     birth_year_from_age,
     candidates_from_record,
+    census_place,
+    census_place_match,
     in_name_range,
     jaro_winkler,
     match_text,
@@ -339,6 +341,49 @@ class TestCandidates(unittest.TestCase):
         )
         self.assertEqual(found[0].display(), "Lincoln, Abraham")
         self.assertEqual((found[0].birth_year, found[0].death_year), (1809, 1865))
+
+
+class TestCensusPages(unittest.TestCase):
+    """Census pages are ranked by the person's county and state."""
+
+    PAGE = "Pennsylvania: PHILADELPHIA County, Enumeration District 431, Sheet 5"
+
+    def test_census_place(self) -> None:
+        """Verify the state and county come from a census page title."""
+        self.assertEqual(census_place(self.PAGE), ("Pennsylvania", "PHILADELPHIA"))
+        self.assertEqual(
+            census_place("1950 Census Population Schedules - Texas - Fort Worth"),
+            ("Texas", "Fort Worth"),
+        )
+        self.assertIsNone(census_place("Smith, Mary - 1942"))
+        self.assertIsNone(census_place("Pennsylvania: Records of the Mint"))
+
+    def test_same_county_and_state(self) -> None:
+        """Verify county, state and no match, with full places."""
+        places = ["Philadelphia", "Philadelphia, Philadelphia, Pennsylvania, USA"]
+        self.assertEqual(census_place_match(self.PAGE, places), "same county")
+        bucks = "Pennsylvania: BUCKS County, Enumeration District 12, Sheet 3"
+        self.assertEqual(census_place_match(bucks, places), "same state")
+        ohio = "Ohio: ATHENS County, Enumeration District 4, Sheet 2"
+        self.assertEqual(census_place_match(ohio, places), "")
+        self.assertEqual(census_place_match("Smith, Mary - 1942", places), "")
+
+    def test_state_abbreviations_and_county_words(self) -> None:
+        """Verify "Montgomery County, PA" matches a Montgomery County page."""
+        page = "Pennsylvania: MONTGOMERY County, Enumeration District 7, Sheet 1"
+        alabama = "Alabama: MONTGOMERY County, Enumeration District 7, Sheet 1"
+        places = ["Norristown, Montgomery County, PA"]
+        self.assertEqual(census_place_match(page, places), "same county")
+        # The same county name in another state is not the person's county.
+        self.assertEqual(census_place_match(alabama, places), "")
+
+    def test_county_without_a_state(self) -> None:
+        """Verify a county matches when the places name no state."""
+        self.assertEqual(
+            census_place_match(self.PAGE, ["Philadelphia, Philadelphia"]),
+            "same county",
+        )
+        self.assertEqual(census_place_match(self.PAGE, []), "")
 
 
 class TestScoring(unittest.TestCase):

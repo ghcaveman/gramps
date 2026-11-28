@@ -69,6 +69,8 @@ __all__ = [
     "best_match",
     "birth_year_from_age",
     "case_name",
+    "census_place",
+    "census_place_match",
     "prefix_index",
     "title_birth_year",
     "without_birth_years",
@@ -513,6 +515,102 @@ def birth_year_from_age(title: str) -> int | None:
     if not 0 < years_old < 120:
         return None
     return int(year.group(1)) - years_old
+
+
+# ------------------------------------------------------------
+#
+# Census pages
+#
+# ------------------------------------------------------------
+# 1900-1940 census pages: "Pennsylvania: PHILADELPHIA County, Enumeration
+# District 431, Sheet 5".
+_CENSUS_PAGE = re.compile(
+    r"^([A-Za-z .]+):\s*([A-Za-z .'\-]+?)\s+(?:County|Parish|Borough)\b"
+    r".*\benumeration district",
+    re.IGNORECASE,
+)
+# 1950 census pages: "1950 Census Population Schedules - Texas - Fort Worth".
+_CENSUS_1950 = re.compile(
+    r"census population schedules\s*-\s*([A-Za-z .]+?)\s*-\s*([A-Za-z .'\-]+)",
+    re.IGNORECASE,
+)
+_US_STATES = {
+    "alabama": "al", "alaska": "ak", "arizona": "az", "arkansas": "ar",
+    "california": "ca", "colorado": "co", "connecticut": "ct",
+    "delaware": "de", "district of columbia": "dc", "florida": "fl",
+    "georgia": "ga", "hawaii": "hi", "idaho": "id", "illinois": "il",
+    "indiana": "in", "iowa": "ia", "kansas": "ks", "kentucky": "ky",
+    "louisiana": "la", "maine": "me", "maryland": "md",
+    "massachusetts": "ma", "michigan": "mi", "minnesota": "mn",
+    "mississippi": "ms", "missouri": "mo", "montana": "mt", "nebraska": "ne",
+    "nevada": "nv", "new hampshire": "nh", "new jersey": "nj",
+    "new mexico": "nm", "new york": "ny", "north carolina": "nc",
+    "north dakota": "nd", "ohio": "oh", "oklahoma": "ok", "oregon": "or",
+    "pennsylvania": "pa", "rhode island": "ri", "south carolina": "sc",
+    "south dakota": "sd", "tennessee": "tn", "texas": "tx", "utah": "ut",
+    "vermont": "vt", "virginia": "va", "washington": "wa",
+    "west virginia": "wv", "wisconsin": "wi", "wyoming": "wy",
+}  # fmt: skip
+_STATE_NAMES = {abbr: name for name, abbr in _US_STATES.items()}
+
+# What a census page in the person's county or state shows in the Match
+# column, and its score for ranking: below a good name match, above the
+# census pages elsewhere (which score nothing).
+CENSUS_SAME_COUNTY = "same county"
+CENSUS_SAME_STATE = "same state"
+CENSUS_COUNTY_SCORE = 40.0
+CENSUS_STATE_SCORE = 20.0
+
+
+def census_place(title: str) -> tuple[str, str] | None:
+    """
+    Return the (state, county or city) of a census page title, such as
+    ("Pennsylvania", "PHILADELPHIA") for "Pennsylvania: PHILADELPHIA
+    County, Enumeration District 431", or None for other titles.
+    """
+    match = _CENSUS_PAGE.match(title.strip()) or _CENSUS_1950.search(title)
+    if not match:
+        return None
+    return match.group(1).strip(), match.group(2).strip()
+
+
+def _place_parts(places: list[str]) -> set[str]:
+    """
+    Return the casefolded parts of place names ("Philadelphia, Philadelphia
+    County, PA, USA" gives philadelphia, pennsylvania, usa), with "County"
+    dropped and state abbreviations spelt out.
+    """
+    parts: set[str] = set()
+    for place in places:
+        for part in place.split(","):
+            part = re.sub(r"\s+(county|co\.?|parish)$", "", part.strip(), flags=re.I)
+            part = part.casefold().strip(" .")
+            if part:
+                parts.add(_STATE_NAMES.get(part, part))
+    return parts
+
+
+def census_place_match(title: str, places: list[str]) -> str:
+    """
+    Return CENSUS_SAME_COUNTY when a census page is for one of the places'
+    counties (or cities) in the same state, CENSUS_SAME_STATE when only the
+    state matches, or '' (also for titles that are not census pages).
+
+    A county matches without its state when the places name no state at
+    all ("Philadelphia, Philadelphia").
+    """
+    found = census_place(title)
+    if found is None:
+        return ""
+    state, county = (part.casefold() for part in found)
+    parts = _place_parts(places)
+    states = {part for part in parts if part in _US_STATES}
+    county_ok = county in parts
+    if county_ok and (state in states or not states):
+        return CENSUS_SAME_COUNTY
+    if state in states:
+        return CENSUS_SAME_STATE
+    return ""
 
 
 # ------------------------------------------------------------
