@@ -233,6 +233,10 @@ if TYPE_CHECKING:
         _extract_person_search_defaults,
         build_nara_query,
         format_size,
+        outside_years,
+        record_span,
+        cannot_have_served,
+        wars_of,
         NaraSearchDialog,
         ask_nara_parameters,
         load_nara_gwizard,
@@ -245,6 +249,10 @@ _IMPORTED_NAMES = (
     "_extract_person_search_defaults",
     "build_nara_query",
     "format_size",
+    "outside_years",
+    "record_span",
+    "cannot_have_served",
+    "wars_of",
     "NaraSearchDialog",
     "ask_nara_parameters",
     "load_nara_gwizard",
@@ -414,7 +422,7 @@ class TestNaraLauncher(unittest.TestCase):
         """Verify checked terms combine into one NARA keyword query."""
         self.assertEqual(
             build_nara_query({"first_name": "Mary", "last_name": "Kreizer"}),
-            "Mary Kreizer",
+            '"Kreizer Mary"',
         )
         self.assertEqual(
             build_nara_query(
@@ -427,11 +435,138 @@ class TestNaraLauncher(unittest.TestCase):
                 },
                 exact=True,
             ),
-            '"Mary Ann Kreizer" Smith pension',
+            '"Mary Ann Smith" Kreizer pension',
         )
         self.assertEqual(build_nara_query({"last_name": "Smith"}, exact=True), "Smith")
         self.assertEqual(build_nara_query({"keywords": "90361620"}), "90361620")
         self.assertEqual(build_nara_query({"first_name": " ", "keywords": ""}), "")
+
+    def test_build_nara_query_name_forms(self) -> None:
+        """Verify the name is one phrase, surname first; other terms are words."""
+        self.assertEqual(
+            build_nara_query(
+                {"first_name": "John", "middle_name": "William", "last_name": "Smith"}
+            ),
+            '"Smith John William"',
+        )
+        self.assertEqual(
+            build_nara_query(
+                {"first_name": "John", "middle_name": "W", "last_name": "Smith"}
+            ),
+            '"Smith John W"',
+        )
+        # A NAID in the keywords finds that record, whatever the name says.
+        self.assertEqual(
+            build_nara_query(
+                {"first_name": "John", "last_name": "Smith", "keywords": "90361620"}
+            ),
+            "90361620",
+        )
+        # Cities and keywords are further words a record must have.
+        self.assertEqual(
+            build_nara_query(
+                {
+                    "first_name": "John",
+                    "last_name": "Smith",
+                    "birth_place": "Reno",
+                    "death_place": "Las Vegas",
+                    "keywords": "pension",
+                },
+                exact=True,
+            ),
+            '"John Smith" Reno "Las Vegas" pension',
+        )
+        # One name alone stays a word.
+        self.assertEqual(
+            build_nara_query({"last_name": "Smith", "keywords": "pension"}),
+            "Smith pension",
+        )
+
+    def test_record_span_and_outside_years(self) -> None:
+        """Verify records dated wholly outside the checked years are found."""
+        census = {"title": "1940 Census Population Schedules", "date_str": "1940"}
+        court = {"title": "Smith, Mary, Year: 1942", "date_str": "1900-1991"}
+        series = {"title": "Smith, Mary - Application", "date_str": "1900-1991"}
+        draft = {"title": "Ohio, 8th District", "date_str": "1863-1865"}
+        undated = {"title": "Smith, Mary", "date_str": ""}
+        self.assertEqual(record_span(census), (1940, 1940))
+        self.assertEqual(record_span(court), (1942, 1942))
+        self.assertEqual(record_span(series), (1900, 1991))
+        self.assertIsNone(record_span(undated))
+        # Checked years 1847 to 1925.
+        self.assertTrue(outside_years(census, "1847", "1925"))
+        self.assertTrue(outside_years(court, "1847", "1925"))
+        self.assertFalse(outside_years(series, "1847", "1925"))
+        self.assertFalse(outside_years(undated, "1847", "1925"))
+        # Checked years 1879 to 1973: the Civil War draft is before them.
+        self.assertTrue(outside_years(draft, "1879", "1973"))
+        # Only the checked ends limit.
+        self.assertFalse(outside_years(draft, "", "1973"))
+        self.assertFalse(outside_years(census, "1847", ""))
+        # A birth year in the title is not the record's year: "Born: 1904,
+        # Naturalized: 1953" is a 1953 record, and "YOB 1901" goes by the date.
+        naturalized = {
+            "title": "SMITH, MARY - Born: 1904, Naturalized: 1953",
+            "date_str": "1865-1990",
+        }
+        indexed = {"title": "Smith, Mary (Polly); YOB 1901", "date_str": "1960-1970"}
+        self.assertEqual(record_span(naturalized), (1953, 1953))
+        self.assertTrue(outside_years(naturalized, "1905", "1916"))
+        self.assertEqual(record_span(indexed), (1960, 1970))
+        self.assertTrue(outside_years(indexed, "1884", "1914"))
+
+    def test_cannot_have_served(self) -> None:
+        """Verify service records are ruled out when the years forbid service."""
+        union = "Compiled Military Service Records of Volunteer Union Soldiers"
+        spain = "Compiled Military Service Records ... During the War With Spain"
+        regiment = {
+            "title": "[Pennsylvania] Smith, John - 213th Infantry, Company K",
+            "series_title": union,
+        }
+        spanish = {"title": "Smith, John - 4th Infantry", "series_title": spain}
+        undated = {"title": "Smith, John - 29th Militia"}
+        pension = {
+            "title": "Smith, Mary - Widow of John Smith, 4th Infantry",
+            "series_title": "Case Files of Approved Pension Applications ... "
+            "Who Served Mainly in the Civil War",
+        }
+        census = {"title": "Pennsylvania: Allegheny County, Enumeration District 7"}
+        self.assertEqual(wars_of(regiment), [("Civil War", 1861, 1865)])
+        self.assertEqual(wars_of(spanish), [("Spanish-American War", 1898, 1902)])
+        # Born 1855: 6 to 10 during the Civil War, 43 in 1898.
+        self.assertTrue(cannot_have_served(regiment, 1855, 1910))
+        self.assertFalse(cannot_have_served(spanish, 1855, 1910))
+        # Born 1822: 39 to 43 during the Civil War.
+        self.assertFalse(cannot_have_served(regiment, 1822, 1898))
+        # Died before the war began.
+        self.assertTrue(cannot_have_served(regiment, 1800, 1850))
+        # No war named: only a child who died young is ruled out.
+        self.assertFalse(cannot_have_served(undated, 1855, 1910))
+        self.assertTrue(cannot_have_served(undated, 1887, 1891))
+        # Pensions are filed later by others; censuses are not service.
+        self.assertFalse(cannot_have_served(pension, 1870, 1940))
+        self.assertFalse(cannot_have_served(census, 1887, 1891))
+        # Without years nothing is ruled out.
+        self.assertFalse(cannot_have_served(regiment, None, None))
+
+    def test_extract_defaults_leave_out_nicknames(self) -> None:
+        """Verify nicknames in quotes or brackets stay out of the names."""
+        for given in (
+            'John "Jack" William',
+            "John (Jack) William",
+            'John William. "Jack"',
+        ):
+            person = Person()
+            pname = Name()
+            pname.set_first_name(given)
+            surn = Surname()
+            surn.set_surname("Smith")
+            pname.add_surname(surn)
+            person.set_primary_name(pname)
+            defaults = _extract_person_search_defaults(self.db, person)
+            self.assertEqual(defaults["first_name"], "John")
+            self.assertEqual(defaults["middle_name"], "William")
+            self.assertEqual(defaults["query"], "John William Smith")
 
     def test_extract_defaults_middle_and_married_names(self) -> None:
         """Verify given names split and a Married Name alternate name is used."""
@@ -570,7 +705,8 @@ class TestNaraLauncher(unittest.TestCase):
 
         kwargs = mock_client.search_records.call_args.kwargs
         self.assertEqual(
-            kwargs["query"], '"Mary Kreizer" Smith "New York" Baltimore pension'
+            kwargs["query"],
+            '"Mary Smith" Kreizer "New York" Baltimore pension',
         )
         self.assertEqual(kwargs["start_year"], "1840")
         self.assertEqual(kwargs["end_year"], "1935")
@@ -613,6 +749,158 @@ class TestNaraLauncher(unittest.TestCase):
         self.assertEqual(kwargs["query"], "Kreizer")
         self.assertEqual(kwargs["start_year"], "")
         self.assertEqual(kwargs["end_year"], "")
+
+    def test_search_leaves_out_records_outside_the_years(self) -> None:
+        """Verify records dated outside the checked years are not listed."""
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        hits = [
+            hit("101", "1940 Census Population Schedules - Kansas"),
+            hit("102", "Smith, Mary Ann - Pension 1890"),
+            hit("103", "Smith, Mary Ann, Year: 1942"),
+        ]
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = hits
+        dialog = NaraSearchDialog(client=mock_client)
+        _use_terms(
+            dialog,
+            {
+                "first_name": "Mary",
+                "last_name": "Smith",
+                "birth_year": "1847",
+                "death_year": "1915",
+            },
+            checked={"birth_year": True, "death_year": True},
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual([row[0] for row in rows], ["102"])
+        (status,) = [
+            call.args[0]
+            for call in dialog.status_label.set_text.call_args_list
+            if call.args[0].startswith("Found")
+        ]
+        self.assertIn("Found 1 matching", status)
+        self.assertIn("2 more were left out", status)
+
+    def test_search_leaves_out_service_records_for_a_child(self) -> None:
+        """Verify a child who died young gets no military service records."""
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = [
+            hit("201", "[Pennsylvania] Smith, John - 213th Infantry, Company K"),
+            hit("202", "Pennsylvania: Allegheny County, Enumeration District 7"),
+        ]
+        dialog = NaraSearchDialog(client=mock_client)
+        _use_terms(
+            dialog,
+            {
+                "first_name": "John",
+                "last_name": "Smith",
+                "birth_year": "1887",
+                "death_year": "1891",
+            },
+            checked={"birth_year": True, "death_year": True},
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual([row[0] for row in rows], ["202"])
+        (status,) = [
+            call.args[0]
+            for call in dialog.status_label.set_text.call_args_list
+            if call.args[0].startswith("Found")
+        ]
+        self.assertIn(
+            "1 military, pension, draft or naturalization records were left out",
+            status,
+        )
+        self.assertIn("rule them out", status)
+
+    def test_unchecked_years_rule_nothing_out(self) -> None:
+        """
+        Verify unchecked years neither rule records out nor count in the
+        scores, so records the tree's dates forbid can still be seen.
+        """
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = [
+            hit("201", "[Pennsylvania] Smith, John - 213th Infantry, Company K"),
+            hit("203", "Smith, John; YOB 1950; #11151"),
+        ]
+        dialog = NaraSearchDialog(client=mock_client)
+        _use_terms(
+            dialog,
+            {
+                "first_name": "John",
+                "last_name": "Smith",
+                "birth_year": "1887",
+                "death_year": "1891",
+            },
+            checked={"birth_year": False, "death_year": False},
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual(sorted(row[0] for row in rows), ["201", "203"])
+        # Match text is column 9: the YOB 1950 row is scored by name only.
+        by_naid = {row[0]: row[9] for row in rows}
+        self.assertEqual(by_naid["203"], "100% (name only)")
+        status = dialog.status_label.set_text.call_args[0][0]
+        self.assertNotIn("rule them out", status)
+
+    def test_census_pages_ranked_by_place(self) -> None:
+        """Verify census pages in the person's county, then state, come first."""
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
+
+        mock_client = Mock()
+        mock_client.extract_hits.return_value = [
+            hit("301", "Ohio: ATHENS County, Enumeration District 4, Sheet 2"),
+            hit("302", "Pennsylvania: BUCKS County, Enumeration District 1, Sheet 3"),
+            hit("303", "Pennsylvania: PHILADELPHIA County, Enumeration District 9"),
+        ]
+        dialog = NaraSearchDialog(client=mock_client)
+        # The places are used to rank even when unchecked.
+        _use_terms(
+            dialog,
+            {
+                "first_name": "Mary",
+                "last_name": "Smith",
+                "birth_place": "Philadelphia, Philadelphia County, Pennsylvania",
+            },
+        )
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+
+        dialog.cb_search()
+
+        rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
+        self.assertEqual([row[0] for row in rows], ["303", "302", "301"])
+        self.assertEqual([row[9] for row in rows], ["same county", "same state", "-"])
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""
