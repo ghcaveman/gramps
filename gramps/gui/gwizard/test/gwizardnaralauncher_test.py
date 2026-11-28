@@ -503,6 +503,17 @@ class TestNaraLauncher(unittest.TestCase):
         # Only the checked ends limit.
         self.assertFalse(outside_years(draft, "", "1973"))
         self.assertFalse(outside_years(census, "1847", ""))
+        # A birth year in the title is not the record's year: "Born: 1904,
+        # Naturalized: 1953" is a 1953 record, and "YOB 1901" goes by the date.
+        naturalized = {
+            "title": "SMITH, MARY - Born: 1904, Naturalized: 1953",
+            "date_str": "1865-1990",
+        }
+        indexed = {"title": "Smith, Mary (Polly); YOB 1901", "date_str": "1960-1970"}
+        self.assertEqual(record_span(naturalized), (1953, 1953))
+        self.assertTrue(outside_years(naturalized, "1905", "1916"))
+        self.assertEqual(record_span(indexed), (1960, 1970))
+        self.assertTrue(outside_years(indexed, "1884", "1914"))
 
     def test_cannot_have_served(self) -> None:
         """Verify service records are ruled out when the years forbid service."""
@@ -813,8 +824,11 @@ class TestNaraLauncher(unittest.TestCase):
             for call in dialog.status_label.set_text.call_args_list
             if call.args[0].startswith("Found")
         ]
-        self.assertIn("1 military service records were left out", status)
-        self.assertIn("rule out service", status)
+        self.assertIn(
+            "1 military, pension, draft or naturalization records were left out",
+            status,
+        )
+        self.assertIn("rule them out", status)
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""

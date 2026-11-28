@@ -50,7 +50,12 @@ from gi.repository import Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
 from gramps.gen.gwizard.gwizard_filemerge_media import base_path_configured
-from gramps.gen.gwizard.gwizardnaramatch import MatchQuery, best_match, match_text
+from gramps.gen.gwizard.gwizardnaramatch import (
+    MatchQuery,
+    best_match,
+    match_text,
+    without_birth_years,
+)
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardnaramerge import (
     AttachResult,
@@ -253,7 +258,9 @@ def record_span(parsed: dict[str, Any]) -> tuple[int, int] | None:
     when it has no year.
     """
     for key in ("title", "date_str"):
-        years = [int(y) for y in _RECORD_YEAR.findall(str(parsed.get(key) or ""))]
+        # "Born: 1904" in a title is the person's birth, not the record's year.
+        text = without_birth_years(str(parsed.get(key) or ""))
+        years = [int(y) for y in _RECORD_YEAR.findall(text)]
         if years:
             return min(years), max(years)
     return None
@@ -279,10 +286,11 @@ def cannot_have_served(
     parsed: dict[str, Any], birth_year: int | None, death_year: int | None
 ) -> bool:
     """
-    Return whether a military service record cannot be the person's by
-    their birth and death years (see gwizardnaramerge.service_problem).
-    Such records are dated by their series (often 1899-1927 for Civil War
-    cards), so the year check alone keeps them.
+    Return whether a military service, pension, draft or naturalization
+    record cannot be the person's by their birth and death years (see
+    gwizardnaramerge.service_problem). Such records are dated by their
+    series (often 1899-1927 for Civil War cards), so the year check alone
+    keeps them.
     """
     return bool(service_problem(parsed, birth_year, death_year))
 
@@ -1019,8 +1027,8 @@ class NaraSearchDialog(Gtk.Dialog):
         if not_served:
             message += " " + (
                 _(
-                    "%d military service records were left out, as the person's "
-                    "birth and death years rule out service then."
+                    "%d military, pension, draft or naturalization records were "
+                    "left out, as the person's birth and death years rule them out."
                 )
                 % not_served
             )

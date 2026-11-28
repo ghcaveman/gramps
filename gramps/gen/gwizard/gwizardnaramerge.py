@@ -88,6 +88,7 @@ from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizardnarapages import page_number
 from .gwizard_base import is_estimated_date, person_birth_date
+from .gwizardnaramatch import without_birth_years
 from .gwizardgedcom import GedGWizard
 from .gwizardnarausage import (
     KIND_RECORD,
@@ -959,6 +960,15 @@ def record_doc_type(parsed: dict[str, Any]) -> str:
 _YEAR_RE = re.compile(r"\b(1[5-9]\d{2}|20\d{2})\b")
 
 
+def _record_text(parsed: dict[str, Any], key: str) -> str:
+    """
+    Return a record field with any birth year taken out ("White, Anna -
+    Born: 1904, Naturalized: 1953" keeps only 1953), so the years left
+    are the record's own.
+    """
+    return without_birth_years(str(parsed.get(key) or ""))
+
+
 def record_year(parsed: dict[str, Any]) -> int:
     """
     Return the record's own year: a year in its title ("MacDonald, Lyman
@@ -966,7 +976,7 @@ def record_year(parsed: dict[str, Any]) -> int:
     the span of the whole series. 0 when there is none.
     """
     for key in ("title", "date_str"):
-        match = _YEAR_RE.search(str(parsed.get(key) or ""))
+        match = _YEAR_RE.search(_record_text(parsed, key))
         if match:
             return int(match.group(1))
     return 0
@@ -978,7 +988,7 @@ def record_date(parsed: dict[str, Any]) -> Date | None:
     it has one, otherwise its date (a span such as "from 1899 to 1927"), or
     None.
     """
-    match = _YEAR_RE.search(str(parsed.get("title") or ""))
+    match = _YEAR_RE.search(_record_text(parsed, "title"))
     if match:
         date_obj = Date()
         date_obj.set_yr_mon_day(int(match.group(1)), 0, 0)
@@ -1041,6 +1051,31 @@ _WARS: tuple[tuple[re.Pattern[str], str, int, int], ...] = (
 )
 # The youngest age at which a person can have a military service record.
 MIN_SERVICE_AGE = 15
+# Pension and bounty-land files were filed long after a war, by veterans
+# and their widows (the last Civil War widows were born some 55 years
+# after it ended), but not by anyone born more than this many years after.
+PENSION_YEARS_AFTER = 80
+
+# Naturalization records ("White, Anna - Born: 1904, Naturalized: 1953").
+_NATURALIZATION = re.compile(
+    r"naturaliz|declaration of intention|petition for citizenship", re.IGNORECASE
+)
+# The youngest age at which a person has a naturalization record of their
+# own; children were naturalized in a parent's file.
+MIN_NATURALIZATION_AGE = 16
+
+# Draft registration records ("White, Milton - White, Virgil James" in the
+# Selective Service System's World War II cards).
+_DRAFT = re.compile(
+    r"selective service|draft registration|draft card|draft board", re.IGNORECASE
+)
+# The draft registrations, by name and years, and the ages registered.
+_DRAFTS: tuple[tuple[str, int, int], ...] = (
+    ("World War I", 1917, 1918),
+    ("World War II", 1940, 1947),
+)
+DRAFT_MIN_AGE = 17
+DRAFT_MAX_AGE = 65
 
 
 def wars_of(parsed: dict[str, Any]) -> list[tuple[str, int, int]]:
@@ -1062,18 +1097,139 @@ def is_service_record(parsed: dict[str, Any]) -> bool:
     return bool(_MILITARY.search(text)) and not _FILED_LATER.search(text)
 
 
+def is_naturalization_record(parsed: dict[str, Any]) -> bool:
+    """Return whether a record is a naturalization record."""
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return bool(_NATURALIZATION.search(text))
+
+
+def _pension_problem(
+    wars: list[tuple[str, int, int]], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why a pension or bounty-land record of the given wars cannot be
+    the person's, or '': in none of the wars were they alive when it began
+    and born no more than PENSION_YEARS_AFTER years after it ended.
+    """
+    for _name, first, last in wars:
+        born_in_time = not birth_year or birth_year <= last + PENSION_YEARS_AFTER
+        alive = not death_year or death_year >= first
+        if born_in_time and alive:
+            return ""
+    name, first, last = wars[0]
+    values = {"war": name, "first": first, "last": last}
+    if birth_year and birth_year > last + PENSION_YEARS_AFTER:
+        return _(
+            "This is a %(war)s (%(first)d-%(last)d) pension or bounty land "
+            "record, but the person was born in %(birth)d, %(after)d years "
+            "after it ended."
+        ) % dict(values, birth=birth_year, after=birth_year - last)
+    return _(
+        "This is a %(war)s (%(first)d-%(last)d) pension or bounty land "
+        "record, but the person died in %(death)d, before it began."
+    ) % dict(values, death=death_year or 0)
+
+
+def draft_of(parsed: dict[str, Any]) -> tuple[str, int, int] | None:
+    """
+    Return the (war, first year, last year) of the draft registration a
+    record belongs to, or None when it is not a draft record or the war
+    cannot be told. A world war named in its titles decides; otherwise any
+    year in its title or date inside a draft's years does.
+    """
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    if not _DRAFT.search(text):
+        return None
+    # A named world war gives the draft's own years (registration began
+    # in 1940 for World War II).
+    named = {war[0] for war in wars_of(parsed)}
+    for draft in _DRAFTS:
+        if draft[0] in named:
+            return draft
+    years = [
+        int(year)
+        for key in ("title", "date_str")
+        for year in _YEAR_RE.findall(_record_text(parsed, key))
+    ]
+    for name, first, last in _DRAFTS:
+        if any(first <= year <= last for year in years):
+            return name, first, last
+    return None
+
+
+def _draft_problem(
+    draft: tuple[str, int, int], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why the person cannot have registered for a draft, or '': they
+    died before it began, or were never between DRAFT_MIN_AGE and
+    DRAFT_MAX_AGE while it ran.
+    """
+    name, first, last = draft
+    values = {"war": name, "first": first, "last": last}
+    if death_year and death_year < first:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person died in %(death)d, before it began."
+        ) % dict(values, death=death_year)
+    if birth_year and birth_year + DRAFT_MIN_AGE > last:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person was born in %(birth)d, so was at most %(age)d then."
+        ) % dict(values, birth=birth_year, age=max(0, last - birth_year))
+    if birth_year and first - birth_year > DRAFT_MAX_AGE:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person was born in %(birth)d, so was already %(age)d."
+        ) % dict(values, birth=birth_year, age=first - birth_year)
+    return ""
+
+
 def service_problem(
     parsed: dict[str, Any], birth_year: int | None, death_year: int | None
 ) -> str:
     """
-    Return why a military service record cannot be the person's, or ''.
+    Return why a military service, pension, draft or naturalization record
+    cannot be the person's, or ''.
 
-    It cannot be when the person died younger than MIN_SERVICE_AGE, or when
-    the record names wars (in its title or series) and in none of them was
-    the person at least MIN_SERVICE_AGE before it ended and alive when it
-    began. Pension and bounty-land records are never ruled out. Without a
-    birth or death year nothing is ruled out.
+    A service record cannot be when the person died younger than
+    MIN_SERVICE_AGE, or when the record names wars (in its title or series)
+    and in none of them was the person at least MIN_SERVICE_AGE before it
+    ended and alive when it began. A pension or bounty-land record of named
+    wars cannot be when, in none of them, the person was alive when it
+    began and born at most PENSION_YEARS_AFTER years after it ended.
+    Without a birth or death year nothing is ruled out.
+
+    A naturalization record cannot be the person's when they died younger
+    than MIN_NATURALIZATION_AGE.
+
+    A draft registration record (see draft_of) cannot be the person's when
+    they died before the registrations began, or were never of draft age
+    (DRAFT_MIN_AGE to DRAFT_MAX_AGE) while they ran.
     """
+    draft = draft_of(parsed)
+    if draft is not None:
+        return _draft_problem(draft, birth_year, death_year)
+    if (
+        is_naturalization_record(parsed)
+        and birth_year
+        and death_year
+        and death_year - birth_year < MIN_NATURALIZATION_AGE
+    ):
+        return _(
+            "This is a naturalization record, but the person died at about "
+            "%(age)d (%(birth)d-%(death)d)."
+        ) % {
+            "age": max(0, death_year - birth_year),
+            "birth": birth_year,
+            "death": death_year,
+        }
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    if _FILED_LATER.search(text):
+        wars = wars_of(parsed)
+        if wars and (birth_year or death_year):
+            return _pension_problem(wars, birth_year, death_year)
+        return ""
     if not is_service_record(parsed):
         return ""
     if birth_year and death_year and death_year - birth_year < MIN_SERVICE_AGE:
@@ -1117,7 +1273,7 @@ def event_date(parsed: dict[str, Any]) -> Date | None:
     record was made, not when the event happened, so it is left off the
     event (the citation keeps it).
     """
-    match = _YEAR_RE.search(str(parsed.get("title") or ""))
+    match = _YEAR_RE.search(_record_text(parsed, "title"))
     if not match:
         return None
     date_obj = Date()

@@ -127,6 +127,7 @@ from ..gwizardnaramerge import (
     record_date,
     record_doc_type,
     record_year,
+    service_problem,
 )
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
@@ -1498,7 +1499,7 @@ class TestNaraYearProblem(unittest.TestCase):
         )
         self.assertIn("died at about 4", problem)
 
-    def test_pension_files_are_not_ruled_out(self) -> None:
+    def test_pension_files_after_the_war(self) -> None:
         """A widow's pension file may name someone born after the war."""
         self._event(EventType.BIRTH, "1870")
         problem = self._problem(
@@ -1509,11 +1510,129 @@ class TestNaraYearProblem(unittest.TestCase):
         )
         self.assertEqual(problem, "")
 
+    REV_PENSION = {
+        "title": "Revolutionary War Pension and Bounty Land Warrant Application "
+        "File W. 1234, John Smith, Pa.",
+        "series_title": "Case Files of Pension and Bounty-Land Warrant "
+        "Applications Based on Revolutionary War Service",
+        "date_str": "1800-1912",
+    }
+
+    def test_pension_files_long_after_the_war(self) -> None:
+        """No one born in 1905 filed a Revolutionary War pension."""
+        self._event(EventType.BIRTH, "1905")
+        self._event(EventType.DEATH, "1906")
+        self.assertEqual(
+            self._problem(**self.REV_PENSION),
+            "This is a Revolutionary War (1775-1783) pension or bounty land "
+            "record, but the person was born in 1905, 122 years after it ended.",
+        )
+
+    def test_pension_files_for_a_late_widow(self) -> None:
+        """A widow born 1810 could still claim a Revolutionary War pension."""
+        self._event(EventType.BIRTH, "1810")
+        self._event(EventType.DEATH, "1890")
+        self.assertEqual(self._problem(**self.REV_PENSION), "")
+
+    def test_pension_files_for_someone_dead_before_the_war(self) -> None:
+        """A Civil War pension is not for someone who died in 1850."""
+        self.assertIn(
+            "died in 1850, before it began",
+            service_problem(
+                {
+                    "title": "Smith, Mary - Widow of John Smith, 4th Infantry",
+                    "series_title": "Pension Applications ... Civil War",
+                },
+                1800,
+                1850,
+            ),
+        )
+
+    NATURALIZATION = {
+        "title": "SMITH, MARY - Born: 1904, Naturalized: 1953",
+        "series_title": "Naturalization Index Cards",
+        "date_str": "1865-1990",
+    }
+
+    def test_naturalization_for_a_child(self) -> None:
+        """Someone who died at about 1 has no naturalization record."""
+        self._event(EventType.BIRTH, "1905")
+        self._event(EventType.DEATH, "1906")
+        self.assertEqual(
+            self._problem(**self.NATURALIZATION),
+            "This is a naturalization record, but the person died at about 1 "
+            "(1905-1906).",
+        )
+
+    def test_naturalization_for_an_adult(self) -> None:
+        """Born 1904, died 1970: the 1953 naturalization can be theirs."""
+        self._event(EventType.BIRTH, "1904")
+        self._event(EventType.DEATH, "1970")
+        self.assertEqual(self._problem(**self.NATURALIZATION), "")
+
+    def test_a_birth_year_in_the_title_is_not_the_records_year(self) -> None:
+        """ "Born: 1904, Naturalized: 1953" is a 1953 record."""
+        self.assertEqual(record_year(self.NATURALIZATION), 1953)
+        date_obj = event_date(self.NATURALIZATION)
+        assert date_obj is not None
+        self.assertEqual(date_obj.get_year(), 1953)
+
     def test_died_before_the_war(self) -> None:
         """A Civil War card is not for someone who died in 1850."""
         self._event(EventType.BIRTH, "1800")
         self._event(EventType.DEATH, "1850")
         self.assertIn("died in 1850, before it began", self._problem(**self.CARD))
+
+    DRAFT = {
+        "title": "Smith, John - Smith, William",
+        "series_title": "World War II Draft Registration Cards",
+        "date_str": "1940-1947",
+    }
+
+    def test_draft_card_after_the_death(self) -> None:
+        """A World War II draft card is not for someone who died in 1910."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        self.assertEqual(
+            self._problem(**self.DRAFT),
+            "This is a World War II draft registration (1940-1947), but the "
+            "person died in 1910, before it began.",
+        )
+
+    def test_draft_card_for_someone_of_draft_age(self) -> None:
+        """Born 1890, alive in 1942: of draft age."""
+        self._event(EventType.BIRTH, "1890")
+        self._event(EventType.DEATH, "1960")
+        self.assertEqual(self._problem(**self.DRAFT), "")
+
+    def test_draft_card_for_someone_too_young_or_too_old(self) -> None:
+        """Born 1935 is too young; born 1860 was over 65 by 1940."""
+        self._event(EventType.BIRTH, "1935")
+        self.assertIn("so was at most 12 then", self._problem(**self.DRAFT))
+        self.assertIn(
+            "so was already 80",
+            service_problem(dict(self.parsed, **self.DRAFT), 1860, None),
+        )
+
+    def test_draft_war_from_the_dates(self) -> None:
+        """Selective Service cards with no war named go by their dates."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        problem = self._problem(
+            title="Smith, John - Smith, William",
+            series_title="Selective Service System. Arkansas State Headquarters",
+            date_str="1940-1947",
+        )
+        self.assertIn("World War II draft registration", problem)
+        self.assertEqual(
+            self._problem(
+                title="Smith, John - Smith, William",
+                series_title="Selective Service System. Arkansas State Headquarters",
+                date_str="1917-1918",
+            ),
+            "This is a World War I draft registration (1917-1918), but the "
+            "person died in 1910, before it began.",
+        )
 
     def test_census_after_the_death(self) -> None:
         self._event(EventType.BIRTH, "1880")

@@ -68,6 +68,10 @@ __all__ = [
     "MatchResult",
     "best_match",
     "birth_year_from_age",
+    "case_name",
+    "prefix_index",
+    "title_birth_year",
+    "without_birth_years",
     "in_name_range",
     "name_range",
     "candidates_from_record",
@@ -178,8 +182,9 @@ def _inverted_name(text: str, role: str, source: str) -> Candidate | None:
         return None
     surname, rest = text.split(",", 1)
     surname = surname.strip()
-    # Only the part before the next comma can be the given names.
-    given_part = rest.split(",", 1)[0]
+    # Only the part before the next comma can be the given names, and not
+    # a nickname or note after it ("White, Annie (Muggins); YOB 1901").
+    given_part = re.split(r"[;(]", rest.split(",", 1)[0], maxsplit=1)[0]
     if any(c.isdigit() for c in _YEARS.sub(" ", given_part)) or any(
         w.casefold() in _NOT_GIVEN_WORDS for w in _clean_words(given_part)
     ):
@@ -289,6 +294,66 @@ def in_name_range(query: RecordQuery, title: str) -> bool:
     )
 
 
+# A surname index volume: "Surnames starting with Whi".
+_PREFIX_INDEX = re.compile(
+    r"^surnames? (?:starting|beginning) with\s+([A-Za-z'\-]+)\.?$", re.IGNORECASE
+)
+
+
+def prefix_index(title: str) -> str:
+    """
+    Return the surname prefix of an index volume titled "Surnames starting
+    with Whi" ("Whi"), or '' for other titles.
+    """
+    match = _PREFIX_INDEX.match(title.strip())
+    return match.group(1) if match else ""
+
+
+# A court case against a person: "U.S. v. White, Annie", "United States
+# vs. John Smith".
+_CASE = re.compile(
+    r"^(?:u\.?\s?s\.?(?:\s?a\.?)?|united states(?: of america)?)\s+vs?\.?\s+(.+)$",
+    re.IGNORECASE,
+)
+
+
+def case_name(title: str) -> Candidate | None:
+    """Return the person a "U.S. v. White, Annie" case title names, or None."""
+    match = _CASE.match(title.strip())
+    if not match:
+        return None
+    name = re.split(r" - | – ", match.group(1), maxsplit=1)[0]
+    name = re.sub(r"\bet al\b\.?", " ", name, flags=re.IGNORECASE).strip(" ,")
+    candidate = _inverted_name(name, "defendant", "title")
+    if candidate and candidate.given:
+        return candidate
+    return _natural_name(_NAME_STOP.split(name)[0], "defendant", "title")
+
+
+# A birth year given in a title: "Born: 1904", "YOB 1901", "Birth Year:
+# 1915". It says when the person was born, not when the record was made.
+_BIRTH_IN_TITLE = re.compile(
+    r"\b(?:born|yob|birth year):?\s*(1[5-9]\d\d|20\d\d)\b", re.IGNORECASE
+)
+
+
+def title_birth_year(title: str) -> int | None:
+    """
+    Return the birth year a title gives ("White, Anna - Born: 1904,
+    Naturalized: 1953" gives 1904), or None.
+    """
+    match = _BIRTH_IN_TITLE.search(title)
+    return int(match.group(1)) if match else None
+
+
+def without_birth_years(text: str) -> str:
+    """
+    Return text with its birth years ("Born: 1904", "YOB 1901") taken out,
+    so that the years left are those of the record itself.
+    """
+    return _BIRTH_IN_TITLE.sub(" ", text)
+
+
 def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
     """
     Return the people a parsed NARA record names: its person creators, the
@@ -345,6 +410,12 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
     if not found and name_range(title):
         return []
 
+    # "U.S. v. White, Annie" (a court case)
+    if not found:
+        candidate = case_name(title)
+        if candidate:
+            found.append(candidate)
+
     # "MacDonald, Lyman Angus - 1942", "Devault, John - State: Tennessee ..."
     if not found and "," in title:
         head = re.split(r" - | – ", title, maxsplit=1)[0]
@@ -374,8 +445,9 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         for candidate in found:
             if candidate.birth_year is None and candidate.source != "creator":
                 candidate.birth_year = int(birth.group(1))
-    # "White, Milton - Age 32, Year: 1865 - First Cavalry": born about 1833.
-    born = birth_year_from_age(title)
+    # "White, Milton - Age 32, Year: 1865 - First Cavalry": born about 1833;
+    # "White, Anna - Born: 1904, Naturalized: 1953"; "White, Annie; YOB 1901".
+    born = birth_year_from_age(title) or title_birth_year(title)
     if born and found:
         for candidate in found:
             if candidate.birth_year is None and candidate.source != "creator":
@@ -411,6 +483,8 @@ class MatchResult:
     score: float
     candidate: Candidate | None
     compared_years: bool
+    # The Match column text when no one is matched, such as "not in range".
+    note: str = ""
 
 
 def record_candidate(candidate: Candidate) -> RecordCandidate:
@@ -438,6 +512,10 @@ def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bo
     return result.score, result.compared_years
 
 
+# The Match column text for an index volume or box of cards the person
+# does not file within ("Surnames starting with McKi" for White).
+NOT_IN_RANGE = "not in range"
+
 # The score given to a range of index cards the person files within: below
 # any named match worth a look, above records that name nobody.
 RANGE_SCORE = 50.0
@@ -446,11 +524,22 @@ RANGE_SCORE = 50.0
 def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
     """
     Return the best-matching person a record names, or no match. For an
-    index-card range title ("White, Edward - Whitehouse, Leroy S.") the
-    result is the range itself, scored RANGE_SCORE, when the person files
-    within it.
+    index-card range title ("White, Edward - Whitehouse, Leroy S.") or a
+    surname index volume ("Surnames starting with Whi") the result is the
+    range itself, scored RANGE_SCORE, when the person files within it, and
+    no one, noted "not in range", when they do not.
     """
     title = re.sub(r"^\[[^\]]*\]\s*", "", str(parsed.get("title") or "").strip())
+    prefix = prefix_index(title)
+    if prefix:
+        surnames = [s for s in query.surnames if s]
+        if any(s.casefold().startswith(prefix.casefold()) for s in surnames):
+            label = Candidate(surname=f"{prefix}...", role="range", source="title")
+            return MatchResult(RANGE_SCORE, label, False)
+        return MatchResult(0.0, None, False, NOT_IN_RANGE if surnames else "")
+    if name_range(title) and not in_name_range(query, title):
+        known = query.given and any(query.surnames)
+        return MatchResult(0.0, None, False, NOT_IN_RANGE if known else "")
     if in_name_range(query, title):
         ends = name_range(title)
         assert ends is not None
@@ -477,7 +566,7 @@ def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
 def match_text(result: MatchResult) -> str:
     """Return the Match column text, such as "92%" or "92% (name only)"."""
     if result.candidate is None:
-        return "-"
+        return result.note or "-"
     if result.candidate.role == "range":
         return "in range"
     return record_match_text(RecordScore(result.score, result.compared_years))
