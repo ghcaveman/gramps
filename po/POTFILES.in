@@ -1019,3 +1019,11 @@ data/org.gramps_project.Gramps.desktop.in
 data/holidays.xml
 data/tips.xml
 gramps/plugins/tool/gwizard_mediafix_common.py
+gramps/gen/gwizard/gwizard_filemerge_citationscan.py
+gramps/gen/gwizard/gwizardnarausage.py
+gramps/gui/gwizard/gwizard_filemerge_citationscandialog.py
+gramps/plugins/tool/gwizard_filemerge_citescan.py
+gramps/plugins/tool/gwizard_mediafix_basepath.py
+gramps/plugins/tool/gwizardfscitesource.py
+gramps/plugins/tool/gwizardnaracitesource.py
+gramps/plugins/tool/gwizardwikitreecitesource.py
