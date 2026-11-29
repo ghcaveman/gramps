@@ -48,6 +48,7 @@ import json
 import logging
 import os
 import threading
+import time
 from typing import Any, Callable, Mapping
 
 # -------------------------------------------------------------------------
@@ -158,19 +159,29 @@ class NaraUsage:
         return raw
 
     def _write(self, data: dict[str, Any]) -> None:
-        """Store the counts."""
+        """Store the counts, retrying when the file is briefly locked.
+
+        On Windows an antivirus or indexer can hold the usage file open a
+        moment after it is written, so ``os.replace`` can briefly fail with
+        ``Access is denied``. Retrying avoids silently losing the count.
+        """
         data["version"] = _FILE_VERSION
         if not self.path:
             self._memory = data
             return
-        try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            tmp = self.path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=1, sort_keys=True)
-            os.replace(tmp, self.path)
-        except OSError as err:
-            LOG.warning("Could not save the NARA usage file %s: %s", self.path, err)
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        last_err: OSError | None = None
+        for attempt in range(5):
+            try:
+                with open(tmp, "w", encoding="utf-8") as handle:
+                    json.dump(data, handle, indent=1, sort_keys=True)
+                os.replace(tmp, self.path)
+                return
+            except OSError as err:
+                last_err = err
+                time.sleep(0.1 * (attempt + 1))
+        LOG.warning("Could not save the NARA usage file %s: %s", self.path, last_err)
 
     # -- counting ------------------------------------------------------
     def record(
