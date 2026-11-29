@@ -1922,6 +1922,8 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         person = self.db.get_person_from_handle(self.person_handle)
         image = ImageStatus(0, "1", "1234.jpg", 1, "https://example.org/1234.jpg", "")
         self.assertEqual(
-            attacher.final_path(person, self.parsed, image, ""),
-            os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
+            os.path.normcase(attacher.final_path(person, self.parsed, image, "")),
+            os.path.normcase(
+                os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg")
+            ),
         )
