@@ -69,6 +69,7 @@ from gramps.gen.lib import (
     Source,
     Surname,
     Event,
+    EventRef,
     EventType,
     SrcAttribute,
 )
@@ -254,7 +255,19 @@ class GWizardCitationReportTest(unittest.TestCase):
             uncited_birth = Event()
             uncited_birth.set_type(EventType.BIRTH)
             uncited_birth.set_description("Needs a certificate citation")
-            self.db.add_event(uncited_birth, trans)
+            uncited_handle = self.db.add_event(uncited_birth, trans)
+
+            person = Person()
+            name = Name()
+            surname = Surname()
+            surname.set_surname("Example")
+            name.add_surname(surname)
+            name.set_first_name("Jane")
+            person.set_primary_name(name)
+            event_ref = EventRef()
+            event_ref.set_reference_handle(uncited_handle)
+            person.add_event_ref(event_ref)
+            self.db.add_person(person, trans)
 
         report = GWizardCitationReport()
         stats = report.collect_db_stats(self.db)
@@ -268,6 +281,7 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("Needs a certificate citation", text)
         self.assertIn("VITAL-EVENT SOURCING REVIEW QUEUE", text)
         self.assertIn("Birth: 1 uncited person-linked events.", text)
+        self.assertIn("Example, Jane", text)
 
     def test_reports_citations_with_missing_sources(self) -> None:
         """Report citations that point to a missing source record."""

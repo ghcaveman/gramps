@@ -784,7 +784,12 @@ class GWizardCitationReport:
         person_event_examples: dict[str, list[dict[str, str]]] = defaultdict(list)
         for person in people:
             try:
-                person_name = str(person.get_primary_name() or "").strip()
+                primary_name = person.get_primary_name()
+                person_name = (
+                    primary_name.get_name()
+                    if primary_name is not None and hasattr(primary_name, "get_name")
+                    else ""
+                )
                 person_id = str(person.get_gramps_id() or "")
                 for ref in person.get_event_ref_list():
                     event = event_rows.get(str(ref.ref or ""))
