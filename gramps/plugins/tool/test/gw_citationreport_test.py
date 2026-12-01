@@ -266,6 +266,8 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("EVENT CITATION COVERAGE", text)
         self.assertIn("Birth: 1 of 2 events have citations; 1 need evidence.", text)
         self.assertIn("Needs a certificate citation", text)
+        self.assertIn("VITAL-EVENT SOURCING REVIEW QUEUE", text)
+        self.assertIn("Birth: 1 uncited person-linked events.", text)
 
     def test_reports_citations_with_missing_sources(self) -> None:
         """Report citations that point to a missing source record."""
@@ -318,6 +320,32 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("CITATION EVIDENCE PROFILE", text)
         self.assertIn("1 — Derivative / Secondary / Direct", text)
         self.assertIn("Citations missing one or more GPS attributes: 1 of 2.", text)
+
+    def test_citation_detail_completeness_audit(self) -> None:
+        """Report source-specific record-detail gaps with examples."""
+        with DbTxn("Setup citation detail audit", self.db) as trans:
+            census = Source()
+            census.set_title("1910 United States Federal Census")
+            census_handle = self.db.add_source(census, trans)
+
+            missing = Citation()
+            missing.set_reference_handle(census_handle)
+            missing_handle = self.db.add_citation(missing, trans)
+
+            complete = Citation()
+            complete.set_reference_handle(census_handle)
+            complete.set_page("Roll T624-1234; ED 472; Sheet 4B")
+            self.db.add_citation(complete, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citation_detail_audit"]["census"]["total"], 2)
+        self.assertEqual(stats["citation_detail_audit"]["census"]["missing"], 1)
+        self.assertIn("CITATION DETAIL COMPLETENESS", text)
+        self.assertIn("1 of 2 citations from census sources lack", text)
+        self.assertIn("C00000: (blank Page/detail)", text)
 
 
 # Test discovery imports every test module before running any, so take the

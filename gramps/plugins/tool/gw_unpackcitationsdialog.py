@@ -94,6 +94,12 @@ def _note_entry_detail(notes_text: str) -> str:
 def _note_identifier_detail(notes_text: str) -> str:
     """Return one explicit record identifier suitable for citation detail."""
     text = " ".join((notes_text or "").split())
+    familysearch = re.search(r"/ark:/\d+/1:1:([A-Z0-9-]+)\b", text, re.I)
+    if familysearch:
+        return "FamilySearch record %s" % familysearch.group(1).upper()
+    memorial = re.search(r"findagrave\.com/memorial/(\d+)\b", text, re.I)
+    if memorial:
+        return "Memorial ID %s" % memorial.group(1)
     patterns = (
         (r"\bperson\s+id\s+([A-Z0-9]{3,5}-[A-Z0-9]{2,5})\b", "Person ID {}"),
         (r"\bmemorial\s+id\s*#?\s*(\d+)\b", "Memorial ID {}"),
@@ -108,20 +114,21 @@ def _note_identifier_detail(notes_text: str) -> str:
         if match:
             return template.format(match.group(1))
     census = re.findall(
-        r"\b(?:roll|page|sheet|ed|enumeration district|image)\s*[:#]?\s*([A-Z0-9-]+)\b",
+        r"\b(roll|page|sheet|ed|enumeration district|image|film)\s*[:#]?\s*([A-Z0-9-]+)\b",
         text,
         re.I,
     )
     if census:
-        labels = re.findall(
-            r"\b(roll|page|sheet|ed|enumeration district|image)\s*[:#]?\s*[A-Z0-9-]+\b",
-            text,
-            re.I,
-        )
-        return "; ".join(
-            "%s %s" % (label.title(), value)
-            for label, value in zip(labels[:3], census[:3])
-        )
+        names = {
+            "ed": "ED",
+            "enumeration district": "ED",
+        }
+        details = []
+        for label, value in census:
+            detail = "%s %s" % (names.get(label.casefold(), label.title()), value)
+            if detail not in details:
+                details.append(detail)
+        return "; ".join(details[:5])
     return ""
 
 

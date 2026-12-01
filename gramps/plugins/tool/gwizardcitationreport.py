@@ -88,6 +88,38 @@ _PINPOINT_WORDS = re.compile(
 )
 
 
+def _citation_detail_category(title: str) -> str:
+    """Return the report category that describes a source's expected detail."""
+    text = (title or "").casefold()
+    if "familysearch family tree" in text:
+        return "tree"
+    if "find a grave" in text or "billiongraves" in text:
+        return "memorial"
+    if "census" in text:
+        return "census"
+    if "death certificate" in text:
+        return "death_certificate"
+    if "familysearch" in text:
+        return "familysearch"
+    if "ancestry" in text or "index" in text or "database" in text:
+        return "index"
+    return ""
+
+
+def _citation_has_expected_detail(category: str, page: str) -> bool:
+    """Return whether Page/detail has the expected identifier for its source."""
+    text = (page or "").casefold()
+    patterns = {
+        "tree": r"\b(?:entry for|person id)\b",
+        "memorial": r"\bmemorial id\b",
+        "census": r"\b(?:roll|page|sheet|ed|enumeration district|image|film)\b",
+        "death_certificate": r"\b(?:certificate|record|file|registration)\s*(?:no\.?|number|#)?\b",
+        "familysearch": r"\b(?:familysearch record|entry for|person id)\b",
+        "index": r"\b(?:entry|record|certificate|file|image|page|number|no\.)\b",
+    }
+    return bool(patterns.get(category) and re.search(patterns[category], text, re.I))
+
+
 def _page_template(page: str) -> str:
     """Collapse names, ids, dates and numbers so look-alike pages group together."""
     text = " ".join((page or "").split())
@@ -616,6 +648,41 @@ class GWizardCitationReport:
             for row in source_rows
             if row["handle"] in tree_handles and row["citations"]
         ]
+
+        # Citation detail completeness by source type ------------------
+        source_titles = {
+            str(source.get_handle() or ""): str(source.get_title() or "")
+            for source in sources
+        }
+        detail_audit: dict[str, dict[str, Any]] = {}
+        for citation in citations:
+            try:
+                source_handle = str(citation.get_reference_handle() or "")
+                title = source_titles.get(source_handle, "")
+                category = _citation_detail_category(title)
+                if not category:
+                    continue
+                page = str(citation.get_page() or "").strip()
+                row = detail_audit.setdefault(
+                    category,
+                    {"total": 0, "missing": 0, "sources": Counter(), "examples": []},
+                )
+                row["total"] += 1
+                if not _citation_has_expected_detail(category, page):
+                    row["missing"] += 1
+                    row["sources"][title] += 1
+                    if len(row["examples"]) < 5:
+                        row["examples"].append(
+                            {
+                                "gramps_id": str(citation.get_gramps_id() or ""),
+                                "page": page,
+                            }
+                        )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record(
+                    "citations: detail completeness scan", exc, citation
+                )
+        stats["citation_detail_audit"] = detail_audit
 
         # Citation evidence profile ------------------------------------
         evidence_profile: Counter = Counter()
@@ -1315,6 +1382,50 @@ class GWizardCitationReport:
         return lines
 
     @staticmethod
+    def _format_vital_event_review_queue(stats: dict[str, Any]) -> list[str]:
+        """Format a prioritized queue of person-linked uncited vital events."""
+        examples = stats.get("person_events_uncited_examples", {})
+        priorities = ("Birth", "Death", "Burial", "Baptism", "Census", "Residence")
+        if not any(examples.get(event_type) for event_type in priorities):
+            return []
+        lines = ["", _("VITAL-EVENT SOURCING REVIEW QUEUE")]
+        lines.append(
+            _(
+                "Review these uncited events first. This queue does not attach "
+                "sources automatically or change genealogical facts."
+            )
+        )
+        for event_type in priorities:
+            rows = examples.get(event_type, [])
+            if not rows:
+                continue
+            total = (
+                stats.get("person_event_citation_coverage", {})
+                .get(event_type, {})
+                .get("uncited", len(rows))
+            )
+            lines.append(
+                _("{event_type}: {number_of} uncited person-linked events.").format(
+                    event_type=event_type, number_of=total
+                )
+            )
+            for row in rows:
+                person = row.get("person_name") or _("(unnamed person)")
+                person_id = row.get("person_id") or _("(no person ID)")
+                event_id = row.get("event_id") or _("(no event ID)")
+                detail = row.get("description")
+                lines.append(
+                    "  ↳ %s (%s), %s%s"
+                    % (
+                        person,
+                        person_id,
+                        event_id,
+                        ": " + detail if detail else "",
+                    )
+                )
+        return lines
+
+    @staticmethod
     def _format_citation_evidence_profile(stats: dict[str, Any]) -> list[str]:
         """Format a concise breakdown of stored citation GPS attributes."""
         profile = stats.get("citation_evidence_profile", Counter())
@@ -1345,6 +1456,45 @@ class GWizardCitationReport:
                     "Citations missing one or more GPS attributes: {number_of} of {total}."
                 ).format(number_of=unclassified, total=total)
             )
+        return lines
+
+    @staticmethod
+    def _format_citation_detail_audit(stats: dict[str, Any]) -> list[str]:
+        """Format missing record-detail findings by source category."""
+        audit = stats.get("citation_detail_audit", {})
+        if not audit:
+            return []
+        labels = {
+            "tree": _("FamilySearch Family Tree"),
+            "memorial": _("cemetery and memorial sources"),
+            "census": _("census sources"),
+            "death_certificate": _("death certificate sources"),
+            "familysearch": _("FamilySearch record sources"),
+            "index": _("index and database sources"),
+        }
+        lines = ["", _("CITATION DETAIL COMPLETENESS")]
+        for category, row in sorted(
+            audit.items(), key=lambda item: -item[1].get("missing", 0)
+        ):
+            missing = row.get("missing", 0)
+            if not missing:
+                continue
+            total = row.get("total", 0)
+            label = labels.get(category, category)
+            lines.append(
+                _(
+                    "{missing} of {total} citations from {source_type} lack the "
+                    "expected record detail."
+                ).format(missing=missing, total=total, source_type=label)
+            )
+            for source, count in row.get("sources", Counter()).most_common(3):
+                lines.append("  ↳ %d — %s" % (count, source[:100]))
+            for example in row.get("examples", [])[:3]:
+                citation_id = example.get("gramps_id") or _("(no citation ID)")
+                page = example.get("page") or _("(blank Page/detail)")
+                lines.append("     %s: %s" % (citation_id, page[:120]))
+        if len(lines) == 2:
+            lines.append(_("All categorized citations have expected record detail."))
         return lines
 
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
@@ -1860,7 +2010,9 @@ class GWizardCitationReport:
         lines.extend(self._format_citation_evidence_audit(stats))
         lines.extend(self._format_event_citation_coverage(stats))
         lines.extend(self._format_person_event_coverage(stats))
+        lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
+        lines.extend(self._format_citation_detail_audit(stats))
 
         debris = get("notes_debris", [])
         lines.append(

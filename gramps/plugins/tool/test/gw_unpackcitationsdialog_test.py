@@ -197,6 +197,43 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         )
         self.assertEqual(plan[0]["suggested_notes"], "")
 
+    def test_note_identifiers_fill_blank_page_without_moving_urls(self) -> None:
+        """Recognize FamilySearch, memorial, and census identifiers in notes."""
+        with DbTxn("Create citation identifiers", self.db) as trans:
+            source = Source()
+            source.set_title("Census collection")
+            source_handle = self.db.add_source(source, trans)
+            examples = (
+                (
+                    "https://www.familysearch.org/ark:/61903/1:1:M25S-XWS?lang=en",
+                    "FamilySearch record M25S-XWS",
+                ),
+                (
+                    "https://www.findagrave.com/memorial/123456789/jane-doe",
+                    "Memorial ID 123456789",
+                ),
+                (
+                    "Roll T624-1234; ED 472; Sheet 4B; Image 18; Film 12345",
+                    "Roll T624-1234; ED 472; Sheet 4B; Image 18; Film 12345",
+                ),
+            )
+            handles = []
+            for text, _expected in examples:
+                note = Note()
+                note.set(text)
+                note_handle = self.db.add_note(note, trans)
+                citation = Citation()
+                citation.set_reference_handle(source_handle)
+                citation.add_note(note_handle)
+                handles.append(self.db.add_citation(citation, trans))
+
+        plan = plan_unpack_conflated_citations(self.db)
+        by_handle = {item["citation_handle"]: item for item in plan}
+        self.assertEqual(len(by_handle), 3)
+        for citation_handle, (_text, expected) in zip(handles, examples):
+            self.assertEqual(by_handle[citation_handle]["suggested_page"], expected)
+            self.assertEqual(by_handle[citation_handle]["suggested_notes"], "")
+
     def test_build_rows_and_accept_hints(self) -> None:
         """build_rows creates empty target entries and accept_hints populates them."""
         dlg = UnpackCitationsDialog.__new__(UnpackCitationsDialog)
