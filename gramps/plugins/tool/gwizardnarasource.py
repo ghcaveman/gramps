@@ -37,7 +37,38 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
+import re
+
+# Helper to strip nicknames like "Fred" or (Buddy) from given names
+_NICK_RE = re.compile(r'["\'].*?["\']|\(.*?\)')
+
+
+def _clean_given_variants(given: str, middle: str) -> list[str]:
+    variants = set()
+    for raw in (given, f"{given} {middle}".strip()):
+        cleaned = re.sub(r"\s+", " ", _NICK_RE.sub("", raw)).strip()
+        if cleaned and not cleaned.lower().startswith(("unknown", "child", "baby")):
+            variants.add(cleaned)
+    # Also extract quoted nicknames as alternate given names (e.g., "Fred")
+    for nick in re.findall(r'["\']([^"\']+)["\']', f"{given} {middle}"):
+        if len(nick.strip()) > 1:
+            variants.add(nick.strip())
+    return sorted(variants)
+
+
+def _is_range_folder(title: str, given_variants: list[str]) -> bool:
+    """Return True if title is an alphabetical box range ('A THRU B') without the person's given name."""
+    upper = title.upper()
+    if " THRU " not in upper and not upper.startswith("NATURALIZATION INDEX"):
+        return False
+    return not any(
+        tok.upper() in upper
+        for g in given_variants
+        for tok in g.split()
+        if len(tok.strip(".")) > 2
+    )
+
 
 # As a standalone addon the sibling modules live in the addon directory, and
 # the shared GWizard modules in the GWizard File Merge addon next to it;
@@ -50,12 +81,46 @@ for _path in (
     if os.path.isdir(_path) and _path not in sys.path:
         sys.path.insert(0, _path)
 
+if TYPE_CHECKING:
+    from gramps.plugins.tool.gwizardnaraquerybuilder import (
+        build_nara_queries,
+        build_primary_nara_query,
+        is_valid_nara_hit,
+    )
+else:
+    from gwizardnaraquerybuilder import (
+        build_nara_queries,
+        build_primary_nara_query,
+        is_valid_nara_hit,
+    )
+
+
+def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
+    """Adapt a GWizard RecordQuery into the dict shape expected by gwizardnaraquerybuilder."""
+    full_given = " ".join(part for part in (query.given, query.middle) if part).strip()
+    birth_surname = query.surnames[0] if query.surnames else ""
+    married_surnames = set(query.surnames[1:]) if len(query.surnames) > 1 else set()
+    sex = {"male": "M", "female": "F"}.get(query.gender.casefold(), "")
+    return {
+        "names": (
+            [f"{full_given} /{birth_surname}/"] if (full_given or birth_surname) else []
+        ),
+        "married_surnames": married_surnames,
+        "sex": sex,
+        "birth_year": query.birth_year,
+        "death_year": query.death_year,
+        "places": list(getattr(query, "places", []) or []),
+        "tags": set(getattr(query, "tags", set()) or set()),
+    }
+
+
 # -------------------------------------------------------------------------
 #
 # Gramps modules
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
@@ -68,6 +133,10 @@ LOG = logging.getLogger(__name__)
 NARA_URL = "https://catalog.archives.gov/id/%s"
 # Years after a death that records (pensions, estates) are still searched.
 RECORD_YEARS_AFTER_DEATH = 10
+# The single score column NARA shows in the Multi-Archive Record Scan. Older
+# GWizard File Merge versions have no TIER_SCORE; they show their usual
+# columns and ignore NaraSource.tiers.
+TIER_SCORE = getattr(gwizard_base, "TIER_SCORE", "match")
 
 
 # ------------------------------------------------------------
@@ -86,6 +155,29 @@ class NaraSource(RecordSource):
     # below min_score are dropped, which keeps the saved results small.
     search_limit = 20
     min_score = 50.0
+    # NARA records rarely carry middle names or exact birth years, so the
+    # g/m/s/b and g/s/b columns are mostly "n/a": show one overall score.
+    tiers = (TIER_SCORE,)
+    # Catalog requests sent per person in a scan. NARA allows 10,000 a month
+    # per API key, so the default is one: the primary query only (see
+    # build_primary_nara_query). 0 sends every query build_nara_queries
+    # makes (up to 4 per surname), stopping at the first that finds a record.
+    max_queries_per_person = 1
+    # True skips the search for anyone who already cites a NARA record
+    # (saving a query each); the default searches them too, hiding the
+    # records they already cite.
+    skip_cited = False
+    # Most people one click of a scan searches on NARA (the rest are
+    # searched by the next click; saved results cost nothing).
+    max_searches_per_scan = 50
+    # Queries a scan leaves unused each month, for the NARA search window
+    # and for reading record pages.
+    reserve_requests = 500
+    # Federal records in the catalog start around the Revolution: people
+    # whose life ended before this year are not searched by a scan.
+    first_record_year = 1775
+    # Assumed lifespan, for people with a birth year but no death year.
+    lifespan_years = 90
 
     def __init__(self, client: Any = None) -> None:
         """Use ``client`` (a NaraCatalogInterface) or create one when needed."""
@@ -105,57 +197,167 @@ class NaraSource(RecordSource):
             return False, _("Set the NARA_API_KEY environment variable to search NARA.")
         return True, ""
 
+    def queries_for(self, ind: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the catalog queries a scan sends for a person, in order."""
+        if self.max_queries_per_person == 1:
+            primary = build_primary_nara_query(ind)
+            return [primary] if primary else []
+        queries = build_nara_queries(ind)
+        if self.max_queries_per_person > 1:
+            queries = queries[: self.max_queries_per_person]
+        return queries
+
+    def cited_keys(self, db: Any, person: Any) -> list[str]:
+        """
+        Return the NAIDs of the NARA records the person already cites: the
+        NAID attribute on citations of the person, of the person's events,
+        and of events of families the person heads (a marriage record).
+        Citations made by hand without a NAID attribute are not seen.
+        """
+        from gramps.gen.gwizard.gwizardnaramerge import NAID_ATTRIBUTE
+
+        citation_handles: list[str] = list(person.get_citation_list())
+        event_handles = [ref.ref for ref in person.get_event_ref_list()]
+        for family_handle in person.get_family_handle_list():
+            family = db.get_family_from_handle(family_handle)
+            if family is not None:
+                event_handles.extend(ref.ref for ref in family.get_event_ref_list())
+        for event_handle in event_handles:
+            event = db.get_event_from_handle(event_handle)
+            if event is not None:
+                citation_handles.extend(event.get_citation_list())
+        naids: list[str] = []
+        for handle in dict.fromkeys(citation_handles):
+            citation = db.get_citation_from_handle(handle)
+            if citation is None:
+                continue
+            for attribute in citation.get_attribute_list():
+                if str(attribute.get_type()) == NAID_ATTRIBUTE:
+                    naid = str(attribute.get_value() or "").strip()
+                    if naid and naid not in naids:
+                        naids.append(naid)
+        return naids
+
+    def wants_search(self, query: RecordQuery) -> bool:
+        """
+        A scan searches NARA only for people it can tell apart in the
+        catalog: born by 1955 with US events or no places (see
+        build_nara_queries), with a birth or death year (without one the
+        search has no date range, and a common name matches records from
+        every century), and alive after first_record_year.
+        """
+        if not (query.birth_year or query.death_year):
+            return False
+        last_year = query.death_year or (query.birth_year or 0) + self.lifespan_years
+        if last_year < self.first_record_year:
+            return False
+        return bool(self.queries_for(_record_query_to_ind(query)))
+
+    def _usage(self) -> Any:
+        """Return the NARA usage counter the client counts requests in."""
+        from gramps.gen.gwizard.gwizardnarausage import NaraUsage, shared_usage
+
+        usage = getattr(self._client, "usage", None) if self._client else None
+        if not isinstance(usage, NaraUsage):
+            usage = shared_usage()
+        return usage
+
+    def requests_left(self) -> int | None:
+        """
+        Return the queries a scan may still send this month: the monthly
+        allowance left, less reserve_requests; none after NARA has refused
+        requests as over the limit this month.
+        """
+        usage = self._usage()
+        if usage.blocked():
+            return 0
+        return max(0, usage.remaining() - self.reserve_requests)
+
+    def usage_text(self) -> str:
+        """Return how many NARA queries this computer used this month."""
+        return self._usage().summary_text()
+
     @staticmethod
     def search_terms(query: RecordQuery) -> tuple[str, str, str]:
-        """
-        Return (keywords, first record year, last record year) for a person:
-        the first given name and birth surname, records from the birth year
-        to some years after the death.
-        """
-        surname = query.surnames[0] if query.surnames else ""
-        keywords = " ".join(part for part in (query.given, surname) if part)
+        """Return (keywords, first record year, last record year) for a person."""
+        primary = build_primary_nara_query(_record_query_to_ind(query))
+        queries = [primary] if primary else []
+        if not queries:
+            return "", "", ""
         start = str(query.birth_year) if query.birth_year else ""
         end = (
             str(query.death_year + RECORD_YEARS_AFTER_DEATH) if query.death_year else ""
         )
-        return keywords, start, end
+        return queries[0]["q"], start, end
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search the catalog; each record is scored on its best-named person."""
         from gramps.gen.gwizard.gwizardnaramatch import best_match, record_candidate
         from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
 
-        keywords, start, end = self.search_terms(query)
-        if not keywords:
+        ind = _record_query_to_ind(query)
+        queries = self.queries_for(ind)
+        if not queries:
             return []
-        client = self.client()
-        response = client.search_records(
-            query=keywords, rows=self.search_limit, start_year=start, end_year=end
+
+        start = str(query.birth_year) if query.birth_year else ""
+        end = (
+            str(query.death_year + RECORD_YEARS_AFTER_DEATH) if query.death_year else ""
         )
-        if response is None:
-            raise RuntimeError(_("The NARA catalog search failed."))
+        client = self.client()
+        seen_naids: set[str] = set()
         matches: list[SourceMatch] = []
-        for hit in client.extract_hits(response):
-            parsed = NaraCatalogInterface.parse_record(hit)
-            best = best_match(query, parsed)
-            if best.candidate is None:
-                continue
-            candidate = record_candidate(best.candidate)
-            if score_record(query, candidate).score < self.min_score:
-                continue
-            naid = str(parsed.get("naid") or "")
-            title = str(parsed.get("title") or naid)
-            if len(title) > 90:
-                title = title[:87] + "..."
-            matches.append(
-                SourceMatch(
-                    key=naid,
-                    label=f"{title} [NAID {naid}]" if naid else title,
-                    candidate=candidate,
-                    url=NARA_URL % naid if naid else "",
-                    data={"hit": hit},
-                )
+        successful_search = False
+
+        for q_params in queries:
+            response = client.search_records(
+                query=q_params["q"],
+                rows=self.search_limit,
+                start_year=start,
+                end_year=end,
             )
+            if response is None:
+                continue
+            successful_search = True
+            for hit in client.extract_hits(response):
+                parsed = NaraCatalogInterface.parse_record(hit)
+                naid = str(parsed.get("naid") or "")
+                if not naid or naid in seen_naids:
+                    continue
+                seen_naids.add(naid)
+
+                title = str(parsed.get("title") or "")
+                note = str(parsed.get("scope_note") or "")
+                if not is_valid_nara_hit(
+                    title, ind, note, max_years_after_death=RECORD_YEARS_AFTER_DEATH
+                ):
+                    continue
+
+                best = best_match(query, parsed)
+                if best.candidate is None:
+                    continue
+                candidate = record_candidate(best.candidate)
+                if score_record(query, candidate).score < self.min_score:
+                    continue
+
+                display_title = title or naid
+                if len(display_title) > 90:
+                    display_title = display_title[:87] + "..."
+                matches.append(
+                    SourceMatch(
+                        key=naid,
+                        label=f"{display_title} [NAID {naid}]",
+                        candidate=candidate,
+                        url=NARA_URL % naid,
+                        data={"hit": hit},
+                    )
+                )
+            if matches:
+                break
+
+        if not successful_search:
+            raise RuntimeError(_("The NARA catalog search failed."))
+
         return matches
 
     def open_merge(

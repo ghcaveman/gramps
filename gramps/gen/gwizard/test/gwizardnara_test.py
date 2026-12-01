@@ -99,7 +99,7 @@ os.environ["HOME"] = os.environ.get("HOME") or tempfile.mkdtemp(prefix="gramps-h
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.lib import Person, Name, Surname
+from gramps.gen.lib import Date, Event, EventRef, EventType, Person, Name, Surname
 from gramps.gen.utils.file import media_path
 
 # -------------------------------------------------------------------------
@@ -117,6 +117,17 @@ from ..gwizardnaramerge import (
     NaraCatalogInterface,
     NaraGWizard,
     NaraRecordAttacher,
+    ImageStatus,
+    _same_event_type,
+    event_date,
+    event_description,
+    media_fix_filename,
+    nara_date_text,
+    parse_nara_date,
+    record_date,
+    record_doc_type,
+    record_year,
+    service_problem,
 )
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
@@ -210,6 +221,7 @@ class TestNaraCatalogInterface(unittest.TestCase):
             rows=5,
             material_type="textual records",
             available_online=True,
+            level_of_description="item,fileUnit",
         )
 
         self.assertIsNotNone(result)
@@ -218,12 +230,13 @@ class TestNaraCatalogInterface(unittest.TestCase):
         self.assertEqual(args[0], "https://catalog.archives.gov/api/v2/records/search")
         self.assertEqual(kwargs["params"]["q"], "Civil War")
         self.assertEqual(kwargs["params"]["limit"], 5)
-        self.assertEqual(kwargs["params"]["typeOfMaterials"], "textual records")
+        self.assertEqual(kwargs["params"]["generalRecordsTypes"], "textual records")
         self.assertEqual(kwargs["params"]["availableOnline"], "true")
+        self.assertEqual(kwargs["params"]["levelOfDescription"], "item,fileUnit")
 
     @patch("requests.get")
     def test_search_records_record_years(self, mock_get: Mock) -> None:
-        """Verify record years are sent as startDate/endDate only when set."""
+        """Verify record years are sent as a NARA date range only when set."""
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"body": {"hits": {"hits": []}}}
@@ -232,13 +245,19 @@ class TestNaraCatalogInterface(unittest.TestCase):
 
         client.search_records(query="Smith", start_year="1840", end_year="1935")
         params = mock_get.call_args.kwargs["params"]
-        self.assertEqual(params["startDate"], "1840")
-        self.assertEqual(params["endDate"], "1935")
+        self.assertEqual(params["dateRange"], "1840 TO 1935")
+
+        client.search_records(query="Smith", start_year="1840")
+        params = mock_get.call_args.kwargs["params"]
+        self.assertEqual(params["dateRange"], "1840 TO *")
+
+        client.search_records(query="Smith", end_year="1935")
+        params = mock_get.call_args.kwargs["params"]
+        self.assertEqual(params["dateRange"], "* TO 1935")
 
         client.search_records(query="Smith")
         params = mock_get.call_args.kwargs["params"]
-        self.assertNotIn("startDate", params)
-        self.assertNotIn("endDate", params)
+        self.assertNotIn("dateRange", params)
 
     @patch("requests.get")
     def test_search_records_error_handling(self, mock_get: Mock) -> None:
@@ -548,6 +567,8 @@ class TestNaraGWizard(unittest.TestCase):
         assert source_db is not None
 
         # Check repository and source creation
+        repositories = [r.get_name() for r in source_db.iter_repositories()]
+        self.assertEqual(repositories, [NARA_REPOSITORY_NAME])
         sources = list(source_db.iter_source_handles())
         self.assertEqual(len(sources), 1)
         source = source_db.get_source_from_handle(sources[0])
@@ -810,13 +831,17 @@ class TestNaraRecordAttacher(unittest.TestCase):
             self.db.get_media_from_handle(r.ref) for r in citation.get_media_list()
         ]
         paths = sorted(m.get_path() for m in media)
+        # Named with Media Fix's template in the base media path; the
+        # download cache folder is removed once it is empty.
         self.assertEqual(
             paths,
             [
-                os.path.join("NARA", "90361620", "2480.jpg"),
-                os.path.join("NARA", "90361620", "2481.jpg"),
+                "I00000_MacDonald_Lyman_Angus-Naturalization_image_1_of_2-1942.jpg",
+                "I00000_MacDonald_Lyman_Angus-Naturalization_image_2_of_2-1942.jpg",
             ],
         )
+        self.assertFalse(os.path.exists(os.path.join(self.media_dir, "NARA")))
+        self.assertEqual(citation.get_date_object().get_year(), 1942)
         for item in media:
             self.assertEqual(item.get_mime_type(), "image/jpeg")
             self.assertTrue(item.get_checksum())
@@ -1031,11 +1056,13 @@ class TestNaraRecordAttacher(unittest.TestCase):
         media = sorted(self.db.iter_media(), key=lambda m: m.get_path())
         self.assertEqual(
             media[0].get_description(),
-            "MacDonald, Lyman Angus - 1942, page 1: Cover or jacket",
+            "MacDonald, Lyman Angus - Naturalization 1942, page 1: Cover or jacket",
         )
         self.assertEqual(
-            media[1].get_description(), "MacDonald, Lyman Angus - 1942, image 2 of 2"
+            media[1].get_description(),
+            "MacDonald, Lyman Angus - Naturalization 1942, image 2 of 2",
         )
+        self.assertEqual(media[0].get_date_object().get_year(), 1942)
         notes = [self.db.get_note_from_handle(h) for h in media[0].get_note_list()]
         self.assertEqual(len(notes), 1)
         self.assertEqual(notes[0].get_type(), NoteType.TRANSCRIPT)
@@ -1107,7 +1134,10 @@ class TestNaraMergeWindowFlow(unittest.TestCase):
             ]
             self.assertEqual(len(media), 2)
             self.assertTrue(media[0].get_path().startswith("https://"))
-            self.assertEqual(media[0].get_description(), "Page one")
+            self.assertEqual(
+                media[0].get_description(),
+                "MacDonald, Lyman Angus - Naturalization 1942, Page one",
+            )
             self.assertEqual(
                 str(media[0].get_attribute_list()[0].get_type()), OBJECT_ID_ATTRIBUTE
             )
@@ -1134,7 +1164,10 @@ class TestNaraMergeWindowFlow(unittest.TestCase):
         self.assertEqual(result.downloaded, 1)
         self.assertEqual(result.media_linked, 1)
         media = self.db.get_media_from_handle(person.get_media_list()[0].ref)
-        self.assertEqual(media.get_path(), os.path.join("NARA", "90361620", "2480.jpg"))
+        self.assertEqual(
+            media.get_path(),
+            "I00000_MacDonald_Lyman_Angus-Naturalization_image_1_of_2-1942.jpg",
+        )
         self.assertTrue(media.get_checksum())
         citation = self.db.get_citation_from_handle(person.get_citation_list()[0])
         self.assertEqual([r.ref for r in citation.get_media_list()], [media.handle])
@@ -1167,6 +1200,465 @@ class TestNaraMergeWindowFlow(unittest.TestCase):
         person = self.db.get_person_from_handle(self.person_handle)
         self.assertEqual(len(person.get_citation_list()), 1)
         self.assertEqual(len(person.get_media_list()), 2)
+
+
+class TestNaraMergeWindowEvent(unittest.TestCase):
+    """
+    The event a record documents (Naturalization, Military Service, ...)
+    through the merge window: offered as an event row when the person has
+    none, cited after the merge when they have one.
+    """
+
+    media_dir: str
+    db: DbWriteBase
+    person_handle: str
+    parsed: dict[str, Any]
+    session: Mock
+
+    setUp = TestNaraRecordAttacher.setUp
+    tearDown = TestNaraRecordAttacher.tearDown
+
+    # A Civil War card file record: no year in its title, and a date that is
+    # the span over which the card index was compiled.
+    MILITARY = {
+        "title": "MacDonald, Lyman A - 214th Infantry, Company K",
+        "series_title": "Civil War Veterans' Card File, 1861 - 1866",
+        "date_str": "1899-1927",
+    }
+
+    def _incoming_events(self, parsed: dict[str, Any]) -> list[Event]:
+        attacher = NaraRecordAttacher(self.db, session=self.session)
+        source_db, handle = attacher.build_incoming(self.person_handle, parsed)
+        self.addCleanup(source_db.close)
+        incoming = source_db.get_person_from_handle(handle)
+        events = []
+        for ref in incoming.get_event_ref_list():
+            event = source_db.get_event_from_handle(ref.ref)
+            self.assertEqual(event.get_citation_list(), incoming.get_citation_list())
+            events.append(event)
+        return events
+
+    def _merge(self, with_event: bool) -> None:
+        gwizard = NaraGWizard(self.db)
+        handle = gwizard.load_for_person(self.person_handle, self.parsed)
+        source_db = gwizard.context["source_db"]
+        try:
+            resolutions = {"person_sources": "source"}
+            if with_event:
+                incoming = source_db.get_person_from_handle(handle)
+                for ref in incoming.get_event_ref_list():
+                    resolutions["event:" + ref.ref] = "source"
+            self.assertTrue(
+                gwizard.run_step(
+                    "apply",
+                    source_person_handle=handle,
+                    target_person_handle=self.person_handle,
+                    resolutions=resolutions,
+                )
+            )
+        finally:
+            source_db.close()
+
+    def _events(self, event_type: int) -> list[Event]:
+        person = self.db.get_person_from_handle(self.person_handle)
+        events = [
+            self.db.get_event_from_handle(r.ref) for r in person.get_event_ref_list()
+        ]
+        return [e for e in events if e.get_type() == event_type]
+
+    def _add_tree_event(self, event_type: int) -> str:
+        with DbTxn("Add event", self.db) as trans:
+            event = Event()
+            event.set_type(EventType(event_type))
+            handle = self.db.add_event(event, trans)
+            person = self.db.get_person_from_handle(self.person_handle)
+            ref = EventRef()
+            ref.ref = handle
+            person.add_event_ref(ref)
+            self.db.commit_person(person, trans)
+        return handle
+
+    def test_incoming_person_has_the_records_event(self) -> None:
+        (event,) = self._incoming_events(self.parsed)
+        self.assertEqual(event.get_type(), EventType.NATURALIZATION)
+        self.assertEqual(event.get_date_object().get_year(), 1942)
+        # The title is only the name and year, so no description.
+        self.assertEqual(event.get_description(), "")
+
+    def test_military_card_event_is_not_dated_by_the_series(self) -> None:
+        parsed = dict(self.parsed, **self.MILITARY)
+        (event,) = self._incoming_events(parsed)
+        self.assertEqual(event.get_type(), EventType.MILITARY_SERV)
+        self.assertTrue(event.get_date_object().is_empty())
+        self.assertEqual(event.get_description(), "214th Infantry, Company K")
+        # The citation keeps the record's date.
+        date = record_date(parsed)
+        assert date is not None
+        self.assertEqual(date.get_year(), 1899)
+
+    def test_an_event_the_person_has_is_not_offered(self) -> None:
+        self._add_tree_event(EventType.NATURALIZATION)
+        self.assertEqual(self._incoming_events(self.parsed), [])
+
+    def test_merging_the_event_row_adds_it_with_the_records_citation(self) -> None:
+        self._merge(with_event=True)
+        (event,) = self._events(EventType.NATURALIZATION)
+        person = self.db.get_person_from_handle(self.person_handle)
+        self.assertEqual(event.get_citation_list(), person.get_citation_list())
+        self.assertEqual(self.db.get_number_of_citations(), 1)
+        result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
+            self.person_handle, self.parsed
+        )
+        self.assertTrue(result.event_linked)
+        self.assertEqual(len(self._events(EventType.NATURALIZATION)), 1)
+
+    def test_finish_merge_cites_the_event_the_person_has(self) -> None:
+        handle = self._add_tree_event(EventType.NATURALIZATION)
+        self._merge(with_event=False)
+        result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
+            self.person_handle, self.parsed
+        )
+        self.assertTrue(result.event_linked)
+        event = self.db.get_event_from_handle(handle)
+        person = self.db.get_person_from_handle(self.person_handle)
+        self.assertEqual(event.get_citation_list(), person.get_citation_list())
+        self.assertEqual(len(self._events(EventType.NATURALIZATION)), 1)
+
+    def test_no_citation_merged_leaves_the_event_alone(self) -> None:
+        handle = self._add_tree_event(EventType.NATURALIZATION)
+        result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
+            self.person_handle, self.parsed
+        )
+        self.assertFalse(result.event_linked)
+        self.assertEqual(self.db.get_event_from_handle(handle).get_citation_list(), [])
+
+    def test_event_helpers(self) -> None:
+        self.assertIsNone(event_date({"title": "Doe, John - 214th Infantry"}))
+        date = event_date({"title": "Doe, John - 1942", "date_str": "1899-1927"})
+        assert date is not None
+        self.assertEqual(date.get_year(), 1942)
+        self.assertEqual(
+            event_description({"title": "Doe, John Q - Company K, 3rd Regiment"}),
+            "Company K, 3rd Regiment",
+        )
+        self.assertEqual(
+            event_description({"title": "Petition for Naturalization"}),
+            "Petition for Naturalization",
+        )
+
+    def test_custom_event_types_match_by_name(self) -> None:
+        pension = EventType((EventType.CUSTOM, "Pension"))
+        self.assertTrue(
+            _same_event_type(pension, EventType((EventType.CUSTOM, "Pension")))
+        )
+        self.assertFalse(
+            _same_event_type(pension, EventType((EventType.CUSTOM, "Probate")))
+        )
+        self.assertTrue(
+            _same_event_type(EventType(EventType.CENSUS), EventType(EventType.CENSUS))
+        )
+
+
+class TestNaraPageOrder(unittest.TestCase):
+    """A record's images are put in page order when it is read."""
+
+    @staticmethod
+    def _hit(filenames: list[str]) -> dict[str, Any]:
+        return {
+            "_id": "999",
+            "_source": {
+                "naId": "999",
+                "record": {
+                    "title": "1950 Census Population Schedules - Example County",
+                    "digitalObjects": [
+                        {
+                            "objectUrl": "https://catalog.archives.gov/%s" % name,
+                            "objectFilename": name,
+                            "mimeType": "image/tiff",
+                        }
+                        for name in filenames
+                    ],
+                },
+            },
+        }
+
+    def test_images_sorted_by_page_number(self) -> None:
+        names = ["ed_%05d.tif" % page for page in (1, 2, 9, 10, 8, 11, 3)]
+        parsed = NaraCatalogInterface.parse_record(self._hit(names))
+        self.assertEqual(
+            [item["filename"] for item in parsed["digital_objects"]],
+            ["ed_%05d.tif" % page for page in (1, 2, 3, 8, 9, 10, 11)],
+        )
+
+    def test_names_without_page_numbers_keep_their_order(self) -> None:
+        names = ["2480.jpg", "2477.jpg", "2479.jpg"]
+        parsed = NaraCatalogInterface.parse_record(self._hit(names))
+        self.assertEqual(
+            [item["filename"] for item in parsed["digital_objects"]], names
+        )
+
+
+class TestNaraYearProblem(unittest.TestCase):
+    """A record dated before the person was born is not theirs."""
+
+    media_dir: str
+    db: DbWriteBase
+    person_handle: str
+    parsed: dict[str, Any]
+    session: Mock
+
+    setUp = TestNaraRecordAttacher.setUp
+    tearDown = TestNaraRecordAttacher.tearDown
+
+    CENSUS = {
+        "title": "1950 Census Population Schedules - California - ED 66-1026",
+        "series_title": "Population Schedules for the 1950 Census",
+        "date_str": "1950",
+    }
+
+    def _event(self, event_type: int, date_text: str) -> None:
+        with DbTxn("Add event", self.db) as trans:
+            event = Event()
+            event.set_type(EventType(event_type))
+            date = Date()
+            if date_text.startswith("abt "):
+                date.set(
+                    modifier=Date.MOD_ABOUT, value=(0, 0, int(date_text[4:]), False)
+                )
+            else:
+                date.set_yr_mon_day(int(date_text), 0, 0)
+            event.set_date_object(date)
+            handle = self.db.add_event(event, trans)
+            person = self.db.get_person_from_handle(self.person_handle)
+            ref = EventRef()
+            ref.ref = handle
+            person.add_event_ref(ref)
+            if event_type == EventType.BIRTH:
+                person.set_birth_ref(ref)
+            elif event_type == EventType.DEATH:
+                person.set_death_ref(ref)
+            self.db.commit_person(person, trans)
+
+    def _problem(self, **fields: str) -> str:
+        parsed = dict(self.parsed, **fields)
+        return NaraRecordAttacher(self.db, session=self.session).year_problem(
+            self.person_handle, parsed
+        )
+
+    def test_census_before_the_birth(self) -> None:
+        self._event(EventType.BIRTH, "1953")
+        self.assertEqual(
+            self._problem(**self.CENSUS),
+            "This 1950 record is from before Lyman Angus MacDonald was born (1953).",
+        )
+
+    def test_record_after_the_birth_is_fine(self) -> None:
+        self._event(EventType.BIRTH, "1900")
+        self.assertEqual(self._problem(**self.CENSUS), "")
+
+    def test_estimated_birth_allows_five_years(self) -> None:
+        self._event(EventType.BIRTH, "abt 1953")
+        self.assertEqual(self._problem(**self.CENSUS), "")
+        self._event(EventType.DEATH, "1940")
+        self.assertIn("after", self._problem(**self.CENSUS))
+
+    CARD = {
+        "title": "[Pennsylvania] Smith, John - 213th Infantry, Company K",
+        "series_title": "Indexes to the Carded Records of Soldiers Who Served "
+        "in Volunteer Organizations During the Civil War",
+        "date_str": "1899-1927",
+    }
+
+    def test_civil_war_card_for_someone_too_young(self) -> None:
+        """A Civil War card is not for someone born in 1855."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        self.assertEqual(
+            self._problem(**self.CARD),
+            "This is a Civil War (1861-1865) service record, but the person was "
+            "born in 1855, so was at most 10 when it ended.",
+        )
+
+    def test_civil_war_card_for_someone_old_enough(self) -> None:
+        """A Civil War card can be for someone born in 1822."""
+        self._event(EventType.BIRTH, "1822")
+        self._event(EventType.DEATH, "1898")
+        self.assertEqual(self._problem(**self.CARD), "")
+
+    def test_estimated_birth_allows_five_years_for_service(self) -> None:
+        """Born about 1852 may have been 15 by 1865."""
+        self._event(EventType.BIRTH, "abt 1852")
+        self.assertEqual(self._problem(**self.CARD), "")
+
+    def test_service_record_for_a_child(self) -> None:
+        """Any service record is ruled out for someone who died at 4."""
+        self._event(EventType.BIRTH, "1887")
+        self._event(EventType.DEATH, "1891")
+        problem = self._problem(
+            title="Smith, John - 29th Militia", series_title="", date_str="1899-1927"
+        )
+        self.assertIn("died at about 4", problem)
+
+    def test_pension_files_after_the_war(self) -> None:
+        """A widow's pension file may name someone born after the war."""
+        self._event(EventType.BIRTH, "1870")
+        problem = self._problem(
+            title="Smith, Mary - Widow of John Smith, 4th Infantry",
+            series_title="Case Files of Approved Pension Applications of Widows "
+            "... Who Served Mainly in the Civil War",
+            date_str="1861-1934",
+        )
+        self.assertEqual(problem, "")
+
+    REV_PENSION = {
+        "title": "Revolutionary War Pension and Bounty Land Warrant Application "
+        "File W. 1234, John Smith, Pa.",
+        "series_title": "Case Files of Pension and Bounty-Land Warrant "
+        "Applications Based on Revolutionary War Service",
+        "date_str": "1800-1912",
+    }
+
+    def test_pension_files_long_after_the_war(self) -> None:
+        """No one born in 1905 filed a Revolutionary War pension."""
+        self._event(EventType.BIRTH, "1905")
+        self._event(EventType.DEATH, "1906")
+        self.assertEqual(
+            self._problem(**self.REV_PENSION),
+            "This is a Revolutionary War (1775-1783) pension or bounty land "
+            "record, but the person was born in 1905, 122 years after it ended.",
+        )
+
+    def test_pension_files_for_a_late_widow(self) -> None:
+        """A widow born 1810 could still claim a Revolutionary War pension."""
+        self._event(EventType.BIRTH, "1810")
+        self._event(EventType.DEATH, "1890")
+        self.assertEqual(self._problem(**self.REV_PENSION), "")
+
+    def test_pension_files_for_someone_dead_before_the_war(self) -> None:
+        """A Civil War pension is not for someone who died in 1850."""
+        self.assertIn(
+            "died in 1850, before it began",
+            service_problem(
+                {
+                    "title": "Smith, Mary - Widow of John Smith, 4th Infantry",
+                    "series_title": "Pension Applications ... Civil War",
+                },
+                1800,
+                1850,
+            ),
+        )
+
+    NATURALIZATION = {
+        "title": "SMITH, MARY - Born: 1904, Naturalized: 1953",
+        "series_title": "Naturalization Index Cards",
+        "date_str": "1865-1990",
+    }
+
+    def test_naturalization_for_a_child(self) -> None:
+        """Someone who died at about 1 has no naturalization record."""
+        self._event(EventType.BIRTH, "1905")
+        self._event(EventType.DEATH, "1906")
+        self.assertEqual(
+            self._problem(**self.NATURALIZATION),
+            "This is a naturalization record, but the person died at about 1 "
+            "(1905-1906).",
+        )
+
+    def test_naturalization_for_an_adult(self) -> None:
+        """Born 1904, died 1970: the 1953 naturalization can be theirs."""
+        self._event(EventType.BIRTH, "1904")
+        self._event(EventType.DEATH, "1970")
+        self.assertEqual(self._problem(**self.NATURALIZATION), "")
+
+    def test_a_birth_year_in_the_title_is_not_the_records_year(self) -> None:
+        """ "Born: 1904, Naturalized: 1953" is a 1953 record."""
+        self.assertEqual(record_year(self.NATURALIZATION), 1953)
+        date_obj = event_date(self.NATURALIZATION)
+        assert date_obj is not None
+        self.assertEqual(date_obj.get_year(), 1953)
+
+    def test_died_before_the_war(self) -> None:
+        """A Civil War card is not for someone who died in 1850."""
+        self._event(EventType.BIRTH, "1800")
+        self._event(EventType.DEATH, "1850")
+        self.assertIn("died in 1850, before it began", self._problem(**self.CARD))
+
+    DRAFT = {
+        "title": "Smith, John - Smith, William",
+        "series_title": "World War II Draft Registration Cards",
+        "date_str": "1940-1947",
+    }
+
+    def test_draft_card_after_the_death(self) -> None:
+        """A World War II draft card is not for someone who died in 1910."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        self.assertEqual(
+            self._problem(**self.DRAFT),
+            "This is a World War II draft registration (1940-1947), but the "
+            "person died in 1910, before it began.",
+        )
+
+    def test_draft_card_for_someone_of_draft_age(self) -> None:
+        """Born 1890, alive in 1942: of draft age."""
+        self._event(EventType.BIRTH, "1890")
+        self._event(EventType.DEATH, "1960")
+        self.assertEqual(self._problem(**self.DRAFT), "")
+
+    def test_draft_card_for_someone_too_young_or_too_old(self) -> None:
+        """Born 1935 is too young; born 1860 was over 65 by 1940."""
+        self._event(EventType.BIRTH, "1935")
+        self.assertIn("so was at most 12 then", self._problem(**self.DRAFT))
+        self.assertIn(
+            "so was already 80",
+            service_problem(dict(self.parsed, **self.DRAFT), 1860, None),
+        )
+
+    def test_draft_war_from_the_dates(self) -> None:
+        """Selective Service cards with no war named go by their dates."""
+        self._event(EventType.BIRTH, "1855")
+        self._event(EventType.DEATH, "1910")
+        problem = self._problem(
+            title="Smith, John - Smith, William",
+            series_title="Selective Service System. Arkansas State Headquarters",
+            date_str="1940-1947",
+        )
+        self.assertIn("World War II draft registration", problem)
+        self.assertEqual(
+            self._problem(
+                title="Smith, John - Smith, William",
+                series_title="Selective Service System. Arkansas State Headquarters",
+                date_str="1917-1918",
+            ),
+            "This is a World War I draft registration (1917-1918), but the "
+            "person died in 1910, before it began.",
+        )
+
+    def test_census_after_the_death(self) -> None:
+        self._event(EventType.BIRTH, "1880")
+        self._event(EventType.DEATH, "1940")
+        self.assertEqual(
+            self._problem(**self.CENSUS),
+            "This 1950 census is from after Lyman Angus MacDonald died (1940).",
+        )
+
+    def test_other_records_after_the_death_are_fine(self) -> None:
+        """A naturalization file (or a pension) can be dated after a death."""
+        self._event(EventType.DEATH, "1930")
+        self.assertEqual(self._problem(), "")
+
+    def test_a_series_span_is_not_the_records_year(self) -> None:
+        """A card index compiled 1899-1927 can be about someone who died earlier."""
+        self._event(EventType.DEATH, "1890")
+        problem = self._problem(
+            title="MacDonald, Lyman A - 214th Infantry, Company K",
+            series_title="Index to Civil War census cards",
+            date_str="1899-1927",
+        )
+        self.assertEqual(problem, "")
+
+    def test_no_dates_no_problem(self) -> None:
+        self.assertEqual(self._problem(**self.CENSUS), "")
 
 
 class TestNaraRecordText(unittest.TestCase):
@@ -1216,3 +1708,222 @@ class TestNaraRecordText(unittest.TestCase):
             }
         ]
         self.assertEqual(NaraCatalogInterface.texts_from_hits(hits), {"9": ""})
+
+
+# ------------------------------------------------------------
+#
+# Media Fix naming of NARA images
+#
+# ------------------------------------------------------------
+def _card_record() -> dict[str, Any]:
+    """A one-image NARA index card record (invented person)."""
+    return {
+        "naid": "100000001",
+        "title": "[Ohio] Doe, John Q - 99th Infantry, Company A",
+        "series_title": (
+            "Indexes to the Carded Records of Soldiers Who Served in "
+            "Volunteer Organizations During the Civil War"
+        ),
+        "series_naid": "100000000",
+        "date_str": "1899-1927",
+        "creators": ["War Department"],
+        "web_url": "https://catalog.archives.gov/id/100000001",
+        "scope_note": "",
+        "digital_objects": [
+            {
+                "object_id": "200000001",
+                "filename": "1234.jpg",
+                "size": 100,
+                "url": "https://example.org/1234.jpg",
+                "mime_type": "image/jpeg",
+            }
+        ],
+    }
+
+
+class TestNaraMediaFixNaming(unittest.TestCase):
+    """NARA images, dates and repository references follow Media Fix."""
+
+    def setUp(self) -> None:
+        self.media_dir = tempfile.mkdtemp(prefix="nara-media-")
+        self.db: DbWriteBase = make_database("sqlite")
+        self.db.load(":memory:")
+        self.db.set_mediapath(self.media_dir)
+        person = Person()
+        name = Name()
+        name.set_first_name("John Quincy")
+        surname = Surname()
+        surname.set_surname("Doe")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        with DbTxn("Add person", self.db) as trans:
+            self.person_handle = self.db.add_person(person, trans)
+        self.parsed = _card_record()
+        self.session = Mock()
+        self.session.get.return_value = _FakeReply(content=b"card image")
+
+    def tearDown(self) -> None:
+        self.db.close()
+        shutil.rmtree(self.media_dir, ignore_errors=True)
+
+    def test_record_helpers(self) -> None:
+        self.assertEqual(record_doc_type(self.parsed), "Military")
+        self.assertEqual(record_year(self.parsed), 1899)
+        self.assertEqual(nara_date_text("1899-1927"), "from 1899 to 1927")
+        span = parse_nara_date("1899-1927")
+        assert span is not None
+        self.assertTrue(span.is_valid())
+        self.assertEqual(span.get_year(), 1899)
+        self.assertEqual(span.get_stop_year(), 1927)
+        dated = dict(self.parsed, title="Doe, John Q - 1942")
+        self.assertEqual(record_year(dated), 1942)
+        dated_date = record_date(dated)
+        assert dated_date is not None
+        self.assertEqual(dated_date.get_year(), 1942)
+
+    def test_media_fix_filename(self) -> None:
+        person = self.db.get_person_from_handle(self.person_handle)
+        self.assertEqual(
+            media_fix_filename(person, "Doe, John Quincy - Military 1899", 0, ".jpg"),
+            "I00000_Doe_John_Quincy-Military-1899.jpg",
+        )
+
+    def test_single_image_is_named_and_dated(self) -> None:
+        attacher = NaraRecordAttacher(self.db, session=self.session)
+        result = attacher.attach(
+            self.person_handle,
+            self.parsed,
+            descriptions={0: self.parsed["title"] + ", page 1"},
+        )
+        self.assertEqual(result.downloaded, 1)
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "I00000_Doe_John_Quincy-Military-1899.jpg")
+        self.assertEqual(media.get_description(), "Doe, John Quincy - Military 1899")
+        self.assertEqual(media.get_date_object().get_year(), 1899)
+        self.assertTrue(os.path.isfile(os.path.join(self.media_dir, media.get_path())))
+        citation = self.db.get_citation_from_handle(result.citation_handle)
+        self.assertTrue(citation.get_date_object().is_valid())
+        self.assertEqual(citation.get_date_object().get_stop_year(), 1927)
+        (source,) = list(self.db.iter_sources())
+        from gramps.gen.lib import SourceMediaType
+
+        self.assertEqual(
+            source.get_reporef_list()[0].get_media_type(), SourceMediaType.CARD
+        )
+
+    def test_different_file_with_same_name_is_kept(self) -> None:
+        with open(
+            os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
+            "wb",
+        ) as out:
+            out.write(b"another card")
+        NaraRecordAttacher(self.db, session=self.session).attach(
+            self.person_handle, self.parsed
+        )
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "I00000_Doe_John_Quincy-Military-1899_2.jpg")
+        with open(
+            os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
+            "rb",
+        ) as kept:
+            self.assertEqual(kept.read(), b"another card")
+
+    def test_identical_file_with_same_name_is_reused(self) -> None:
+        with open(
+            os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
+            "wb",
+        ) as out:
+            out.write(b"card image")
+        NaraRecordAttacher(self.db, session=self.session).attach(
+            self.person_handle, self.parsed
+        )
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "I00000_Doe_John_Quincy-Military-1899.jpg")
+        self.assertEqual(os.listdir(self.media_dir), [media.get_path()])
+
+    def test_merge_window_names_download_and_cites_transcript(self) -> None:
+        from gramps.gen.lib import NoteType
+
+        gwizard = NaraGWizard(self.db)
+        handle = gwizard.load_for_person(
+            self.person_handle,
+            self.parsed,
+            {0: self.parsed["title"] + ", page 1"},
+            {0: "Co. A, 99 Ohio Inf."},
+        )
+        try:
+            source_db = gwizard.context["source_db"]
+            incoming = source_db.get_person_from_handle(handle)
+            citation = source_db.get_citation_from_handle(
+                incoming.get_citation_list()[0]
+            )
+            notes = [
+                source_db.get_note_from_handle(h) for h in citation.get_note_list()
+            ]
+            self.assertTrue(any(n.get_type() == NoteType.TRANSCRIPT for n in notes))
+            self.assertTrue(
+                gwizard.run_step(
+                    "apply",
+                    source_person_handle=handle,
+                    target_person_handle=self.person_handle,
+                    resolutions={"person_sources": "source", "media:0": "source"},
+                )
+            )
+        finally:
+            gwizard.context["source_db"].close()
+        result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
+            self.person_handle, self.parsed, download=True
+        )
+        self.assertEqual(result.downloaded, 1)
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "I00000_Doe_John_Quincy-Military-1899.jpg")
+        self.assertTrue(media.get_checksum())
+
+    def test_no_base_path_keeps_web_addresses(self) -> None:
+        """Without a base media path nothing is downloaded or written."""
+        self.db.set_mediapath("")
+        result = NaraRecordAttacher(self.db, session=self.session).attach(
+            self.person_handle, self.parsed
+        )
+        self.assertTrue(result.no_base_path)
+        self.assertEqual(result.downloaded, 0)
+        self.session.get.assert_not_called()
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "https://example.org/1234.jpg")
+
+    def test_no_base_path_finish_merge_skips_download(self) -> None:
+        gwizard = NaraGWizard(self.db)
+        handle = gwizard.load_for_person(self.person_handle, self.parsed, {}, {})
+        try:
+            gwizard.run_step(
+                "apply",
+                source_person_handle=handle,
+                target_person_handle=self.person_handle,
+                resolutions={"person_sources": "source", "media:0": "source"},
+            )
+        finally:
+            gwizard.context["source_db"].close()
+        self.db.set_mediapath("")
+        result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
+            self.person_handle, self.parsed, download=True
+        )
+        self.assertTrue(result.no_base_path)
+        self.session.get.assert_not_called()
+        (media,) = list(self.db.iter_media())
+        self.assertEqual(media.get_path(), "https://example.org/1234.jpg")
+
+    def test_no_base_path_preview_uses_temporary_folder(self) -> None:
+        self.db.set_mediapath("")
+        folder = NaraRecordAttacher(self.db).download_folder("100000001")
+        self.assertTrue(folder.startswith(tempfile.gettempdir()))
+
+    def test_final_path_uses_media_base_path(self) -> None:
+        attacher = NaraRecordAttacher(self.db)
+        person = self.db.get_person_from_handle(self.person_handle)
+        image = ImageStatus(0, "1", "1234.jpg", 1, "https://example.org/1234.jpg", "")
+        self.assertEqual(
+            os.path.normcase(attacher.final_path(person, self.parsed, image, "")),
+            os.path.normcase(
+                os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg")
+            ),
+        )

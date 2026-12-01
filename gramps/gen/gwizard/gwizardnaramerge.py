@@ -35,6 +35,7 @@ import logging
 import mimetypes
 import os
 import re
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -62,6 +63,7 @@ from gramps.gen.lib import (
     Repository,
     RepositoryType,
     RepoRef,
+    SourceMediaType,
     Attribute,
     Media,
     MediaRef,
@@ -72,6 +74,8 @@ from gramps.gen.lib import (
     UrlType,
 )
 from gramps.gen.datehandler import parser as dateparser
+from gramps.gen.display.name import displayer as name_displayer
+from gramps.gen.utils.db import get_death_or_fallback
 from gramps.gen.utils.file import create_checksum, media_path, relative_path
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 
@@ -80,7 +84,19 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # Local imports
 #
 # -------------------------------------------------------------------------
+from .gwizard_filemerge_media import base_path_configured
+from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizardnarapages import page_number
+from .gwizard_base import is_estimated_date, person_birth_date
+from .gwizardnaramatch import without_birth_years
 from .gwizardgedcom import GedGWizard
+from .gwizardnarausage import (
+    KIND_RECORD,
+    KIND_SEARCH,
+    KIND_VALIDATE,
+    NaraUsage,
+    shared_usage,
+)
 
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
@@ -139,6 +155,7 @@ class NaraCatalogInterface:
         api_key: str = "",
         base_url: str = DEFAULT_BASE_URL,
         verify_ssl: bool | str | None = None,
+        usage: NaraUsage | None = None,
     ) -> None:
         """Initialize the NARA Catalog interface.
 
@@ -146,6 +163,8 @@ class NaraCatalogInterface:
             variable.
         :param base_url: Base URL for NARA Catalog API v2.
         :param verify_ssl: SSL certificate verification flag or path to CA bundle.
+        :param usage: Where requests are counted (see gwizardnarausage); the
+            counter every NARA window shares when None.
         """
         # An explicit key supports callers that supply credentials directly;
         # the NARA tool itself reads only NARA_API_KEY from the environment.
@@ -159,6 +178,34 @@ class NaraCatalogInterface:
         if self.api_key:
             self.headers["x-api-key"] = self.api_key
         self.verify_ssl = verify_ssl
+        self._usage = usage
+
+    @property
+    def usage(self) -> NaraUsage:
+        """Return the counter this client's requests are added to."""
+        if self._usage is None:
+            self._usage = shared_usage()
+        return self._usage
+
+    def _count(self, kind: str, response: Any) -> None:
+        """
+        Count a request NARA answered (see gwizardnarausage). Only real
+        answers count: a stand-in response in a test is not a
+        requests.Response, so tests never add to the user's count.
+        """
+        if not isinstance(response, requests.Response) and self._usage is None:
+            return
+        try:
+            status = int(getattr(response, "status_code", 0) or 0) or None
+        except (TypeError, ValueError):
+            status = None
+        headers = getattr(response, "headers", None)
+        try:
+            self.usage.record(
+                kind, status, headers if hasattr(headers, "items") else None
+            )
+        except Exception:
+            LOG.warning("Could not count a NARA request", exc_info=True)
 
     def validate_api_key(self) -> str | None:
         """Check the key with a minimal catalog request; return an error if invalid."""
@@ -179,6 +226,7 @@ class NaraCatalogInterface:
             response = requests.get(
                 f"{self.base_url}/records/search", **request_options
             )
+            self._count(KIND_VALIDATE, response)
         except requests.exceptions.RequestException:
             LOG.warning("Could not contact NARA to validate the API key", exc_info=True)
             return _(
@@ -277,22 +325,18 @@ class NaraCatalogInterface:
         available_online: bool = False,
         start_year: str = "",
         end_year: str = "",
+        level_of_description: str = "",
     ) -> dict[str, Any] | None:
-        """
-        Search the NARA catalog and return its decoded response.
-
-        :param start_year: Only records dated in or after this year (YYYY).
-        :param end_year: Only records dated in or before this year (YYYY).
-        """
         params: dict[str, str | int] = {"q": query, "limit": rows}
         if material_type:
-            params["typeOfMaterials"] = material_type
+            params["generalRecordsTypes"] = material_type
         if available_online:
             params["availableOnline"] = "true"
-        if start_year:
-            params["startDate"] = start_year
-        if end_year:
-            params["endDate"] = end_year
+        if level_of_description:
+            params["levelOfDescription"] = level_of_description
+        if start_year or end_year:
+            params["dateRange"] = f"{start_year or '*'} TO {end_year or '*'}"
+        # ... rest of search_records unchanged ...
 
         request_options: dict[str, Any] = {
             "params": params,
@@ -306,6 +350,7 @@ class NaraCatalogInterface:
             response = requests.get(
                 f"{self.base_url}/records/search", **request_options
             )
+            self._count(KIND_SEARCH, response)
         except requests.exceptions.RequestException:
             LOG.exception("NARA catalog search request failed")
             return None
@@ -320,7 +365,15 @@ class NaraCatalogInterface:
         try:
             return response.json()
         except ValueError:
-            LOG.exception("NARA catalog returned invalid JSON")
+            LOG.error(
+                "NARA catalog search returned something other than JSON "
+                "(HTTP %s, %s, %d bytes) for query %r: %r",
+                response.status_code,
+                response.headers.get("Content-Type", "no content type"),
+                len(response.content or b""),
+                query,
+                (response.text or "")[:300],
+            )
             return None
 
     def fetch_record_text(self, naid: str) -> dict[str, str] | None:
@@ -344,6 +397,7 @@ class NaraCatalogInterface:
             response = requests.get(
                 f"{self.base_url}/records/search", **request_options
             )
+            self._count(KIND_RECORD, response)
         except requests.exceptions.RequestException:
             LOG.exception("NARA page text request failed for %s", naid)
             return None
@@ -358,6 +412,43 @@ class NaraCatalogInterface:
             LOG.warning("NARA page text for %s was not valid JSON", naid)
             return None
         return self.texts_from_hits(hits)
+
+    def fetch_record(self, naid: str) -> dict[str, Any] | None:
+        """
+        Fetch one record by its NAID, in the shape a search hit has (so
+        parse_record and the NARA window accept it). One API call.
+
+        :param naid: The record's National Archives Identifier.
+        :returns: The record's hit, or None when the call fails or NARA has
+            no record with that NAID.
+        """
+        request_options: dict[str, Any] = {
+            "params": {"naId": naid},
+            "headers": self.headers,
+            "timeout": 30,
+        }
+        if self.verify_ssl is not None:
+            request_options["verify"] = self.verify_ssl
+        try:
+            response = requests.get(
+                f"{self.base_url}/records/search", **request_options
+            )
+            self._count(KIND_RECORD, response)
+        except requests.exceptions.RequestException:
+            LOG.exception("NARA record request failed for %s", naid)
+            return None
+        if response.status_code != 200:
+            LOG.warning("NARA record %s returned HTTP %s", naid, response.status_code)
+            return None
+        try:
+            hits = self.extract_hits(response.json())
+        except ValueError:
+            LOG.warning("NARA record %s was not valid JSON", naid)
+            return None
+        for hit in hits:
+            if str(self.parse_record(hit).get("naid") or "") == str(naid):
+                return hit
+        return hits[0] if len(hits) == 1 else None
 
     @staticmethod
     def texts_from_hits(hits: list[dict[str, Any]]) -> dict[str, str]:
@@ -509,7 +600,7 @@ class NaraCatalogInterface:
         if isinstance(record_types, str):
             record_types = [record_types]
 
-        parsed_media = []
+        parsed_media: list[dict[str, Any]] = []
         digital_objects = record.get("digitalObjects") or []
         if isinstance(digital_objects, dict):
             digital_objects = [digital_objects]
@@ -541,6 +632,21 @@ class NaraCatalogInterface:
                         ),
                     }
                 )
+
+        # NARA does not always list a record's images in page order: they
+        # are put in the order of the page number in their file names, so
+        # every image index (and the order the images are attached in)
+        # follows the pages. Names without a page number keep their place.
+        parsed_media = [
+            item
+            for _key, item in sorted(
+                (
+                    (page_number(item["filename"], position), position),
+                    item,
+                )
+                for position, item in enumerate(parsed_media)
+            )
+        ]
 
         return {
             "naid": naid,
@@ -620,7 +726,10 @@ class NaraGWizard(GedGWizard):
         try:
             with DbTxn(_("Load NARA Catalog Records"), source_db) as trans:
                 repository = Repository()
-                repository.set_name("National Archives and Records Administration")
+                # The same name the record attacher uses (and the tree's
+                # NARA repository has), so a merge reuses that repository
+                # rather than adding a second one.
+                repository.set_name(NARA_REPOSITORY_NAME)
                 repository.set_type(RepositoryType(RepositoryType.ARCHIVE))
                 source_db.add_repository(repository, trans)
 
@@ -802,10 +911,482 @@ def format_size(size: int) -> str:
 NARA_REPOSITORY_NAME = "National Archives and Records Administration (NARA)"
 NARA_REPOSITORY_URL = "https://www.archives.gov"
 
-# Folder under the media base path that downloaded images go in, one
-# subfolder per record (by NAID). A stopgap until downloads are named with
-# Media Fix's template.
+# Folder under the media base path that images are downloaded into first,
+# one subfolder per record (by NAID). It is a cache (the record window's
+# preview reuses it): an image merged into the tree is then moved to the
+# base media path and named with Media Fix's filename template.
 NARA_MEDIA_FOLDER = "NARA"
+
+# Document type for Media Fix names and media descriptions, from the
+# record's title, series and description; the first match wins.
+_DOC_TYPES: tuple[tuple[str, str], ...] = (
+    (r"naturaliz|citizenship|declaration\s+of\s+intent", "Naturalization"),
+    (r"\bpension\b|widow'?s\s+claim", "Pension"),
+    (r"\bdraft\b|selective\s+service|registration\s+card", "Draft"),
+    (
+        r"military|service\s+record|confederate|union\s+army|civil\s+war|"
+        r"enlist|muster|soldier|regiment|infantry|volunteer\s+organization",
+        "Military",
+    ),
+    (r"\bcensus\b|population\s+schedule", "Census"),
+    (r"passenger|manifest|immigra|arrival", "Immigration"),
+    (r"certificate\s+of\s+death|death\s+certificate|death\s+record", "Death"),
+    (r"marriage", "Marriage"),
+    (r"\bbirth\b", "Birth"),
+    (r"homestead|land\s+entry|land\s+patent|bounty\s+land", "Land"),
+    (r"passport", "Passport"),
+)
+
+
+def online_needs_base(db: Any) -> bool:
+    """
+    Return True when images must not be downloaded into this tree: it has
+    no base media path, so Gramps would put them in the Pictures folder.
+    """
+    return not base_path_configured(db)
+
+
+def record_doc_type(parsed: dict[str, Any]) -> str:
+    """Return the record's document type ("Military", "Pension", ...)."""
+    text = " ".join(
+        str(parsed.get(key) or "") for key in ("title", "series_title", "scope_note")
+    )
+    for pattern, label in _DOC_TYPES:
+        if re.search(pattern, text, re.IGNORECASE):
+            return label
+    return "Record"
+
+
+_YEAR_RE = re.compile(r"\b(1[5-9]\d{2}|20\d{2})\b")
+
+
+def _record_text(parsed: dict[str, Any], key: str) -> str:
+    """
+    Return a record field with any birth year taken out ("White, Anna -
+    Born: 1904, Naturalized: 1953" keeps only 1953), so the years left
+    are the record's own.
+    """
+    return without_birth_years(str(parsed.get(key) or ""))
+
+
+def record_year(parsed: dict[str, Any]) -> int:
+    """
+    Return the record's own year: a year in its title ("MacDonald, Lyman
+    Angus - 1942"), otherwise the first year of its date, which is often
+    the span of the whole series. 0 when there is none.
+    """
+    for key in ("title", "date_str"):
+        match = _YEAR_RE.search(_record_text(parsed, key))
+        if match:
+            return int(match.group(1))
+    return 0
+
+
+def record_date(parsed: dict[str, Any]) -> Date | None:
+    """
+    Return the record's date for its citation: the year in its title when
+    it has one, otherwise its date (a span such as "from 1899 to 1927"), or
+    None.
+    """
+    match = _YEAR_RE.search(_record_text(parsed, "title"))
+    if match:
+        date_obj = Date()
+        date_obj.set_yr_mon_day(int(match.group(1)), 0, 0)
+        return date_obj
+    return parse_nara_date(str(parsed.get("date_str") or ""))
+
+
+# How many years an estimated birth or death ("about 1753") may be off by
+# when checking that a record's year fits the person (see year_problem).
+YEAR_SLACK = 5
+
+# Titles of military service records ("White, Milton - 213th Infantry,
+# Company K", "29th Militia", "163rd National Guard", "First Cavalry").
+_MILITARY = re.compile(
+    r"\b(infantry|cavalry|artillery|militia|regiment|national guard"
+    r"|volunteers|service number|soldiers)\b",
+    re.IGNORECASE,
+)
+# Records about service that others file later (widows' pensions, bounty
+# land): the person named may have been born long after the war.
+_FILED_LATER = re.compile(r"\b(pension|bounty land|widow)", re.IGNORECASE)
+# Wars a record's title or series may name ("Indexes to the Carded Records
+# of Soldiers Who Served in Volunteer Organizations During the Civil War"),
+# with their years.
+_WARS: tuple[tuple[re.Pattern[str], str, int, int], ...] = (
+    (
+        re.compile(r"revolutionary war|continental army", re.I),
+        "Revolutionary War",
+        1775,
+        1783,
+    ),
+    (re.compile(r"war of 1812", re.I), "War of 1812", 1812, 1815),
+    (re.compile(r"mexican war|war with mexico", re.I), "Mexican War", 1846, 1848),
+    (
+        re.compile(r"civil war|union soldiers|confederate|union army", re.I),
+        "Civil War",
+        1861,
+        1865,
+    ),
+    (
+        re.compile(
+            r"war with spain|spanish.american war|philippine insurrection", re.I
+        ),
+        "Spanish-American War",
+        1898,
+        1902,
+    ),
+    (
+        re.compile(r"world war i\b|world war 1\b|first world war", re.I),
+        "World War I",
+        1917,
+        1918,
+    ),
+    (
+        re.compile(r"world war ii\b|world war 2\b|second world war", re.I),
+        "World War II",
+        1941,
+        1945,
+    ),
+)
+# The youngest age at which a person can have a military service record.
+MIN_SERVICE_AGE = 15
+# Pension and bounty-land files were filed long after a war, by veterans
+# and their widows (the last Civil War widows were born some 55 years
+# after it ended), but not by anyone born more than this many years after.
+PENSION_YEARS_AFTER = 80
+
+# Naturalization records ("White, Anna - Born: 1904, Naturalized: 1953").
+_NATURALIZATION = re.compile(
+    r"naturaliz|declaration of intention|petition for citizenship", re.IGNORECASE
+)
+# The youngest age at which a person has a naturalization record of their
+# own; children were naturalized in a parent's file.
+MIN_NATURALIZATION_AGE = 16
+
+# Draft registration records ("White, Milton - White, Virgil James" in the
+# Selective Service System's World War II cards).
+_DRAFT = re.compile(
+    r"selective service|draft registration|draft card|draft board", re.IGNORECASE
+)
+# The draft registrations, by name and years, and the ages registered.
+_DRAFTS: tuple[tuple[str, int, int], ...] = (
+    ("World War I", 1917, 1918),
+    ("World War II", 1940, 1947),
+)
+DRAFT_MIN_AGE = 17
+DRAFT_MAX_AGE = 65
+
+
+def wars_of(parsed: dict[str, Any]) -> list[tuple[str, int, int]]:
+    """Return the (name, first year, last year) of each war a record names."""
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return [
+        (name, first, last)
+        for pattern, name, first, last in _WARS
+        if pattern.search(text)
+    ]
+
+
+def is_service_record(parsed: dict[str, Any]) -> bool:
+    """
+    Return whether a record is about someone's own military service (not a
+    pension or bounty-land file, which others filed long after).
+    """
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return bool(_MILITARY.search(text)) and not _FILED_LATER.search(text)
+
+
+def is_naturalization_record(parsed: dict[str, Any]) -> bool:
+    """Return whether a record is a naturalization record."""
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    return bool(_NATURALIZATION.search(text))
+
+
+def _pension_problem(
+    wars: list[tuple[str, int, int]], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why a pension or bounty-land record of the given wars cannot be
+    the person's, or '': in none of the wars were they alive when it began
+    and born no more than PENSION_YEARS_AFTER years after it ended.
+    """
+    for _name, first, last in wars:
+        born_in_time = not birth_year or birth_year <= last + PENSION_YEARS_AFTER
+        alive = not death_year or death_year >= first
+        if born_in_time and alive:
+            return ""
+    name, first, last = wars[0]
+    values = {"war": name, "first": first, "last": last}
+    if birth_year and birth_year > last + PENSION_YEARS_AFTER:
+        return _(
+            "This is a %(war)s (%(first)d-%(last)d) pension or bounty land "
+            "record, but the person was born in %(birth)d, %(after)d years "
+            "after it ended."
+        ) % dict(values, birth=birth_year, after=birth_year - last)
+    return _(
+        "This is a %(war)s (%(first)d-%(last)d) pension or bounty land "
+        "record, but the person died in %(death)d, before it began."
+    ) % dict(values, death=death_year or 0)
+
+
+def draft_of(parsed: dict[str, Any]) -> tuple[str, int, int] | None:
+    """
+    Return the (war, first year, last year) of the draft registration a
+    record belongs to, or None when it is not a draft record or the war
+    cannot be told. A world war named in its titles decides; otherwise any
+    year in its title or date inside a draft's years does.
+    """
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    if not _DRAFT.search(text):
+        return None
+    # A named world war gives the draft's own years (registration began
+    # in 1940 for World War II).
+    named = {war[0] for war in wars_of(parsed)}
+    for draft in _DRAFTS:
+        if draft[0] in named:
+            return draft
+    years = [
+        int(year)
+        for key in ("title", "date_str")
+        for year in _YEAR_RE.findall(_record_text(parsed, key))
+    ]
+    for name, first, last in _DRAFTS:
+        if any(first <= year <= last for year in years):
+            return name, first, last
+    return None
+
+
+def _draft_problem(
+    draft: tuple[str, int, int], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why the person cannot have registered for a draft, or '': they
+    died before it began, or were never between DRAFT_MIN_AGE and
+    DRAFT_MAX_AGE while it ran.
+    """
+    name, first, last = draft
+    values = {"war": name, "first": first, "last": last}
+    if death_year and death_year < first:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person died in %(death)d, before it began."
+        ) % dict(values, death=death_year)
+    if birth_year and birth_year + DRAFT_MIN_AGE > last:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person was born in %(birth)d, so was at most %(age)d then."
+        ) % dict(values, birth=birth_year, age=max(0, last - birth_year))
+    if birth_year and first - birth_year > DRAFT_MAX_AGE:
+        return _(
+            "This is a %(war)s draft registration (%(first)d-%(last)d), but "
+            "the person was born in %(birth)d, so was already %(age)d."
+        ) % dict(values, birth=birth_year, age=first - birth_year)
+    return ""
+
+
+def service_problem(
+    parsed: dict[str, Any], birth_year: int | None, death_year: int | None
+) -> str:
+    """
+    Return why a military service, pension, draft or naturalization record
+    cannot be the person's, or ''.
+
+    A service record cannot be when the person died younger than
+    MIN_SERVICE_AGE, or when the record names wars (in its title or series)
+    and in none of them was the person at least MIN_SERVICE_AGE before it
+    ended and alive when it began. A pension or bounty-land record of named
+    wars cannot be when, in none of them, the person was alive when it
+    began and born at most PENSION_YEARS_AFTER years after it ended.
+    Without a birth or death year nothing is ruled out.
+
+    A naturalization record cannot be the person's when they died younger
+    than MIN_NATURALIZATION_AGE.
+
+    A draft registration record (see draft_of) cannot be the person's when
+    they died before the registrations began, or were never of draft age
+    (DRAFT_MIN_AGE to DRAFT_MAX_AGE) while they ran.
+    """
+    draft = draft_of(parsed)
+    if draft is not None:
+        return _draft_problem(draft, birth_year, death_year)
+    if (
+        is_naturalization_record(parsed)
+        and birth_year
+        and death_year
+        and death_year - birth_year < MIN_NATURALIZATION_AGE
+    ):
+        return _(
+            "This is a naturalization record, but the person died at about "
+            "%(age)d (%(birth)d-%(death)d)."
+        ) % {
+            "age": max(0, death_year - birth_year),
+            "birth": birth_year,
+            "death": death_year,
+        }
+    text = " ".join(str(parsed.get(key) or "") for key in ("title", "series_title"))
+    if _FILED_LATER.search(text):
+        wars = wars_of(parsed)
+        if wars and (birth_year or death_year):
+            return _pension_problem(wars, birth_year, death_year)
+        return ""
+    if not is_service_record(parsed):
+        return ""
+    if birth_year and death_year and death_year - birth_year < MIN_SERVICE_AGE:
+        return _(
+            "This is a military service record, but the person died at about "
+            "%(age)d (%(birth)d-%(death)d)."
+        ) % {"age": death_year - birth_year, "birth": birth_year, "death": death_year}
+    wars = wars_of(parsed)
+    if not wars or not (birth_year or death_year):
+        return ""
+    for _name, first, last in wars:
+        old_enough = not birth_year or birth_year + MIN_SERVICE_AGE <= last
+        alive = not death_year or death_year >= first
+        if old_enough and alive:
+            return ""
+    name, first, last = wars[0]
+    if birth_year and birth_year + MIN_SERVICE_AGE > last:
+        return _(
+            "This is a %(war)s (%(first)d-%(last)d) service record, but the "
+            "person was born in %(birth)d, so was at most %(age)d when it ended."
+        ) % {
+            "war": name,
+            "first": first,
+            "last": last,
+            "birth": birth_year,
+            "age": max(0, last - birth_year),
+        }
+    return _(
+        "This is a %(war)s (%(first)d-%(last)d) service record, but the person "
+        "died in %(death)d, before it began."
+    ) % {"war": name, "first": first, "last": last, "death": death_year or 0}
+
+
+def event_date(parsed: dict[str, Any]) -> Date | None:
+    """
+    Return the date for the event a record documents: the year in its title
+    ("MacDonald, Lyman Angus - 1942"), or None.
+
+    A record's own date is often the span of the whole series ("1899-1927"
+    for a card index compiled after the Civil War), which says when the
+    record was made, not when the event happened, so it is left off the
+    event (the citation keeps it).
+    """
+    match = _YEAR_RE.search(_record_text(parsed, "title"))
+    if not match:
+        return None
+    date_obj = Date()
+    date_obj.set_yr_mon_day(int(match.group(1)), 0, 0)
+    return date_obj
+
+
+def event_description(parsed: dict[str, Any]) -> str:
+    """
+    Return the description for the event a record documents: its title
+    without the leading person name ("Doe, John Q - 214th Infantry,
+    Company K" gives "214th Infantry, Company K").
+    """
+    title = " ".join(str(parsed.get("title") or "").split())
+    match = re.match(r"^[^,\-]+,[^\-]+\s+-\s+(.+)$", title)
+    rest = match.group(1).strip() if match else title
+    if _YEAR_RE.fullmatch(rest):
+        # Only a year ("MacDonald, Lyman Angus - 1942"): the date says it.
+        return ""
+    return rest
+
+
+def _same_event_type(first: EventType, second: EventType) -> bool:
+    """Whether two event types are the same (custom types by their name)."""
+    if int(first) != int(second):
+        return False
+    return int(first) != EventType.CUSTOM or str(first) == str(second)
+
+
+def nara_date_text(date_str: str) -> str:
+    """
+    Return NARA date text in a form the Gramps date parser reads: a year
+    range such as "1899-1927" becomes "from 1899 to 1927".
+    """
+    text = (date_str or "").strip()
+    match = re.fullmatch(r"(\d{4})\s*[-–]\s*(\d{4})", text)
+    if match:
+        return "from %s to %s" % (match.group(1), match.group(2))
+    return text
+
+
+def parse_nara_date(date_str: str) -> Date | None:
+    """Return a valid Gramps date for NARA date text, or None."""
+    text = nara_date_text(date_str)
+    if not text:
+        return None
+    try:
+        date_obj = dateparser.parse(text)
+    except Exception:  # pylint: disable=broad-except
+        return None
+    if date_obj.is_empty() or not date_obj.is_valid():
+        return None
+    return date_obj
+
+
+def page_label(description: str, title: str) -> str:
+    """
+    Return the page part of a description such as "<title>, page 3: Claim
+    brief" ("page 3: Claim brief"), or the whole text when it does not start
+    with the title.
+    """
+    text = (description or "").strip()
+    if title and text.startswith(title):
+        text = text[len(title) :]
+    return text.strip(" ,;:-")
+
+
+def media_description(
+    person: Person | None, parsed: dict[str, Any], label: str = ""
+) -> str:
+    """
+    Return a media description Media Fix reads ("Surname, Given - DocType
+    Year, page 3: Claim brief"), so its file name follows Media Fix's
+    template now and after any later Media Fix run.
+    """
+    surname = given = ""
+    if person is not None:
+        name = person.get_primary_name()
+        surname = str(name.get_surname() or "")
+        given = str(name.get_first_name() or "")
+    year = record_year(parsed)
+    head = record_doc_type(parsed) + (" %d" % year if year else "")
+    if surname or given:
+        head = "%s, %s - %s" % (surname, given, head)
+    return "%s, %s" % (head, label) if label else head
+
+
+def media_fix_filename(
+    person: Person | None,
+    description: str,
+    year: int,
+    ext: str,
+    media_id: str = "",
+    orig: str = "",
+    db: Any = None,
+    file_path: str = "",
+) -> str:
+    """
+    Return the file name Media Fix gives a person's media object with this
+    description and year (its person-backlink naming; see
+    person_media_filename). With ``db``, a record without a year is named
+    with the person's year, as Media Fix would.
+    """
+    return person_media_filename(
+        db,
+        person,
+        description,
+        ext,
+        year=year or "",
+        media_id=media_id,
+        orig=orig,
+        file_path=file_path,
+    )
 
 
 # Attributes this tool puts on what it creates, so a record or image can be
@@ -880,6 +1461,8 @@ class AttachResult:
     already_downloaded: int = 0
     failed: list[str] = field(default_factory=list)
     cancelled: bool = False
+    # Downloading was skipped: the tree has no base media path.
+    no_base_path: bool = False
 
 
 class NaraRecordAttacher:
@@ -895,8 +1478,9 @@ class NaraRecordAttacher:
       already has a citation for that NAID.
     - Media: one object per chosen image, with a "NARA Object ID" attribute,
       linked to the citation. Images the tree already has (same object ID,
-      path or web address) are linked, not added again. Downloaded images
-      are stored under <media base path>/NARA/<NAID>/; an image that is not
+      path or web address) are linked, not added again. Images are
+      downloaded to <media base path>/NARA/<NAID>/ and then moved to the
+      base media path under Media Fix's file name; an image that is not
       downloaded, or fails to download, is linked by its web address.
 
     Images are downloaded before the family tree is changed, so a slow or
@@ -918,8 +1502,18 @@ class NaraRecordAttacher:
     # Comparing
     # ------------------------------------------------------------------
     def download_folder(self, naid: str) -> str:
-        """Return the absolute folder a record's images are downloaded to."""
-        return os.path.join(media_path(self.db), NARA_MEDIA_FOLDER, naid or "unknown")
+        """
+        Return the absolute folder a record's images are downloaded to. A
+        tree without a base media path gets a temporary folder (used only by
+        the record window's preview), so nothing is written to the user's
+        Pictures folder.
+        """
+        base = (
+            media_path(self.db)
+            if base_path_configured(self.db)
+            else os.path.join(tempfile.gettempdir(), "GWizardNARA")
+        )
+        return os.path.join(base, NARA_MEDIA_FOLDER, naid or "unknown")
 
     def download_path(self, parsed: dict[str, Any], image: ImageStatus) -> str:
         """Return the absolute path an image is (or would be) downloaded to."""
@@ -1097,9 +1691,11 @@ class NaraRecordAttacher:
                 images = images[:max_images]
 
         result = AttachResult()
-        paths = self._fetch_images(parsed, images, download, progress, result)
-
         title = parsed.get("title") or parsed.get("naid") or _("NARA record")
+        names = self._descriptions(person, parsed, review.images, descriptions)
+        paths = self._fetch_images(
+            parsed, images, download, progress, result, person, names
+        )
         with DbTxn(
             _("Attach NARA record %s") % parsed.get("naid", ""), self.db
         ) as trans:
@@ -1118,15 +1714,10 @@ class NaraRecordAttacher:
                         trans,
                         image,
                         paths[image.index],
-                        (descriptions or {}).get(image.index)
-                        or _("%(title)s, image %(number)d of %(total)d")
-                        % {
-                            "title": title,
-                            "number": image.index + 1,
-                            "total": len(review.images),
-                        },
+                        names[image.index],
                         (page_texts or {}).get(image.index, ""),
                         citation=citation,
+                        year=record_year(parsed),
                     )
                     result.media_added += 1
                 if handle not in linked:
@@ -1152,6 +1743,78 @@ class NaraRecordAttacher:
                     result.event_linked = True
                     result.event_type = str(event_type)
         return result
+
+    # ------------------------------------------------------------------
+    # Checking the record fits the person
+    # ------------------------------------------------------------------
+    def year_problem(self, person_handle: str, parsed: dict[str, Any]) -> str:
+        """
+        Return a warning when the record cannot be about the person by its
+        year, or '' when it can.
+
+        Only the record's own year counts (the year in its title, see
+        event_date): a series span such as 1899-1927 says when a card index
+        was made, not when the person was alive. A record of any kind dated
+        before the person's birth is flagged; after their death only a
+        census is, because pension, estate and index records are often made
+        after someone died. An estimated birth or death ("about 1753")
+        allows five years either way.
+
+        A military service record is also checked against the wars it
+        names (see service_problem), as its title seldom has a year.
+        """
+        person = self.db.get_person_from_handle(person_handle)
+        if person is None:
+            return ""
+        date_obj = event_date(parsed)
+        if date_obj is None:
+            return self.service_problem(person_handle, parsed)
+        year = date_obj.get_year()
+        name = person.get_primary_name().get_regular_name().strip() or (
+            name_displayer.display(person)
+        )
+        birth = person_birth_date(self.db, person)
+        if birth is not None and birth.get_year() > 0:
+            slack = YEAR_SLACK if is_estimated_date(birth) else 0
+            if year < birth.get_year() - slack:
+                return _(
+                    "This %(year)d record is from before %(name)s was born "
+                    "(%(birth)d)."
+                ) % {"year": year, "name": name, "birth": birth.get_year()}
+        event_type = self._detect_record_event_type(parsed)
+        if event_type is not None and int(event_type) == EventType.CENSUS:
+            death_event = get_death_or_fallback(self.db, person)
+            death = death_event.get_date_object() if death_event else None
+            if death is not None and death.get_year() > 0:
+                slack = YEAR_SLACK if is_estimated_date(death) else 0
+                if year > death.get_year() + slack:
+                    return _(
+                        "This %(year)d census is from after %(name)s died "
+                        "(%(death)d)."
+                    ) % {"year": year, "name": name, "death": death.get_year()}
+        return self.service_problem(person_handle, parsed)
+
+    def service_problem(self, person_handle: str, parsed: dict[str, Any]) -> str:
+        """
+        Return a warning when a military service record cannot be the
+        person's by their birth and death years (see service_problem, the
+        module function), or ''. An estimated birth or death ("about
+        1753") allows five years either way.
+        """
+        person = self.db.get_person_from_handle(person_handle)
+        if person is None:
+            return ""
+        birth_year = death_year = None
+        birth = person_birth_date(self.db, person)
+        if birth is not None and birth.get_year() > 0:
+            slack = YEAR_SLACK if is_estimated_date(birth) else 0
+            birth_year = birth.get_year() - slack
+        death_event = get_death_or_fallback(self.db, person)
+        death = death_event.get_date_object() if death_event else None
+        if death is not None and death.get_year() > 0:
+            slack = YEAR_SLACK if is_estimated_date(death) else 0
+            death_year = death.get_year() + slack
+        return service_problem(parsed, birth_year, death_year)
 
     # ------------------------------------------------------------------
     # Merging through the GWizard merge window
@@ -1217,12 +1880,14 @@ class NaraRecordAttacher:
                     if review.citation_handle
                     else None
                 )
+                new_citation = citation is None
                 if citation is not None:
                     citation = self._bare_copy(citation)
                     citation.set_reference_handle(source.get_handle())
                     source_db.add_citation(citation, trans)
                 else:
                     citation = staging._citation(trans, parsed, source, title, result)
+                names = self._descriptions(person, parsed, review.images, descriptions)
 
                 incoming = Person()
                 name = copy.deepcopy(person.get_primary_name())
@@ -1245,18 +1910,40 @@ class NaraRecordAttacher:
                             trans,
                             image,
                             image.url,
-                            (descriptions or {}).get(image.index)
-                            or _("%(title)s, image %(number)d of %(total)d")
-                            % {
-                                "title": title,
-                                "number": image.index + 1,
-                                "total": len(review.images),
-                            },
+                            names[image.index],
                             (page_texts or {}).get(image.index, ""),
+                            citation=citation if new_citation else None,
+                            year=record_year(parsed),
                         )
                     media_ref = MediaRef()
                     media_ref.set_reference_handle(handle)
                     incoming.add_media_reference(media_ref)
+                if new_citation:
+                    # Transcript notes were cross-referenced on it.
+                    source_db.commit_citation(citation, trans)
+
+                # The event the record documents (Military Service,
+                # Pension, ...), offered as an event row when the person
+                # has none of that type. An event they already have is not
+                # offered again: finish_merge adds the record's citation to
+                # it. A marriage belongs to a family, which this window
+                # does not show, so it is only ever cited.
+                event_type = self._detect_record_event_type(parsed, descriptions)
+                if (
+                    event_type is not None
+                    and int(event_type) != EventType.MARRIAGE
+                    and self._matching_event(person, event_type) is None
+                ):
+                    event = self._record_event(
+                        event_type, parsed, citation.get_handle()
+                    )
+                    source_db.add_event(event, trans)
+                    event_ref = EventRef()
+                    event_ref.ref = event.get_handle()
+                    event_ref.role = EventRoleType.PRIMARY
+                    incoming.add_event_ref(event_ref)
+                    if int(event_type) == EventType.DEATH:
+                        incoming.set_death_ref(event_ref)
                 source_db.add_person(incoming, trans)
         except Exception:
             source_db.close()
@@ -1318,12 +2005,18 @@ class NaraRecordAttacher:
             download; returning False cancels the rest.
         """
         result = AttachResult()
+        if download and online_needs_base(self.db):
+            # Without a base media path the files would land in the user's
+            # Pictures folder; they stay linked by web address instead.
+            result.no_base_path = True
+            download = False
         images, online = self.merged_images(person_handle, parsed)
         citation = self._find_citation(parsed)
         if citation is not None:
             result.citation_handle = citation.get_handle()
 
         base = media_path(self.db)
+        person = self.db.get_person_from_handle(person_handle)
         new_paths: dict[str, str] = {}
         if download:
             for done, image in enumerate(online, start=1):
@@ -1338,13 +2031,36 @@ class NaraRecordAttacher:
                     result.failed.append(image.url)
                     full_path = ""
                 if full_path:
+                    media = self.db.get_media_from_handle(image.media_handle)
+                    description = str(media.get_description() or "") if media else ""
+                    full_path = place_file(
+                        full_path,
+                        self.final_path(person, parsed, image, description),
+                        cache_levels=2,
+                    )
                     new_paths[image.media_handle] = full_path
                 if progress is not None and progress(done, len(online)) is False:
                     result.cancelled = True
 
         linked = {ref.ref for ref in citation.get_media_list()} if citation else set()
         to_link = [image for image in images if image.media_handle not in linked]
-        if not new_paths and not (citation is not None and to_link):
+        # The event the record documents, when the person has it and the
+        # merge brought the record's citation over: it is cited too.
+        event = None
+        if (
+            citation is not None
+            and person is not None
+            and citation.get_handle() in person.get_citation_list()
+        ):
+            event_type = self._detect_record_event_type(parsed)
+            if event_type is not None:
+                event = self._matching_event(person, event_type)
+                if event is not None:
+                    result.event_type = str(event_type)
+                    if citation.get_handle() in event.get_citation_list():
+                        result.event_linked = True
+                        event = None
+        if not new_paths and not (citation is not None and to_link) and event is None:
             return result
         with DbTxn(
             _("Finish NARA record %s") % parsed.get("naid", ""), self.db
@@ -1363,6 +2079,10 @@ class NaraRecordAttacher:
                     citation.add_media_reference(media_ref)
                     result.media_linked += 1
                 self.db.commit_citation(citation, trans)
+            if event is not None and citation is not None:
+                event.add_citation(citation.get_handle())
+                self.db.commit_event(event, trans)
+                result.event_linked = True
         return result
 
     def _add_media(
@@ -1373,15 +2093,22 @@ class NaraRecordAttacher:
         description: str,
         page_text: str = "",
         citation: Citation | None = None,
+        year: int = 0,
     ) -> str:
         """
         Add a media object for an image and return its handle; a page text
         becomes a Transcript note on it and is cross-referenced on the citation.
+        The record's year, when known, is the media date (Media Fix's
+        {year}).
         """
         media = Media()
         media.set_path(path)
         media.set_mime_type(image.mime_type)
         media.set_description(description)
+        if year:
+            media_date = Date()
+            media_date.set_yr_mon_day(year, 0, 0)
+            media.set_date_object(media_date)
         if page_text.strip():
             note = Note(
                 _(
@@ -1414,13 +2141,20 @@ class NaraRecordAttacher:
         download: bool,
         progress: Callable[[int, int], bool] | None,
         result: AttachResult,
+        person: Person | None = None,
+        names: dict[int, str] | None = None,
     ) -> dict[int, str]:
         """
         Download the new images (when asked) and return each usable image's
         media path by index: a path relative to the media base path, or the
         web address. Images already in the tree keep their own path.
+        A downloaded image is moved from the download cache to its Media Fix
+        name (from its description in names) in the base media path.
         """
         paths: dict[int, str] = {}
+        if download and online_needs_base(self.db):
+            result.no_base_path = True
+            download = False
         base = media_path(self.db)
         to_download = [image for image in images if not image.media_handle]
         for image in images:
@@ -1435,11 +2169,16 @@ class NaraRecordAttacher:
             if result.cancelled or not image.url:
                 continue
             full_path = self.download_path(parsed, image)
+            wanted = self.final_path(
+                person, parsed, image, (names or {}).get(image.index, "")
+            )
             if os.path.isfile(full_path) and os.path.getsize(full_path) > 0:
                 result.already_downloaded += 1
+                full_path = place_file(full_path, wanted, cache_levels=2)
                 paths[image.index] = relative_path(full_path, base)
             elif self._download(image.url, full_path):
                 result.downloaded += 1
+                full_path = place_file(full_path, wanted, cache_levels=2)
                 paths[image.index] = relative_path(full_path, base)
             else:
                 result.failed.append(image.url)
@@ -1447,6 +2186,58 @@ class NaraRecordAttacher:
             if progress is not None and progress(done, len(to_download)) is False:
                 result.cancelled = True
         return paths
+
+    def _descriptions(
+        self,
+        person: Person | None,
+        parsed: dict[str, Any],
+        images: list[ImageStatus],
+        descriptions: dict[int, str] | None,
+    ) -> dict[int, str]:
+        """
+        Return the media description of every image of the record, by
+        index, in Media Fix's form (see media_description). The page part
+        comes from descriptions ("<title>, page 3: Claim brief"); a record
+        with several images and no description says which image it is.
+        """
+        title = str(parsed.get("title") or parsed.get("naid") or "")
+        total = len(images)
+        found: dict[int, str] = {}
+        for image in images:
+            label = page_label((descriptions or {}).get(image.index, ""), title)
+            if total == 1 and re.fullmatch(r"page\s+1", label, re.IGNORECASE):
+                label = ""
+            if not label and total > 1:
+                label = _("image %(number)d of %(total)d") % {
+                    "number": image.index + 1,
+                    "total": total,
+                }
+            found[image.index] = media_description(person, parsed, label)
+        return found
+
+    def final_path(
+        self,
+        person: Person | None,
+        parsed: dict[str, Any],
+        image: ImageStatus,
+        description: str,
+    ) -> str:
+        """
+        Return the absolute path an image is kept at once it is in the
+        tree: its Media Fix name in the base media path.
+        """
+        orig, ext = os.path.splitext(image.filename or "")
+        if not ext:
+            ext = mimetypes.guess_extension(image.mime_type or "") or ".jpg"
+        name = media_fix_filename(
+            person,
+            description or media_description(person, parsed),
+            record_year(parsed),
+            ext,
+            orig=orig,
+            db=self.db,
+        )
+        return os.path.join(media_path(self.db), name)
 
     def download_one(self, parsed: dict[str, Any], image: ImageStatus) -> str:
         """
@@ -1552,12 +2343,33 @@ class NaraRecordAttacher:
             )
         repo_ref = RepoRef()
         repo_ref.set_reference_handle(repo_handle)
+        repo_ref.set_media_type(self._media_type(parsed))
         if series_naid:
             repo_ref.set_call_number(_("NAID %s") % series_naid)
         source.add_repo_reference(repo_ref)
         self.db.add_source(source, trans)
         result.source_created = True
         return source
+
+    @staticmethod
+    def _media_type(parsed: dict[str, Any]) -> SourceMediaType:
+        """
+        Return the medium of the record's series: card, microfilm,
+        photograph or map when its title says so, otherwise electronic (the
+        catalog's digital copy), not Gramps' default of Book.
+        """
+        text = " ".join(
+            str(parsed.get(key) or "") for key in ("series_title", "title")
+        ).casefold()
+        for pattern, medium in (
+            (r"\bcard", SourceMediaType.CARD),
+            (r"microfilm", SourceMediaType.FILM),
+            (r"photograph", SourceMediaType.PHOTO),
+            (r"\bmaps?\b", SourceMediaType.MAP),
+        ):
+            if re.search(pattern, text):
+                return SourceMediaType(medium)
+        return SourceMediaType(SourceMediaType.ELECTRONIC)
 
     @staticmethod
     def _page(parsed: dict[str, Any]) -> str:
@@ -1591,14 +2403,9 @@ class NaraRecordAttacher:
             attribute.set_value(naid)
             citation.add_attribute(attribute)
 
-        date_str = str(parsed.get("date_str") or "").strip()
-        if date_str:
-            try:
-                date_obj = dateparser.parse(date_str)
-                if not date_obj.is_empty():
-                    citation.set_date_object(date_obj)
-            except Exception:
-                pass
+        date_obj = record_date(parsed)
+        if date_obj is not None:
+            citation.set_date_object(date_obj)
 
         lines = [
             value
@@ -1653,7 +2460,8 @@ class NaraRecordAttacher:
         ):
             return EventType((EventType.CUSTOM, "Pension"))
         if "service report" in desc_text or re.search(
-            r"military|service\s+record|confederate|union\s+army|civil\s+war|enlistment|mustered",
+            r"military|service\s+record|confederate|union\s+army|civil\s+war|"
+            r"enlist|muster|soldier|regiment|infantry|volunteer\s+organization",
             combined,
         ):
             return EventType(EventType.MILITARY_SERV)
@@ -1673,6 +2481,52 @@ class NaraRecordAttacher:
         """
         Attach the citation to an existing matching event on the person,
         or create a new event for this record and link it to the person.
+        """
+        target_event = self._matching_event(person, event_type)
+
+        if target_event is not None:
+            if citation.get_handle() not in target_event.get_citation_list():
+                target_event.add_citation(citation.get_handle())
+                self.db.commit_event(target_event, trans)
+            return target_event
+
+        # No existing event found: create a new one
+        new_event = self._record_event(event_type, parsed, citation.get_handle())
+        new_handle = self.db.add_event(new_event, trans)
+
+        ref = EventRef()
+        ref.ref = new_handle
+        ref.role = EventRoleType.PRIMARY
+
+        if int(event_type) == EventType.DEATH and not person.get_death_ref():
+            person.set_death_ref(ref)
+        else:
+            person.add_event_ref(ref)
+
+        self.db.commit_person(person, trans)
+        return new_event
+
+    @staticmethod
+    def _record_event(
+        event_type: EventType, parsed: dict[str, Any], citation_handle: str
+    ) -> Event:
+        """Return a new event of ``event_type`` for this record, citing it."""
+        event = Event()
+        event.set_type(event_type)
+        date_obj = event_date(parsed)
+        if date_obj is not None:
+            event.set_date_object(date_obj)
+        description = event_description(parsed)
+        if description:
+            event.set_description(description)
+        event.add_citation(citation_handle)
+        return event
+
+    def _matching_event(self, person: Person, event_type: EventType) -> Event | None:
+        """
+        Return the person's event the record documents, if they have one:
+        their death for a death record, a marriage of one of their families
+        for a marriage record, otherwise their first event of that type.
         """
         target_event: Event | None = None
 
@@ -1695,43 +2549,7 @@ class NaraRecordAttacher:
         else:
             for ref in person.get_event_ref_list():
                 evt = self.db.get_event_from_handle(ref.ref)
-                if evt and int(evt.get_type()) == int(event_type):
+                if evt and _same_event_type(evt.get_type(), event_type):
                     target_event = evt
                     break
-
-        if target_event is not None:
-            if citation.get_handle() not in target_event.get_citation_list():
-                target_event.add_citation(citation.get_handle())
-                self.db.commit_event(target_event, trans)
-            return target_event
-
-        # No existing event found: create a new one
-        new_event = Event()
-        new_event.set_type(event_type)
-        date_str = str(parsed.get("date_str") or "").strip()
-        if date_str:
-            try:
-                date_obj = dateparser.parse(date_str)
-                if not date_obj.is_empty():
-                    new_event.set_date_object(date_obj)
-            except Exception:
-                pass
-
-        title = str(parsed.get("title") or parsed.get("naid") or "")
-        if title:
-            new_event.set_description(title)
-
-        new_event.add_citation(citation.get_handle())
-        new_handle = self.db.add_event(new_event, trans)
-
-        ref = EventRef()
-        ref.ref = new_handle
-        ref.role = EventRoleType.PRIMARY
-
-        if int(event_type) == EventType.DEATH and not person.get_death_ref():
-            person.set_death_ref(ref)
-        else:
-            person.add_event_ref(ref)
-
-        self.db.commit_person(person, trans)
-        return new_event
+        return target_event

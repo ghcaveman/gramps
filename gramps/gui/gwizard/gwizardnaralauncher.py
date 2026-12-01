@@ -30,6 +30,7 @@ Launcher and search dialog for the GWizard NARA Merge flow.
 from __future__ import annotations
 import logging
 import os
+import re
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -48,7 +49,18 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
-from gramps.gen.gwizard.gwizardnaramatch import MatchQuery, best_match, match_text
+from gramps.gen.gwizard.gwizard_filemerge_media import base_path_configured
+from gramps.gen.display.place import displayer as place_displayer
+from gramps.gen.gwizard.gwizardnaramatch import (
+    CENSUS_COUNTY_SCORE,
+    CENSUS_SAME_COUNTY,
+    CENSUS_STATE_SCORE,
+    MatchQuery,
+    best_match,
+    census_place_match,
+    match_text,
+    without_birth_years,
+)
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardnaramerge import (
     AttachResult,
@@ -56,6 +68,8 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     NaraCatalogInterface,
     NaraGWizard,
     NaraRecordAttacher,
+    service_problem,
+    wars_of,
 )
 
 _ = glocale.translation.sgettext
@@ -100,7 +114,8 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     :param db: Active Gramps database.
     :param person: Gramps Person object.
     The first word of the given name is 'first_name' and any further words
-    'middle_name'. 'married_name' comes from a Married Name alternate name,
+    'middle_name', leaving out nicknames written in quotes or brackets
+    (Howard "King" Kingston gives Howard and Kingston). 'married_name' comes from a Married Name alternate name,
     or failing that (for women only) from the husband's surname in the most
     recent family.
 
@@ -127,7 +142,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
 
     pname = person.get_primary_name()
     if pname:
-        fn = str(pname.get_first_name() or "").strip()
+        fn = _without_nicknames(str(pname.get_first_name() or ""))
         ln = str(surname_text(pname) or "").strip()
         given_names = fn.split()
         if given_names:
@@ -158,6 +173,18 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             defaults["death_place"] = _place_city(db, devt)
 
     return defaults
+
+
+def _without_nicknames(given: str) -> str:
+    """
+    Return given names without nicknames written in quotes or brackets, or
+    stray full stops: 'Howard "King" Kingston' gives 'Howard Kingston',
+    'Mary Elizabeth. "Lizzie"' gives 'Mary Elizabeth'.
+    """
+    given = re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d|\([^)]*\)', " ", given)
+    # Stray full stops and commas go too ("Mary Elizabeth." gives Elizabeth).
+    words = [word.strip(".,") for word in given.split()]
+    return " ".join(word for word in words if word)
 
 
 def _place_city(db: Any, event: Any) -> str:
@@ -225,41 +252,112 @@ def _media_summary(digital_objects: list[dict[str, Any]]) -> str:
     return str(len(digital_objects))
 
 
+_RECORD_YEAR = re.compile(r"\b(1[5-9]\d{2}|20\d{2})\b")
+
+
+def record_span(parsed: dict[str, Any]) -> tuple[int, int] | None:
+    """
+    Return the (first, last) year a parsed NARA record covers: the years
+    in its title when it has any ("1940 Census Population Schedules",
+    "Smith, Mary, Year: 1942"), otherwise its date ("1900-1991"). None
+    when it has no year.
+    """
+    for key in ("title", "date_str"):
+        # "Born: 1904" in a title is the person's birth, not the record's year.
+        text = without_birth_years(str(parsed.get(key) or ""))
+        years = [int(y) for y in _RECORD_YEAR.findall(text)]
+        if years:
+            return min(years), max(years)
+    return None
+
+
+def outside_years(parsed: dict[str, Any], start: str, end: str) -> bool:
+    """
+    Return whether a record lies wholly outside the checked years: it ends
+    before ``start`` or begins after ``end`` (4-digit years, or '' for no
+    limit). The catalog's own date filter does not seem to apply (a search
+    for 1847-1925 returned 1930 and 1940 censuses), so the window checks.
+    """
+    span = record_span(parsed)
+    if span is None:
+        return False
+    first, last = span
+    if start and last < int(start):
+        return True
+    return bool(end) and first > int(end)
+
+
+def cannot_have_served(
+    parsed: dict[str, Any], birth_year: int | None, death_year: int | None
+) -> bool:
+    """
+    Return whether a military service, pension, draft or naturalization
+    record cannot be the person's by their birth and death years (see
+    gwizardnaramerge.service_problem). Such records are dated by their
+    series (often 1899-1927 for Civil War cards), so the year check alone
+    keeps them.
+    """
+    return bool(service_problem(parsed, birth_year, death_year))
+
+
+def _is_naid(text: str) -> bool:
+    """Return whether text is a National Archives Identifier on its own."""
+    return text.isdigit() and len(text) >= 5
+
+
 def build_nara_query(terms: dict[str, str], exact: bool = False) -> str:
     """
     Combine search terms into one NARA keyword query.
+
+    The catalog also searches the machine-read text of record images, so
+    loose words match any page that has them anywhere, and it has no OR (a
+    probe on Nov 28 found "OR" and "|" both read as AND; brackets fail). So
+    with a first and a last name, the name is one exact phrase, surname
+    first as catalog titles have it: ``"White Howard"``, or with a middle
+    name ``"White Howard Kingston"``. With a married name too, the phrase
+    uses the married surname and the birth surname is a further word
+    (``"Smith Mary" Kreizer``). Places and keywords are further words, all
+    of which a record must have.
 
     :param terms: The checked terms' text, keyed by term ('first_name',
         'middle_name', 'last_name', 'married_name', 'birth_place',
         'death_place', 'keywords'); empty or missing terms are skipped. Years
         are not part of the query; they filter by record date.
-    :param exact: Put the given names and last name in quotes as one phrase.
-        The married name and keywords are always added as they are.
-    :returns: The query, for example '"Mary Kreizer" Smith pension'.
+    :param exact: Search the name in the order written ("Howard Kingston
+        White") instead of surname first.
+    :returns: The query, for example '"Smith Mary" Kreizer pension'.
+        Keywords that are a NAID on their own are returned alone, to find
+        that record.
     """
-    name = " ".join(
-        part
-        for part in (
-            terms.get("first_name", "").strip(),
-            terms.get("middle_name", "").strip(),
-            terms.get("last_name", "").strip(),
-        )
-        if part
-    )
-    if exact and len(name.split()) > 1:
-        name = f'"{name}"'
-    places = []
+    first = terms.get("first_name", "").strip()
+    middle = terms.get("middle_name", "").strip()
+    last = terms.get("last_name", "").strip()
+    married = terms.get("married_name", "").strip()
+    keywords = terms.get("keywords", "").strip()
+    if _is_naid(keywords):
+        return keywords
+
+    parts: list[str] = []
+    surname = married or last
+    if first and surname:
+        given = " ".join(part for part in (first, middle) if part)
+        name = f"{given} {surname}" if exact else f"{surname} {given}"
+        parts.append(f'"{name}"')
+        if married and last:
+            parts.append(last)
+    else:
+        # One name alone is searched as words.
+        words = " ".join(part for part in (first, middle, last, married) if part)
+        if words:
+            parts.append(f'"{words}"' if exact and " " in words else words)
     for key in ("birth_place", "death_place"):
         place = terms.get(key, "").strip()
-        if place and place not in places:
-            places.append(f'"{place}"' if " " in place else place)
-    parts = [
-        name,
-        terms.get("married_name", "").strip(),
-        *places,
-        terms.get("keywords", "").strip(),
-    ]
-    return " ".join(part for part in parts if part)
+        quoted = f'"{place}"' if " " in place else place
+        if place and quoted not in parts:
+            parts.append(quoted)
+    if keywords:
+        parts.append(keywords)
+    return " ".join(parts)
 
 
 # ------------------------------------------------------------
@@ -419,9 +517,10 @@ class NaraSearchDialog(Gtk.Dialog):
         self.exact_check = Gtk.CheckButton(label=_("E_xact name"), use_underline=True)
         self.exact_check.set_tooltip_text(
             _(
-                "Search the given and last names as one phrase in quotes, for "
-                'example "Lyman Angus MacDonald". A married name is still '
-                "searched as a separate word."
+                "Search the name in the order written, for example "
+                '"Lyman Angus MacDonald". Without it the name is searched '
+                'surname first, as catalog titles have it: "MacDonald Lyman '
+                'Angus".'
             )
         )
         search_grid.attach(self.exact_check, 0, 2, term_keys.index("birth_year"), 1)
@@ -664,7 +763,10 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("YYYY"),
                 _(
                     "Birth year. When checked, only records dated in or after "
-                    "this year are found (the record's date, not the person's)."
+                    "this year are found (the record's date, not the person's), "
+                    "records the person's years rule out are left out, and the "
+                    "year counts in the Match score. Uncheck it when the "
+                    "tree's date is in doubt."
                 ),
                 6,
             ),
@@ -681,7 +783,9 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("YYYY"),
                 _(
                     "Death year. When checked, only records dated up to the "
-                    "chosen number of years after it are found."
+                    "chosen number of years after it are found, records the "
+                    "person's years rule out are left out, and the year "
+                    "counts in the Match score."
                 ),
                 6,
             ),
@@ -871,11 +975,38 @@ class NaraSearchDialog(Gtk.Dialog):
             return
 
         match_query = self._match_query()
+        places = self._person_places()
+        # A record asked for by its NAID is always shown.
+        start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
+        rows: list[list[Any]] = []
+        outside = 0
+        not_served = 0
         for hit in hits:
             parsed = NaraCatalogInterface.parse_record(hit)
+            if outside_years(parsed, start_year, end_year):
+                outside += 1
+                continue
+            if not _is_naid(query) and cannot_have_served(
+                parsed, match_query.birth_year, match_query.death_year
+            ):
+                not_served += 1
+                continue
             people = parsed["person_creators"]
             digital_str = _media_summary(parsed["digital_objects"])
             match = best_match(match_query, parsed)
+            text = match_text(match)
+            score = match.score
+            if match.candidate is None and not match.note:
+                # A census page names no one in its title: rank it by
+                # whether it is for the person's county or state.
+                census = census_place_match(str(parsed["title"] or ""), places)
+                if census:
+                    text = census
+                    score = (
+                        CENSUS_COUNTY_SCORE
+                        if census == CENSUS_SAME_COUNTY
+                        else CENSUS_STATE_SCORE
+                    )
             if people:
                 person_text = "; ".join(people)
             elif match.candidate is not None:
@@ -883,7 +1014,7 @@ class NaraSearchDialog(Gtk.Dialog):
             else:
                 person_text = "-"
 
-            self.results_store.append(
+            rows.append(
                 [
                     parsed["naid"],
                     parsed["title"],
@@ -896,14 +1027,36 @@ class NaraSearchDialog(Gtk.Dialog):
                     digital_str,
                     hit,
                     bool(people),
-                    match_text(match) if self._has_query(match_query) else "-",
-                    match.score if self._has_query(match_query) else -1.0,
+                    text if self._has_query(match_query) else "-",
+                    score if self._has_query(match_query) else -1.0,
                 ]
             )
 
-        self.status_label.set_text(
-            _("Found %d matching records in the National Archives Catalog.") % len(hits)
-        )
+        # Best match first; equal scores keep the catalog's order.
+        rows.sort(key=lambda row: row[10], reverse=True)
+        for row in rows:
+            self.results_store.append(row)
+
+        message = _(
+            "Found %d matching records in the National Archives Catalog, "
+            "best match first."
+        ) % len(rows)
+        if outside:
+            message += " " + (
+                _(
+                    "%d more were left out, as their dates are outside the checked years."
+                )
+                % outside
+            )
+        if not_served:
+            message += " " + (
+                _(
+                    "%d military, pension, draft or naturalization records were "
+                    "left out, as the person's birth and death years rule them out."
+                )
+                % not_served
+            )
+        self.status_label.set_text(message)
 
         first_iter = self.results_store.get_iter_first()
         if first_iter:
@@ -942,11 +1095,22 @@ class NaraSearchDialog(Gtk.Dialog):
             "them.\n"
             "• <b>Keywords:</b> Other words such as pension, naturalization or a "
             "regiment, or a National Archives Identifier (NAID) on its own.\n"
-            "• <b>Exact name:</b> Searches the given and last names as one phrase.\n"
+            "• <b>Names:</b> Searched as one exact phrase, surname first as "
+            'catalog titles have it ("White Howard"), so records that only have '
+            "the words somewhere apart are left out. With Married Name checked, "
+            "the married surname is used and the birth surname must also appear.\n"
+            "• <b>Exact name:</b> Searches the name in the order written "
+            '("Howard White").\n'
             "• <b>Birth and Death Year:</b> Filter by the records' dates, not the "
             "person's: from the birth year, and up to the chosen number of years after "
-            "the death year (ten by default).\n"
-            "• <b>Birth and Death City:</b> Searched as words in the records.\n"
+            "the death year (ten by default). Checked years also leave out military, "
+            "pension, draft and naturalization records the person could not be in "
+            "(a Civil War soldier born in 1855, a naturalization for a child), and "
+            "count in the Match score; unchecked, they do neither.\n"
+            "• <b>Birth and Death City:</b> A record must also mention each checked "
+            "city. Checked or not, census pages for the person's birth or death "
+            'county are ranked first ("same county"), then those for the state '
+            '("same state").\n'
             "• <b>Material Type:</b> Narrow records to textual files, photographs, maps, etc.\n"
             "• <b>Online Only:</b> Restrict results to records with digitized online assets (images/documents).\n"
             "• Set the <b>NARA_API_KEY</b> environment variable before launching Gramps to authenticate with the catalog.\n\n"
@@ -966,15 +1130,19 @@ class NaraSearchDialog(Gtk.Dialog):
 
     def _match_query(self) -> MatchQuery:
         """
-        Return the details to score results against: the names and years in
-        the search boxes (filled from the target person), checked or not.
+        Return the details to score results against: the names in the
+        search boxes (filled from the target person), checked or not, and
+        the years only when checked. An unchecked year is left out of the
+        scores and of ruling records out (see cannot_have_served), so
+        records the tree's dates would rule out can be seen when the dates
+        are in doubt.
         """
 
         def text(key: str) -> str:
             return str(self.term_entries[key].get_text()).strip()
 
         def year(key: str) -> int | None:
-            value = text(key)
+            value = self._term_value(key)
             return int(value) if len(value) == 4 and value.isdigit() else None
 
         surnames = [name for name in (text("last_name"), text("married_name")) if name]
@@ -985,6 +1153,31 @@ class NaraSearchDialog(Gtk.Dialog):
             birth_year=year("birth_year"),
             death_year=year("death_year"),
         )
+
+    def _person_places(self) -> list[str]:
+        """
+        Return the person's birth and death places, to rank census pages
+        by, checked or not (they only order the results): the cities in the
+        search boxes, and the full places of the target's birth and death
+        events ("Philadelphia, Philadelphia, Pennsylvania, USA"), which
+        give the county and state.
+        """
+        places = [
+            str(self.term_entries[key].get_text()).strip()
+            for key in ("birth_place", "death_place")
+        ]
+        if self._has_target():
+            db = self.dbstate.db
+            try:
+                person = db.get_person_from_handle(self.target_handle)
+                refs = (person.get_birth_ref(), person.get_death_ref())
+                for ref in refs if person else ():
+                    event = db.get_event_from_handle(ref.ref) if ref else None
+                    if event is not None:
+                        places.append(place_displayer.display_event(db, event))
+            except Exception as err:  # pylint: disable=broad-except
+                LOG.debug("Could not read the target's places: %s", err)
+        return [place for place in places if place]
 
     @staticmethod
     def _has_query(query: MatchQuery) -> bool:
@@ -1078,6 +1271,13 @@ class NaraSearchDialog(Gtk.Dialog):
             return
         parsed = NaraCatalogInterface.parse_record(hit)
 
+        # A record dated before the person was born (or a census after they
+        # died) is not theirs: say so before anything is merged.
+        problem = NaraRecordAttacher(self.dbstate.db).year_problem(target, parsed)
+        if problem and not self._ask_merge_anyway(problem):
+            self.status_label.set_text(_("Nothing was changed."))
+            return
+
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
         self.status_label.set_text(_("Reading the record's pages from NARA..."))
@@ -1135,7 +1335,10 @@ class NaraSearchDialog(Gtk.Dialog):
         """
         attacher = NaraRecordAttacher(self.dbstate.db)
         images, online = attacher.merged_images(person_handle, parsed)
-        download = bool(online) and self._ask_download(online)
+        # Without a base media path the images would land in the Pictures
+        # folder, so they are not offered for download.
+        no_base_path = bool(online) and not base_path_configured(self.dbstate.db)
+        download = bool(online) and not no_base_path and self._ask_download(online)
 
         from gramps.gui.utils import ProgressMeter
 
@@ -1165,7 +1368,24 @@ class NaraSearchDialog(Gtk.Dialog):
         finally:
             if meter is not None:
                 meter.close()
-        return self._merge_summary(result, len(images), len(online), download)
+        return self._merge_summary(
+            result, len(images), len(online), download, no_base_path
+        )
+
+    def _ask_merge_anyway(self, problem: str) -> bool:
+        """Show why the record may not be the person's; return True to go on."""
+        question = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text=_("This record may not be about this person"),
+        )
+        question.format_secondary_text("%s %s" % (problem, _("Merge it anyway?")))
+        try:
+            return question.run() == Gtk.ResponseType.YES
+        finally:
+            question.destroy()
 
     def _ask_download(self, online: list[Any]) -> bool:
         """Ask whether to download the images now linked by web address."""
@@ -1192,12 +1412,18 @@ class NaraSearchDialog(Gtk.Dialog):
 
     @staticmethod
     def _merge_summary(
-        result: AttachResult, images: int, online: int, download: bool
+        result: AttachResult,
+        images: int,
+        online: int,
+        download: bool,
+        no_base_path: bool = False,
     ) -> str:
         """Return the status message after merging a record."""
         parts = [
             _("The NARA record was merged; this person has %d of its images.") % images
         ]
+        if result.event_linked and result.event_type:
+            parts.append(_("Their %s event cites the record.") % result.event_type)
         if result.downloaded or result.already_downloaded:
             parts.append(
                 _("Images downloaded: %(new)d (already there: %(old)d).")
@@ -1205,6 +1431,15 @@ class NaraSearchDialog(Gtk.Dialog):
             )
         if online and not download:
             parts.append(_("%d images are linked by their web address.") % online)
+        if no_base_path or result.no_base_path:
+            parts.append(
+                _(
+                    "They were not downloaded because this family tree has no "
+                    'base media path. Set "Base media path" in Edit > '
+                    "Preferences > Family Tree, then merge the record again to "
+                    "download them."
+                )
+            )
         if result.failed:
             parts.append(
                 _(

@@ -507,6 +507,32 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Media Fix
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardmediafix",
+    name=_("GWizard Media Fix"),
+    description=_(
+        "Find missing media files, consolidate media locations, and apply filename standards."
+    ),
+    version="1.0",
+    gramps_target_version=MODULE_VERSION,
+    status=STABLE,
+    fname="gwizardmediafix.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardMediaFix",
+    optionclass="GWizardMediaFixOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url=TOOLS_HELP,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard File Merge
 #
 # ------------------------------------------------------------------------
@@ -534,12 +560,6 @@ register(
     help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
 )
 
-# ------------------------------------------------------------------------
-#
-# GWizard File Merge ALT
-#
-# ------------------------------------------------------------------------
-
 register(
     TOOL,
     id="gwizardmergealt",
@@ -565,31 +585,28 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard Multi-Archive Record Scan
+# GWizard Citation Fix
 #
 # ------------------------------------------------------------------------
 
 register(
     TOOL,
-    id="gwizardrecordscan",
-    name=_("Multi-Archive Record Scan"),
+    id="gwizardcitationfix",
+    name=_("GWizard Citation Fix"),
     description=_(
-        "Check every person in the Family Tree against the installed GWizard "
-        "record sources (WikiTree, NARA, ...), count the likely matches at "
-        "three match levels, and open a merge window for a match."
+        "Open the GWizard Citation Fix dialog to generate " "and view citation reports."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
-    audience=EXPERT,
-    fname="gwizard_filemerge_scan.py",
+    fname="gwizardcitationfix.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category=TOOL_DBPROC,
-    toolclass="GWizardRecordScan",
-    optionclass="GWizardRecordScanOptions",
+    toolclass="GWizardCitationFix",
+    optionclass="GWizardCitationFixOptions",
     tool_modes=[TOOL_MODE_GUI],
-    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+    help_url=TOOLS_HELP,
 )
 
 # ------------------------------------------------------------------------
@@ -645,28 +662,87 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard File Merge
+# GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
 
 register(
     TOOL,
-    id="gwizardmediafix",
-    name=_("GWizard Media Fix"),
+    id="gwizardrecordscan",
+    name=_("Multi-Archive Record Scan"),
     description=_(
-        "Find missing media files, consolidate media locations, and apply filename standards."
+        "Check every person in the Family Tree against the installed GWizard "
+        "record sources (WikiTree, NARA, ...), count the likely matches at "
+        "three match levels, and open a merge window for a match."
     ),
-    version="1.0",
+    version="0.0.1",
     gramps_target_version=MODULE_VERSION,
-    status=STABLE,
-    fname="gwizardmediafix.py",
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_scan.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category=TOOL_DBPROC,
-    toolclass="GWizardMediaFix",
-    optionclass="GWizardMediaFixOptions",
+    toolclass="GWizardRecordScan",
+    optionclass="GWizardRecordScanOptions",
     tool_modes=[TOOL_MODE_GUI],
-    help_url=TOOLS_HELP,
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Multi-Archive Citation Scan (code in gwizard_filemerge; the record-
+# source branches register the menu entry, like the Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardcitescan",
+    name=_("Multi-Archive Citation Scan"),
+    description=_(
+        "List every citation in the Family Tree from the most work needed "
+        "to the least (missing page, date, image, repository, ...), with "
+        "the person it is about and the confidence of records the installed "
+        "GWizard record sources (NARA, WikiTree, ...) found that could "
+        "improve it."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_citescan.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardCitationScan",
+    optionclass="GWizardCitationScanOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard NARA citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardnaracitesource",
+    name=_("GWizard NARA citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read NARA citations "
+        "(NAIDs) and judge NARA records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardnaracitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
 )
 
 # ------------------------------------------------------------------------
