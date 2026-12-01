@@ -1,0 +1,72 @@
+Library of Congress Chronicling America search notes
+====================================================
+
+Overview of the Library of Congress Chronicling America collections API
+(accessible at https://www.loc.gov/collections/chronicling-america/ and
+https://www.loc.gov/apis/):
+
+Endpoints & Parameters
+----------------------
+
+Search Endpoint:
+    GET https://www.loc.gov/collections/chronicling-america/
+
+Parameters:
+    fo=json
+        Returns JSON-formatted data.
+    dl=page
+        Filters results to digitized newspaper pages.
+    searchType=advanced
+        Enables advanced indexing query filters.
+    qs=<query>
+        Search string, including names, keywords, or quoted phrases.
+    ops=<operator>
+        PHRASE: exact phrase matching
+        AND: all words must be present
+        OR: any word present
+        ~5 / ~10: proximity search within 5 or 10 words
+    start_date=YYYY-MM-DD
+        Beginning of publication date range.
+    end_date=YYYY-MM-DD
+        End of publication date range.
+    location_state=<state>
+        State filter (e.g. illinois, california, ohio).
+    location_city=<city>
+        City filter (e.g. chicago, el centro).
+    partof_title=<newspaper title>
+        Title of the newspaper publication.
+    c=<count>
+        Number of items per page (default 20, up to 100).
+    sp=<page>
+        Results pagination page number (1, 2, ...).
+    at=results,pagination
+        Limits response attributes to results and pagination metadata.
+
+Resource Endpoint:
+    GET https://www.loc.gov/resource/{lccn}/{date}/{edition}/?sp={page}&fo=json
+    Returns page metadata, IIIF image URLs, OCR full-text links, and issue details.
+
+Images & IIIF:
+    Digitized pages are hosted via the Library of Congress IIIF tile server:
+    https://tile.loc.gov/image-services/iiif/.../full/pct:12.5/0/default.jpg (thumbnail)
+    https://tile.loc.gov/image-services/iiif/.../full/pct:25/0/default.jpg
+    https://tile.loc.gov/image-services/iiif/.../full/pct:50/0/default.jpg
+    https://tile.loc.gov/image-services/iiif/.../full/full/0/default.jpg (full resolution)
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardlocsource.py):
+   Builds primary query for each individual in the Family Tree, querying
+   for their name and lifespan range. Records with matching confidence are
+   presented in the scan results.
+2. Multi-Archive Citation Scan (gwizardloccitesource.py):
+   Detects citations with LCCN and LOC_URL attributes, checking whether
+   page images or transcriptions have been attached.
+3. Interactive Search Dialog (gwizardloclauncher.py):
+   Provides user interface to search by Given Name, Middle Name, Surname,
+   Married Name, Year Ranges, State, City, Newspaper Title, and Phrase/AND operators.
+4. Attach & Review Dialog (gwizardlocattachdialog.py):
+   Previews article OCR excerpts, detects genealogical events (Obituary/Death,
+   Marriage, Birth, Military, Legal/Probate), downloads high-resolution page
+   images into the base media path, and creates Repository, Source, Citation,
+   and Media objects.
