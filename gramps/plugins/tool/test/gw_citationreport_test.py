@@ -60,10 +60,13 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
     Citation,
+    Date,
+    Family,
     Media,
     MediaRef,
     Name,
     Person,
+    Place,
     Repository,
     RepoRef,
     Source,
@@ -255,6 +258,13 @@ class GWizardCitationReportTest(unittest.TestCase):
             uncited_birth = Event()
             uncited_birth.set_type(EventType.BIRTH)
             uncited_birth.set_description("Needs a certificate citation")
+            birth_date = Date()
+            birth_date.set_yr_mon_day(1881, 3, 12)
+            uncited_birth.set_date_object(birth_date)
+            place = Place()
+            place.set_title("Philadelphia, Pennsylvania")
+            place_handle = self.db.add_place(place, trans)
+            uncited_birth.set_place_handle(place_handle)
             uncited_handle = self.db.add_event(uncited_birth, trans)
 
             person = Person()
@@ -282,6 +292,97 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("VITAL-EVENT SOURCING REVIEW QUEUE", text)
         self.assertIn("Birth: 1 uncited person-linked events.", text)
         self.assertIn("Example, Jane", text)
+        birth_example = stats["person_events_uncited_examples"]["Birth"][0]
+        self.assertEqual(birth_example["priority_score"], 445)
+        self.assertIn("1881-03-12", text)
+        self.assertIn("Philadelphia, Pennsylvania", text)
+        self.assertIn("no citations elsewhere in their records", text)
+
+    def test_priority_queue_uses_person_sources_and_family_marriages(self) -> None:
+        """Census clues and family-linked marriage events appear in the queue."""
+        with DbTxn("Setup priority queue clues", self.db) as trans:
+            source = Source()
+            source.set_title("1910 United States Federal Census")
+            source_handle = self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+            supporting_citation = Citation()
+            supporting_citation.set_reference_handle(source_handle)
+            supporting_citation_handle = self.db.add_citation(
+                supporting_citation, trans
+            )
+
+            person = Person()
+            person.add_citation(citation_handle)
+            supported_census = Event()
+            supported_census.set_type(EventType.CENSUS)
+            supported_census.add_citation(supporting_citation_handle)
+            supported_census_handle = self.db.add_event(supported_census, trans)
+            supported_census_ref = EventRef()
+            supported_census_ref.set_reference_handle(supported_census_handle)
+            person.add_event_ref(supported_census_ref)
+            census = Event()
+            census.set_type(EventType.CENSUS)
+            census_date = Date()
+            census_date.set_year(1910)
+            census.set_date_object(census_date)
+            chicago = Place()
+            chicago.set_title("Chicago, Illinois")
+            census.set_place_handle(self.db.add_place(chicago, trans))
+            census_handle = self.db.add_event(census, trans)
+            census_ref = EventRef()
+            census_ref.set_reference_handle(census_handle)
+            person.add_event_ref(census_ref)
+            incomplete_census = Event()
+            incomplete_census.set_type(EventType.CENSUS)
+            incomplete_census_handle = self.db.add_event(incomplete_census, trans)
+            incomplete_census_ref = EventRef()
+            incomplete_census_ref.set_reference_handle(incomplete_census_handle)
+            person.add_event_ref(incomplete_census_ref)
+            person_handle = self.db.add_person(person, trans)
+
+            spouse = Person()
+            spouse_handle = self.db.add_person(spouse, trans)
+            marriage = Event()
+            marriage.set_type(EventType.MARRIAGE)
+            marriage_handle = self.db.add_event(marriage, trans)
+            marriage_ref = EventRef()
+            marriage_ref.set_reference_handle(marriage_handle)
+            family = Family()
+            family.set_father_handle(person_handle)
+            family.set_mother_handle(spouse_handle)
+            family.add_event_ref(marriage_ref)
+            self.db.add_family(family, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+        queue = text[text.index("VITAL-EVENT SOURCING REVIEW QUEUE") :]
+        census_examples = stats["person_events_uncited_examples"]["Census"]
+        census_example = census_examples[0]
+
+        self.assertEqual(census_example["priority_score"], 260)
+        self.assertEqual([row["priority_score"] for row in census_examples], [260, 240])
+        self.assertEqual(
+            census_example["matching_person_source"],
+            "1910 United States Federal Census",
+        )
+        self.assertEqual(
+            census_example["matching_record_source"],
+            "1910 United States Federal Census",
+        )
+        self.assertIn("MEDIUM PRIORITY — Census (score 260)", queue)
+        self.assertIn(
+            "Potentially supporting citation already attached to person",
+            queue,
+        )
+        self.assertIn(
+            "Matching source pattern on another personal or family event", queue
+        )
+        self.assertIn("HIGH PRIORITY — Marriage", queue)
+        self.assertLess(queue.index("Marriage:"), queue.index("Census:"))
+        self.assertLess(queue.index("(score 260)"), queue.index("(score 240)"))
 
     def test_reports_citations_with_missing_sources(self) -> None:
         """Report citations that point to a missing source record."""
