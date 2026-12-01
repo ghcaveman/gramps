@@ -246,8 +246,8 @@ class SourceFixDialogTest(unittest.TestCase):
             "quarantine": [{"source_handle": s3_h, "target_repo_name": "Quarantine"}],
         }
 
-        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
-            DummyDbState(self.db), plan
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
         )
         self.assertEqual(merged, 1)
         self.assertEqual(quarantined, 1)
@@ -361,8 +361,8 @@ class SourceFixDialogTest(unittest.TestCase):
             "trim": [{"source_handle": s_h}],
         }
 
-        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
-            DummyDbState(self.db), plan
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
         )
         self.assertEqual(trimmed, 1)
         self.assertEqual(citations_reused, 0)
@@ -461,8 +461,8 @@ class SourceFixDialogTest(unittest.TestCase):
                 self.db = db
 
         # Should merge s2 and s3 into s1, skip nonexistent_h gracefully without HandleError
-        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
-            DummyDbState(self.db), plan
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
         )
         self.assertEqual(merged, 2)
         self.assertEqual(quarantined, 0)
@@ -647,4 +647,3 @@ gwizard_gtk_fakes.uninstall()
 
 if __name__ == "__main__":
     unittest.main()
-

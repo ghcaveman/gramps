@@ -87,6 +87,19 @@ _VITAL_EVENT_SOURCE_HINTS = {
     "Census": ("census", "censuses", "enumeration"),
     "Residence": ("residence", "residences", "directory", "directories", "address"),
 }
+_INTERNAL_EVENT_TYPES = {
+    "_PPEXCLUDE",
+    "_PREF",
+    "_FSLINK",
+    "_STAT",
+    "_UID",
+    "_FSFTID",
+}
+
+
+def _is_reportable_event_type(event_type: str) -> bool:
+    """Return whether an event type represents evidence-bearing life data."""
+    return bool(event_type) and event_type not in _INTERNAL_EVENT_TYPES
 
 
 def _source_matches_vital_event(event_type: str, source_title: str) -> bool:
@@ -794,6 +807,8 @@ class GWizardCitationReport:
         for event in events:
             try:
                 event_type = str(event.get_type() or "")
+                if not _is_reportable_event_type(event_type):
+                    continue
                 if not event_type:
                     event_type = _("Unknown event")
                 coverage[event_type]["total"] += 1
@@ -816,6 +831,28 @@ class GWizardCitationReport:
             if counts["total"]
         }
         stats["events_uncited_examples"] = dict(unsourced_events)
+
+        marriage_signatures: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for event in events:
+            try:
+                if str(event.get_type() or "") != "Marriage":
+                    continue
+                date = event.get_date_object()
+                date_key = str(date.serialize()) if date and not date.is_empty() else ""
+                place_handle = str(event.get_place_handle() or "")
+                place = db.get_place_from_handle(place_handle) if place_handle else None
+                place_key = str(place.get_title() or "").casefold() if place else ""
+                if date_key or place_key:
+                    marriage_signatures[(date_key, place_key)].append(
+                        str(event.get_gramps_id() or "")
+                    )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("events: duplicate marriage scan", exc, event)
+        stats["duplicate_marriage_events"] = [
+            {"date": date, "place": place, "event_ids": ids}
+            for (date, place), ids in marriage_signatures.items()
+            if len(ids) > 1
+        ]
 
         # Person-facing vital event coverage ---------------------------
         source_titles_by_handle = {
@@ -1175,7 +1212,11 @@ class GWizardCitationReport:
         custom = 0
         for event in events:
             try:
-                if event.get_type().is_custom():
+                event_type = str(event.get_type() or "")
+                if (
+                    _is_reportable_event_type(event_type)
+                    and event.get_type().is_custom()
+                ):
                     custom += 1
             except Exception as exc:  # pylint: disable=broad-except
                 self._errors.record("events: custom type scan", exc, event)
@@ -1776,6 +1817,27 @@ class GWizardCitationReport:
             lines.append(_("All categorized citations have expected record detail."))
         return lines
 
+    @staticmethod
+    def _format_duplicate_marriages(stats: dict[str, Any]) -> list[str]:
+        """Format marriage-event groups sharing the same date and place."""
+        groups = stats.get("duplicate_marriage_events", [])
+        if not groups:
+            return []
+        lines = ["", _("POSSIBLE DUPLICATE MARRIAGE EVENTS")]
+        lines.append(
+            _(
+                "These marriage events share a date and place; review before "
+                "merging or deleting anything."
+            )
+        )
+        for group in groups[:20]:
+            date = group.get("date") or _("(no date)")
+            place = group.get("place") or _("(no place)")
+            lines.append(
+                "  ↳ %s — %s: %s" % (date, place, ", ".join(group.get("event_ids", [])))
+            )
+        return lines
+
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
         """Format the consolidated Citation and Media Health summary section."""
         get = stats.get
@@ -2292,6 +2354,7 @@ class GWizardCitationReport:
         lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
         lines.extend(self._format_citation_detail_audit(stats))
+        lines.extend(self._format_duplicate_marriages(stats))
 
         debris = get("notes_debris", [])
         lines.append(

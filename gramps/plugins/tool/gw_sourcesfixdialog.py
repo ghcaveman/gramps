@@ -434,8 +434,8 @@ class SourceFixDialog(Gtk.Dialog):
             )
             return
 
-        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
-            self.dbstate, plan
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(self.dbstate, plan)
         )
         msg = source_fix_summary(
             merged,
