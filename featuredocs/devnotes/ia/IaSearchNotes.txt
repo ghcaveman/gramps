@@ -1,0 +1,60 @@
+Internet Archive Genealogy Search Notes
+========================================
+
+Overview of the Internet Archive APIs and endpoints used for genealogy
+and family history integration:
+
+Endpoints & APIs
+----------------
+
+Advanced Search Endpoint:
+    GET https://archive.org/advancedsearch.php
+
+Parameters:
+    q=<query>
+        Lucene-style query syntax.
+        Default collection: collection:(genealogy)
+        Default mediatype: mediatype:(texts)
+        Full text / title queries: ("Abraham Lincoln") or title:("Lincoln")
+        Year ranges: year:[1800 TO 1920]
+    fl[]
+        Fields to return in JSON docs:
+        identifier, title, creator, date, year, description, mediatype, collection, publisher
+    sort[]
+        e.g. downloads desc, date desc
+    rows
+        Number of items per page (default 20).
+    page
+        Page number (1, 2, ...).
+    output=json
+        Returns JSON-formatted response.
+
+Item Metadata Endpoint:
+    GET https://archive.org/metadata/{identifier}
+    Returns item metadata, files list, formats, and download links.
+
+File Downloads & Thumbnail:
+    Thumbnail image:
+        https://archive.org/services/img/{identifier}
+    Direct file download:
+        https://archive.org/download/{identifier}/{filename}
+    Details page:
+        https://archive.org/details/{identifier}
+    Book Reader:
+        https://archive.org/stream/{identifier}
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardiasource.py):
+   Queries Internet Archive for individuals in the Family Tree, prioritizing
+   vital record books, family genealogies, and local histories.
+2. Multi-Archive Citation Scan (gwizardiacitesource.py):
+   Detects citations with IA_ID attributes, checking whether documents,
+   pages, or thumbnails are attached.
+3. Interactive Search Dialog (gwizardialauncher.py):
+   Provides user interface to search by Given Name, Middle Name, Surname,
+   Married Name, Years, Keywords/Title, and Collection.
+4. Attach & Review Dialog (gwizardiaattachdialog.py):
+   Previews book descriptions, selects genealogical event type, downloads
+   cover thumbnails / PDF files, and attaches Repository, Source, Citation,
+   and Media objects to the person in the open Family Tree.
