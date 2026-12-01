@@ -68,6 +68,7 @@ from gramps.plugins.tool.gw_sourcesfixdialog import (
     auto_fix_sources,
     build_source_fix_rows,
     plan_source_fixes,
+    plan_missing_source_repairs,
     apply_source_fixes,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
@@ -258,6 +259,30 @@ class SourceFixDialogTest(unittest.TestCase):
         # Verify s3 was assigned to Quarantine repository
         updated_s3 = self.db.get_source_from_handle(s3_h)
         self.assertTrue(len(updated_s3.get_reporef_list()) >= 1)
+
+    def test_repairs_missing_source_from_explicit_note_title(self) -> None:
+        """Relink a broken citation only when its note names one source exactly."""
+        from gramps.gen.lib import Note
+
+        with DbTxn("Create missing-source citation", self.db) as trans:
+            source = Source()
+            source.set_title("Pennsylvania Death Certificates, 1906-1967")
+            source_handle = self.db.add_source(source, trans)
+            note = Note()
+            note.set("Source title: Pennsylvania Death Certificates, 1906-1967")
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle("missing-source")
+            citation.add_note(note_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+        self.assertEqual(
+            plan_missing_source_repairs(self.db),
+            [{"citation_handle": citation_handle, "source_handle": source_handle}],
+        )
+        apply_source_fixes(self.db, {"merge": [], "quarantine": [], "trim": []})
+        repaired = self.db.get_citation_from_handle(citation_handle)
+        self.assertEqual(repaired.get_reference_handle(), source_handle)
         q_repo = self.db.get_repository_from_handle(
             updated_s3.get_reporef_list()[0].get_reference_handle()
         )

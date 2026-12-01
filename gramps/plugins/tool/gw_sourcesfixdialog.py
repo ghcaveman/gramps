@@ -61,6 +61,8 @@ from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
+    normalize_source_title,
+    note_text,
     suggest_source_merge_target,
 )
 
@@ -69,6 +71,53 @@ ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 _QUARANTINE_REPO_NAME = "Quarantine"
+
+
+def _explicit_source_titles(citation: Any, db: DbReadBase) -> set[str]:
+    """Return source titles explicitly named in a citation's notes or attributes."""
+    titles = set()
+    for attribute in citation.get_attribute_list() or []:
+        attr_type = str(attribute.get_type() or "").casefold()
+        value = str(attribute.get_value() or "").strip()
+        if value and attr_type in {"source", "source title", "collection"}:
+            titles.add(normalize_source_title(value))
+    for note_handle in citation.get_note_list() or []:
+        note = db.get_note_from_handle(note_handle)
+        if note is None:
+            continue
+        text = note_text(note).strip()
+        match = re.search(r"\bsource(?: title)?\s*:\s*([^\n;]+)", text, re.I)
+        if match:
+            titles.add(normalize_source_title(match.group(1)))
+    return {title for title in titles if title}
+
+
+def plan_missing_source_repairs(db: DbReadBase) -> list[dict[str, str]]:
+    """Plan citation source repairs only when explicit evidence gives one match."""
+    source_handles = {str(source.get_handle() or "") for source in db.iter_sources()}
+    sources_by_title: dict[str, list[str]] = defaultdict(list)
+    for source in db.iter_sources():
+        title = normalize_source_title(str(source.get_title() or ""))
+        if title:
+            sources_by_title[title].append(str(source.get_handle() or ""))
+    repairs = []
+    for citation in db.iter_citations():
+        source_handle = str(citation.get_reference_handle() or "")
+        if source_handle and source_handle in source_handles:
+            continue
+        matches = {
+            handle
+            for title in _explicit_source_titles(citation, db)
+            for handle in sources_by_title.get(title, [])
+        }
+        if len(matches) == 1:
+            repairs.append(
+                {
+                    "citation_handle": str(citation.get_handle() or ""),
+                    "source_handle": next(iter(matches)),
+                }
+            )
+    return repairs
 
 
 # ------------------------------------------------------------
@@ -1048,6 +1097,13 @@ def apply_source_fixes(
         source.add_repo_reference(ref)
         db.commit_source(source, trans)
         quarantined += 1
+
+    for repair in plan_missing_source_repairs(db):
+        citation = db.get_citation_from_handle(repair["citation_handle"])
+        if citation is None:
+            continue
+        citation.set_reference_handle(repair["source_handle"])
+        db.commit_citation(citation, trans)
 
     citations_reused = engine.reuse_exact_citations(db, trans)
     return merged, quarantined, trimmed, citations_reused
