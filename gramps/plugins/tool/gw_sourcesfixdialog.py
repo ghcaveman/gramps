@@ -434,10 +434,16 @@ class SourceFixDialog(Gtk.Dialog):
             )
             return
 
-        merged, quarantined, trimmed, citations_reused = apply_source_fixes(
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
             self.dbstate, plan
         )
-        msg = source_fix_summary(merged, quarantined, trimmed, citations_reused)
+        msg = source_fix_summary(
+            merged,
+            quarantined,
+            trimmed,
+            citations_reused,
+            citations_reconnected,
+        )
         OkDialog(
             str(_("Source fixes applied")),
             msg,
@@ -1024,11 +1030,11 @@ def _get_or_create_quarantine_repo(db: DbWriteBase, trans: Any) -> str:
 
 def apply_source_fixes(
     dbstate: Any, plan: dict[str, Any], trans: Any = None
-) -> tuple[int, int, int, int]:
+) -> tuple[int, int, int, int, int]:
     """Apply a source-fix plan in one transaction (one Edit > Undo).
 
     ``dbstate`` may be a DbState or a database. Returns
-    ``(merged, quarantined, trimmed, citations_reused)``. A quarantined source keeps any
+    ``(merged, quarantined, trimmed, citations_reused, citations_reconnected)``. A quarantined source keeps any
     repository it already has and gains the Quarantine repository, so no
     existing repository link is lost.
     """
@@ -1041,6 +1047,7 @@ def apply_source_fixes(
     quarantined = 0
     trimmed = 0
     citations_reused = 0
+    citations_reconnected = 0
 
     already_merged_or_deleted: set[str] = set()
     # Create the Quarantine repository only when a source needs it, so an
@@ -1104,15 +1111,22 @@ def apply_source_fixes(
         citation = db.get_citation_from_handle(repair["citation_handle"])
         if citation is None:
             continue
+        if str(citation.get_reference_handle() or "") == repair["source_handle"]:
+            continue
         citation.set_reference_handle(repair["source_handle"])
         db.commit_citation(citation, trans)
+        citations_reconnected += 1
 
     citations_reused = engine.reuse_exact_citations(db, trans)
-    return merged, quarantined, trimmed, citations_reused
+    return merged, quarantined, trimmed, citations_reused, citations_reconnected
 
 
 def source_fix_summary(
-    merged: int, quarantined: int, trimmed: int, citations_reused: int = 0
+    merged: int,
+    quarantined: int,
+    trimmed: int,
+    citations_reused: int = 0,
+    citations_reconnected: int = 0,
 ) -> str:
     """Return translated sentences describing the result of the source fixes.
 
@@ -1151,17 +1165,25 @@ def source_fix_summary(
                 citations_reused,
             ).format(number_of=citations_reused)
         )
+    if citations_reconnected:
+        sentences.append(
+            ngettext(
+                "Reconnected {number_of} citation to an explicitly identified source.",
+                "Reconnected {number_of} citations to explicitly identified sources.",
+                citations_reconnected,
+            ).format(number_of=citations_reconnected)
+        )
     if not sentences:
         return _("No sources needed fixing.")
     return " ".join(sentences)
 
 
-def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int, int]:
+def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int, int, int]:
     """Accept every hint and apply it, exactly as the Fix Sources dialog does.
 
     This is the single no-review implementation, shared by the per-step
     Auto button and Accept all hints. Returns
-    ``(merged, quarantined, trimmed, citations_reused)``.
+    ``(merged, quarantined, trimmed, citations_reused, citations_reconnected)``.
     """
     stats = collect_db_stats(db)
     rows = build_source_fix_rows(stats, db)

@@ -70,6 +70,7 @@ from gramps.plugins.tool.gw_sourcesfixdialog import (
     plan_source_fixes,
     plan_missing_source_repairs,
     apply_source_fixes,
+    source_fix_summary,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
     YEAR_TOLERANCE,
@@ -245,13 +246,14 @@ class SourceFixDialogTest(unittest.TestCase):
             "quarantine": [{"source_handle": s3_h, "target_repo_name": "Quarantine"}],
         }
 
-        merged, quarantined, trimmed, citations_reused = apply_source_fixes(
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
             DummyDbState(self.db), plan
         )
         self.assertEqual(merged, 1)
         self.assertEqual(quarantined, 1)
         self.assertEqual(trimmed, 0)
         self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         # Verify s2 was merged into s1 (citation moved to s1, s2 deleted)
         with self.assertRaises(HandleError):
@@ -283,9 +285,16 @@ class SourceFixDialogTest(unittest.TestCase):
             plan_missing_source_repairs(self.db),
             [{"citation_handle": citation_handle, "source_handle": source_handle}],
         )
-        apply_source_fixes(self.db, {"merge": [], "quarantine": [], "trim": []})
+        result = apply_source_fixes(
+            self.db, {"merge": [], "quarantine": [], "trim": []}
+        )
+        self.assertEqual(result[-1], 1)
         repaired = self.db.get_citation_from_handle(citation_handle)
         self.assertEqual(repaired.get_reference_handle(), source_handle)
+        self.assertIn(
+            "Reconnected 1 citation to an explicitly identified source.",
+            source_fix_summary(0, 0, 0, 0, result[-1]),
+        )
 
     def test_does_not_repair_ambiguous_or_implicit_source_evidence(self) -> None:
         """Leave broken citations unchanged when evidence is ambiguous or unlabeled."""
@@ -352,11 +361,12 @@ class SourceFixDialogTest(unittest.TestCase):
             "trim": [{"source_handle": s_h}],
         }
 
-        merged, quarantined, trimmed, citations_reused = apply_source_fixes(
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
             DummyDbState(self.db), plan
         )
         self.assertEqual(trimmed, 1)
         self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         updated_s = self.db.get_source_from_handle(s_h)
         self.assertEqual(updated_s.get_title(), "World War I Draft Registration")
@@ -451,13 +461,14 @@ class SourceFixDialogTest(unittest.TestCase):
                 self.db = db
 
         # Should merge s2 and s3 into s1, skip nonexistent_h gracefully without HandleError
-        merged, quarantined, trimmed, citations_reused = apply_source_fixes(
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = apply_source_fixes(
             DummyDbState(self.db), plan
         )
         self.assertEqual(merged, 2)
         self.assertEqual(quarantined, 0)
         self.assertEqual(trimmed, 0)
         self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         # s1 should still exist, s2 and s3 should be gone
         self.assertIsNotNone(self.db.get_source_from_handle(s1_h))
@@ -616,7 +627,7 @@ class SourceFixTransactionTest(unittest.TestCase):
                 src.set_author(" Someone ")
                 handle = db.add_source(src, trans)
             plan = {"trim": [{"source_handle": handle}], "merge": [], "quarantine": []}
-            self.assertEqual(apply_source_fixes(db, plan), (0, 0, 1, 0))
+            self.assertEqual(apply_source_fixes(db, plan), (0, 0, 1, 0, 0))
             fixed = db.get_source_from_handle(handle)
             self.assertEqual(fixed.get_title(), "Padded title")
             self.assertEqual(fixed.get_author(), "Someone")
@@ -636,3 +647,4 @@ gwizard_gtk_fakes.uninstall()
 
 if __name__ == "__main__":
     unittest.main()
+
