@@ -396,9 +396,7 @@ def _remediation_snapshot(db: DbReadBase) -> dict[str, int]:
         "repositories": int(stats.get("repositories", 0)),
         "citations": int(stats.get("citations", 0)),
         "citation_reference_count": int(stats.get("citation_reference_count", 0)),
-        "citation_referenced_objects": int(
-            stats.get("citation_referenced_objects", 0)
-        ),
+        "citation_referenced_objects": int(stats.get("citation_referenced_objects", 0)),
         "citations_no_page": int(stats.get("citations_no_page", 0)),
         "citations_missing_source": len(stats.get("citations_missing_source", [])),
         "people_unsourced": int(stats.get("people_unsourced", 0)),
@@ -1192,7 +1190,9 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             baseline = getattr(self, "_processing_baseline", None)
             if baseline is not None:
                 report_body += "\n" + "\n".join(
-                    post_processing_comparison(baseline, _remediation_snapshot(self.dbstate.db))
+                    post_processing_comparison(
+                        baseline, _remediation_snapshot(self.dbstate.db)
+                    )
                 )
 
             text = (
