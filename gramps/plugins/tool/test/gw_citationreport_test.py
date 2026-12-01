@@ -253,7 +253,7 @@ class GWizardCitationReportTest(unittest.TestCase):
             uncited_birth = Event()
             uncited_birth.set_type(EventType.BIRTH)
             uncited_birth.set_description("Needs a certificate citation")
-            uncited_handle = self.db.add_event(uncited_birth, trans)
+            self.db.add_event(uncited_birth, trans)
 
         report = GWizardCitationReport()
         stats = report.collect_db_stats(self.db)
@@ -264,7 +264,7 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertEqual(stats["event_citation_coverage"]["Birth"]["uncited"], 1)
         self.assertIn("EVENT CITATION COVERAGE", text)
         self.assertIn("Birth: 1 of 2 events have citations; 1 need evidence.", text)
-        self.assertIn(uncited_handle, text)
+        self.assertIn("Needs a certificate citation", text)
 
 
 # Test discovery imports every test module before running any, so take the
