@@ -1872,8 +1872,15 @@ class GWizardCitationReport:
             lines.append(
                 _(
                     "{missing} of {total} citations from {source_type} lack the "
-                    "expected record detail."
-                ).format(missing=missing, total=total, source_type=label)
+                    "expected record detail ({recoverable} recoverable from "
+                    "existing Citation Notes; {manual} need manual review)."
+                ).format(
+                    missing=missing,
+                    total=total,
+                    source_type=label,
+                    recoverable=row.get("recoverable", 0),
+                    manual=missing - row.get("recoverable", 0),
+                )
             )
             for source, count in row.get("sources", Counter()).most_common(3):
                 lines.append("  ↳ %d — %s" % (count, source[:100]))
@@ -1918,14 +1925,20 @@ class GWizardCitationReport:
         lines = ["", _("CITATION LINKAGE INTEGRITY")]
         lines.append(
             _(
-                "{references} citation references point to {referenced} of {total} "
-                "citation records."
+                "{references} citation references point to {referenced} distinct "
+                "referenced Citation records out of {total} total Citation records."
             ).format(
                 references=references,
                 referenced=referenced,
                 total=total,
             )
         )
+        if referenced:
+            lines.append(
+                _(
+                    "Average references per referenced Citation record: {average:.2f}."
+                ).format(average=references / referenced)
+            )
         if orphans:
             lines.append(
                 _(
