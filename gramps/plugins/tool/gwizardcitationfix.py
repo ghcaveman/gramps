@@ -387,6 +387,46 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
     raise ValueError("Unknown step: %s" % layer)
 
 
+def _remediation_snapshot(db: DbReadBase) -> dict[str, int]:
+    """Return outstanding citation-cleanup counts for a progress summary."""
+    stats = GWizardCitationReport().collect_db_stats(db)
+    return {
+        "citations_no_page": int(stats.get("citations_no_page", 0)),
+        "citations_missing_source": len(stats.get("citations_missing_source", [])),
+        "people_unsourced": int(stats.get("people_unsourced", 0)),
+        "vital_events_uncited": sum(
+            values.get("uncited", 0)
+            for values in stats.get("person_event_citation_coverage", {}).values()
+        ),
+        "citations_unclassified": int(stats.get("citations_unclassified", 0)),
+    }
+
+
+def remediation_summary(before: dict[str, int], after: dict[str, int]) -> list[str]:
+    """Format before/after unresolved citation findings after automation."""
+    labels = (
+        ("citations_no_page", _("Citations without pinpoint detail")),
+        ("citations_missing_source", _("Citations missing a source")),
+        ("people_unsourced", _("People with no attached citation")),
+        ("vital_events_uncited", _("Person-linked vital events without citations")),
+        ("citations_unclassified", _("Citations missing GPS attributes")),
+    )
+    lines = ["", str(_("REMEDIATION SUMMARY:"))]
+    for key, label in labels:
+        was = before.get(key, 0)
+        now = after.get(key, 0)
+        lines.append(
+            "  %(label)s: %(before)d → %(after)d (%(resolved)+d resolved)"
+            % {
+                "label": label,
+                "before": was,
+                "after": now,
+                "resolved": was - now,
+            }
+        )
+    return lines
+
+
 def find_items_needing_review(db: DbReadBase) -> list[str]:
     """Return one line per step that still has items a person must decide.
 
@@ -993,6 +1033,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         if not confirm.run():
             return
         db = self.dbstate.db
+        before = _remediation_snapshot(db)
         titles = get_auto_step_titles()
         lines = []
         for number, layer in enumerate(AUTO_STEP_LAYERS, 1):
@@ -1003,11 +1044,13 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 message = _("FAILED: {error}").format(error=error)
             lines.append("  %d. %s: %s" % (number, titles[layer], message))
 
+        after = _remediation_snapshot(db)
         manual_items = find_items_needing_review(db)
 
         report_sections = [
             str(_("AUTOMATED CHANGES PERFORMED:")),
             *lines,
+            *remediation_summary(before, after),
             "",
         ]
 
