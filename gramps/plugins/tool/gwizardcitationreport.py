@@ -182,6 +182,19 @@ def _citation_has_expected_detail(category: str, page: str) -> bool:
     return bool(patterns.get(category) and re.search(patterns[category], text, re.I))
 
 
+def _note_has_recoverable_detail(text: str) -> bool:
+    """Return whether note text contains a supported structured identifier."""
+    return bool(
+        re.search(
+            r"(?:entry\s+for|person\s+id|memorial\s+id|ark:/\d+/1:1:|"
+            r"certificate\s+(?:no|number)|registration\s+(?:no|number)|"
+            r"file\s+(?:no|number)|\b(?:roll|sheet|image|film|enumeration district)\b)",
+            text or "",
+            re.I,
+        )
+    )
+
+
 def _page_template(page: str) -> str:
     """Collapse names, ids, dates and numbers so look-alike pages group together."""
     text = " ".join((page or "").split())
@@ -659,7 +672,12 @@ class GWizardCitationReport:
         ):
             try:
                 for obj in getattr(db, iterator_name)():
-                    for handle in obj.get_citation_list() or []:
+                    handles = (
+                        obj.get_all_citation_lists()
+                        if hasattr(obj, "get_all_citation_lists")
+                        else obj.get_citation_list()
+                    )
+                    for handle in handles or []:
                         citation_handle = str(handle or "")
                         if not citation_handle:
                             continue
@@ -777,6 +795,13 @@ class GWizardCitationReport:
                 if not _citation_has_expected_detail(category, page):
                     row["missing"] += 1
                     row["sources"][title] += 1
+                    if any(
+                        _note_has_recoverable_detail(self._note_text(note))
+                        for note_handle in citation.get_note_list() or []
+                        if (note := db.get_note_from_handle(note_handle)) is not None
+                    ):
+                        row.setdefault("recoverable", 0)
+                        row["recoverable"] += 1
                     if len(row["examples"]) < 5:
                         row["examples"].append(
                             {
