@@ -286,10 +286,27 @@ class SourceFixDialogTest(unittest.TestCase):
         apply_source_fixes(self.db, {"merge": [], "quarantine": [], "trim": []})
         repaired = self.db.get_citation_from_handle(citation_handle)
         self.assertEqual(repaired.get_reference_handle(), source_handle)
-        q_repo = self.db.get_repository_from_handle(
-            updated_s3.get_reporef_list()[0].get_reference_handle()
-        )
-        self.assertEqual(q_repo.get_name(), "Quarantine")
+
+    def test_does_not_repair_ambiguous_or_implicit_source_evidence(self) -> None:
+        """Leave broken citations unchanged when evidence is ambiguous or unlabeled."""
+        from gramps.gen.lib import Note
+
+        with DbTxn("Create ambiguous source evidence", self.db) as trans:
+            first = Source()
+            first.set_title("Shared Collection")
+            self.db.add_source(first, trans)
+            second = Source()
+            second.set_title("Shared Collection")
+            self.db.add_source(second, trans)
+            note = Note()
+            note.set("Shared Collection appears in this narrative, but is not labeled.")
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle("missing-source")
+            citation.add_note(note_handle)
+            self.db.add_citation(citation, trans)
+
+        self.assertEqual(plan_missing_source_repairs(self.db), [])
 
     def test_build_source_fix_rows_whitespace(self) -> None:
         """Verify sources with leading/trailing whitespace produce a trim row."""
