@@ -1,0 +1,55 @@
+Europeana API Search Notes
+==========================
+
+Overview of the Europeana REST API v2 (https://api.europeana.eu/record/v2)
+used for European archives, libraries, and museums integration:
+
+Authentication & Keys
+---------------------
+Europeana requires an API key (wskey). Free API keys can be requested at:
+    https://pro.europeana.eu/page/get-api
+
+The tool reads:
+    EUROPEANA_API_KEY or EUROPEANA_WSKEY
+from the environment, or via the search dialog key input field.
+
+Endpoints:
+----------
+Search Records:
+    GET https://api.europeana.eu/record/v2/search.json
+
+Parameters:
+    query=<query>
+    who:"<creator>"
+    qf=TYPE:<TEXT|IMAGE|SOUND|VIDEO|3D>
+    qf=COUNTRY:<country>
+    qf=YEAR:[<start> TO <end>]
+    wskey=<key>
+    rows=<count>
+    start=<start index>
+
+Record Details:
+    GET https://api.europeana.eu/record/v2/{recordId}.json?wskey=<key>
+
+Fields Returned:
+    id: Europeana record ID (e.g. /9200518/...)
+    title: item title array
+    dcCreator: creator / author list
+    year: publication or creation years
+    type: media type (TEXT, IMAGE, etc.)
+    edmPreview: image preview / thumbnail URL
+    guid: persistent web URL at europeana.eu
+    dataProvider: contributing institution
+    country: provenance / institution country
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardeuropeanasource.py):
+   Scans individuals in the Family Tree against Europeana collections.
+2. Multi-Archive Citation Scan (gwizardeuropeanacitesource.py):
+   Identifies citations with EUROPEANA_ID attributes.
+3. Interactive Search Dialog (gwizardeuropeanalauncher.py):
+   Allows searching by names, years, country, media type, and API key.
+4. Review & Attach Dialog (gwizardeuropeanaattachdialog.py):
+   Reviews item details, downloads preview images into the base media path,
+   and links/creates Repository, Source, Citation, and Events.

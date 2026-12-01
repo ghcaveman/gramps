@@ -1,0 +1,185 @@
+# GWizard Europeana Merge addon -- built by package_addon.py (from gramps_devutil).
+# See addon_package.example.toml in gramps_devutil for every option.
+#
+# Depends on the GWizard File Merge addon, which is built from the
+# gwizard_filemerge branch (addon_package_filemerge.toml). The shared gwizard
+# modules reach this branch unchanged through the branch chain
+# gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix -> this branch;
+# merge gwizard_citationfix into this one before a release so they stay in
+# step.
+#
+# Also depends on the GWizard Media Fix addon (gwizard_mediafix): the tool
+# asks for the base media path with Media Fix's question before it opens.
+# Image downloads are named with Media Fix's filename template through the
+# naming module shared in GWizardFileMerge (gwizard_filemerge_medianaming.py).
+
+package = "GWizardEuropeanaMerge"
+
+# The branch this config is built from; package_addon.py picks it by this.
+branch = "gwizard_europeana_merge"
+
+[registration]
+id = "gwizardeuropeana"
+name = "GWizard Europeana Merge"
+description = "Family Tree Processing Tool to search Europeana cultural heritage records and compare/merge archival data side-by-side with the open Family Tree."
+fname = "gwizardeuropeana.py"
+toolclass = "GWizardEuropeanaMerge"
+optionclass = "GWizardEuropeanaMergeOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardEuropeanaMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+[files]
+modules = [
+    "gramps/gen/gwizard/gwizardeuropeanamatch.py",
+    "gramps/gen/gwizard/gwizardeuropeanamerge.py",
+    "gramps/gen/gwizard/gwizardeuropeanapages.py",
+    "gramps/gen/gwizard/gwizardeuropeanausage.py",
+    "gramps/gui/gwizard/gwizardeuropeanaattachdialog.py",
+    "gramps/gui/gwizard/gwizardeuropeanalauncher.py",
+    "gramps/plugins/tool/gwizard_filemerge_citescan.py",
+    "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizardeuropeana.py",
+    "gramps/plugins/tool/gwizardeuropeanacitesource.py",
+    "gramps/plugins/tool/gwizardeuropeanaquerybuilder.py",
+    "gramps/plugins/tool/gwizardeuropeanasource.py",
+]
+tests = [
+    "gramps/gen/gwizard/test/gwizardeuropeanapages_test.py",
+    "gramps/gen/gwizard/test/gwizardeuropeanausage_test.py",
+    "gramps/gen/gwizard/test/gwizardeuropeanamatch_test.py",
+    "gramps/gen/gwizard/test/gwizardeuropeanamerge_test.py",
+    "gramps/gui/gwizard/test/gwizardeuropeanaattachdialog_test.py",
+    "gramps/gui/gwizard/test/gwizardeuropeanalauncher_test.py",
+    "gramps/plugins/tool/test/gwizardeuropeanaquerybuilder_test.py",
+    "gramps/plugins/tool/test/gwizardeuropeanasource_test.py",
+    "gramps/plugins/tool/test/gwizardeuropeanacitesource_test.py",
+]
+
+# The Multi-Archive Record Scan's menu entry.
+[[extra_registrations]]
+id = "gwizardrecordscan"
+name = "Multi-Archive Record Scan"
+description = "Check every person in the Family Tree against the installed GWizard record sources (WikiTree, NARA, LOC, IA, Geni, Europeana, ...), count the likely matches at three match levels, and open a merge window for a match."
+fname = "gwizard_filemerge_scan.py"
+toolclass = "GWizardRecordScan"
+optionclass = "GWizardRecordScanOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+# The Europeana record source: a GENERAL plugin loaded at start-up.
+[[extra_registrations]]
+type = "GENERAL"
+id = "gwizardeuropeanasource"
+name = "GWizard Europeana record source"
+description = "Lets the GWizard Multi-Archive Record Scan search Europeana."
+fname = "gwizardeuropeanasource.py"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+category = "GWizardRecordSource"
+load_on_reg = true
+gramps_versions = ["5.2.0", "6.2"]
+
+# The Multi-Archive Citation Scan's menu entry.
+[[extra_registrations]]
+id = "gwizardcitescan"
+name = "Multi-Archive Citation Scan"
+description = "List every citation in the Family Tree from the most work needed to the least (missing page, date, image, repository, ...), with the person it is about and the confidence of records the installed GWizard record sources (Europeana, Geni, IA, LOC, NARA, WikiTree, ...) found that could improve it."
+fname = "gwizard_filemerge_citescan.py"
+toolclass = "GWizardCitationScan"
+optionclass = "GWizardCitationScanOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+# Europeana citation source.
+[[extra_registrations]]
+type = "GENERAL"
+id = "gwizardeuropeanacitesource"
+name = "GWizard Europeana citation source"
+description = "Lets the GWizard Multi-Archive Citation Scan read Europeana citations (IDs/URLs) and judge historical records for a citation."
+fname = "gwizardeuropeanacitesource.py"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+category = "GWizardCitationSource"
+load_on_reg = true
+gramps_versions = ["5.2.0", "6.2"]
+
+# Shared gwizard modules from GWizardFileMerge.
+[[dependencies]]
+id = "gwizardmerge"
+package = "GWizardFileMerge"
+modules = [
+    "gramps/gen/gwizard/gwizard_base.py",
+    "gramps/gen/gwizard/gwizard_filemerge_citationscan.py",
+    "gramps/gen/gwizard/gwizard_filemerge_media.py",
+    "gramps/gen/gwizard/gwizard_filemerge_medianaming.py",
+    "gramps/gen/gwizard/gwizard_filemerge_recordscan.py",
+    "gramps/gen/gwizard/gwizardaltmatch.py",
+    "gramps/gen/gwizard/gwizardgedcom.py",
+    "gramps/gui/gwizard/gwizard_filemerge_citationscandialog.py",
+    "gramps/gui/gwizard/gwizard_filemerge_launcher.py",
+    "gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py",
+    "gramps/gui/gwizard/gwizardaltcompare.py",
+    "gramps/gui/gwizard/gwizardcompare.py",
+    "gramps/gui/gwizard/gwizardmergedialog.py",
+    "gramps/plugins/tool/gwizardmerge.py",
+]
+
+# Shared MediaFix dependency.
+[[dependencies]]
+id = "gwizardmediafix"
+package = "MediaFix"
+modules = [
+    "gramps/plugins/tool/gwizardmediafix.py",
+    "gramps/plugins/tool/gwizard_mediafix_common.py",
+    "gramps/plugins/tool/gw_fixmediareferencesdialog.py",
+    "gramps/plugins/tool/gw_mediapreview.py",
+    "gramps/plugins/tool/gwizard_mediafix_basepath.py",
+]
+
+[check]
+base = ["origin/gwizard_citationfix", "gwizard_citationfix"]
+ignore = [
+    "featuredocs/**",
+    "*.md",
+    "*.txt",
+    "*.bash",
+    "*.ged",
+    "environment_create*.py",
+    "make_gwizard_testdata_images.py",
+    "gramps/gen/config.py",
+    "gramps/gui/viewmanager.py",
+    "gramps/version.py",
+    "gramps/test/test/gitattributes_test.py",
+    "gramps/gen/gwizard/__init__.py",
+    "gramps/gui/gwizard/__init__.py",
+    "gramps/gen/gwizard/test/__init__.py",
+    "gramps/gui/gwizard/test/__init__.py",
+    "gramps/gen/gwizard/test/gwizard_test.py",
+    "gramps/gen/gwizard/test/gwizard_*_test.py",
+    "gramps/gui/gwizard/test/gwizard_*_test.py",
+    "gramps/plugins/tool/test/gwizardmerge*_test.py",
+    "gramps/gen/gwizard/gwizard_filemerge_*.py",
+    "gramps/gui/gwizard/gwizard_filemerge_*.py",
+    "gramps/plugins/tool/gwizard_filemerge_*.py",
+    "gramps/plugins/tool/test/gwizard_filemerge_*_test.py",
+    "gramps/plugins/tool/gwizardmediafix.py",
+    "gramps/plugins/tool/gwizard_mediafix_common.py",
+    "gramps/plugins/tool/gw_fixmediareferencesdialog.py",
+    "gramps/plugins/tool/gw_mediapreview.py",
+    "gramps/plugins/tool/test/gwizardmediafix*_test.py",
+    "gramps/plugins/tool/test/gwizard_mediafix_common_test.py",
+    "gramps/plugins/tool/test/gwizard_mediafix_basepath_test.py",
+    "gramps/plugins/tool/test/gwizard_gtk_fakes.py",
+    "gramps/plugins/tool/gw_*.py",
+    "gramps/plugins/tool/gwizardcitation*.py",
+    "gramps/plugins/tool/test/gw_*_test.py",
+    "gramps/plugins/tool/tools.gpr.py",
+    "po/POTFILES.in",
+    "po/POTFILES.skip",
+]

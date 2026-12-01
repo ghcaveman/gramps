@@ -1,0 +1,239 @@
+#
+# Gramps - a GTK+/GNOME based genealogy program
+#
+# Copyright (C) 2026  Kevin White
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
+"""Unit tests for GWizard Europeana launcher and search dialog."""
+
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+from __future__ import annotations
+import importlib
+import sys
+import unittest
+from typing import Any
+from unittest.mock import MagicMock
+
+
+# -------------------------------------------------------------------------
+#
+# GTK stubbing for headless or non-GTK test environments
+#
+# -------------------------------------------------------------------------
+class DummyDialog:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._content_area = MagicMock()
+        self._action_area = MagicMock()
+        self.default_size: tuple[int, int] | None = None
+        self.resizable: bool | None = None
+        self.title: str = ""
+        self.border_width: int = 0
+        self.buttons: dict[int, Any] = {}
+        self.handlers: dict[str, Any] = {}
+
+    def connect(self, signal: str, handler: Any) -> None:
+        self.handlers[signal] = handler
+
+    def get_content_area(self) -> Any:
+        return self._content_area
+
+    def get_action_area(self) -> Any:
+        return self._action_area
+
+    def set_default_size(self, w: int, h: int) -> None:
+        self.default_size = (w, h)
+
+    def set_resizable(self, r: bool) -> None:
+        self.resizable = r
+
+    def set_title(self, title: str) -> None:
+        self.title = title
+
+    def set_border_width(self, width: int) -> None:
+        self.border_width = width
+
+    def add_button(self, text: str, response: int) -> Any:
+        btn = MagicMock()
+        btn.label = text
+        self.buttons[response] = btn
+        return btn
+
+    def show_all(self) -> None:
+        pass
+
+
+_STUB_MODULES: dict[str, Any] = {}
+_gi = MagicMock()
+_gi_repo = MagicMock()
+_glib = MagicMock()
+_glib.markup_escape_text = lambda s: str(s)
+_gi_repo.GLib = _glib
+
+_gtk = MagicMock()
+_gtk.Dialog = DummyDialog
+_gtk.DialogFlags.DESTROY_WITH_PARENT = 1
+_gtk.DialogFlags.MODAL = 2
+_gtk.ResponseType.OK = 1
+_gtk.ResponseType.CANCEL = 2
+_gtk.ResponseType.CLOSE = 3
+_gtk.Orientation.VERTICAL = 1
+_gtk.Orientation.HORIZONTAL = 0
+_gtk.PolicyType.AUTOMATIC = 1
+_gtk.WrapMode.WORD = 1
+
+_gi_repo.Gtk = _gtk
+_gi_repo.Pango = MagicMock()
+_gi.repository = _gi_repo
+
+_STUB_MODULES.update(
+    {
+        "gi": _gi,
+        "gi.repository": _gi_repo,
+        "gi.repository.GLib": _glib,
+        "gi.repository.Gtk": _gtk,
+        "gi.repository.Pango": _gi_repo.Pango,
+    }
+)
+
+
+def _uses_gtk(name: str) -> bool:
+    if ".test." in name or name.endswith(".test"):
+        return False
+    return (
+        name in ("gi", "gramps.gui")
+        or name.startswith("gi.")
+        or name.startswith("gramps.gui.")
+    )
+
+
+_SAVED_MODULES: dict[str, Any] = {}
+
+
+def setUpModule() -> None:
+    _SAVED_MODULES.clear()
+    _SAVED_MODULES.update(sys.modules)
+    for name in [n for n in sys.modules if _uses_gtk(n)]:
+        del sys.modules[name]
+    sys.modules.update(_STUB_MODULES)
+
+    mod = importlib.import_module("gramps.gui.gwizard.gwizardeuropeanalauncher")
+    globals()["_extract_person_search_defaults"] = getattr(
+        mod, "_extract_person_search_defaults"
+    )
+    globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
+    globals()["_married_surname"] = getattr(mod, "_married_surname")
+    globals()["EuropeanaSearchDialog"] = getattr(mod, "EuropeanaSearchDialog")
+
+
+def tearDownModule() -> None:
+    for name in list(sys.modules):
+        if name in _STUB_MODULES or _uses_gtk(name):
+            del sys.modules[name]
+    sys.modules.update(_SAVED_MODULES)
+
+
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.db.utils import make_database
+from gramps.gen.db.txn import DbTxn
+from gramps.gen.lib import (
+    Person,
+    Name,
+    Surname,
+    Event,
+    EventRef,
+    EventType,
+    Date,
+    NameType,
+)
+
+
+class TestGwEuropeanaLauncher(unittest.TestCase):
+    """Test suite for gwizardeuropeanalauncher helper logic."""
+
+    def setUp(self) -> None:
+        """Set up in-memory sqlite test database."""
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+
+    def tearDown(self) -> None:
+        """Close database."""
+        self.db.close()
+
+    def test_without_nicknames(self) -> None:
+        """Test nickname removal."""
+        self.assertEqual(_without_nicknames('Johann "Cantor" Bach'), "Johann Bach")
+
+    def test_extract_person_search_defaults(self) -> None:
+        """Test defaults extraction from person."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Johann")
+        s = Surname()
+        s.set_surname("Bach")
+        name.add_surname(s)
+        person.set_primary_name(name)
+
+        b_evt = Event()
+        b_evt.set_type(EventType(EventType.BIRTH))
+        dt_b = Date()
+        dt_b.set_yr_mon_day(1685, 3, 21)
+        b_evt.set_date_object(dt_b)
+
+        with DbTxn("Setup Person", self.db) as trans:
+            e_handle = self.db.add_event(b_evt, trans)
+            ref = EventRef()
+            ref.ref = e_handle
+            person.set_birth_ref(ref)
+            p_handle = self.db.add_person(person, trans)
+
+        p = self.db.get_person_from_handle(p_handle)
+        defaults = _extract_person_search_defaults(self.db, p)
+        self.assertEqual(defaults["first_name"], "Johann")
+        self.assertEqual(defaults["last_name"], "Bach")
+        self.assertEqual(defaults["birth_year"], "1685")
+
+    def test_married_surname_detection(self) -> None:
+        """Test finding married surname for females."""
+        person = Person()
+        person.set_gender(Person.FEMALE)
+        name = Name()
+        name.set_first_name("Anna")
+        s = Surname()
+        s.set_surname("Wilcke")
+        name.add_surname(s)
+        person.set_primary_name(name)
+
+        alt = Name()
+        alt.set_type(NameType(NameType.MARRIED))
+        s_m = Surname()
+        s_m.set_surname("Bach")
+        alt.add_surname(s_m)
+        person.add_alternate_name(alt)
+
+        self.assertEqual(_married_surname(self.db, person), "Bach")
+
+
+if __name__ == "__main__":
+    unittest.main()
