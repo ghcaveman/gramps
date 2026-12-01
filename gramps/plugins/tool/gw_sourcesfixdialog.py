@@ -434,8 +434,10 @@ class SourceFixDialog(Gtk.Dialog):
             )
             return
 
-        merged, quarantined, trimmed = apply_source_fixes(self.dbstate, plan)
-        msg = source_fix_summary(merged, quarantined, trimmed)
+        merged, quarantined, trimmed, citations_reused = apply_source_fixes(
+            self.dbstate, plan
+        )
+        msg = source_fix_summary(merged, quarantined, trimmed, citations_reused)
         OkDialog(
             str(_("Source fixes applied")),
             msg,
@@ -1154,7 +1156,7 @@ def source_fix_summary(
     return " ".join(sentences)
 
 
-def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int]:
+def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int, int]:
     """Accept every hint and apply it, exactly as the Fix Sources dialog does.
 
     This is the single no-review implementation, shared by the per-step

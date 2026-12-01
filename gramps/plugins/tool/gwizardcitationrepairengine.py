@@ -96,17 +96,38 @@ class GWizardCitationRepairEngine:
     # Citation reuse: exact duplicate citations
     # ------------------------------------------------------------
     @staticmethod
+    def _freeze_serialized(value: Any) -> Any:
+        """Convert nested serialized lists to tuples for use in keys."""
+        if isinstance(value, (list, tuple)):
+            return tuple(
+                GWizardCitationRepairEngine._freeze_serialized(item) for item in value
+            )
+        return value
+
+    @staticmethod
     def _citation_key(citation: Citation) -> tuple[Any, ...]:
         """Return the complete evidence key used for safe citation reuse."""
         return (
             citation.get_reference_handle(),
             citation.get_page(),
-            citation.get_date_object().serialize(),
+            GWizardCitationRepairEngine._freeze_serialized(
+                citation.get_date_object().serialize()
+            ),
             citation.get_confidence_level(),
             citation.get_privacy(),
             tuple(sorted(citation.get_note_list())),
-            tuple(sorted(ref.serialize() for ref in citation.get_media_list())),
-            tuple(sorted(attr.serialize() for attr in citation.get_attribute_list())),
+            tuple(
+                sorted(
+                    GWizardCitationRepairEngine._freeze_serialized(ref.serialize())
+                    for ref in citation.get_media_list()
+                )
+            ),
+            tuple(
+                sorted(
+                    GWizardCitationRepairEngine._freeze_serialized(attr.serialize())
+                    for attr in citation.get_attribute_list()
+                )
+            ),
         )
 
     def plan_exact_citation_reuse(self, db: DbReadBase) -> list[dict[str, str]]:
@@ -145,7 +166,7 @@ class GWizardCitationRepairEngine:
             duplicate = db.get_citation_from_handle(entry["duplicate_handle"])
             if keeper is None or duplicate is None:
                 continue
-            MergeCitationQuery(db, keeper, duplicate).execute()
+            MergeCitationQuery(db, keeper, duplicate).execute(trans)
             merged += 1
         return merged
 
