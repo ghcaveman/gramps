@@ -30,6 +30,7 @@ gramps/gen/errors.py
 gramps/gen/git_revision.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizardaltmatch.py
+gramps/gen/gwizard/gwizarddplamatch.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -701,6 +702,7 @@ gramps/plugins/tool/__init__.py
 gramps/plugins/tool/test/gwizard_mediafix_common_test.py
 gramps/plugins/tool/test/gwizardmediafix_test.py
 gramps/plugins/tool/test/gwizardmediafix_ex_test.py
+gramps/plugins/tool/gwizarddplaquerybuilder.py
 #
 # plugins/view directory
 #

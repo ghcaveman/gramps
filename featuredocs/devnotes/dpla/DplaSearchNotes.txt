@@ -1,0 +1,61 @@
+DPLA API Search Notes
+======================
+
+Overview of the Digital Public Library of America (DPLA) API v2 (https://api.dp.la/v2)
+used for historical items and records integration:
+
+Authentication & Keys
+---------------------
+DPLA requires an API key in requests. Free API keys can be requested via:
+    POST https://api.dp.la/v2/api_key/{your_email}
+
+The tool reads:
+    DPLA_API_KEY
+from the environment, or via the search dialog key input field.
+
+Endpoints:
+----------
+Search Items:
+    GET https://api.dp.la/v2/items
+
+Parameters:
+    q=<query>
+    sourceResource.title=<title>
+    sourceResource.creator=<creator>
+    sourceResource.date.after=<year>
+    sourceResource.date.before=<year>
+    sourceResource.spatial.state=<state>
+    sourceResource.spatial.city=<city>
+    sourceResource.type=<type>
+    api_key=<key>
+    page_size=<rows>
+    page=<page>
+
+Item Details:
+    GET https://api.dp.la/v2/items/{id}?api_key=<key>
+
+Item Fields:
+    id: 32-character MD5 hash identifier
+    isShownAt: persistent web link to item at partner repository
+    object: direct thumbnail / image URL
+    sourceResource:
+        title: title of the item
+        creator: creator / author list
+        date: date object / displayDate
+        description: description text
+        spatial: location array
+        type: physical / digital type
+    dataProvider: contributing institution (e.g. Boston Public Library)
+    provider: service hub (e.g. Digital Commonwealth)
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizarddplasource.py):
+   Scans individuals in the Family Tree against DPLA's aggregated archives.
+2. Multi-Archive Citation Scan (gwizarddplacitesource.py):
+   Identifies citations with DPLA_ID attributes.
+3. Interactive Search Dialog (gwizarddplalauncher.py):
+   Allows searching by names, years, location, and API key.
+4. Review & Attach Dialog (gwizarddplaattachdialog.py):
+   Reviews item details, downloads images into the base media path,
+   and links/creates Repository, Source, Citation, and Events.
