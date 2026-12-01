@@ -87,17 +87,19 @@ def suggest_citation_attributes(
     text_corpus = f"{src_title} {cit_page} {cit_text}".lower()
 
     # 1. User Trees ("geni" must be a whole word, not part of "genealogy")
-    if re.search(r"\b(?:ancestry\s+)?(?:member|public)\s+tree\b", text_corpus) or re.search(
-        r"\bgeni(?:\.com)?\b", text_corpus
-    ) or any(
-        k in text_corpus
-        for k in [
-            "family tree",
-            "member tree",
-            "public tree",
-            "user tree",
-            "wikitree",
-        ]
+    if (
+        re.search(r"\b(?:ancestry\s+)?(?:member|public)\s+tree\b", text_corpus)
+        or re.search(r"\bgeni(?:\.com)?\b", text_corpus)
+        or any(
+            k in text_corpus
+            for k in [
+                "family tree",
+                "member tree",
+                "public tree",
+                "user tree",
+                "wikitree",
+            ]
+        )
     ):
         return {
             "source_type": "Authored",
@@ -130,7 +132,14 @@ def suggest_citation_attributes(
     if "census" in text_corpus:
         if any(
             k in text_corpus
-            for k in ["index", "database", "transcri", "abstract", "ancestry", "familysearch"]
+            for k in [
+                "index",
+                "database",
+                "transcri",
+                "abstract",
+                "ancestry",
+                "familysearch",
+            ]
         ):
             return {
                 "source_type": "Derivative",
@@ -152,9 +161,7 @@ def suggest_citation_attributes(
         }
 
     # 3. Indexes and databases are derivative, even of a certificate.
-    if (
-        any(k in text_corpus for k in ["index", "database", "abstract", "transcri"])
-    ):
+    if any(k in text_corpus for k in ["index", "database", "abstract", "transcri"]):
         return {
             "source_type": "Derivative",
             "info_type": "Secondary",

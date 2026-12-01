@@ -1324,7 +1324,11 @@ class GWizardCitationReport:
         lines = ["", _("CITATION EVIDENCE PROFILE")]
         if profile:
             lines.append(_("Citations classified by stored GPS attributes:"))
-            for (source_type, information_type, evidence_type), count in profile.most_common():
+            for (
+                source_type,
+                information_type,
+                evidence_type,
+            ), count in profile.most_common():
                 lines.append(
                     "  ↳ %(count)d — %(source)s / %(information)s / %(evidence)s"
                     % {

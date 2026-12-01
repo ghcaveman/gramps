@@ -122,9 +122,7 @@ class CitationAttributesDialogTest(unittest.TestCase):
         self.assertEqual(sug_fs_index["source_type"], "Derivative")
         self.assertEqual(sug_fs_index["info_type"], "Secondary")
 
-        sug_member_tree = suggest_citation_attributes(
-            "Ancestry Member Tree", "", "", 3
-        )
+        sug_member_tree = suggest_citation_attributes("Ancestry Member Tree", "", "", 3)
         self.assertEqual(sug_member_tree["source_type"], "Authored")
         self.assertEqual(sug_member_tree["evidence_type"], "Indirect")
 
