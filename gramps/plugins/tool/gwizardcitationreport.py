@@ -483,9 +483,7 @@ class GWizardCitationReport:
                             repo_names.get(str(ref.ref), str(ref.ref or ""))
                             for ref in refs
                         ],
-                        "citations": cites_by_source.get(
-                            str(source.get_handle()), 0
-                        ),
+                        "citations": cites_by_source.get(str(source.get_handle()), 0),
                     }
                 )
         return out
@@ -638,6 +636,35 @@ class GWizardCitationReport:
             for person in people
             if not self._person_has_citation(person, db, self._errors)
         )
+
+        # Event citation coverage --------------------------------------
+        coverage: dict[str, Counter] = defaultdict(Counter)
+        unsourced_events: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for event in events:
+            try:
+                event_type = str(event.get_type() or "")
+                if not event_type:
+                    event_type = _("Unknown event")
+                coverage[event_type]["total"] += 1
+                if event.get_citation_list():
+                    coverage[event_type]["cited"] += 1
+                else:
+                    coverage[event_type]["uncited"] += 1
+                    if len(unsourced_events[event_type]) < 5:
+                        unsourced_events[event_type].append(
+                            {
+                                "gramps_id": str(event.get_gramps_id() or ""),
+                                "description": str(event.get_description() or ""),
+                            }
+                        )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("events: citation coverage scan", exc, event)
+        stats["event_citation_coverage"] = {
+            event_type: dict(counts)
+            for event_type, counts in coverage.items()
+            if counts["total"]
+        }
+        stats["events_uncited_examples"] = dict(unsourced_events)
 
         # Notes --------------------------------------------------------
         debris = []
@@ -1027,17 +1054,13 @@ class GWizardCitationReport:
         get = stats.get
         out = ["", _("CITATION EVIDENCE AUDIT")]
         source_rows = {
-            row["handle"]: row
-            for row in get("source_rows", [])
-            if row.get("handle")
+            row["handle"]: row for row in get("source_rows", []) if row.get("handle")
         }
         missing = get("citations_no_page_by_source", Counter())
         missing_rows = sorted(missing.items(), key=lambda item: -item[1])
         if missing_rows:
             out.append(
-                _(
-                    "Citations without record-level pinpoint detail, ranked by source:"
-                )
+                _("Citations without record-level pinpoint detail, ranked by source:")
             )
             for handle, count in missing_rows[:10]:
                 row = source_rows.get(handle, {})
@@ -1110,6 +1133,44 @@ class GWizardCitationReport:
         if len(out) == 2:
             out.append(_("No citation-evidence placement issues were detected."))
         return out
+
+    @staticmethod
+    def _format_event_citation_coverage(stats: dict[str, Any]) -> list[str]:
+        """Format citation coverage by event type with uncited examples."""
+        coverage = stats.get("event_citation_coverage", {})
+        if not coverage:
+            return []
+        lines = ["", _("EVENT CITATION COVERAGE")]
+        rows = sorted(
+            coverage.items(),
+            key=lambda item: (-item[1].get("uncited", 0), item[0]),
+        )
+        for event_type, counts in rows:
+            total = counts.get("total", 0)
+            cited = counts.get("cited", 0)
+            uncited = counts.get("uncited", 0)
+            if not uncited:
+                continue
+            lines.append(
+                _(
+                    "{event_type}: {cited} of {total} events have citations; "
+                    "{uncited} need evidence."
+                ).format(
+                    event_type=event_type,
+                    cited=cited,
+                    total=total,
+                    uncited=uncited,
+                )
+            )
+            for example in stats.get("events_uncited_examples", {}).get(event_type, []):
+                label = example.get("gramps_id") or _("(no ID)")
+                description = example.get("description")
+                lines.append(
+                    "  ↳ %s%s" % (label, ": " + description if description else "")
+                )
+        if len(lines) == 2:
+            lines.append(_("All event records have at least one citation."))
+        return lines
 
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
         """Format the consolidated Citation and Media Health summary section."""
@@ -1622,6 +1683,7 @@ class GWizardCitationReport:
         # Extra placement & hygiene findings ----------------------------
         lines.extend(self._format_placement(stats))
         lines.extend(self._format_citation_evidence_audit(stats))
+        lines.extend(self._format_event_citation_coverage(stats))
 
         debris = get("notes_debris", [])
         lines.append(

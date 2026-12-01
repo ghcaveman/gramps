@@ -246,9 +246,7 @@ def build_repo_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
                 "hint_reason": (
                     _("alternate recognized access providers are retained")
                     if alternate_access
-                    else found[1]
-                    if found
-                    else ""
+                    else found[1] if found else ""
                 ),
                 "alternate_access": alternate_access,
             }

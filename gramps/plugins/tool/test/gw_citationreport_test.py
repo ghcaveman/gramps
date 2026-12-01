@@ -68,6 +68,8 @@ from gramps.gen.lib import (
     RepoRef,
     Source,
     Surname,
+    Event,
+    EventType,
 )
 from gramps.plugins.tool.gwizardcitationmediaengine import (
     apply_link_media_to_citation,
@@ -232,6 +234,37 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("FamilySearch Family Tree", text)
         self.assertIn("Sources linked to multiple repositories", text)
         self.assertIn("Ancestry.com; FamilySearch", text)
+
+    def test_event_citation_coverage(self) -> None:
+        """Report unsourced event types separately from person-level coverage."""
+        with DbTxn("Setup event coverage", self.db) as trans:
+            source = Source()
+            source.set_title("Birth Certificate")
+            source_handle = self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+            cited_birth = Event()
+            cited_birth.set_type(EventType.BIRTH)
+            cited_birth.add_citation(citation_handle)
+            self.db.add_event(cited_birth, trans)
+
+            uncited_birth = Event()
+            uncited_birth.set_type(EventType.BIRTH)
+            uncited_birth.set_description("Needs a certificate citation")
+            uncited_handle = self.db.add_event(uncited_birth, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["total"], 2)
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["cited"], 1)
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["uncited"], 1)
+        self.assertIn("EVENT CITATION COVERAGE", text)
+        self.assertIn("Birth: 1 of 2 events have citations; 1 need evidence.", text)
+        self.assertIn(uncited_handle, text)
 
 
 # Test discovery imports every test module before running any, so take the
