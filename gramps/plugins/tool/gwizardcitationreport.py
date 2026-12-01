@@ -521,11 +521,21 @@ class GWizardCitationReport:
         cites_by_source: Counter = Counter()
         no_page = 0
         with_media = 0
+        source_handles = {str(source.get_handle() or "") for source in sources}
+        citations_missing_source: list[dict[str, str]] = []
         for cit in citations:
             try:
                 src_handle = cit.get_reference_handle()
                 if src_handle:
                     cites_by_source[str(src_handle)] += 1
+                if not src_handle or str(src_handle) not in source_handles:
+                    citations_missing_source.append(
+                        {
+                            "gramps_id": str(cit.get_gramps_id() or ""),
+                            "source_handle": str(src_handle or ""),
+                            "page": str(cit.get_page() or "").strip(),
+                        }
+                    )
                 if not (cit.get_page() or "").strip():
                     no_page += 1
                 if cit.get_media_list():
@@ -539,6 +549,7 @@ class GWizardCitationReport:
         stats["citations_with_media"] = with_media
         stats["citations_without_media"] = max(0, len(citations) - with_media)
         stats["citations_with_page"] = max(0, len(citations) - no_page)
+        stats["citations_missing_source"] = citations_missing_source
         missing_page_by_source: Counter = Counter()
         citation_notes_with_urls: Counter = Counter()
         for cit in citations:
@@ -665,6 +676,53 @@ class GWizardCitationReport:
             if counts["total"]
         }
         stats["events_uncited_examples"] = dict(unsourced_events)
+
+        # Person-facing vital event coverage ---------------------------
+        event_rows: dict[str, dict[str, str]] = {}
+        for event in events:
+            try:
+                event_rows[str(event.get_handle() or "")] = {
+                    "gramps_id": str(event.get_gramps_id() or ""),
+                    "type": str(event.get_type() or _("Unknown event")),
+                    "description": str(event.get_description() or ""),
+                    "cited": bool(event.get_citation_list()),
+                }
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("events: person coverage index", exc, event)
+        vital_types = {"Birth", "Baptism", "Death", "Burial", "Census", "Residence"}
+        person_event_coverage: dict[str, Counter] = defaultdict(Counter)
+        person_event_examples: dict[str, list[dict[str, str]]] = defaultdict(list)
+        for person in people:
+            try:
+                person_name = str(person.get_primary_name() or "").strip()
+                person_id = str(person.get_gramps_id() or "")
+                for ref in person.get_event_ref_list():
+                    event = event_rows.get(str(ref.ref or ""))
+                    if event is None or event["type"] not in vital_types:
+                        continue
+                    event_type = event["type"]
+                    person_event_coverage[event_type]["total"] += 1
+                    if event["cited"]:
+                        person_event_coverage[event_type]["cited"] += 1
+                    else:
+                        person_event_coverage[event_type]["uncited"] += 1
+                        if len(person_event_examples[event_type]) < 10:
+                            person_event_examples[event_type].append(
+                                {
+                                    "person_id": person_id,
+                                    "person_name": person_name,
+                                    "event_id": event["gramps_id"],
+                                    "description": event["description"],
+                                }
+                            )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("people: vital event coverage scan", exc, person)
+        stats["person_event_citation_coverage"] = {
+            event_type: dict(counts)
+            for event_type, counts in person_event_coverage.items()
+            if counts["total"]
+        }
+        stats["person_events_uncited_examples"] = dict(person_event_examples)
 
         # Notes --------------------------------------------------------
         debris = []
@@ -1056,6 +1114,25 @@ class GWizardCitationReport:
         source_rows = {
             row["handle"]: row for row in get("source_rows", []) if row.get("handle")
         }
+        missing_sources = get("citations_missing_source", [])
+        if missing_sources:
+            out.append(
+                _(
+                    "Citations with a missing or blank source reference: "
+                    "{number_of}."
+                ).format(number_of=len(missing_sources))
+            )
+            for row in missing_sources[:10]:
+                source = row.get("source_handle") or _("(blank source handle)")
+                page = row.get("page")
+                out.append(
+                    "  ↳ %(citation)s → %(source)s%(page)s"
+                    % {
+                        "citation": row.get("gramps_id") or _("(no citation ID)"),
+                        "source": source,
+                        "page": " — " + page if page else "",
+                    }
+                )
         missing = get("citations_no_page_by_source", Counter())
         missing_rows = sorted(missing.items(), key=lambda item: -item[1])
         if missing_rows:
@@ -1170,6 +1247,48 @@ class GWizardCitationReport:
                 )
         if len(lines) == 2:
             lines.append(_("All event records have at least one citation."))
+        return lines
+
+    @staticmethod
+    def _format_person_event_coverage(stats: dict[str, Any]) -> list[str]:
+        """Format uncited vital events with the people they affect."""
+        coverage = stats.get("person_event_citation_coverage", {})
+        if not coverage:
+            return []
+        lines = ["", _("PERSON VITAL-EVENT CITATION COVERAGE")]
+        rows = sorted(
+            coverage.items(),
+            key=lambda item: (-item[1].get("uncited", 0), item[0]),
+        )
+        for event_type, counts in rows:
+            uncited = counts.get("uncited", 0)
+            if not uncited:
+                continue
+            lines.append(
+                _(
+                    "{event_type}: {uncited} person-linked events need citations."
+                ).format(event_type=event_type, uncited=uncited)
+            )
+            for example in stats.get("person_events_uncited_examples", {}).get(
+                event_type, []
+            ):
+                person = example.get("person_name") or _("(unnamed person)")
+                person_id = example.get("person_id") or _("(no person ID)")
+                event_id = example.get("event_id") or _("(no event ID)")
+                detail = example.get("description")
+                lines.append(
+                    "  ↳ %s (%s), %s%s"
+                    % (
+                        person,
+                        person_id,
+                        event_id,
+                        ": " + detail if detail else "",
+                    )
+                )
+        if len(lines) == 2:
+            lines.append(
+                _("All person-linked vital events have at least one citation.")
+            )
         return lines
 
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
@@ -1684,6 +1803,7 @@ class GWizardCitationReport:
         lines.extend(self._format_placement(stats))
         lines.extend(self._format_citation_evidence_audit(stats))
         lines.extend(self._format_event_citation_coverage(stats))
+        lines.extend(self._format_person_event_coverage(stats))
 
         debris = get("notes_debris", [])
         lines.append(

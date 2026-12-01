@@ -266,6 +266,23 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("Birth: 1 of 2 events have citations; 1 need evidence.", text)
         self.assertIn("Needs a certificate citation", text)
 
+    def test_reports_citations_with_missing_sources(self) -> None:
+        """Report citations that point to a missing source record."""
+        with DbTxn("Setup missing citation source", self.db) as trans:
+            citation = Citation()
+            citation.set_reference_handle("missing-source-handle")
+            citation.set_page("Certificate 42")
+            self.db.add_citation(citation, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(len(stats["citations_missing_source"]), 1)
+        self.assertIn("Citations with a missing or blank source reference: 1.", text)
+        self.assertIn("missing-source-handle", text)
+        self.assertIn("Certificate 42", text)
+
 
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps
