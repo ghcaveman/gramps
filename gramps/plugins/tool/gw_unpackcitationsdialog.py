@@ -80,6 +80,15 @@ def _clean_page_field(raw_page: str, url: str, date_val: str) -> str:
     return cleaned
 
 
+def _citation_has_date(citation: Any) -> bool:
+    """Return whether a citation already has a meaningful date value."""
+    try:
+        date_obj = citation.get_date_object()
+        return date_obj is not None and not date_obj.is_empty()
+    except Exception:  # pylint: disable=broad-except
+        return False
+
+
 def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
     """Scan database for citations with conflated page/date/URL/note text."""
     source_titles: dict[str, tuple[str, str, str]] = {}
@@ -503,6 +512,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
     def cb_apply(self, _button: Gtk.Button) -> None:
         """Apply target column data directly into citation records."""
         applied_count = 0
+        reused_count = 0
         with DbTxn(_("Unpack Conflated Citation"), self.dbstate.db) as trans:
             for target in self.row_targets:
                 item = target["entry"]
@@ -533,8 +543,15 @@ class UnpackCitationsDialog(Gtk.Dialog):
                     target["page_entry"].set_text("")
                     target["date_entry"].set_text("")
                     target["notes_entry"].set_text("")
+            from gramps.plugins.tool.gwizardcitationrepairengine import (
+                GWizardCitationRepairEngine,
+            )
 
-        if applied_count == 0:
+            reused_count = GWizardCitationRepairEngine().reuse_exact_citations(
+                self.dbstate.db, trans
+            )
+
+        if applied_count == 0 and reused_count == 0:
             OkDialog(
                 str(_("Nothing to apply")),
                 str(
@@ -549,11 +566,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
 
         OkDialog(
             str(_("Citation Unpacking Complete")),
-            ngettext(
-                "Unpacked {number_of} conflated citation.",
-                "Unpacked {number_of} conflated citations.",
-                applied_count,
-            ).format(number_of=applied_count),
+            _unpack_summary(applied_count, reused_count),
             parent=self,
         )
 
@@ -602,9 +615,14 @@ def apply_unpack_citation(
         cit.set_page("")
         modified = True
     date_obj = parse_citation_date(date)
-    if date_obj is not None:
+    if date_obj is not None and not _citation_has_date(cit):
         cit.set_date_object(date_obj)
         modified = True
+    elif date_obj is not None:
+        LOG.info(
+            "Keeping existing citation date while unpacking citation %s",
+            citation_handle,
+        )
     elif (date or "").strip():
         LOG.warning("Ignoring unparseable date '%s'", date)
     if add_note_once(db, trans, cit, notes, skip_if_contained=True):
@@ -612,6 +630,22 @@ def apply_unpack_citation(
     if modified:
         db.commit_citation(cit, trans)
     return modified
+
+
+def _unpack_summary(changed: int, reused: int) -> str:
+    """Return the result text for citation unpacking and exact reuse."""
+    text = ngettext(
+        "Unpacked {number_of} conflated citation.",
+        "Unpacked {number_of} conflated citations.",
+        changed,
+    ).format(number_of=changed)
+    if reused:
+        text += " " + ngettext(
+            "Reused {number_of} exact duplicate citation.",
+            "Reused {number_of} exact duplicate citations.",
+            reused,
+        ).format(number_of=reused)
+    return text
 
 
 def auto_unpack_citations(db: DbWriteBase) -> int:
@@ -622,6 +656,7 @@ def auto_unpack_citations(db: DbWriteBase) -> int:
     """
     plan = plan_unpack_conflated_citations(db)
     changed = 0
+    reused = 0
     with DbTxn(_("Unpack Conflated Citation"), db) as trans:
         for item in plan:
             if apply_unpack_citation(
@@ -634,4 +669,9 @@ def auto_unpack_citations(db: DbWriteBase) -> int:
                 clear_page=bool(item.get("clear_page")),
             ):
                 changed += 1
-    return changed
+        from gramps.plugins.tool.gwizardcitationrepairengine import (
+            GWizardCitationRepairEngine,
+        )
+
+        reused = GWizardCitationRepairEngine().reuse_exact_citations(db, trans)
+    return changed + reused

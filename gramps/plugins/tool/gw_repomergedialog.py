@@ -137,6 +137,18 @@ def collect_source_rows(db: DbReadBase) -> list[dict[str, str]]:
     return rows
 
 
+def _source_has_multiple_golden_repositories(
+    source_rows: list[dict[str, str]], source_handle: str
+) -> bool:
+    """Return whether a source has several distinct recognized providers."""
+    names = {
+        golden_repository_for(row["repo_name"])
+        for row in source_rows
+        if row["source_handle"] == source_handle and row["repo_handle"]
+    }
+    return len(names - {""}) > 1
+
+
 def build_repo_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
     """Return the Fix Repositories grid rows, each with its hint.
 
@@ -209,6 +221,11 @@ def build_repo_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
             golden,
             family_titles,
         )
+        alternate_access = _source_has_multiple_golden_repositories(
+            source_rows, info.get("source_handle", "")
+        )
+        if alternate_access:
+            found = None
         # A repository with no sources is merged or renamed outright, so it
         # is only hinted when its name plainly is the gold-standard one;
         # a merely similar name is left for the user to pick by hand.
@@ -226,7 +243,14 @@ def build_repo_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
                 "options": list(repo_row["options"]),
                 "best_guess": repo_row["best_guess"],
                 "hint_target": found[0] if found else "",
-                "hint_reason": found[1] if found else "",
+                "hint_reason": (
+                    _("alternate recognized access providers are retained")
+                    if alternate_access
+                    else found[1]
+                    if found
+                    else ""
+                ),
+                "alternate_access": alternate_access,
             }
         )
     return rows

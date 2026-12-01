@@ -64,6 +64,8 @@ from gramps.gen.lib import (
     MediaRef,
     Name,
     Person,
+    Repository,
+    RepoRef,
     Source,
     Surname,
 )
@@ -181,6 +183,55 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("No individuals in database", text)
         self.assertIn("No media objects in database", text)
         self.assertIn("Overall Health Score: 100/100 (Excellent)", text)
+
+    def test_citation_evidence_audit(self) -> None:
+        """Report missing details, tree sources, note URLs and multiple repos."""
+        with DbTxn("Setup citation evidence audit", self.db) as trans:
+            ancestry = Repository()
+            ancestry.set_name("Ancestry.com")
+            ancestry_h = self.db.add_repository(ancestry, trans)
+            familysearch = Repository()
+            familysearch.set_name("FamilySearch")
+            familysearch_h = self.db.add_repository(familysearch, trans)
+
+            shared = Source()
+            shared.set_title("Pennsylvania Death Certificates, 1906-1967")
+            ancestry_ref = RepoRef()
+            ancestry_ref.set_reference_handle(ancestry_h)
+            shared.add_repo_reference(ancestry_ref)
+            familysearch_ref = RepoRef()
+            familysearch_ref.set_reference_handle(familysearch_h)
+            shared.add_repo_reference(familysearch_ref)
+            shared_h = self.db.add_source(shared, trans)
+
+            tree = Source()
+            tree.set_title("FamilySearch Family Tree")
+            tree_h = self.db.add_source(tree, trans)
+
+            missing_detail = Citation()
+            missing_detail.set_reference_handle(shared_h)
+            self.db.add_citation(missing_detail, trans)
+
+            tree_citation = Citation()
+            tree_citation.set_reference_handle(tree_h)
+            self.db.add_citation(tree_citation, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citations_no_page_by_source"][shared_h], 1)
+        self.assertEqual(stats["tree_source_rows"][0]["handle"], tree_h)
+        self.assertEqual(len(stats["sources_multiple_repositories"]), 1)
+        self.assertEqual(
+            stats["sources_multiple_repositories"][0]["repositories"],
+            ["Ancestry.com", "FamilySearch"],
+        )
+        self.assertIn("CITATION EVIDENCE AUDIT", text)
+        self.assertIn("ranked by source", text)
+        self.assertIn("FamilySearch Family Tree", text)
+        self.assertIn("Sources linked to multiple repositories", text)
+        self.assertIn("Ancestry.com; FamilySearch", text)
 
 
 # Test discovery imports every test module before running any, so take the

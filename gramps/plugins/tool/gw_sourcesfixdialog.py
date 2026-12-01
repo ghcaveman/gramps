@@ -973,11 +973,11 @@ def _get_or_create_quarantine_repo(db: DbWriteBase, trans: Any) -> str:
 
 def apply_source_fixes(
     dbstate: Any, plan: dict[str, Any], trans: Any = None
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int]:
     """Apply a source-fix plan in one transaction (one Edit > Undo).
 
     ``dbstate`` may be a DbState or a database. Returns
-    ``(merged, quarantined, trimmed)``. A quarantined source keeps any
+    ``(merged, quarantined, trimmed, citations_reused)``. A quarantined source keeps any
     repository it already has and gains the Quarantine repository, so no
     existing repository link is lost.
     """
@@ -989,6 +989,7 @@ def apply_source_fixes(
     merged = 0
     quarantined = 0
     trimmed = 0
+    citations_reused = 0
 
     already_merged_or_deleted: set[str] = set()
     # Create the Quarantine repository only when a source needs it, so an
@@ -1048,10 +1049,13 @@ def apply_source_fixes(
         db.commit_source(source, trans)
         quarantined += 1
 
-    return merged, quarantined, trimmed
+    citations_reused = engine.reuse_exact_citations(db, trans)
+    return merged, quarantined, trimmed, citations_reused
 
 
-def source_fix_summary(merged: int, quarantined: int, trimmed: int) -> str:
+def source_fix_summary(
+    merged: int, quarantined: int, trimmed: int, citations_reused: int = 0
+) -> str:
     """Return translated sentences describing the result of the source fixes.
 
     :returns: One sentence per kind of change, or a single "nothing" line.
@@ -1081,6 +1085,14 @@ def source_fix_summary(merged: int, quarantined: int, trimmed: int) -> str:
                 trimmed,
             ).format(number_of=trimmed)
         )
+    if citations_reused:
+        sentences.append(
+            ngettext(
+                "Reused {number_of} exact duplicate citation.",
+                "Reused {number_of} exact duplicate citations.",
+                citations_reused,
+            ).format(number_of=citations_reused)
+        )
     if not sentences:
         return _("No sources needed fixing.")
     return " ".join(sentences)
@@ -1091,7 +1103,7 @@ def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int]:
 
     This is the single no-review implementation, shared by the per-step
     Auto button and Accept all hints. Returns
-    ``(merged, quarantined, trimmed)``.
+    ``(merged, quarantined, trimmed, citations_reused)``.
     """
     stats = collect_db_stats(db)
     rows = build_source_fix_rows(stats, db)

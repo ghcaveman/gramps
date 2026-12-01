@@ -40,6 +40,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
 from gramps.gen.lib import (
+    Citation,
     Note,
     NoteType,
     Repository,
@@ -90,6 +91,63 @@ class GWizardCitationRepairEngine:
     """
 
     last_abbreviations_updated: int = 0
+
+    # ------------------------------------------------------------
+    # Citation reuse: exact duplicate citations
+    # ------------------------------------------------------------
+    @staticmethod
+    def _citation_key(citation: Citation) -> tuple[Any, ...]:
+        """Return the complete evidence key used for safe citation reuse."""
+        return (
+            citation.get_reference_handle(),
+            citation.get_page(),
+            citation.get_date_object().serialize(),
+            citation.get_confidence_level(),
+            citation.get_privacy(),
+            tuple(sorted(citation.get_note_list())),
+            tuple(sorted(ref.serialize() for ref in citation.get_media_list())),
+            tuple(sorted(attr.serialize() for attr in citation.get_attribute_list())),
+        )
+
+    def plan_exact_citation_reuse(self, db: DbReadBase) -> list[dict[str, str]]:
+        """Return exact duplicate citations that can safely share one record."""
+        groups: dict[tuple[Any, ...], list[Citation]] = defaultdict(list)
+        for citation in db.iter_citations():
+            groups[self._citation_key(citation)].append(citation)
+        plan: list[dict[str, str]] = []
+        for citations in groups.values():
+            if len(citations) < 2:
+                continue
+            citations.sort(key=lambda citation: str(citation.get_gramps_id() or ""))
+            keeper = citations[0]
+            for duplicate in citations[1:]:
+                plan.append(
+                    {
+                        "keeper_handle": keeper.get_handle(),
+                        "duplicate_handle": duplicate.get_handle(),
+                    }
+                )
+        return plan
+
+    def reuse_exact_citations(self, db: DbWriteBase, trans: Any = None) -> int:
+        """Merge exact duplicate citations in the supplied transaction."""
+        plan = self.plan_exact_citation_reuse(db)
+        if not plan:
+            return 0
+        if trans is None:
+            with DbTxn(_("Reuse Exact Citations"), db) as new_trans:
+                return self.reuse_exact_citations(db, new_trans)
+        from gramps.gen.merge import MergeCitationQuery
+
+        merged = 0
+        for entry in plan:
+            keeper = db.get_citation_from_handle(entry["keeper_handle"])
+            duplicate = db.get_citation_from_handle(entry["duplicate_handle"])
+            if keeper is None or duplicate is None:
+                continue
+            MergeCitationQuery(db, keeper, duplicate).execute()
+            merged += 1
+        return merged
 
     # ------------------------------------------------------------
     # Step 1: unpack conflated source titles

@@ -69,6 +69,7 @@ _ACCESS_RE = re.compile(
 )
 _YEAR_RANGE_RE = re.compile(r"\b\d{4}\s*[-\u2013]\s*(?:\d{4}|current|present)\b", re.I)
 _URL_RE = re.compile(r"^(?:https?://|www\.)", re.IGNORECASE)
+_URL_IN_TEXT_RE = re.compile(r"(?:https?://|www\.)", re.IGNORECASE)
 _FILENAME_RE = re.compile(r"\.(?:jpe?g|png|gif|tiff?|bmp|pdf|docx?|txt|html?)$", re.I)
 _DOMAIN_RE = re.compile(r"^[\w-]+(?:\.[\w-]+)+$")
 _PLACEHOLDER_TITLES = {"", "unknown", "untitled", "none", "n/a", "na", "source"}
@@ -467,6 +468,26 @@ class GWizardCitationReport:
         out["repos_unused"] = repo_unused
         out["repos_address_is_name"] = repo_dup_addr
         out["repos_packed_address"] = repo_packed_name
+        repo_names = {
+            str(repo.get_handle()): str(repo.get_name() or "") for repo in repos
+        }
+        out["sources_multiple_repositories"] = []
+        for source in sources:
+            refs = list(source.get_reporef_list())
+            if len(refs) > 1:
+                out["sources_multiple_repositories"].append(
+                    {
+                        "gramps_id": str(source.get_gramps_id() or ""),
+                        "title": str(source.get_title() or ""),
+                        "repositories": [
+                            repo_names.get(str(ref.ref), str(ref.ref or ""))
+                            for ref in refs
+                        ],
+                        "citations": cites_by_source.get(
+                            str(source.get_handle()), 0
+                        ),
+                    }
+                )
         return out
 
     def collect_db_stats(self, db: DbReadBase) -> dict[str, Any]:
@@ -520,6 +541,24 @@ class GWizardCitationReport:
         stats["citations_with_media"] = with_media
         stats["citations_without_media"] = max(0, len(citations) - with_media)
         stats["citations_with_page"] = max(0, len(citations) - no_page)
+        missing_page_by_source: Counter = Counter()
+        citation_notes_with_urls: Counter = Counter()
+        for cit in citations:
+            try:
+                source_handle = str(cit.get_reference_handle() or "")
+                if not (cit.get_page() or "").strip():
+                    missing_page_by_source[source_handle] += 1
+                    for note_handle in cit.get_note_list():
+                        note = db.get_note_from_handle(note_handle)
+                        if note is not None and _URL_IN_TEXT_RE.search(
+                            self._note_text(note)
+                        ):
+                            citation_notes_with_urls[source_handle] += 1
+                            break
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("citations: evidence placement scan", exc, cit)
+        stats["citations_no_page_by_source"] = missing_page_by_source
+        stats["citation_notes_with_urls_by_source"] = citation_notes_with_urls
 
         # Sources ------------------------------------------------------
         conflated_sources = []
@@ -563,6 +602,11 @@ class GWizardCitationReport:
                 self._errors.record("citations: confidence level", exc, cit)
                 continue
         stats["tree_conf_high"] = tree_high
+        stats["tree_source_rows"] = [
+            row
+            for row in source_rows
+            if row["handle"] in tree_handles and row["citations"]
+        ]
 
         # Repositories -------------------------------------------------
         stats["repo_rows"] = [
@@ -975,6 +1019,96 @@ class GWizardCitationReport:
             value = get(key)
             if value and hasattr(value, "__len__"):
                 out.append("- " + text.format(number_of=len(value)))
+        return out
+
+    @staticmethod
+    def _format_citation_evidence_audit(stats: dict[str, Any]) -> list[str]:
+        """Format actionable source and citation evidence findings."""
+        get = stats.get
+        out = ["", _("CITATION EVIDENCE AUDIT")]
+        source_rows = {
+            row["handle"]: row
+            for row in get("source_rows", [])
+            if row.get("handle")
+        }
+        missing = get("citations_no_page_by_source", Counter())
+        missing_rows = sorted(missing.items(), key=lambda item: -item[1])
+        if missing_rows:
+            out.append(
+                _(
+                    "Citations without record-level pinpoint detail, ranked by source:"
+                )
+            )
+            for handle, count in missing_rows[:10]:
+                row = source_rows.get(handle, {})
+                out.append(
+                    "  ↳ %(count)d — %(id)s '%(title)s'"
+                    % {
+                        "count": count,
+                        "id": row.get("gramps_id", _("(missing source)")),
+                        "title": row.get("title", "")[:100],
+                    }
+                )
+        tree_sources = sorted(
+            get("tree_source_rows", []), key=lambda row: -row.get("citations", 0)
+        )
+        if tree_sources:
+            out.append(
+                _(
+                    "Collaborative or online tree sources should be reviewed as "
+                    "derivative evidence, not automatically treated as primary proof:"
+                )
+            )
+            for row in tree_sources[:5]:
+                out.append(
+                    "  ↳ %(id)s '%(title)s' — %(count)d citations"
+                    % {
+                        "id": row.get("gramps_id", ""),
+                        "title": row.get("title", "")[:100],
+                        "count": row.get("citations", 0),
+                    }
+                )
+        note_urls = get("citation_notes_with_urls_by_source", Counter())
+        if note_urls:
+            out.append(
+                _(
+                    "Citations lacking a page field but containing a URL in a "
+                    "citation note (review whether the URL belongs in citation detail):"
+                )
+            )
+            for handle, count in sorted(note_urls.items(), key=lambda item: -item[1])[
+                :10
+            ]:
+                row = source_rows.get(handle, {})
+                out.append(
+                    "  ↳ %(count)d — %(id)s '%(title)s'"
+                    % {
+                        "count": count,
+                        "id": row.get("gramps_id", _("(missing source)")),
+                        "title": row.get("title", "")[:100],
+                    }
+                )
+        multi_repos = get("sources_multiple_repositories", [])
+        if multi_repos:
+            out.append(
+                _(
+                    "Sources linked to multiple repositories (review whether these "
+                    "are alternate access points, distinct database versions, or a "
+                    "custodial repository plus an online provider):"
+                )
+            )
+            for row in multi_repos[:10]:
+                out.append(
+                    "  ↳ %(id)s '%(title)s' — %(repos)s (%(count)d citations)"
+                    % {
+                        "id": row.get("gramps_id", ""),
+                        "title": row.get("title", "")[:80],
+                        "repos": "; ".join(row.get("repositories", [])),
+                        "count": row.get("citations", 0),
+                    }
+                )
+        if len(out) == 2:
+            out.append(_("No citation-evidence placement issues were detected."))
         return out
 
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
@@ -1487,6 +1621,7 @@ class GWizardCitationReport:
 
         # Extra placement & hygiene findings ----------------------------
         lines.extend(self._format_placement(stats))
+        lines.extend(self._format_citation_evidence_audit(stats))
 
         debris = get("notes_debris", [])
         lines.append(
