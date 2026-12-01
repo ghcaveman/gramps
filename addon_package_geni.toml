@@ -1,0 +1,185 @@
+# GWizard Geni Merge addon -- built by package_addon.py (from gramps_devutil).
+# See addon_package.example.toml in gramps_devutil for every option.
+#
+# Depends on the GWizard File Merge addon, which is built from the
+# gwizard_filemerge branch (addon_package_filemerge.toml). The shared gwizard
+# modules reach this branch unchanged through the branch chain
+# gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix -> this branch;
+# merge gwizard_citationfix into this one before a release so they stay in
+# step.
+#
+# Also depends on the GWizard Media Fix addon (gwizard_mediafix): the tool
+# asks for the base media path with Media Fix's question before it opens.
+# Image downloads are named with Media Fix's filename template through the
+# naming module shared in GWizardFileMerge (gwizard_filemerge_medianaming.py).
+
+package = "GWizardGeniMerge"
+
+# The branch this config is built from; package_addon.py picks it by this.
+branch = "gwizard_geni_merge"
+
+[registration]
+id = "gwizardgeni"
+name = "GWizard Geni Merge"
+description = "Family Tree Processing Tool to search the Geni World Family Tree and compare/merge collaborative profile data side-by-side with the open Family Tree."
+fname = "gwizardgeni.py"
+toolclass = "GWizardGeniMerge"
+optionclass = "GWizardGeniMergeOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardGeniMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+[files]
+modules = [
+    "gramps/gen/gwizard/gwizardgenimatch.py",
+    "gramps/gen/gwizard/gwizardgenimerge.py",
+    "gramps/gen/gwizard/gwizardgenipages.py",
+    "gramps/gen/gwizard/gwizardgeniusage.py",
+    "gramps/gui/gwizard/gwizardgeniattachdialog.py",
+    "gramps/gui/gwizard/gwizardgenilauncher.py",
+    "gramps/plugins/tool/gwizard_filemerge_citescan.py",
+    "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizardgeni.py",
+    "gramps/plugins/tool/gwizardgenicitesource.py",
+    "gramps/plugins/tool/gwizardgeniquerybuilder.py",
+    "gramps/plugins/tool/gwizardgenisource.py",
+]
+tests = [
+    "gramps/gen/gwizard/test/gwizardgenipages_test.py",
+    "gramps/gen/gwizard/test/gwizardgeniusage_test.py",
+    "gramps/gen/gwizard/test/gwizardgenimatch_test.py",
+    "gramps/gen/gwizard/test/gwizardgenimerge_test.py",
+    "gramps/gui/gwizard/test/gwizardgeniattachdialog_test.py",
+    "gramps/gui/gwizard/test/gwizardgenilauncher_test.py",
+    "gramps/plugins/tool/test/gwizardgeniquerybuilder_test.py",
+    "gramps/plugins/tool/test/gwizardgenisource_test.py",
+    "gramps/plugins/tool/test/gwizardgenicitesource_test.py",
+]
+
+# The Multi-Archive Record Scan's menu entry.
+[[extra_registrations]]
+id = "gwizardrecordscan"
+name = "Multi-Archive Record Scan"
+description = "Check every person in the Family Tree against the installed GWizard record sources (WikiTree, NARA, LOC, IA, Geni, ...), count the likely matches at three match levels, and open a merge window for a match."
+fname = "gwizard_filemerge_scan.py"
+toolclass = "GWizardRecordScan"
+optionclass = "GWizardRecordScanOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+# The Geni record source: a GENERAL plugin loaded at start-up.
+[[extra_registrations]]
+type = "GENERAL"
+id = "gwizardgenisource"
+name = "GWizard Geni record source"
+description = "Lets the GWizard Multi-Archive Record Scan search Geni."
+fname = "gwizardgenisource.py"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+category = "GWizardRecordSource"
+load_on_reg = true
+gramps_versions = ["5.2.0", "6.2"]
+
+# The Multi-Archive Citation Scan's menu entry.
+[[extra_registrations]]
+id = "gwizardcitescan"
+name = "Multi-Archive Citation Scan"
+description = "List every citation in the Family Tree from the most work needed to the least (missing page, date, image, repository, ...), with the person it is about and the confidence of records the installed GWizard record sources (Geni, IA, LOC, NARA, WikiTree, ...) found that could improve it."
+fname = "gwizard_filemerge_citescan.py"
+toolclass = "GWizardCitationScan"
+optionclass = "GWizardCitationScanOptions"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
+gramps_versions = ["5.2.0", "6.2"]
+
+# Geni citation source.
+[[extra_registrations]]
+type = "GENERAL"
+id = "gwizardgenicitesource"
+name = "GWizard Geni citation source"
+description = "Lets the GWizard Multi-Archive Citation Scan read Geni citations (IDs/URLs) and judge profile records for a citation."
+fname = "gwizardgenicitesource.py"
+authors = ["Kevin White"]
+authors_email = ["gocaveman@gmail.com"]
+category = "GWizardCitationSource"
+load_on_reg = true
+gramps_versions = ["5.2.0", "6.2"]
+
+# Shared gwizard modules from GWizardFileMerge.
+[[dependencies]]
+id = "gwizardmerge"
+package = "GWizardFileMerge"
+modules = [
+    "gramps/gen/gwizard/gwizard_base.py",
+    "gramps/gen/gwizard/gwizard_filemerge_citationscan.py",
+    "gramps/gen/gwizard/gwizard_filemerge_media.py",
+    "gramps/gen/gwizard/gwizard_filemerge_medianaming.py",
+    "gramps/gen/gwizard/gwizard_filemerge_recordscan.py",
+    "gramps/gen/gwizard/gwizardaltmatch.py",
+    "gramps/gen/gwizard/gwizardgedcom.py",
+    "gramps/gui/gwizard/gwizard_filemerge_citationscandialog.py",
+    "gramps/gui/gwizard/gwizard_filemerge_launcher.py",
+    "gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py",
+    "gramps/gui/gwizard/gwizardaltcompare.py",
+    "gramps/gui/gwizard/gwizardcompare.py",
+    "gramps/gui/gwizard/gwizardmergedialog.py",
+    "gramps/plugins/tool/gwizardmerge.py",
+]
+
+# Shared MediaFix dependency.
+[[dependencies]]
+id = "gwizardmediafix"
+package = "MediaFix"
+modules = [
+    "gramps/plugins/tool/gwizardmediafix.py",
+    "gramps/plugins/tool/gwizard_mediafix_common.py",
+    "gramps/plugins/tool/gw_fixmediareferencesdialog.py",
+    "gramps/plugins/tool/gw_mediapreview.py",
+    "gramps/plugins/tool/gwizard_mediafix_basepath.py",
+]
+
+[check]
+base = ["origin/gwizard_citationfix", "gwizard_citationfix"]
+ignore = [
+    "featuredocs/**",
+    "*.md",
+    "*.txt",
+    "*.bash",
+    "*.ged",
+    "environment_create*.py",
+    "make_gwizard_testdata_images.py",
+    "gramps/gen/config.py",
+    "gramps/gui/viewmanager.py",
+    "gramps/version.py",
+    "gramps/test/test/gitattributes_test.py",
+    "gramps/gen/gwizard/__init__.py",
+    "gramps/gui/gwizard/__init__.py",
+    "gramps/gen/gwizard/test/__init__.py",
+    "gramps/gui/gwizard/test/__init__.py",
+    "gramps/gen/gwizard/test/gwizard_test.py",
+    "gramps/gen/gwizard/test/gwizard_*_test.py",
+    "gramps/gui/gwizard/test/gwizard_*_test.py",
+    "gramps/plugins/tool/test/gwizardmerge*_test.py",
+    "gramps/gen/gwizard/gwizard_filemerge_*.py",
+    "gramps/gui/gwizard/gwizard_filemerge_*.py",
+    "gramps/plugins/tool/gwizard_filemerge_*.py",
+    "gramps/plugins/tool/test/gwizard_filemerge_*_test.py",
+    "gramps/plugins/tool/gwizardmediafix.py",
+    "gramps/plugins/tool/gwizard_mediafix_common.py",
+    "gramps/plugins/tool/gw_fixmediareferencesdialog.py",
+    "gramps/plugins/tool/gw_mediapreview.py",
+    "gramps/plugins/tool/test/gwizardmediafix*_test.py",
+    "gramps/plugins/tool/test/gwizard_mediafix_common_test.py",
+    "gramps/plugins/tool/test/gwizard_mediafix_basepath_test.py",
+    "gramps/plugins/tool/test/gwizard_gtk_fakes.py",
+    "gramps/plugins/tool/gw_*.py",
+    "gramps/plugins/tool/gwizardcitation*.py",
+    "gramps/plugins/tool/test/gw_*_test.py",
+    "gramps/plugins/tool/tools.gpr.py",
+    "po/POTFILES.in",
+    "po/POTFILES.skip",
+]

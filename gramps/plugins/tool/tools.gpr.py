@@ -611,6 +611,142 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Geni Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardgeni",
+    name=_("GWizard Geni Merge"),
+    description=_(
+        "Family Tree Processing Tool to search the Geni World Family Tree "
+        "and compare/merge collaborative profile data side-by-side with the "
+        "open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardgeni.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardGeniMerge",
+    optionclass="GWizardGeniMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardGeniMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Geni record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenisource",
+    name=_("GWizard Geni record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Record Scan search Geni."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenisource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Multi-Archive Record Scan
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardrecordscan",
+    name=_("Multi-Archive Record Scan"),
+    description=_(
+        "Check every person in the Family Tree against the installed GWizard "
+        "record sources (WikiTree, NARA, LOC, IA, Geni, ...), count the likely "
+        "matches at three match levels, and open a merge window for a match."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_scan.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardRecordScan",
+    optionclass="GWizardRecordScanOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Multi-Archive Citation Scan
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardcitescan",
+    name=_("Multi-Archive Citation Scan"),
+    description=_(
+        "List every citation in the Family Tree from the most work needed "
+        "to the least (missing page, date, image, repository, ...), with "
+        "the person it is about and the confidence of records the installed "
+        "GWizard record sources (Geni, IA, LOC, NARA, WikiTree, ...) found that could "
+        "improve it."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_citescan.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardCitationScan",
+    optionclass="GWizardCitationScanOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Geni citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenicitesource",
+    name=_("GWizard Geni citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read Geni "
+        "citations (IDs/URLs) and judge profile records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenicitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # Find database Loop
 #
 # ------------------------------------------------------------------------
