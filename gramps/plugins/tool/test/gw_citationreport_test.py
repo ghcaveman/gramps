@@ -58,6 +58,7 @@ def tearDownModule() -> None:  # pylint: disable=invalid-name
 from gramps.gen.db import DbTxn
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.utils import make_database
+from gramps.gen.datehandler import parser
 from gramps.gen.lib import (
     Citation,
     Date,
@@ -461,6 +462,50 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("CITATION DETAIL COMPLETENESS", text)
         self.assertIn("1 of 2 citations from census sources lack", text)
         self.assertIn("C00000: (blank Page/detail)", text)
+
+    def test_internal_events_are_excluded_from_evidence_coverage(self) -> None:
+        """Do not count FamilySearch and import metadata as uncited events."""
+        with DbTxn("Setup internal events", self.db) as trans:
+            for event_type in ("_PPEXCLUDE", "_PREF", "_FSLINK", "_STAT"):
+                event = Event()
+                event.set_type(event_type)
+                self.db.add_event(event, trans)
+            custom = Event()
+            custom.set_type("_FSLINK")
+            self.db.add_event(custom, trans)
+
+        stats = GWizardCitationReport().collect_db_stats(self.db)
+        text = GWizardCitationReport().format_analysis(stats)
+
+        self.assertEqual(stats["event_citation_coverage"], {})
+        self.assertEqual(stats["custom_events_total"], 0)
+        self.assertNotIn("_PPEXCLUDE", text)
+        self.assertNotIn("_FSLINK", text)
+
+    def test_duplicate_marriage_events_are_reported_not_changed(self) -> None:
+        """Flag same-date/place marriages without merging them."""
+        with DbTxn("Setup duplicate marriages", self.db) as trans:
+            place = Place()
+            place.set_title("Venice, Florida")
+            place_handle = self.db.add_place(place, trans)
+            handles = []
+            for _number in range(2):
+                event = Event()
+                event.set_type(EventType.MARRIAGE)
+                event.set_place_handle(place_handle)
+                event.set_date_object(parser.parse("8 DEC 2020"))
+                handles.append(self.db.add_event(event, trans))
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(len(stats["duplicate_marriage_events"]), 1)
+        self.assertEqual(len(stats["duplicate_marriage_events"][0]["event_ids"]), 2)
+        self.assertIn("POSSIBLE DUPLICATE MARRIAGE EVENTS", text)
+        self.assertTrue(
+            all(self.db.get_event_from_handle(handle) for handle in handles)
+        )
 
 
 # Test discovery imports every test module before running any, so take the
