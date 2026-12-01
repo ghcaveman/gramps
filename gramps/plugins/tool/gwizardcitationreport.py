@@ -645,6 +645,49 @@ class GWizardCitationReport:
         stats["citations_without_media"] = max(0, len(citations) - with_media)
         stats["citations_with_page"] = max(0, len(citations) - no_page)
         stats["citations_missing_source"] = citations_missing_source
+
+        # Citation linkage integrity -----------------------------------
+        referenced_citations: Counter = Counter()
+        citation_backlink_examples: dict[str, list[str]] = defaultdict(list)
+        for object_type, iterator_name in (
+            ("Person", "iter_people"),
+            ("Family", "iter_families"),
+            ("Event", "iter_events"),
+            ("Place", "iter_places"),
+            ("Source", "iter_sources"),
+            ("Repository", "iter_repositories"),
+        ):
+            try:
+                for obj in getattr(db, iterator_name)():
+                    for handle in obj.get_citation_list() or []:
+                        citation_handle = str(handle or "")
+                        if not citation_handle:
+                            continue
+                        referenced_citations[citation_handle] += 1
+                        if len(citation_backlink_examples[citation_handle]) < 3:
+                            citation_backlink_examples[citation_handle].append(
+                                object_type
+                            )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record(
+                    "citations: linkage scan (%s)" % object_type, exc, None
+                )
+        stats["citation_reference_count"] = sum(referenced_citations.values())
+        stats["citation_referenced_objects"] = len(referenced_citations)
+        stats["citation_orphans"] = [
+            str(citation.get_gramps_id() or "")
+            for citation in citations
+            if str(citation.get_handle() or "") not in referenced_citations
+        ]
+        stats["citation_missing_backlinks"] = [
+            {
+                "gramps_id": str(citation.get_gramps_id() or ""),
+                "handle": str(citation.get_handle() or ""),
+            }
+            for citation in citations
+            if str(citation.get_handle() or "") not in referenced_citations
+        ]
+        stats["citation_fanout"] = Counter(referenced_citations.values())
         missing_page_by_source: Counter = Counter()
         citation_notes_with_urls: Counter = Counter()
         for cit in citations:
@@ -1838,6 +1881,48 @@ class GWizardCitationReport:
             )
         return lines
 
+    @staticmethod
+    def _format_citation_linkage_integrity(stats: dict[str, Any]) -> list[str]:
+        """Format citation-reference preservation and orphan diagnostics."""
+        total = stats.get("citations", 0)
+        if not total:
+            return []
+        referenced = stats.get("citation_referenced_objects", 0)
+        references = stats.get("citation_reference_count", 0)
+        orphans = stats.get("citation_orphans", [])
+        lines = ["", _("CITATION LINKAGE INTEGRITY")]
+        lines.append(
+            _(
+                "{references} citation references point to {referenced} of {total} "
+                "citation records."
+            ).format(
+                references=references,
+                referenced=referenced,
+                total=total,
+            )
+        )
+        if orphans:
+            lines.append(
+                _(
+                    "Citation records with no direct Person, Family, Event, Place, "
+                    "Source, or Repository backlink: {number_of}."
+                ).format(number_of=len(orphans))
+            )
+            lines.append("  ↳ " + ", ".join(orphans[:20]))
+        fanout = stats.get("citation_fanout", Counter())
+        if fanout:
+            distribution = ", ".join(
+                "%dx: %d" % (fanout_count, citation_count)
+                for fanout_count, citation_count in sorted(fanout.items())
+            )
+            lines.append(
+                _(
+                    "Citation fan-out distribution (references per citation): "
+                    "{distribution}."
+                ).format(distribution=distribution)
+            )
+        return lines
+
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
         """Format the consolidated Citation and Media Health summary section."""
         get = stats.get
@@ -2355,6 +2440,7 @@ class GWizardCitationReport:
         lines.extend(self._format_citation_evidence_profile(stats))
         lines.extend(self._format_citation_detail_audit(stats))
         lines.extend(self._format_duplicate_marriages(stats))
+        lines.extend(self._format_citation_linkage_integrity(stats))
 
         debris = get("notes_debris", [])
         lines.append(

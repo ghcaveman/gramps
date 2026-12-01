@@ -507,6 +507,35 @@ class GWizardCitationReportTest(unittest.TestCase):
             all(self.db.get_event_from_handle(handle) for handle in handles)
         )
 
+    def test_citation_linkage_integrity_is_reported(self) -> None:
+        """Report citation fan-out and citation records without backlinks."""
+        with DbTxn("Setup citation linkage", self.db) as trans:
+            source = Source()
+            source.set_title("Test source")
+            source_handle = self.db.add_source(source, trans)
+
+            linked = Citation()
+            linked.set_reference_handle(source_handle)
+            linked_handle = self.db.add_citation(linked, trans)
+
+            orphan = Citation()
+            orphan.set_reference_handle(source_handle)
+            orphan_handle = self.db.add_citation(orphan, trans)
+
+            person = Person()
+            person.add_citation(linked_handle)
+            self.db.add_person(person, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citation_reference_count"], 1)
+        self.assertEqual(stats["citation_referenced_objects"], 1)
+        self.assertIn(orphan.get_gramps_id(), stats["citation_orphans"])
+        self.assertIn("CITATION LINKAGE INTEGRITY", text)
+        self.assertIn("no direct Person, Family, Event, Place", text)
+
 
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps

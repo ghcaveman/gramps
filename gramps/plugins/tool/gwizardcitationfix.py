@@ -391,6 +391,14 @@ def _remediation_snapshot(db: DbReadBase) -> dict[str, int]:
     """Return outstanding citation-cleanup counts for a progress summary."""
     stats = GWizardCitationReport().collect_db_stats(db)
     return {
+        "people": int(stats.get("people", 0)),
+        "sources": int(stats.get("sources", 0)),
+        "repositories": int(stats.get("repositories", 0)),
+        "citations": int(stats.get("citations", 0)),
+        "citation_reference_count": int(stats.get("citation_reference_count", 0)),
+        "citation_referenced_objects": int(
+            stats.get("citation_referenced_objects", 0)
+        ),
         "citations_no_page": int(stats.get("citations_no_page", 0)),
         "citations_missing_source": len(stats.get("citations_missing_source", [])),
         "people_unsourced": int(stats.get("people_unsourced", 0)),
@@ -424,6 +432,32 @@ def remediation_summary(before: dict[str, int], after: dict[str, int]) -> list[s
                 "resolved": was - now,
             }
         )
+    return lines
+
+
+def post_processing_comparison(
+    before: dict[str, int], after: dict[str, int]
+) -> list[str]:
+    """Format the session baseline comparison for the final report."""
+    lines = ["", str(_("POST-PROCESSING COMPARISON:"))]
+    for key, label in (
+        ("people", _("People")),
+        ("sources", _("Sources")),
+        ("repositories", _("Repositories")),
+        ("citations", _("Citation records")),
+        ("citation_reference_count", _("Citation references")),
+        ("citation_referenced_objects", _("Referenced citation records")),
+    ):
+        lines.append(
+            "  %(label)s: %(before)d → %(after)d (%(change)+d)"
+            % {
+                "label": label,
+                "before": before.get(key, 0),
+                "after": after.get(key, 0),
+                "change": after.get(key, 0) - before.get(key, 0),
+            }
+        )
+    lines.extend(remediation_summary(before, after)[1:])
     return lines
 
 
@@ -915,6 +949,8 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
 
     def cb_fix_layer(self, layer: str) -> None:
         """Open the review dialog for one step."""
+        if not hasattr(self, "_processing_baseline"):
+            self._processing_baseline = _remediation_snapshot(self.dbstate.db)
         titles = get_fix_layer_titles()
         self.show_fix_dialog(layer, titles.get(layer, layer))
 
@@ -1034,6 +1070,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             return
         db = self.dbstate.db
         before = _remediation_snapshot(db)
+        self._processing_baseline = before.copy()
         titles = get_auto_step_titles()
         lines = []
         for number, layer in enumerate(AUTO_STEP_LAYERS, 1):
@@ -1051,6 +1088,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             str(_("AUTOMATED CHANGES PERFORMED:")),
             *lines,
             *remediation_summary(before, after),
+            *post_processing_comparison(before, after),
             "",
         ]
 
@@ -1151,6 +1189,11 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             self._pump_events()
             self.report_datetime = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             report_body = engine.format_analysis(stats)
+            baseline = getattr(self, "_processing_baseline", None)
+            if baseline is not None:
+                report_body += "\n" + "\n".join(
+                    post_processing_comparison(baseline, _remediation_snapshot(self.dbstate.db))
+                )
 
             text = (
                 f"{_(REPORT_TITLE)}\t\t\t{self.report_datetime}\n"
