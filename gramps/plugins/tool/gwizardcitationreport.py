@@ -617,6 +617,29 @@ class GWizardCitationReport:
             if row["handle"] in tree_handles and row["citations"]
         ]
 
+        # Citation evidence profile ------------------------------------
+        evidence_profile: Counter = Counter()
+        unclassified = 0
+        for citation in citations:
+            try:
+                attributes = {
+                    str(attribute.get_type() or ""): str(attribute.get_value() or "")
+                    for attribute in citation.get_attribute_list()
+                }
+                source_type = attributes.get("Source Type", "")
+                information_type = attributes.get("Information Type", "")
+                evidence_type = attributes.get("Evidence Type", "")
+                if source_type and information_type and evidence_type:
+                    evidence_profile[
+                        (source_type, information_type, evidence_type)
+                    ] += 1
+                else:
+                    unclassified += 1
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("citations: evidence profile scan", exc, citation)
+        stats["citation_evidence_profile"] = evidence_profile
+        stats["citations_unclassified"] = unclassified
+
         # Repositories -------------------------------------------------
         stats["repo_rows"] = [
             {
@@ -1291,6 +1314,35 @@ class GWizardCitationReport:
             )
         return lines
 
+    @staticmethod
+    def _format_citation_evidence_profile(stats: dict[str, Any]) -> list[str]:
+        """Format a concise breakdown of stored citation GPS attributes."""
+        profile = stats.get("citation_evidence_profile", Counter())
+        total = stats.get("citations", 0)
+        if not total:
+            return []
+        lines = ["", _("CITATION EVIDENCE PROFILE")]
+        if profile:
+            lines.append(_("Citations classified by stored GPS attributes:"))
+            for (source_type, information_type, evidence_type), count in profile.most_common():
+                lines.append(
+                    "  ↳ %(count)d — %(source)s / %(information)s / %(evidence)s"
+                    % {
+                        "count": count,
+                        "source": source_type,
+                        "information": information_type,
+                        "evidence": evidence_type,
+                    }
+                )
+        unclassified = stats.get("citations_unclassified", 0)
+        if unclassified:
+            lines.append(
+                _(
+                    "Citations missing one or more GPS attributes: {number_of} of {total}."
+                ).format(number_of=unclassified, total=total)
+            )
+        return lines
+
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
         """Format the consolidated Citation and Media Health summary section."""
         get = stats.get
@@ -1804,6 +1856,7 @@ class GWizardCitationReport:
         lines.extend(self._format_citation_evidence_audit(stats))
         lines.extend(self._format_event_citation_coverage(stats))
         lines.extend(self._format_person_event_coverage(stats))
+        lines.extend(self._format_citation_evidence_profile(stats))
 
         debris = get("notes_debris", [])
         lines.append(

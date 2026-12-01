@@ -70,6 +70,7 @@ from gramps.gen.lib import (
     Surname,
     Event,
     EventType,
+    SrcAttribute,
 )
 from gramps.plugins.tool.gwizardcitationmediaengine import (
     apply_link_media_to_citation,
@@ -282,6 +283,41 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("Citations with a missing or blank source reference: 1.", text)
         self.assertIn("missing-source-handle", text)
         self.assertIn("Certificate 42", text)
+
+    def test_citation_evidence_profile(self) -> None:
+        """Report stored GPS classifications and citations needing attributes."""
+        with DbTxn("Setup citation evidence profile", self.db) as trans:
+            source = Source()
+            source.set_title("Test source")
+            source_handle = self.db.add_source(source, trans)
+
+            classified = Citation()
+            classified.set_reference_handle(source_handle)
+            for attr_type, value in (
+                ("Source Type", "Derivative"),
+                ("Information Type", "Secondary"),
+                ("Evidence Type", "Direct"),
+            ):
+                attribute = SrcAttribute()
+                attribute.set_type(attr_type)
+                attribute.set_value(value)
+                classified.add_attribute(attribute)
+            self.db.add_citation(classified, trans)
+
+            self.db.add_citation(Citation(), trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(
+            stats["citation_evidence_profile"][("Derivative", "Secondary", "Direct")],
+            1,
+        )
+        self.assertEqual(stats["citations_unclassified"], 1)
+        self.assertIn("CITATION EVIDENCE PROFILE", text)
+        self.assertIn("1 — Derivative / Secondary / Direct", text)
+        self.assertIn("Citations missing one or more GPS attributes: 1 of 2.", text)
 
 
 # Test discovery imports every test module before running any, so take the

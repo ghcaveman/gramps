@@ -80,6 +80,51 @@ def _clean_page_field(raw_page: str, url: str, date_val: str) -> str:
     return cleaned
 
 
+def _note_entry_detail(notes_text: str) -> str:
+    """Return a clear record-entry detail from citation-note text."""
+    for line in (notes_text or "").splitlines():
+        match = re.search(r"\bentry\s+for\s+(.+?)(?:\.\s*$|$)", line, re.I)
+        if match:
+            detail = "Entry for " + match.group(1).strip(" .;,")
+            if detail.casefold() != "entry for":
+                return detail
+    return ""
+
+
+def _note_identifier_detail(notes_text: str) -> str:
+    """Return one explicit record identifier suitable for citation detail."""
+    text = " ".join((notes_text or "").split())
+    patterns = (
+        (r"\bperson\s+id\s+([A-Z0-9]{3,5}-[A-Z0-9]{2,5})\b", "Person ID {}"),
+        (r"\bmemorial\s+id\s*#?\s*(\d+)\b", "Memorial ID {}"),
+        (
+            r"\b(?:certificate|record|file|entry)\s+(?:no\.?|number)\s*#?\s*([A-Z0-9-]+)\b",
+            "Record No. {}",
+        ),
+        (r"\b(?:certificate|record|file)\s*#\s*([A-Z0-9-]+)\b", "Record No. {}"),
+    )
+    for pattern, template in patterns:
+        match = re.search(pattern, text, re.I)
+        if match:
+            return template.format(match.group(1))
+    census = re.findall(
+        r"\b(?:roll|page|sheet|ed|enumeration district|image)\s*[:#]?\s*([A-Z0-9-]+)\b",
+        text,
+        re.I,
+    )
+    if census:
+        labels = re.findall(
+            r"\b(roll|page|sheet|ed|enumeration district|image)\s*[:#]?\s*[A-Z0-9-]+\b",
+            text,
+            re.I,
+        )
+        return "; ".join(
+            "%s %s" % (label.title(), value)
+            for label, value in zip(labels[:3], census[:3])
+        )
+    return ""
+
+
 def _citation_has_date(citation: Any) -> bool:
     """Return whether a citation already has a meaningful date value."""
     try:
@@ -183,7 +228,11 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
         # Also flag citations where an archival entry or access date is embedded in notes
         if not is_conflated and (not raw_page or not curr_date):
             if not raw_page:
-                entry_in_notes = _extract_note_entry(notes_text)
+                entry_in_notes = (
+                    _extract_note_entry(notes_text)
+                    or _note_entry_detail(notes_text)
+                    or _note_identifier_detail(notes_text)
+                )
                 if entry_in_notes:
                     is_conflated = True
                     suggested_page = entry_in_notes

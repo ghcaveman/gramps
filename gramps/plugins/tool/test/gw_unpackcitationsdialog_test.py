@@ -170,6 +170,33 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         # Should not flag this citation as conflated just because note has a URL
         self.assertEqual(len(plan), 0)
 
+    def test_note_entry_detail_moves_to_page_but_url_stays_in_note(self) -> None:
+        """An explicit record entry in a note becomes page detail, not its URL."""
+        with DbTxn("Create citation with full note", self.db) as trans:
+            src = Source()
+            src.set_title("United States, Census, 1910")
+            source_handle = self.db.add_source(src, trans)
+            note = Note()
+            note.set(
+                '"United States, Census, 1910", FamilySearch '
+                "(https://www.familysearch.org/ark:/61903/1:1:M25S-XWS), "
+                "Entry for Edward C Fuller and Lilly Fuller, 1910."
+            )
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation.add_note(note_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+        plan = plan_unpack_conflated_citations(self.db)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0]["citation_handle"], citation_handle)
+        self.assertEqual(
+            plan[0]["suggested_page"],
+            "Entry for Edward C Fuller and Lilly Fuller, 1910",
+        )
+        self.assertEqual(plan[0]["suggested_notes"], "")
+
     def test_build_rows_and_accept_hints(self) -> None:
         """build_rows creates empty target entries and accept_hints populates them."""
         dlg = UnpackCitationsDialog.__new__(UnpackCitationsDialog)

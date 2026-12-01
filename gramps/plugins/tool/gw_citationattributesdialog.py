@@ -87,7 +87,9 @@ def suggest_citation_attributes(
     text_corpus = f"{src_title} {cit_page} {cit_text}".lower()
 
     # 1. User Trees ("geni" must be a whole word, not part of "genealogy")
-    if re.search(r"\bgeni(?:\.com)?\b", text_corpus) or any(
+    if re.search(r"\b(?:ancestry\s+)?(?:member|public)\s+tree\b", text_corpus) or re.search(
+        r"\bgeni(?:\.com)?\b", text_corpus
+    ) or any(
         k in text_corpus
         for k in [
             "family tree",
@@ -107,10 +109,51 @@ def suggest_citation_attributes(
             ),
         }
 
-    # 1b. Indexes and databases are derivative, even of a certificate
+    # 1b. Cemetery databases are derivative unless the citation expressly
+    # names an inscription or marker image. Do not automatically raise
+    # confidence for a photograph or image: those still need human review.
+    if any(
+        k in text_corpus
+        for k in ["find a grave", "billiongraves", "cemetery", "headstone", "memorial"]
+    ):
+        return {
+            "source_type": "Derivative",
+            "info_type": "Secondary",
+            "evidence_type": "Direct",
+            "quay": "2(-)",
+            "hint_text": _(
+                "Cemetery database or memorial (suggest Derivative, Secondary, Direct)"
+            ),
+        }
+
+    # 2. Census schedules and images should be distinguished from web indexes.
+    if "census" in text_corpus:
+        if any(
+            k in text_corpus
+            for k in ["index", "database", "transcri", "abstract", "ancestry", "familysearch"]
+        ):
+            return {
+                "source_type": "Derivative",
+                "info_type": "Secondary",
+                "evidence_type": "Direct",
+                "quay": "2(-)",
+                "hint_text": _(
+                    "Census index/database (suggest Derivative, Secondary, Direct)"
+                ),
+            }
+        return {
+            "source_type": "Original",
+            "info_type": "Primary",
+            "evidence_type": "Direct",
+            "quay": "4(3)",
+            "hint_text": _(
+                "Census schedule record (suggest Original, Primary, Direct)"
+            ),
+        }
+
+    # 3. Indexes and databases are derivative, even of a certificate.
     if (
         any(k in text_corpus for k in ["index", "database", "abstract", "transcri"])
-        and "census" not in text_corpus
     ):
         return {
             "source_type": "Derivative",
@@ -120,7 +163,7 @@ def suggest_citation_attributes(
             "hint_text": _("Index/database (suggest Derivative, Secondary, Direct)"),
         }
 
-    # 2. Vital Certificates / Parish Originals / Firsthand Witness
+    # 4. Vital Certificates / Parish Originals / Firsthand Witness
     if any(
         k in text_corpus
         for k in [
@@ -147,45 +190,6 @@ def suggest_citation_attributes(
             "quay": "4(3)",
             "hint_text": _(
                 "Firsthand vital/parish record (suggest Original, Primary, Direct)"
-            ),
-        }
-
-    # 3. Census / Census Index / Federal Population Schedule
-    if "census" in text_corpus:
-        if any(
-            k in text_corpus for k in ["index", "ancestry", "familysearch", "database"]
-        ):
-            return {
-                "source_type": "Derivative",
-                "info_type": "Secondary",
-                "evidence_type": "Direct",
-                "quay": "2(-)",
-                "hint_text": _(
-                    "Census index/database (suggest Derivative, Secondary, Direct)"
-                ),
-            }
-        return {
-            "source_type": "Original",
-            "info_type": "Primary",
-            "evidence_type": "Direct",
-            "quay": "4(3)",
-            "hint_text": _(
-                "Census schedule record (suggest Original, Primary, Direct)"
-            ),
-        }
-
-    # 4. Cemetery / Grave / Memorial
-    if any(
-        k in text_corpus
-        for k in ["find a grave", "billiongraves", "cemetery", "headstone", "memorial"]
-    ):
-        return {
-            "source_type": "Derivative",
-            "info_type": "Secondary",
-            "evidence_type": "Direct",
-            "quay": "2(-)",
-            "hint_text": _(
-                "Cemetery database/index (suggest Derivative, Secondary, Direct)"
             ),
         }
 
