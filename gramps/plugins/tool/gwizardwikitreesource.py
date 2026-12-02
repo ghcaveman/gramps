@@ -297,7 +297,11 @@ class WikiTreeSource(RecordSource):
             try:
                 people = self.client().get_people(keys, fields=PARENT_FIELDS)
             except Exception:
-                LOG.warning("WikiTree parents could not be read", exc_info=True)
+                LOG.warning(
+                    "WikiTree parents could not be read for %s",
+                    ", ".join(keys),
+                    exc_info=True,
+                )
                 return
             if not isinstance(people, dict):
                 return

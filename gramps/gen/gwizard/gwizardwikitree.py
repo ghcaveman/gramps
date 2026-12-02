@@ -740,7 +740,7 @@ class WikiTreeInterface:
                         f"WikiTree getPerson returned HTTP {response.status_code}"
                     )
         except Exception as err:
-            LOG.error("WikiTree getPerson failed: %s", err)
+            LOG.error("WikiTree getPerson failed for %s: %s", key, err)
             if raise_errors:
                 raise RuntimeError(str(err)) from err
         return None
@@ -883,7 +883,14 @@ class WikiTreeInterface:
                         f"WikiTree searchPerson returned HTTP {response.status_code}"
                     )
         except Exception as err:
-            LOG.error("WikiTree searchPerson failed: %s", err)
+            search_desc = " / ".join(
+                str(v) for v in (first_name, last_name, birth_date, death_date) if v
+            )
+            LOG.error(
+                "WikiTree searchPerson failed for %s: %s",
+                search_desc or "<no search terms>",
+                err,
+            )
             if raise_errors:
                 raise RuntimeError(str(err)) from err
         return []
