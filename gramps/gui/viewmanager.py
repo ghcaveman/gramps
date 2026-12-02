@@ -171,7 +171,7 @@ CSS_FONT = """
 # GoatGramps: the GWizard tools are listed together in this order instead of
 # alphabetically; every other tool still sorts by name around the group.
 _GWIZARD_TOOL_ORDER = (
-    "gwizardmergealt",  # GWizard File Merge
+    "gwizardmerge",  # GWizard File Merge
     "gwizardmediafix",  # GWizard Media Fix
     "gwizardcitationfix",  # GWizard Citation Fix
     "gwizardwikitree",  # GWizard WikiTree Merge

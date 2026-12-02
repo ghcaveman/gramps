@@ -513,12 +513,12 @@ register(
 
 register(
     TOOL,
-    id="gwizardmergealt",
+    id="gwizardmerge",
     name=_("GWizard File Merge"),
     description=_(
-        "GWizard File Merge with an alternate compare window: match settings "
-        "at the top, every incoming person on the left, and only the similar "
-        "people in the Family Tree on the right, closest first."
+        "GWizard File Merge with match settings at the top, every incoming "
+        "person on the left, and only the similar people in the Family Tree "
+        "on the right, closest first."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
@@ -528,7 +528,7 @@ register(
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category=TOOL_DBPROC,
-    toolclass="GWizardFileMergeAlt",
+    toolclass="GWizardFileMerge",
     optionclass="GWizardFileMergeOptions",
     tool_modes=[TOOL_MODE_GUI],
     help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",

@@ -188,8 +188,8 @@ def open_compare_window(
     """
     Open the side-by-side comparison window for a loaded session.
 
-    :param alternate: Open the alternate window, whose right panel lists
-        only the tree people similar to the selected incoming person.
+    The comparison window lists only tree people similar to the selected
+    incoming person in its right panel.
     """
     from gramps.gui.gwizard.gwizardaltcompare import (
         GWizardAltCompareWindow as window_class,
@@ -201,15 +201,15 @@ def open_compare_window(
 
 
 def run_gwizard_merge_flow(
-    uistate: Any, dbstate: Any, parent: Any = None, alternate: bool = False
+    uistate: Any, dbstate: Any, parent: Any = None, alternate: bool = True
 ) -> bool:
     """
     Run the full flow: ask for a file, load it, open compare.
 
     Shared by the Tools plugin entries.
 
-    :param alternate: Open the alternate compare window (see
-        open_compare_window).
+    ``alternate`` is retained for compatibility with older callers and is
+    ignored.
     """
     from gramps.gui.dialog import ErrorDialog
     from gramps.gui.utils import ProgressMeter
