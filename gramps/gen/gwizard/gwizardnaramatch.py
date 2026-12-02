@@ -419,8 +419,13 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
                 candidate.death_year = years[1] if len(years) > 1 else None
             found.append(candidate)
 
-    # "... File for Mary Kreizer Smith, Widow of John A Smith, ..."
-    match = re.search(r"\b(?:file|application|record)s? for (.+)", title, re.I)
+    # "... File for Mary Kreizer Smith, Widow of John A Smith, ...",
+    # "Headstone Application for John Smith", "Death Certificate of John Smith"
+    match = re.search(
+        r"\b(?:file|application|record|certificate|card|report)s? (?:for|of|provided for) (.+)",
+        title,
+        re.I,
+    )
     if match:
         name = _NAME_STOP.split(match.group(1))[0]
         candidate = _natural_name(name, "subject", "title")
@@ -462,12 +467,16 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # "MacDonald, Lyman Angus - 1942", "Devault, John - State: Tennessee ..."
+    # "MacDonald, Lyman Angus - 1942", "Devault, John - State: Tennessee ...",
+    # "Headstone Records - Smith, John"
     if not found and "," in title:
-        head = re.split(r" - | – ", title, maxsplit=1)[0]
-        candidate = _inverted_name(head, "", "title")
-        if candidate and candidate.given:
-            found.append(candidate)
+        parts = re.split(r" - | – ", title)
+        for part in parts:
+            if "," in part:
+                candidate = _inverted_name(part.strip(), "", "title")
+                if candidate and candidate.given:
+                    found.append(candidate)
+                    break
 
     # "Smith John William -- [Service Number] 0011712" (Navy service files)
     if not found:
@@ -481,7 +490,7 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # Descriptions: "Full Name: MacDonald, Angus; ...", "Birth Year: 1915"
+    # Descriptions: "Full Name: MacDonald, Angus; ...", "Birth Year: 1915", "Death Year: 1942"
     for match in re.finditer(r"full name:\s*([^;]+)", note, re.I):
         candidate = _inverted_name(match.group(1).strip(), "", "description")
         if candidate:
@@ -498,6 +507,18 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         for candidate in found:
             if candidate.birth_year is None and candidate.source != "creator":
                 candidate.birth_year = born
+    death = re.search(
+        r"(?:death year|date of death|death|died):\s*.*?(\d{4})", note, re.I
+    )
+    if death and found:
+        for candidate in found:
+            if candidate.death_year is None and candidate.source != "creator":
+                candidate.death_year = int(death.group(1))
+    death_title = re.search(r"\b(?:death|died|d\.)\s*(\d{4})\b", title, re.I)
+    if death_title and found:
+        for candidate in found:
+            if candidate.death_year is None:
+                candidate.death_year = int(death_title.group(1))
     return found
 
 
