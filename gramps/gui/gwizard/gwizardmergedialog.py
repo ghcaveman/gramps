@@ -1169,10 +1169,10 @@ class GWizardMergeDialog(Gtk.Dialog):
         source_groups = person_events_by_type(sd, left)
         target_groups = person_events_by_type(td, right)
 
-        def event_match_key(db: Any, handle: str) -> tuple[int, int, str, str, str]:
+        def event_match_key(db: Any, handle: str) -> tuple[Any, ...]:
             ev = safe_get_event(db, handle)
             if not ev:
-                return (0, 0, "", "", "")
+                return (0, 0, 0, 0, 0, "", "", "")
             date = ev.get_date_object()
             place = ""
             place_handle = ev.get_place_handle()
@@ -1180,11 +1180,14 @@ class GWizardMergeDialog(Gtk.Dialog):
                 place_obj = safe_get_place(db, place_handle)
                 if place_obj:
                     place = place_obj.get_name().get_value() or ""
-            date_text = date.get_text() if date.get_sort_value() == 0 else ""
+            # Include actual date components in the identity key. Using only
+            # sort_value can pair a blank date with a year-only date, which is
+            # unsafe for repeated Residence events at the same place.
             return (
-                date.get_sort_value(),
+                date.get_year(),
+                date.get_month(),
+                date.get_day(),
                 date.get_modifier(),
-                " ".join(date_text.split()).casefold(),
                 " ".join(place.split()).casefold(),
                 " ".join((ev.get_description() or "").split()).casefold(),
             )
