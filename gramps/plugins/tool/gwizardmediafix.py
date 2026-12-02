@@ -54,6 +54,7 @@ from gramps.gen.errors import HandleError
 from gramps.gen.types import EventHandle, MediaHandle, PersonHandle
 from gramps.gen.utils.file import expand_path, media_path, media_path_full
 from gramps.gui.dialog import OkDialog, QuestionDialog2
+from gramps.gui.display import display_url
 from gramps.gui.managedwindow import ManagedWindow
 from gramps.gui.plug import tool
 
@@ -4484,10 +4485,45 @@ class MediaFixReportDialog(Gtk.Dialog):
         self.textview.set_editable(False)
         self.textview.set_monospace(True)
         self.textview.set_wrap_mode(Gtk.WrapMode.WORD)
-        self.textview.get_buffer().set_text(self.report_text)
+        self._link_spans: list[tuple[int, int, str]] = []
+        self._set_report_text_with_links()
+        self.textview.connect("button-press-event", self.cb_report_link_clicked)
         scrolled.add(self.textview)
 
         content.pack_start(scrolled, True, True, 0)
+
+    def _set_report_text_with_links(self) -> None:
+        """Insert the report and style URLs as clickable blue links."""
+        buffer = self.textview.get_buffer()
+        buffer.set_text(self.report_text)
+        tag = buffer.create_tag(
+            "report-link",
+            foreground="#0645ad",
+            underline=Gtk.TextTagUnderline.SINGLE,
+        )
+        for match in re.finditer(r"https?://[^\s<>]+", self.report_text):
+            start, end = match.span()
+            url = match.group(0).rstrip(".,;)]")
+            end = start + len(url)
+            start_iter = buffer.get_iter_at_offset(start)
+            end_iter = buffer.get_iter_at_offset(end)
+            buffer.apply_tag(tag, start_iter, end_iter)
+            self._link_spans.append((start, end, url))
+
+    def cb_report_link_clicked(self, _widget: Gtk.TextView, event: Any) -> bool:
+        """Open a report URL when the user clicks a styled link."""
+        if event.button != 1:
+            return False
+        bx, by = self.textview.window_to_buffer_coords(
+            Gtk.TextWindowType.TEXT, int(event.x), int(event.y)
+        )
+        _iter, _trailing = self.textview.get_iter_at_location(bx, by)
+        offset = _iter.get_offset()
+        for start, end, url in self._link_spans:
+            if start <= offset < end:
+                display_url(url, self.dbstate)
+                return True
+        return False
 
 
 # ------------------------------------------------------------
@@ -5020,8 +5056,22 @@ def generate_media_fix_report(
                     ),
                     "",
                 )
+                event_date = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Event date: ")
+                    ),
+                    "",
+                )
+                search_terms = " ".join(
+                    re.sub(r"\s*\[[A-Z]+\d+\]", "", part)
+                    for part in (person, source, event_date, page)
+                    if part
+                )
                 lines.append(f"    {index}. {source}")
                 lines.append(field(_("File:"), filename, 15))
+                lines.append(field(_("Search terms:"), search_terms, 15))
                 if page:
                     lines.append(field(_("Lookup keys:"), page, 15))
                 if note:
