@@ -1602,8 +1602,16 @@ class GWizardMergeDialog(Gtk.Dialog):
                     source_ref = vital_event_ref(
                         self.source_db, self.source_person, kind
                     )
-                    target_event = safe_get_event(self.target_db, target_ref.ref)
-                    source_event = safe_get_event(self.source_db, source_ref.ref)
+                    target_event = (
+                        safe_get_event(self.target_db, target_ref.ref)
+                        if target_ref is not None
+                        else None
+                    )
+                    source_event = (
+                        safe_get_event(self.source_db, source_ref.ref)
+                        if source_ref is not None
+                        else None
+                    )
                     warnings.append(
                         self._precision_warning(
                             kind.capitalize(),
@@ -1620,8 +1628,16 @@ class GWizardMergeDialog(Gtk.Dialog):
                         source_ref = vital_event_ref(
                             self.source_db, self.source_person, kind
                         )
-                        target_event = safe_get_event(self.target_db, target_ref.ref)
-                        source_event = safe_get_event(self.source_db, source_ref.ref)
+                        target_event = (
+                            safe_get_event(self.target_db, target_ref.ref)
+                            if target_ref is not None
+                            else None
+                        )
+                        source_event = (
+                            safe_get_event(self.source_db, source_ref.ref)
+                            if source_ref is not None
+                            else None
+                        )
                         if target_event and source_event:
                             warnings.append(
                                 _(
