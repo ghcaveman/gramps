@@ -31,6 +31,7 @@ import logging
 import functools
 import os
 import re
+import sys
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -4926,7 +4927,19 @@ def _basepath_module() -> Any:
     try:
         from . import gwizard_mediafix_basepath
     except (ImportError, ValueError):
-        import gwizard_mediafix_basepath  # type: ignore[import-not-found,no-redef]
+        # Loaded as a top-level module (Gramps' plugin loader): it adds the
+        # tool folder to sys.path only while importing, and removes it again
+        # afterwards, so a plain import of the sibling module now fails.
+        # Put the folder back just long enough to import it.
+        _tool_dir = os.path.dirname(os.path.abspath(__file__))
+        _inserted = _tool_dir not in sys.path
+        if _inserted:
+            sys.path.insert(0, _tool_dir)
+        try:
+            import gwizard_mediafix_basepath  # type: ignore[import-not-found,no-redef]
+        finally:
+            if _inserted:
+                sys.path.remove(_tool_dir)
     return gwizard_mediafix_basepath
 
 
