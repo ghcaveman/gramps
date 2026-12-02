@@ -1531,6 +1531,43 @@ class GWizardMergeDialog(Gtk.Dialog):
             return True
         return False
 
+    @staticmethod
+    def _event_date_text(event: Any | None) -> str:
+        """Return a readable date for a data-loss warning."""
+        if event is None:
+            return _("(missing)")
+        date = event.get_date_object()
+        if date is None or date.is_empty():
+            return _("(blank)")
+        return str(glocale.date_displayer.display(date) or "")
+
+    @staticmethod
+    def _event_place_text(db: Any, event: Any | None) -> str:
+        """Return a readable place for a data-loss warning."""
+        if event is None or not event.get_place_handle():
+            return _("(none)")
+        place = safe_get_place(db, event.get_place_handle())
+        return place.get_name().get_value() if place else _("(missing)")
+
+    def _precision_warning(
+        self,
+        event_type: str,
+        target_event: Any,
+        source_event: Any,
+    ) -> str:
+        """Describe exactly which event date would lose precision."""
+        return _(
+            "%(etype)s event %(target_id)s date would lose precision: "
+            "tree has '%(target_date)s', incoming has '%(source_date)s' "
+            "(place: %(place)s)."
+        ) % {
+            "etype": event_type,
+            "target_id": str(target_event.get_gramps_id() or "(no ID)"),
+            "target_date": self._event_date_text(target_event),
+            "source_date": self._event_date_text(source_event),
+            "place": self._event_place_text(self.target_db, target_event),
+        }
+
     def _check_data_loss(self) -> list[str]:
         """
         Scan accepted resolutions for fields where taking the source value
@@ -1555,12 +1592,20 @@ class GWizardMergeDialog(Gtk.Dialog):
                     self.source_db, self.source_person, kind
                 )
                 if self._date_loses_precision(t_date, s_date):
+                    target_ref = vital_event_ref(
+                        self.target_db, self.target_person, kind
+                    )
+                    source_ref = vital_event_ref(
+                        self.source_db, self.source_person, kind
+                    )
+                    target_event = safe_get_event(self.target_db, target_ref.ref)
+                    source_event = safe_get_event(self.source_db, source_ref.ref)
                     warnings.append(
-                        _(
-                            "%(kind)s date would lose precision "
-                            "(from a specific date to a less precise one)."
+                        self._precision_warning(
+                            kind.capitalize(),
+                            target_event,
+                            source_event,
                         )
-                        % {"kind": kind.capitalize()}
                     )
                 if t_place and not s_place:
                     warnings.append(
@@ -1598,8 +1643,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                             t_place = t_place_obj.get_name().get_value() or ""
                     if self._date_loses_precision(t_date, s_date):
                         warnings.append(
-                            _("%(etype)s event date would lose precision")
-                            % {"etype": etype}
+                            self._precision_warning(etype, t_event, s_event)
                         )
                     if t_place and not s_place:
                         warnings.append(
