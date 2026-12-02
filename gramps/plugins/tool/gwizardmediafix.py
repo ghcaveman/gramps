@@ -4596,6 +4596,7 @@ def generate_media_fix_report(
 
     missing_list: list[tuple[str, str, str]] = []
     missing_evidence: dict[str, list[str]] = {}
+    missing_lookup: list[tuple[str, str, str, list[str]]] = []
     perm_denied_list: list[tuple[str, str, str, str]] = []
     abs_list: list[tuple[str, str, str]] = []
     non_std_list: list[tuple[str, str, str, str, str]] = []
@@ -4696,6 +4697,9 @@ def generate_media_fix_report(
                     missing_list.append((m_gid, desc, raw_path))
                     if m_gid not in missing_evidence:
                         missing_evidence[m_gid] = missing_media_evidence(db, media)
+                    missing_lookup.append(
+                        (m_gid, desc, raw_path, missing_evidence[m_gid])
+                    )
 
             # Check absolute path
             if is_absolute_path(clean_raw):
@@ -4967,6 +4971,62 @@ def generate_media_fix_report(
             for detail in missing_evidence.get(gid, []):
                 lines.append(field(_("Search detail:"), detail))
         lines.append("")
+
+        # A compact, search-oriented view follows the diagnostic view.  Keep
+        # the full report above for Gramps troubleshooting, but make online
+        # lookup practical by grouping repeated people and shortening paths.
+        lookup_people: dict[str, list[tuple[str, str, list[str]]]] = {}
+        for gid, desc, path, details in missing_lookup:
+            people = sorted(
+                {
+                    detail.split(": ", 1)[1]
+                    for detail in details
+                    if detail.startswith("Individual: ")
+                }
+            ) or [_("Unidentified individual")]
+            for person in people:
+                entry = (os.path.basename(path), desc or unnamed, details)
+                if entry not in lookup_people.setdefault(person, []):
+                    lookup_people[person].append(entry)
+
+        heading(
+            _("MISSING MEDIA LOOKUP SHEET (%d items, grouped by individual):")
+            % len(missing_lookup)
+        )
+        for person, entries in sorted(lookup_people.items()):
+            lines.append("  %s %s" % (_("INDIVIDUAL:"), person))
+            for index, (filename, description, details) in enumerate(entries, 1):
+                source = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Source: ")
+                    ),
+                    description,
+                )
+                page = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Page/detail: ")
+                    ),
+                    "",
+                )
+                note = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Citation note: ")
+                    ),
+                    "",
+                )
+                lines.append(f"    {index}. {source}")
+                lines.append(field(_("File:"), filename, 15))
+                if page:
+                    lines.append(field(_("Lookup keys:"), page, 15))
+                if note:
+                    lines.append(field(_("Citation note:"), note, 15))
+            lines.append("")
 
     if changed_list:
         heading(
