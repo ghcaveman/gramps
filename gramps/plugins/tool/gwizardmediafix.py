@@ -1150,6 +1150,83 @@ def scan_unreadable_media(
     return missing, denied
 
 
+def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
+    """Return searchable citation and person details for a missing media record."""
+    details: list[str] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(label: str, value: Any) -> None:
+        text = str(value or "").strip()
+        if text:
+            details.append(f"{label}: {text}")
+
+    def note_text(handle: str) -> list[str]:
+        note = db.get_note_from_handle(handle)
+        if note is None:
+            return []
+        text_value = note.get() if hasattr(note, "get") else ""
+        if not text_value and hasattr(note, "get_styledtext"):
+            text_value = note.get_styledtext()
+        text = str(text_value or "").strip()
+        return [text] if text else []
+
+    def person_label(person: Any) -> str:
+        name = person.get_primary_name()
+        return "%s %s [%s]" % (
+            str(name.get_first_name() or "").strip(),
+            str(name.get_surname() or "").strip(),
+            str(person.get_gramps_id() or "").strip(),
+        )
+
+    def add_citation(handle: str) -> None:
+        key = ("Citation", handle)
+        if key in seen:
+            return
+        seen.add(key)
+        citation = db.get_citation_from_handle(handle)
+        if citation is None:
+            return
+        source = db.get_source_from_handle(citation.get_reference_handle())
+        add("Citation", citation.get_gramps_id())
+        if source is not None:
+            add("Source", "%s [%s]" % (source.get_title(), source.get_gramps_id()))
+            for repo_ref in source.get_reporef_list():
+                repo = db.get_repository_from_handle(repo_ref.get_reference_handle())
+                if repo is not None:
+                    add(
+                        "Repository",
+                        "%s [%s]" % (repo.get_name(), repo.get_gramps_id()),
+                    )
+        add("Page/detail", citation.get_page())
+        add("Citation date", citation.get_date_object())
+        for note_handle in citation.get_note_list():
+            for text in note_text(note_handle):
+                add("Citation note", text)
+
+    if not media or not media.get_handle():
+        return details
+    for class_name, handle in db.find_backlink_handles(media.get_handle()):
+        if class_name == "Citation":
+            add_citation(handle)
+        elif class_name == "Person":
+            person = db.get_person_from_handle(handle)
+            if person is not None:
+                add("Individual", person_label(person))
+        elif class_name == "Event":
+            event = db.get_event_from_handle(handle)
+            if event is not None:
+                add("Event", "%s [%s]" % (event.get_type(), event.get_gramps_id()))
+                add("Event date", event.get_date_object())
+                for citation_handle in event.get_citation_list():
+                    add_citation(citation_handle)
+                for person_class, person_handle in db.find_backlink_handles(handle):
+                    if person_class == "Person":
+                        person = db.get_person_from_handle(person_handle)
+                        if person is not None:
+                            add("Individual", person_label(person))
+    return details
+
+
 def parse_name_from_text(text: str) -> tuple[str, str, str]:
     """Parse 'Surname, Given - Rest' or 'Surname, Given_Rest' from text."""
     if not text:
@@ -4491,6 +4568,7 @@ def generate_media_fix_report(
     changed_handles: list[str] = []
 
     missing_list: list[tuple[str, str, str]] = []
+    missing_evidence: dict[str, list[str]] = {}
     perm_denied_list: list[tuple[str, str, str, str]] = []
     abs_list: list[tuple[str, str, str]] = []
     non_std_list: list[tuple[str, str, str, str, str]] = []
@@ -4589,6 +4667,8 @@ def generate_media_fix_report(
                     missing += 1
                     missing_with_checksum += int(has_checksum)
                     missing_list.append((m_gid, desc, raw_path))
+                    if m_gid not in missing_evidence:
+                        missing_evidence[m_gid] = missing_media_evidence(db, media)
 
             # Check absolute path
             if is_absolute_path(clean_raw):
@@ -4857,6 +4937,8 @@ def generate_media_fix_report(
         for gid, desc, path in missing_list:
             lines.append(f"  [{gid}] {desc}")
             lines.append(field(_("Path:"), path))
+            for detail in missing_evidence.get(gid, []):
+                lines.append(field(_("Search detail:"), detail))
         lines.append("")
 
     if changed_list:
