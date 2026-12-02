@@ -183,7 +183,7 @@ def open_compare_window(
     dbstate: Any,
     gwizard: Any,
     parent: Any = None,
-    alternate: bool = False,
+    alternate: bool = True,
 ) -> Any:
     """
     Open the side-by-side comparison window for a loaded session.
@@ -191,14 +191,9 @@ def open_compare_window(
     :param alternate: Open the alternate window, whose right panel lists
         only the tree people similar to the selected incoming person.
     """
-    if alternate:
-        from gramps.gui.gwizard.gwizardaltcompare import (
-            GWizardAltCompareWindow as window_class,
-        )
-    else:
-        from gramps.gui.gwizard.gwizardcompare import (
-            GWizardCompareWindow as window_class,
-        )
+    from gramps.gui.gwizard.gwizardaltcompare import (
+        GWizardAltCompareWindow as window_class,
+    )
 
     window = window_class(uistate, dbstate, gwizard, parent=parent)
     window.show()
