@@ -2005,11 +2005,7 @@ class GWizardCitationReport:
                 )
                 citation_text = ", ".join(
                     citation.get("source", "")
-                    + (
-                        " — " + citation.get("page", "")
-                        if citation.get("page")
-                        else ""
-                    )
+                    + (" — " + citation.get("page", "") if citation.get("page") else "")
                     for citation in detail.get("citations", [])
                 ) or _("none")
                 lines.append(
