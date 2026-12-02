@@ -70,9 +70,6 @@ class GWizardFileMerge(tool.Tool):
     load it, and open the side-by-side compare window.
     """
 
-    # Open the alternate compare window (see GWizardFileMergeAlt).
-    alternate = False
-
     def __init__(
         self,
         dbstate: Any,
@@ -103,24 +100,4 @@ class GWizardFileMerge(tool.Tool):
             )
 
         run_gwizard_merge_flow = getattr(launcher_module, "run_gwizard_merge_flow")
-        run_gwizard_merge_flow(
-            uistate, dbstate, parent=uistate.window, alternate=self.alternate
-        )
-
-
-# ------------------------------------------------------------
-#
-# GWizardFileMergeAlt
-#
-# ------------------------------------------------------------
-class GWizardFileMergeAlt(GWizardFileMerge):
-    """
-    Launch the GWizard Data Merge flow with the alternate compare window.
-
-    The alternate window has match settings at the top, lists every
-    incoming person on the left, and on the right lists only the tree
-    people similar to the selected one, closest first and preselected.
-    It opens the same merge dialog.
-    """
-
-    alternate = True
+        run_gwizard_merge_flow(uistate, dbstate, parent=uistate.window)
