@@ -58,7 +58,7 @@ def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None
         sys.path.insert(0, media_fix_dir)
     # pylint: disable=import-outside-toplevel
     try:
-        from gramps.plugins.tool.gwizard_mediafix_basepath import (
+        from gramps.plugins.tool.gwizard_mediafix_basepath import (  # type: ignore[import-not-found]
             ensure_base_media_path_for,
         )
     except ImportError:

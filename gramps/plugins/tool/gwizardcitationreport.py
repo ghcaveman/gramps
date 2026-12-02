@@ -787,23 +787,23 @@ class GWizardCitationReport:
                 if not category:
                     continue
                 page = str(citation.get_page() or "").strip()
-                row = detail_audit.setdefault(
+                detail_row = detail_audit.setdefault(
                     category,
                     {"total": 0, "missing": 0, "sources": Counter(), "examples": []},
                 )
-                row["total"] += 1
+                detail_row["total"] += 1
                 if not _citation_has_expected_detail(category, page):
-                    row["missing"] += 1
-                    row["sources"][title] += 1
+                    detail_row["missing"] += 1
+                    detail_row["sources"][title] += 1
                     if any(
                         _note_has_recoverable_detail(self._note_text(note))
                         for note_handle in citation.get_note_list() or []
                         if (note := db.get_note_from_handle(note_handle)) is not None
                     ):
-                        row.setdefault("recoverable", 0)
-                        row["recoverable"] += 1
-                    if len(row["examples"]) < 5:
-                        row["examples"].append(
+                        detail_row.setdefault("recoverable", 0)
+                        detail_row["recoverable"] += 1
+                    if len(detail_row["examples"]) < 5:
+                        detail_row["examples"].append(
                             {
                                 "gramps_id": str(citation.get_gramps_id() or ""),
                                 "page": page,
