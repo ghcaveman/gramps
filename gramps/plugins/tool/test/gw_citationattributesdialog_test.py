@@ -109,6 +109,29 @@ class CitationAttributesDialogTest(unittest.TestCase):
         self.assertEqual(sug_tree["evidence_type"], "Indirect")
         self.assertEqual(sug_tree["quay"], "1(1)")
 
+        # FamilySearch record collections remain distinct from the tree.
+        sug_fs_census = suggest_citation_attributes(
+            "United States Census, 1910", "Entry for John Smith", "", 3
+        )
+        self.assertEqual(sug_fs_census["source_type"], "Original")
+        self.assertEqual(sug_fs_census["info_type"], "Primary")
+
+        sug_fs_index = suggest_citation_attributes(
+            "United States Census, 1910", "", "FamilySearch database", 3
+        )
+        self.assertEqual(sug_fs_index["source_type"], "Derivative")
+        self.assertEqual(sug_fs_index["info_type"], "Secondary")
+
+        sug_member_tree = suggest_citation_attributes("Ancestry Member Tree", "", "", 3)
+        self.assertEqual(sug_member_tree["source_type"], "Authored")
+        self.assertEqual(sug_member_tree["evidence_type"], "Indirect")
+
+        sug_memorial = suggest_citation_attributes(
+            "Find a Grave Memorial", "Memorial ID 12345", "", 3
+        )
+        self.assertEqual(sug_memorial["source_type"], "Derivative")
+        self.assertEqual(sug_memorial["info_type"], "Secondary")
+
         # 4. Cemetery database -> Derivative, Secondary, Direct, QUAY 2(-)
         sug_cem = suggest_citation_attributes("Find A Grave Memorial", "12345", "", 2)
         self.assertEqual(sug_cem["source_type"], "Derivative")

@@ -80,6 +80,67 @@ def _clean_page_field(raw_page: str, url: str, date_val: str) -> str:
     return cleaned
 
 
+def _note_entry_detail(notes_text: str) -> str:
+    """Return a clear record-entry detail from citation-note text."""
+    for line in (notes_text or "").splitlines():
+        match = re.search(r"\bentry\s+for\s+(.+?)(?:\.\s*$|$)", line, re.I)
+        if match:
+            detail = "Entry for " + match.group(1).strip(" .;,")
+            if detail.casefold() != "entry for":
+                return detail
+    return ""
+
+
+def _note_identifier_detail(notes_text: str) -> str:
+    """Return one explicit record identifier suitable for citation detail."""
+    text = " ".join((notes_text or "").split())
+    familysearch = re.search(r"/ark:/\d+/1:1:([A-Z0-9-]+)\b", text, re.I)
+    if familysearch:
+        return "FamilySearch record %s" % familysearch.group(1).upper()
+    memorial = re.search(r"findagrave\.com/memorial/(\d+)\b", text, re.I)
+    if memorial:
+        return "Memorial ID %s" % memorial.group(1)
+    patterns = (
+        (r"\bperson\s+id\s+([A-Z0-9]{3,5}-[A-Z0-9]{2,5})\b", "Person ID {}"),
+        (r"\bmemorial\s+id\s*#?\s*(\d+)\b", "Memorial ID {}"),
+        (
+            r"\b(?:certificate|record|file|entry)\s+(?:no\.?|number)\s*#?\s*([A-Z0-9-]+)\b",
+            "Record No. {}",
+        ),
+        (r"\b(?:certificate|record|file)\s*#\s*([A-Z0-9-]+)\b", "Record No. {}"),
+    )
+    for pattern, template in patterns:
+        match = re.search(pattern, text, re.I)
+        if match:
+            return template.format(match.group(1))
+    census = re.findall(
+        r"\b(roll|page|sheet|ed|enumeration district|image|film)\s*[:#]?\s*([A-Z0-9-]+)\b",
+        text,
+        re.I,
+    )
+    if census:
+        names = {
+            "ed": "ED",
+            "enumeration district": "ED",
+        }
+        details = []
+        for label, value in census:
+            detail = "%s %s" % (names.get(label.casefold(), label.title()), value)
+            if detail not in details:
+                details.append(detail)
+        return "; ".join(details[:5])
+    return ""
+
+
+def _citation_has_date(citation: Any) -> bool:
+    """Return whether a citation already has a meaningful date value."""
+    try:
+        date_obj = citation.get_date_object()
+        return date_obj is not None and not date_obj.is_empty()
+    except Exception:  # pylint: disable=broad-except
+        return False
+
+
 def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
     """Scan database for citations with conflated page/date/URL/note text."""
     source_titles: dict[str, tuple[str, str, str]] = {}
@@ -174,7 +235,11 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
         # Also flag citations where an archival entry or access date is embedded in notes
         if not is_conflated and (not raw_page or not curr_date):
             if not raw_page:
-                entry_in_notes = _extract_note_entry(notes_text)
+                entry_in_notes = (
+                    _extract_note_entry(notes_text)
+                    or _note_entry_detail(notes_text)
+                    or _note_identifier_detail(notes_text)
+                )
                 if entry_in_notes:
                     is_conflated = True
                     suggested_page = entry_in_notes
@@ -202,6 +267,13 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
             hint_parts.append(
                 _("Move URL '{url}' to notes").format(url=suggested_notes)
             )
+
+        if suggested_page and not raw_page:
+            hint_parts.append(
+                _("Recoverable from Citation Note; URL remains in the note")
+            )
+        elif not suggested_page and not raw_page and notes_text:
+            hint_parts.append(_("No safe record detail found; manual review needed"))
 
         hint_text = (
             "\n".join(hint_parts) if hint_parts else _("Unpack citation elements")
@@ -503,6 +575,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
     def cb_apply(self, _button: Gtk.Button) -> None:
         """Apply target column data directly into citation records."""
         applied_count = 0
+        reused_count = 0
         with DbTxn(_("Unpack Conflated Citation"), self.dbstate.db) as trans:
             for target in self.row_targets:
                 item = target["entry"]
@@ -533,8 +606,15 @@ class UnpackCitationsDialog(Gtk.Dialog):
                     target["page_entry"].set_text("")
                     target["date_entry"].set_text("")
                     target["notes_entry"].set_text("")
+            from gramps.plugins.tool.gwizardcitationrepairengine import (
+                GWizardCitationRepairEngine,
+            )
 
-        if applied_count == 0:
+            reused_count = GWizardCitationRepairEngine().reuse_exact_citations(
+                self.dbstate.db, trans
+            )
+
+        if applied_count == 0 and reused_count == 0:
             OkDialog(
                 str(_("Nothing to apply")),
                 str(
@@ -549,11 +629,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
 
         OkDialog(
             str(_("Citation Unpacking Complete")),
-            ngettext(
-                "Unpacked {number_of} conflated citation.",
-                "Unpacked {number_of} conflated citations.",
-                applied_count,
-            ).format(number_of=applied_count),
+            _unpack_summary(applied_count, reused_count),
             parent=self,
         )
 
@@ -602,9 +678,14 @@ def apply_unpack_citation(
         cit.set_page("")
         modified = True
     date_obj = parse_citation_date(date)
-    if date_obj is not None:
+    if date_obj is not None and not _citation_has_date(cit):
         cit.set_date_object(date_obj)
         modified = True
+    elif date_obj is not None:
+        LOG.info(
+            "Keeping existing citation date while unpacking citation %s",
+            citation_handle,
+        )
     elif (date or "").strip():
         LOG.warning("Ignoring unparseable date '%s'", date)
     if add_note_once(db, trans, cit, notes, skip_if_contained=True):
@@ -612,6 +693,22 @@ def apply_unpack_citation(
     if modified:
         db.commit_citation(cit, trans)
     return modified
+
+
+def _unpack_summary(changed: int, reused: int) -> str:
+    """Return the result text for citation unpacking and exact reuse."""
+    text = ngettext(
+        "Unpacked {number_of} conflated citation.",
+        "Unpacked {number_of} conflated citations.",
+        changed,
+    ).format(number_of=changed)
+    if reused:
+        text += " " + ngettext(
+            "Reused {number_of} exact duplicate citation.",
+            "Reused {number_of} exact duplicate citations.",
+            reused,
+        ).format(number_of=reused)
+    return text
 
 
 def auto_unpack_citations(db: DbWriteBase) -> int:
@@ -622,6 +719,7 @@ def auto_unpack_citations(db: DbWriteBase) -> int:
     """
     plan = plan_unpack_conflated_citations(db)
     changed = 0
+    reused = 0
     with DbTxn(_("Unpack Conflated Citation"), db) as trans:
         for item in plan:
             if apply_unpack_citation(
@@ -634,4 +732,9 @@ def auto_unpack_citations(db: DbWriteBase) -> int:
                 clear_page=bool(item.get("clear_page")),
             ):
                 changed += 1
-    return changed
+        from gramps.plugins.tool.gwizardcitationrepairengine import (
+            GWizardCitationRepairEngine,
+        )
+
+        reused = GWizardCitationRepairEngine().reuse_exact_citations(db, trans)
+    return changed + reused

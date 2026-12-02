@@ -170,6 +170,75 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         # Should not flag this citation as conflated just because note has a URL
         self.assertEqual(len(plan), 0)
 
+    def test_note_entry_detail_moves_to_page_but_url_stays_in_note(self) -> None:
+        """An explicit record entry in a note becomes page detail, not its URL."""
+        with DbTxn("Create citation with full note", self.db) as trans:
+            src = Source()
+            src.set_title("United States, Census, 1910")
+            source_handle = self.db.add_source(src, trans)
+            note = Note()
+            note.set(
+                '"United States, Census, 1910", FamilySearch '
+                "(https://www.familysearch.org/ark:/61903/1:1:M25S-XWS), "
+                "Entry for Edward C Fuller and Lilly Fuller, 1910."
+            )
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation.add_note(note_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+        plan = plan_unpack_conflated_citations(self.db)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0]["citation_handle"], citation_handle)
+        self.assertEqual(
+            plan[0]["suggested_page"],
+            "Entry for Edward C Fuller and Lilly Fuller, 1910",
+        )
+        self.assertEqual(plan[0]["suggested_notes"], "")
+        self.assertIn("Recoverable from Citation Note", plan[0]["hint_text"])
+
+    def test_note_identifiers_fill_blank_page_without_moving_urls(self) -> None:
+        """Recognize FamilySearch, memorial, and census identifiers in notes."""
+        with DbTxn("Create citation identifiers", self.db) as trans:
+            source = Source()
+            source.set_title("Census collection")
+            source_handle = self.db.add_source(source, trans)
+            examples = (
+                (
+                    "https://www.familysearch.org/ark:/61903/1:1:M25S-XWS?lang=en",
+                    "FamilySearch record M25S-XWS",
+                ),
+                (
+                    "https://www.findagrave.com/memorial/123456789/jane-doe",
+                    "Memorial ID 123456789",
+                ),
+                (
+                    "Roll T624-1234; ED 472; Sheet 4B; Image 18; Film 12345",
+                    "Roll T624-1234; ED 472; Sheet 4B; Image 18; Film 12345",
+                ),
+            )
+            handles = []
+            for text, _expected in examples:
+                note = Note()
+                note.set(text)
+                note_handle = self.db.add_note(note, trans)
+                citation = Citation()
+                citation.set_reference_handle(source_handle)
+                citation.add_note(note_handle)
+                handles.append(self.db.add_citation(citation, trans))
+
+        plan = plan_unpack_conflated_citations(self.db)
+        by_handle = {item["citation_handle"]: item for item in plan}
+        self.assertEqual(len(by_handle), 3)
+        for citation_handle, (_text, expected) in zip(handles, examples):
+            self.assertEqual(by_handle[citation_handle]["suggested_page"], expected)
+            self.assertEqual(by_handle[citation_handle]["suggested_notes"], "")
+            self.assertIn(
+                "Recoverable from Citation Note",
+                by_handle[citation_handle]["hint_text"],
+            )
+
     def test_build_rows_and_accept_hints(self) -> None:
         """build_rows creates empty target entries and accept_hints populates them."""
         dlg = UnpackCitationsDialog.__new__(UnpackCitationsDialog)

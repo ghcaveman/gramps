@@ -61,6 +61,8 @@ from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
+    normalize_source_title,
+    note_text,
     suggest_source_merge_target,
 )
 
@@ -69,6 +71,53 @@ ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 _QUARANTINE_REPO_NAME = "Quarantine"
+
+
+def _explicit_source_titles(citation: Any, db: DbReadBase) -> set[str]:
+    """Return source titles explicitly named in a citation's notes or attributes."""
+    titles = set()
+    for attribute in citation.get_attribute_list() or []:
+        attr_type = str(attribute.get_type() or "").casefold()
+        value = str(attribute.get_value() or "").strip()
+        if value and attr_type in {"source", "source title", "collection"}:
+            titles.add(normalize_source_title(value))
+    for note_handle in citation.get_note_list() or []:
+        note = db.get_note_from_handle(note_handle)
+        if note is None:
+            continue
+        text = note_text(note).strip()
+        match = re.search(r"\bsource(?: title)?\s*:\s*([^\n;]+)", text, re.I)
+        if match:
+            titles.add(normalize_source_title(match.group(1)))
+    return {title for title in titles if title}
+
+
+def plan_missing_source_repairs(db: DbReadBase) -> list[dict[str, str]]:
+    """Plan citation source repairs only when explicit evidence gives one match."""
+    source_handles = {str(source.get_handle() or "") for source in db.iter_sources()}
+    sources_by_title: dict[str, list[str]] = defaultdict(list)
+    for source in db.iter_sources():
+        title = normalize_source_title(str(source.get_title() or ""))
+        if title:
+            sources_by_title[title].append(str(source.get_handle() or ""))
+    repairs = []
+    for citation in db.iter_citations():
+        source_handle = str(citation.get_reference_handle() or "")
+        if source_handle and source_handle in source_handles:
+            continue
+        matches = {
+            handle
+            for title in _explicit_source_titles(citation, db)
+            for handle in sources_by_title.get(title, [])
+        }
+        if len(matches) == 1:
+            repairs.append(
+                {
+                    "citation_handle": str(citation.get_handle() or ""),
+                    "source_handle": next(iter(matches)),
+                }
+            )
+    return repairs
 
 
 # ------------------------------------------------------------
@@ -385,8 +434,16 @@ class SourceFixDialog(Gtk.Dialog):
             )
             return
 
-        merged, quarantined, trimmed = apply_source_fixes(self.dbstate, plan)
-        msg = source_fix_summary(merged, quarantined, trimmed)
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(self.dbstate, plan)
+        )
+        msg = source_fix_summary(
+            merged,
+            quarantined,
+            trimmed,
+            citations_reused,
+            citations_reconnected,
+        )
         OkDialog(
             str(_("Source fixes applied")),
             msg,
@@ -973,11 +1030,11 @@ def _get_or_create_quarantine_repo(db: DbWriteBase, trans: Any) -> str:
 
 def apply_source_fixes(
     dbstate: Any, plan: dict[str, Any], trans: Any = None
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int, int]:
     """Apply a source-fix plan in one transaction (one Edit > Undo).
 
     ``dbstate`` may be a DbState or a database. Returns
-    ``(merged, quarantined, trimmed)``. A quarantined source keeps any
+    ``(merged, quarantined, trimmed, citations_reused, citations_reconnected)``. A quarantined source keeps any
     repository it already has and gains the Quarantine repository, so no
     existing repository link is lost.
     """
@@ -989,6 +1046,8 @@ def apply_source_fixes(
     merged = 0
     quarantined = 0
     trimmed = 0
+    citations_reused = 0
+    citations_reconnected = 0
 
     already_merged_or_deleted: set[str] = set()
     # Create the Quarantine repository only when a source needs it, so an
@@ -1048,10 +1107,27 @@ def apply_source_fixes(
         db.commit_source(source, trans)
         quarantined += 1
 
-    return merged, quarantined, trimmed
+    for repair in plan_missing_source_repairs(db):
+        citation = db.get_citation_from_handle(repair["citation_handle"])
+        if citation is None:
+            continue
+        if str(citation.get_reference_handle() or "") == repair["source_handle"]:
+            continue
+        citation.set_reference_handle(repair["source_handle"])
+        db.commit_citation(citation, trans)
+        citations_reconnected += 1
+
+    citations_reused = engine.reuse_exact_citations(db, trans)
+    return merged, quarantined, trimmed, citations_reused, citations_reconnected
 
 
-def source_fix_summary(merged: int, quarantined: int, trimmed: int) -> str:
+def source_fix_summary(
+    merged: int,
+    quarantined: int,
+    trimmed: int,
+    citations_reused: int = 0,
+    citations_reconnected: int = 0,
+) -> str:
     """Return translated sentences describing the result of the source fixes.
 
     :returns: One sentence per kind of change, or a single "nothing" line.
@@ -1081,17 +1157,33 @@ def source_fix_summary(merged: int, quarantined: int, trimmed: int) -> str:
                 trimmed,
             ).format(number_of=trimmed)
         )
+    if citations_reused:
+        sentences.append(
+            ngettext(
+                "Reused {number_of} exact duplicate citation.",
+                "Reused {number_of} exact duplicate citations.",
+                citations_reused,
+            ).format(number_of=citations_reused)
+        )
+    if citations_reconnected:
+        sentences.append(
+            ngettext(
+                "Reconnected {number_of} citation to an explicitly identified source.",
+                "Reconnected {number_of} citations to explicitly identified sources.",
+                citations_reconnected,
+            ).format(number_of=citations_reconnected)
+        )
     if not sentences:
         return _("No sources needed fixing.")
     return " ".join(sentences)
 
 
-def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int]:
+def auto_fix_sources(db: DbWriteBase) -> tuple[int, int, int, int, int]:
     """Accept every hint and apply it, exactly as the Fix Sources dialog does.
 
     This is the single no-review implementation, shared by the per-step
     Auto button and Accept all hints. Returns
-    ``(merged, quarantined, trimmed)``.
+    ``(merged, quarantined, trimmed, citations_reused, citations_reconnected)``.
     """
     stats = collect_db_stats(db)
     rows = build_source_fix_rows(stats, db)
