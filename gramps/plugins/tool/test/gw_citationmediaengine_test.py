@@ -60,6 +60,7 @@ from gramps.gen.db import DbTxn
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
+    Attribute,
     Citation,
     Date,
     Event,
@@ -121,6 +122,35 @@ class GWizardCitationMediaEngineTest(unittest.TestCase):
         )
         self.assertEqual(detect_category("Headstone at Oakridge Cemetery"), "death")
         self.assertEqual(detect_category("John Doe Portrait Photograph"), "portrait")
+
+    def test_exact_citation_reuse_keys_with_media_and_attributes(self) -> None:
+        """Serialized media references and attributes can contain nested lists."""
+        with DbTxn("Create duplicate citations", self.db) as trans:
+            source = Source()
+            source_handle = self.db.add_source(source, trans)
+            citations = []
+            for _ in range(2):
+                citation = Citation()
+                citation.set_reference_handle(source_handle)
+                citation.set_page("Page 1")
+                citation.add_media_reference(MediaRef())
+                citation.add_attribute(Attribute())
+                citations.append(self.db.add_citation(citation, trans))
+            person = Person()
+            person.add_citation(citations[1])
+            person_handle = self.db.add_person(person, trans)
+
+        engine = GWizardCitationRepairEngine()
+        plan = engine.plan_exact_citation_reuse(self.db)
+
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(
+            {plan[0]["keeper_handle"], plan[0]["duplicate_handle"]}, set(citations)
+        )
+        with DbTxn("Reuse duplicate citations", self.db) as trans:
+            self.assertEqual(engine.reuse_exact_citations(self.db, trans), 1)
+        person = self.db.get_person_from_handle(person_handle)
+        self.assertEqual(person.get_citation_list(), [plan[0]["keeper_handle"]])
 
     def test_extract_sheet_page(self) -> None:
         """extract_sheet_page extracts sheet, page, and ED numbers."""

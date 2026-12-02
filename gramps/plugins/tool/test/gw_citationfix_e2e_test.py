@@ -185,6 +185,8 @@ class CitationFixEndToEndTest(unittest.TestCase):
             )
             citation(pa1, "Vol 1")
             citation(pa2, "Vol 2")
+            citation(pa1, "Exact duplicate")
+            citation(pa1, "Exact duplicate")
             # A title that mixes repository, source and labels.
             source(
                 "Newspapers.com Obituary Index, 1800s-current "
@@ -268,6 +270,14 @@ class CitationFixEndToEndTest(unittest.TestCase):
         self.assertIn("Obituary Index, 1800s-current", titles)
         # The two Pennsylvania marriage sources were merged into one.
         self.assertEqual(sum(1 for t in titles if t.startswith("Pennsylvania")), 1)
+        self.assertEqual(
+            sum(
+                1
+                for citation in self.db.iter_citations()
+                if citation.get_page() == "Exact duplicate"
+            ),
+            1,
+        )
         notes = [str(note.get()) for note in self.db.iter_notes()]
         self.assertNotIn("   ", notes)
         self.assertNotIn("  padded  ", notes)
