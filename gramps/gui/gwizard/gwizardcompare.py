@@ -2227,9 +2227,15 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # left as they are instead of being rebuilt.
         if response != Gtk.ResponseType.OK:
             return
+        # The incoming/source file is immutable, but rebuilding the compare
+        # models is necessary because the tree-side match and diff state may
+        # have changed. Preserve the incoming person that initiated the merge
+        # so the refresh does not jump back to the first row.
+        selected_source_handle = source_handle
         # Rebuild both panels so the merged data and the diff list
         # reflect the new state.
         self.select_category("person")
+        self.select_pair(selected_source_handle, None)
 
     def _reject_pair(self, source_handle: str, target_handle: str) -> None:
         """Unpair two people and remember the rejection for this session."""
