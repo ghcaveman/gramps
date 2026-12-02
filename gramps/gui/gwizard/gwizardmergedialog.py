@@ -1610,6 +1610,34 @@ class GWizardMergeDialog(Gtk.Dialog):
                             source_event,
                         )
                     )
+                elif t_date and s_date:
+                    date_specificity = compare_date_specificity(s_date, t_date)
+                    if date_specificity > 0:
+                        target_ref = vital_event_ref(
+                            self.target_db, self.target_person, kind
+                        )
+                        source_ref = vital_event_ref(
+                            self.source_db, self.source_person, kind
+                        )
+                        target_event = safe_get_event(self.target_db, target_ref.ref)
+                        source_event = safe_get_event(self.source_db, source_ref.ref)
+                        if target_event and source_event:
+                            warnings.append(
+                                _(
+                                    "%(kind)s event %(target_id)s date will be "
+                                    "refined from '%(target_date)s' to "
+                                    "'%(source_date)s'. Existing evidence will be "
+                                    "retained and incoming evidence will be added."
+                                )
+                                % {
+                                    "kind": kind.capitalize(),
+                                    "target_id": str(
+                                        target_event.get_gramps_id() or "(no ID)"
+                                    ),
+                                    "target_date": self._event_date_text(target_event),
+                                    "source_date": self._event_date_text(source_event),
+                                }
+                            )
                 if t_place and not s_place:
                     warnings.append(
                         _("%(kind)s place would be removed.")
