@@ -58,14 +58,24 @@ def tearDownModule() -> None:  # pylint: disable=invalid-name
 from gramps.gen.db import DbTxn
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.utils import make_database
+from gramps.gen.datehandler import parser
 from gramps.gen.lib import (
     Citation,
+    Date,
+    Family,
     Media,
     MediaRef,
     Name,
     Person,
+    Place,
+    Repository,
+    RepoRef,
     Source,
     Surname,
+    Event,
+    EventRef,
+    EventType,
+    SrcAttribute,
 )
 from gramps.plugins.tool.gwizardcitationmediaengine import (
     apply_link_media_to_citation,
@@ -181,6 +191,350 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("No individuals in database", text)
         self.assertIn("No media objects in database", text)
         self.assertIn("Overall Health Score: 100/100 (Excellent)", text)
+
+    def test_citation_evidence_audit(self) -> None:
+        """Report missing details, tree sources, note URLs and multiple repos."""
+        with DbTxn("Setup citation evidence audit", self.db) as trans:
+            ancestry = Repository()
+            ancestry.set_name("Ancestry.com")
+            ancestry_h = self.db.add_repository(ancestry, trans)
+            familysearch = Repository()
+            familysearch.set_name("FamilySearch")
+            familysearch_h = self.db.add_repository(familysearch, trans)
+
+            shared = Source()
+            shared.set_title("Pennsylvania Death Certificates, 1906-1967")
+            ancestry_ref = RepoRef()
+            ancestry_ref.set_reference_handle(ancestry_h)
+            shared.add_repo_reference(ancestry_ref)
+            familysearch_ref = RepoRef()
+            familysearch_ref.set_reference_handle(familysearch_h)
+            shared.add_repo_reference(familysearch_ref)
+            shared_h = self.db.add_source(shared, trans)
+
+            tree = Source()
+            tree.set_title("FamilySearch Family Tree")
+            tree_h = self.db.add_source(tree, trans)
+
+            missing_detail = Citation()
+            missing_detail.set_reference_handle(shared_h)
+            self.db.add_citation(missing_detail, trans)
+
+            tree_citation = Citation()
+            tree_citation.set_reference_handle(tree_h)
+            self.db.add_citation(tree_citation, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citations_no_page_by_source"][shared_h], 1)
+        self.assertEqual(stats["tree_source_rows"][0]["handle"], tree_h)
+        self.assertEqual(len(stats["sources_multiple_repositories"]), 1)
+        self.assertEqual(
+            stats["sources_multiple_repositories"][0]["repositories"],
+            ["Ancestry.com", "FamilySearch"],
+        )
+        self.assertIn("CITATION EVIDENCE AUDIT", text)
+        self.assertIn("ranked by source", text)
+        self.assertIn("FamilySearch Family Tree", text)
+        self.assertIn("Sources linked to multiple repositories", text)
+        self.assertIn("Ancestry.com; FamilySearch", text)
+
+    def test_event_citation_coverage(self) -> None:
+        """Report unsourced event types separately from person-level coverage."""
+        with DbTxn("Setup event coverage", self.db) as trans:
+            source = Source()
+            source.set_title("Birth Certificate")
+            source_handle = self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+            cited_birth = Event()
+            cited_birth.set_type(EventType.BIRTH)
+            cited_birth.add_citation(citation_handle)
+            self.db.add_event(cited_birth, trans)
+
+            uncited_birth = Event()
+            uncited_birth.set_type(EventType.BIRTH)
+            uncited_birth.set_description("Needs a certificate citation")
+            birth_date = Date()
+            birth_date.set_yr_mon_day(1881, 3, 12)
+            uncited_birth.set_date_object(birth_date)
+            place = Place()
+            place.set_title("Philadelphia, Pennsylvania")
+            place_handle = self.db.add_place(place, trans)
+            uncited_birth.set_place_handle(place_handle)
+            uncited_handle = self.db.add_event(uncited_birth, trans)
+
+            person = Person()
+            name = Name()
+            surname = Surname()
+            surname.set_surname("Example")
+            name.add_surname(surname)
+            name.set_first_name("Jane")
+            person.set_primary_name(name)
+            event_ref = EventRef()
+            event_ref.set_reference_handle(uncited_handle)
+            person.add_event_ref(event_ref)
+            self.db.add_person(person, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["total"], 2)
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["cited"], 1)
+        self.assertEqual(stats["event_citation_coverage"]["Birth"]["uncited"], 1)
+        self.assertIn("EVENT CITATION COVERAGE", text)
+        self.assertIn("Birth: 1 of 2 events have citations; 1 need evidence.", text)
+        self.assertIn("Needs a certificate citation", text)
+        self.assertIn("VITAL-EVENT SOURCING REVIEW QUEUE", text)
+        self.assertIn("Birth: 1 uncited person-linked events.", text)
+        self.assertIn("Example, Jane", text)
+        birth_example = stats["person_events_uncited_examples"]["Birth"][0]
+        self.assertEqual(birth_example["priority_score"], 445)
+        self.assertIn("1881-03-12", text)
+        self.assertIn("Philadelphia, Pennsylvania", text)
+        self.assertIn("no citations elsewhere in their records", text)
+
+    def test_priority_queue_uses_person_sources_and_family_marriages(self) -> None:
+        """Census clues and family-linked marriage events appear in the queue."""
+        with DbTxn("Setup priority queue clues", self.db) as trans:
+            source = Source()
+            source.set_title("1910 United States Federal Census")
+            source_handle = self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+            supporting_citation = Citation()
+            supporting_citation.set_reference_handle(source_handle)
+            supporting_citation_handle = self.db.add_citation(
+                supporting_citation, trans
+            )
+
+            person = Person()
+            person.add_citation(citation_handle)
+            supported_census = Event()
+            supported_census.set_type(EventType.CENSUS)
+            supported_census.add_citation(supporting_citation_handle)
+            supported_census_handle = self.db.add_event(supported_census, trans)
+            supported_census_ref = EventRef()
+            supported_census_ref.set_reference_handle(supported_census_handle)
+            person.add_event_ref(supported_census_ref)
+            census = Event()
+            census.set_type(EventType.CENSUS)
+            census_date = Date()
+            census_date.set_year(1910)
+            census.set_date_object(census_date)
+            chicago = Place()
+            chicago.set_title("Chicago, Illinois")
+            census.set_place_handle(self.db.add_place(chicago, trans))
+            census_handle = self.db.add_event(census, trans)
+            census_ref = EventRef()
+            census_ref.set_reference_handle(census_handle)
+            person.add_event_ref(census_ref)
+            incomplete_census = Event()
+            incomplete_census.set_type(EventType.CENSUS)
+            incomplete_census_handle = self.db.add_event(incomplete_census, trans)
+            incomplete_census_ref = EventRef()
+            incomplete_census_ref.set_reference_handle(incomplete_census_handle)
+            person.add_event_ref(incomplete_census_ref)
+            person_handle = self.db.add_person(person, trans)
+
+            spouse = Person()
+            spouse_handle = self.db.add_person(spouse, trans)
+            marriage = Event()
+            marriage.set_type(EventType.MARRIAGE)
+            marriage_handle = self.db.add_event(marriage, trans)
+            marriage_ref = EventRef()
+            marriage_ref.set_reference_handle(marriage_handle)
+            family = Family()
+            family.set_father_handle(person_handle)
+            family.set_mother_handle(spouse_handle)
+            family.add_event_ref(marriage_ref)
+            self.db.add_family(family, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+        queue = text[text.index("VITAL-EVENT SOURCING REVIEW QUEUE") :]
+        census_examples = stats["person_events_uncited_examples"]["Census"]
+        census_example = census_examples[0]
+
+        self.assertEqual(census_example["priority_score"], 260)
+        self.assertEqual([row["priority_score"] for row in census_examples], [260, 240])
+        self.assertEqual(
+            census_example["matching_person_source"],
+            "1910 United States Federal Census",
+        )
+        self.assertEqual(
+            census_example["matching_record_source"],
+            "1910 United States Federal Census",
+        )
+        self.assertIn("MEDIUM PRIORITY — Census (score 260)", queue)
+        self.assertIn(
+            "Potentially supporting citation already attached to person",
+            queue,
+        )
+        self.assertIn(
+            "Matching source pattern on another personal or family event", queue
+        )
+        self.assertIn("HIGH PRIORITY — Marriage", queue)
+        self.assertLess(queue.index("Marriage:"), queue.index("Census:"))
+        self.assertLess(queue.index("(score 260)"), queue.index("(score 240)"))
+
+    def test_reports_citations_with_missing_sources(self) -> None:
+        """Report citations that point to a missing source record."""
+        with DbTxn("Setup missing citation source", self.db) as trans:
+            citation = Citation()
+            citation.set_reference_handle("missing-source-handle")
+            citation.set_page("Certificate 42")
+            self.db.add_citation(citation, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(len(stats["citations_missing_source"]), 1)
+        self.assertIn("Citations with a missing or blank source reference: 1.", text)
+        self.assertIn("missing-source-handle", text)
+        self.assertIn("Certificate 42", text)
+
+    def test_citation_evidence_profile(self) -> None:
+        """Report stored GPS classifications and citations needing attributes."""
+        with DbTxn("Setup citation evidence profile", self.db) as trans:
+            source = Source()
+            source.set_title("Test source")
+            source_handle = self.db.add_source(source, trans)
+
+            classified = Citation()
+            classified.set_reference_handle(source_handle)
+            for attr_type, value in (
+                ("Source Type", "Derivative"),
+                ("Information Type", "Secondary"),
+                ("Evidence Type", "Direct"),
+            ):
+                attribute = SrcAttribute()
+                attribute.set_type(attr_type)
+                attribute.set_value(value)
+                classified.add_attribute(attribute)
+            self.db.add_citation(classified, trans)
+
+            self.db.add_citation(Citation(), trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(
+            stats["citation_evidence_profile"][("Derivative", "Secondary", "Direct")],
+            1,
+        )
+        self.assertEqual(stats["citations_unclassified"], 1)
+        self.assertIn("CITATION EVIDENCE PROFILE", text)
+        self.assertIn("1 — Derivative / Secondary / Direct", text)
+        self.assertIn("Citations missing one or more GPS attributes: 1 of 2.", text)
+
+    def test_citation_detail_completeness_audit(self) -> None:
+        """Report source-specific record-detail gaps with examples."""
+        with DbTxn("Setup citation detail audit", self.db) as trans:
+            census = Source()
+            census.set_title("1910 United States Federal Census")
+            census_handle = self.db.add_source(census, trans)
+
+            missing = Citation()
+            missing.set_reference_handle(census_handle)
+            missing_handle = self.db.add_citation(missing, trans)
+
+            complete = Citation()
+            complete.set_reference_handle(census_handle)
+            complete.set_page("Roll T624-1234; ED 472; Sheet 4B")
+            self.db.add_citation(complete, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citation_detail_audit"]["census"]["total"], 2)
+        self.assertEqual(stats["citation_detail_audit"]["census"]["missing"], 1)
+        self.assertIn("CITATION DETAIL COMPLETENESS", text)
+        self.assertIn("1 of 2 citations from census sources lack", text)
+        self.assertIn("C00000: (blank Page/detail)", text)
+
+    def test_internal_events_are_excluded_from_evidence_coverage(self) -> None:
+        """Do not count FamilySearch and import metadata as uncited events."""
+        with DbTxn("Setup internal events", self.db) as trans:
+            for event_type in ("_PPEXCLUDE", "_PREF", "_FSLINK", "_STAT"):
+                event = Event()
+                event.set_type(event_type)
+                self.db.add_event(event, trans)
+            custom = Event()
+            custom.set_type("_FSLINK")
+            self.db.add_event(custom, trans)
+
+        stats = GWizardCitationReport().collect_db_stats(self.db)
+        text = GWizardCitationReport().format_analysis(stats)
+
+        self.assertEqual(stats["event_citation_coverage"], {})
+        self.assertEqual(stats["custom_events_total"], 0)
+        self.assertNotIn("_PPEXCLUDE", text)
+        self.assertNotIn("_FSLINK", text)
+
+    def test_duplicate_marriage_events_are_reported_not_changed(self) -> None:
+        """Flag same-date/place marriages without merging them."""
+        with DbTxn("Setup duplicate marriages", self.db) as trans:
+            place = Place()
+            place.set_title("Venice, Florida")
+            place_handle = self.db.add_place(place, trans)
+            handles = []
+            for _number in range(2):
+                event = Event()
+                event.set_type(EventType.MARRIAGE)
+                event.set_place_handle(place_handle)
+                event.set_date_object(parser.parse("8 DEC 2020"))
+                handles.append(self.db.add_event(event, trans))
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(len(stats["duplicate_marriage_events"]), 1)
+        self.assertEqual(len(stats["duplicate_marriage_events"][0]["event_ids"]), 2)
+        self.assertIn("POSSIBLE DUPLICATE MARRIAGE EVENTS", text)
+        self.assertTrue(
+            all(self.db.get_event_from_handle(handle) for handle in handles)
+        )
+
+    def test_citation_linkage_integrity_is_reported(self) -> None:
+        """Report citation fan-out and citation records without backlinks."""
+        with DbTxn("Setup citation linkage", self.db) as trans:
+            source = Source()
+            source.set_title("Test source")
+            source_handle = self.db.add_source(source, trans)
+
+            linked = Citation()
+            linked.set_reference_handle(source_handle)
+            linked_handle = self.db.add_citation(linked, trans)
+
+            orphan = Citation()
+            orphan.set_reference_handle(source_handle)
+            orphan_handle = self.db.add_citation(orphan, trans)
+
+            person = Person()
+            person.add_citation(linked_handle)
+            self.db.add_person(person, trans)
+
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        text = report.format_analysis(stats)
+
+        self.assertEqual(stats["citation_reference_count"], 1)
+        self.assertEqual(stats["citation_referenced_objects"], 1)
+        self.assertIn(orphan.get_gramps_id(), stats["citation_orphans"])
+        self.assertIn("CITATION LINKAGE INTEGRITY", text)
+        self.assertIn("no direct Person, Family, Event, Place", text)
 
 
 # Test discovery imports every test module before running any, so take the

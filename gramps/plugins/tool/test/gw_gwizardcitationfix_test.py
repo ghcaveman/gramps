@@ -62,6 +62,8 @@ from gramps.plugins.tool.gwizardcitationfix import (
     GWizardCitationFix,
     get_button_specs,
     REPORT_FILENAME,
+    remediation_summary,
+    post_processing_comparison,
 )
 
 REPORT_TITLE = "Citation analysis file"
@@ -301,8 +303,69 @@ class GWizardCitationFixTest(unittest.TestCase):
             self.assertIn("6. Citation Attributes:", report)
             self.assertIn("7. Link Citation Media:", report)
             self.assertIn("8. Fix Notes:", report)
+            self.assertIn("REMEDIATION SUMMARY:", report)
+            self.assertIn("Citations without pinpoint detail:", report)
             # Without unresolved items in an empty DB, reports no human intervention needed
             self.assertIn("No human intervention required", report)
+
+    def test_remediation_summary(self) -> None:
+        """The summary reports before/after counts and resolved differences."""
+        lines = remediation_summary(
+            {
+                "citations_no_page": 5,
+                "citations_missing_source": 2,
+                "people_unsourced": 4,
+                "vital_events_uncited": 3,
+                "citations_unclassified": 8,
+            },
+            {
+                "citations_no_page": 3,
+                "citations_missing_source": 2,
+                "people_unsourced": 4,
+                "vital_events_uncited": 3,
+                "citations_unclassified": 1,
+            },
+        )
+        text = "\n".join(lines)
+        self.assertIn("REMEDIATION SUMMARY:", text)
+        self.assertIn("Citations without pinpoint detail: 5 → 3 (+2 resolved)", text)
+        self.assertIn("Citations missing GPS attributes: 8 → 1 (+7 resolved)", text)
+
+    def test_post_processing_comparison(self) -> None:
+        """The post-processing comparison reports counts and linkage changes."""
+        lines = post_processing_comparison(
+            {
+                "people": 10,
+                "sources": 5,
+                "repositories": 1,
+                "citations": 20,
+                "citation_reference_count": 20,
+                "citation_referenced_objects": 18,
+                "citations_no_page": 8,
+                "citations_missing_source": 1,
+                "people_unsourced": 4,
+                "vital_events_uncited": 6,
+                "citations_unclassified": 5,
+            },
+            {
+                "people": 10,
+                "sources": 4,
+                "repositories": 2,
+                "citations": 15,
+                "citation_reference_count": 20,
+                "citation_referenced_objects": 15,
+                "citations_no_page": 3,
+                "citations_missing_source": 0,
+                "people_unsourced": 3,
+                "vital_events_uncited": 4,
+                "citations_unclassified": 1,
+            },
+        )
+        text = "\n".join(lines)
+        self.assertIn("POST-PROCESSING COMPARISON:", text)
+        self.assertIn("Citation records: 20 → 15 (-5)", text)
+        self.assertIn("Citation references: 20 → 20 (+0)", text)
+        self.assertIn("Citations without pinpoint detail: 8 → 3 (+5 resolved)", text)
 
     def test_cb_auto_all_with_human_intervention_items(self) -> None:
         """cb_auto_all lists layers requiring human intervention when items cannot be automatically resolved."""

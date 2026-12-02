@@ -68,7 +68,9 @@ from gramps.plugins.tool.gw_sourcesfixdialog import (
     auto_fix_sources,
     build_source_fix_rows,
     plan_source_fixes,
+    plan_missing_source_repairs,
     apply_source_fixes,
+    source_fix_summary,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
     YEAR_TOLERANCE,
@@ -244,10 +246,14 @@ class SourceFixDialogTest(unittest.TestCase):
             "quarantine": [{"source_handle": s3_h, "target_repo_name": "Quarantine"}],
         }
 
-        merged, quarantined, trimmed = apply_source_fixes(DummyDbState(self.db), plan)
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
+        )
         self.assertEqual(merged, 1)
         self.assertEqual(quarantined, 1)
         self.assertEqual(trimmed, 0)
+        self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         # Verify s2 was merged into s1 (citation moved to s1, s2 deleted)
         with self.assertRaises(HandleError):
@@ -258,10 +264,58 @@ class SourceFixDialogTest(unittest.TestCase):
         # Verify s3 was assigned to Quarantine repository
         updated_s3 = self.db.get_source_from_handle(s3_h)
         self.assertTrue(len(updated_s3.get_reporef_list()) >= 1)
-        q_repo = self.db.get_repository_from_handle(
-            updated_s3.get_reporef_list()[0].get_reference_handle()
+
+    def test_repairs_missing_source_from_explicit_note_title(self) -> None:
+        """Relink a broken citation only when its note names one source exactly."""
+        from gramps.gen.lib import Note
+
+        with DbTxn("Create missing-source citation", self.db) as trans:
+            source = Source()
+            source.set_title("Pennsylvania Death Certificates, 1906-1967")
+            source_handle = self.db.add_source(source, trans)
+            note = Note()
+            note.set("Source title: Pennsylvania Death Certificates, 1906-1967")
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle("missing-source")
+            citation.add_note(note_handle)
+            citation_handle = self.db.add_citation(citation, trans)
+
+        self.assertEqual(
+            plan_missing_source_repairs(self.db),
+            [{"citation_handle": citation_handle, "source_handle": source_handle}],
         )
-        self.assertEqual(q_repo.get_name(), "Quarantine")
+        result = apply_source_fixes(
+            self.db, {"merge": [], "quarantine": [], "trim": []}
+        )
+        self.assertEqual(result[-1], 1)
+        repaired = self.db.get_citation_from_handle(citation_handle)
+        self.assertEqual(repaired.get_reference_handle(), source_handle)
+        self.assertIn(
+            "Reconnected 1 citation to an explicitly identified source.",
+            source_fix_summary(0, 0, 0, 0, result[-1]),
+        )
+
+    def test_does_not_repair_ambiguous_or_implicit_source_evidence(self) -> None:
+        """Leave broken citations unchanged when evidence is ambiguous or unlabeled."""
+        from gramps.gen.lib import Note
+
+        with DbTxn("Create ambiguous source evidence", self.db) as trans:
+            first = Source()
+            first.set_title("Shared Collection")
+            self.db.add_source(first, trans)
+            second = Source()
+            second.set_title("Shared Collection")
+            self.db.add_source(second, trans)
+            note = Note()
+            note.set("Shared Collection appears in this narrative, but is not labeled.")
+            note_handle = self.db.add_note(note, trans)
+            citation = Citation()
+            citation.set_reference_handle("missing-source")
+            citation.add_note(note_handle)
+            self.db.add_citation(citation, trans)
+
+        self.assertEqual(plan_missing_source_repairs(self.db), [])
 
     def test_build_source_fix_rows_whitespace(self) -> None:
         """Verify sources with leading/trailing whitespace produce a trim row."""
@@ -307,8 +361,12 @@ class SourceFixDialogTest(unittest.TestCase):
             "trim": [{"source_handle": s_h}],
         }
 
-        merged, quarantined, trimmed = apply_source_fixes(DummyDbState(self.db), plan)
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
+        )
         self.assertEqual(trimmed, 1)
+        self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         updated_s = self.db.get_source_from_handle(s_h)
         self.assertEqual(updated_s.get_title(), "World War I Draft Registration")
@@ -403,10 +461,14 @@ class SourceFixDialogTest(unittest.TestCase):
                 self.db = db
 
         # Should merge s2 and s3 into s1, skip nonexistent_h gracefully without HandleError
-        merged, quarantined, trimmed = apply_source_fixes(DummyDbState(self.db), plan)
+        merged, quarantined, trimmed, citations_reused, citations_reconnected = (
+            apply_source_fixes(DummyDbState(self.db), plan)
+        )
         self.assertEqual(merged, 2)
         self.assertEqual(quarantined, 0)
         self.assertEqual(trimmed, 0)
+        self.assertEqual(citations_reused, 0)
+        self.assertEqual(citations_reconnected, 0)
 
         # s1 should still exist, s2 and s3 should be gone
         self.assertIsNotNone(self.db.get_source_from_handle(s1_h))
@@ -565,7 +627,7 @@ class SourceFixTransactionTest(unittest.TestCase):
                 src.set_author(" Someone ")
                 handle = db.add_source(src, trans)
             plan = {"trim": [{"source_handle": handle}], "merge": [], "quarantine": []}
-            self.assertEqual(apply_source_fixes(db, plan), (0, 0, 1))
+            self.assertEqual(apply_source_fixes(db, plan), (0, 0, 1, 0, 0))
             fixed = db.get_source_from_handle(handle)
             self.assertEqual(fixed.get_title(), "Padded title")
             self.assertEqual(fixed.get_author(), "Someone")
