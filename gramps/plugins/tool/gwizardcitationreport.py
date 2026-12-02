@@ -1026,6 +1026,86 @@ class GWizardCitationReport:
             except Exception as exc:  # pylint: disable=broad-except
                 self._errors.record("families: vital event citation index", exc, family)
 
+        # Enrich possible duplicate marriage groups for manual review.
+        person_names = {
+            str(person.get_handle() or ""): str(
+                person.get_primary_name().get_name()
+                if person.get_primary_name() is not None
+                else ""
+            )
+            for person in people
+        }
+        marriage_details: dict[str, dict[str, Any]] = {}
+        for event in events:
+            event_id = str(event.get_gramps_id() or "")
+            if event_id not in {
+                event_id
+                for group in stats["duplicate_marriage_events"]
+                for event_id in group["event_ids"]
+            }:
+                continue
+            marriage_details[event_id] = {
+                "event_id": event_id,
+                "families": [],
+                "citations": [],
+            }
+            for citation_handle in event.get_citation_list() or []:
+                citation = next(
+                    (
+                        item
+                        for item in citations
+                        if str(item.get_handle()) == str(citation_handle)
+                    ),
+                    None,
+                )
+                if citation is not None:
+                    marriage_details[event_id]["citations"].append(
+                        {
+                            "citation_id": str(citation.get_gramps_id() or ""),
+                            "source": source_titles_by_handle.get(
+                                str(citation.get_reference_handle() or ""), ""
+                            ),
+                            "page": str(citation.get_page() or ""),
+                            "notes": len(citation.get_note_list() or []),
+                            "media": len(citation.get_media_list() or []),
+                        }
+                    )
+        for family in families:
+            spouses = [
+                person_names.get(str(handle), "")
+                for handle in (
+                    family.get_father_handle(),
+                    family.get_mother_handle(),
+                )
+                if handle
+            ]
+            family_id = str(family.get_gramps_id() or "")
+            for ref in family.get_event_ref_list():
+                event = event_rows.get(str(ref.ref or ""))
+                if event and event["gramps_id"] in marriage_details:
+                    marriage_details[event["gramps_id"]]["families"].append(
+                        {"family_id": family_id, "spouses": spouses}
+                    )
+        for group in stats["duplicate_marriage_events"]:
+            group["details"] = [
+                marriage_details.get(event_id, {"event_id": event_id})
+                for event_id in group["event_ids"]
+            ]
+            scores = [
+                len(detail.get("families", [])) * 10
+                + len(detail.get("citations", [])) * 5
+                + sum(
+                    bool(item.get("page"))
+                    + bool(item.get("notes"))
+                    + bool(item.get("media"))
+                    for item in detail.get("citations", [])
+                )
+                for detail in group["details"]
+            ]
+            group["recommended_event_id"] = (
+                group["event_ids"][scores.index(max(scores))] if scores else ""
+            )
+
         person_event_coverage: dict[str, Counter] = defaultdict(Counter)
         person_event_examples: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for person in people:
@@ -1908,9 +1988,47 @@ class GWizardCitationReport:
         for group in groups[:20]:
             date = group.get("date") or _("(no date)")
             place = group.get("place") or _("(no place)")
-            lines.append(
-                "  ↳ %s — %s: %s" % (date, place, ", ".join(group.get("event_ids", [])))
-            )
+            lines.append("  ↳ %s — %s" % (date, place))
+            for detail in group.get("details", []):
+                family_ids = ", ".join(
+                    family.get("family_id", "")
+                    for family in detail.get("families", [])
+                    if family.get("family_id")
+                )
+                spouses = sorted(
+                    {
+                        spouse
+                        for family in detail.get("families", [])
+                        for spouse in family.get("spouses", [])
+                        if spouse
+                    }
+                )
+                citation_text = ", ".join(
+                    citation.get("source", "")
+                    + (
+                        " — " + citation.get("page", "")
+                        if citation.get("page")
+                        else ""
+                    )
+                    for citation in detail.get("citations", [])
+                ) or _("none")
+                lines.append(
+                    "     %s — %s; family %s; citations: %s"
+                    % (
+                        detail.get("event_id", ""),
+                        ", ".join(spouses) or _("spouses unavailable"),
+                        family_ids or _("unlinked"),
+                        citation_text,
+                    )
+                )
+            if group.get("recommended_event_id"):
+                lines.append(
+                    "     "
+                    + _(
+                        "Likely keeper for review: {event_id} (more complete family "
+                        "or citation evidence; do not merge automatically)."
+                    ).format(event_id=group["recommended_event_id"])
+                )
         return lines
 
     @staticmethod
