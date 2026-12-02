@@ -27,7 +27,6 @@ jobs:
   build-windows:
     uses: ./.github/workflows/windows-aio.yml
     with:
-      build-number: '1'
       cleanup: false
 
   build-macos:

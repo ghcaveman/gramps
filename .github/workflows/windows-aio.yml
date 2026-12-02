@@ -24,7 +24,7 @@ on:
       build-number:
         description: 'Build number'
         type: string
-        default: '1'
+        default: ''
       cleanup:
         description: 'Cleanup python environment on completion?'
         type: boolean
@@ -35,7 +35,7 @@ on:
       build-number:
         description: 'Build number'
         type: string
-        default: '1'
+        default: ''
       cleanup:
         description: 'Cleanup python environment on completion?'
         type: boolean
@@ -56,9 +56,19 @@ jobs:
         msystem: UCRT64
         update: true
     - name: Build
+      env:
+        BUILD_NUMBER: ${{ inputs.build-number }}
       run: |
         cd aio
-        ./build.sh ${{ inputs.cleanup }} ${{ inputs.build-number }}
+        build_number="$BUILD_NUMBER"
+        if [[ -z "$build_number" ]]; then
+          if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)$ ]]; then
+            build_number="${BASH_REMATCH[1]}"
+          else
+            build_number=1
+          fi
+        fi
+        ./build.sh ${{ inputs.cleanup }} "$build_number"
     - name: Run unit test suite
       if: ${{ ! inputs.cleanup }} # can only run unit tests if python venv was preserved
       run: |

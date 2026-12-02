@@ -187,9 +187,15 @@ if `grep -q '^DEV_VERSION\s*=\s*True' gramps/version.py`; then
     # <branch_name>-<short_commit_id>
     appbuild="$(git rev-parse --abbrev-ref HEAD)-$(git rev-parse --short HEAD)"
 else
-    # <VERSION_QUALIFIER>-<build-number>
+    # <VERSION_QUALIFIER>-<build-number>, or just <build-number>
     # VERSION_QUALIFIER is taken from gramps/version.py
-    appbuild="$(sed -nr "s/^VERSION_QUALIFIER = \"-(.+)\"/\1/p" gramps/version.py)-$2"
+    version_qualifier="$(sed -nr "s/^VERSION_QUALIFIER = \"-(.+)\"/\1/p" gramps/version.py)"
+    build_number="${2:-1}"
+    if [ -n "$version_qualifier" ]; then
+        appbuild="$version_qualifier-$build_number"
+    else
+        appbuild="$build_number"
+    fi
 fi
 appversion=$(grep "^VERSION_TUPLE" gramps/version.py | sed 's/.*(//;s/, */\./g;s/).*//')
 # GoatGramps release number, the 4th part of the Windows file version
