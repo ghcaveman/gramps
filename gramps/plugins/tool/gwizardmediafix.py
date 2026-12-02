@@ -1198,10 +1198,37 @@ def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
                         "%s [%s]" % (repo.get_name(), repo.get_gramps_id()),
                     )
         add("Page/detail", citation.get_page())
-        add("Citation date", citation.get_date_object())
+        citation_date = citation.get_date_object()
+        if citation_date and not citation_date.is_empty():
+            add("Citation date", citation_date)
         for note_handle in citation.get_note_list():
             for text in note_text(note_handle):
                 add("Citation note", text)
+
+        # Media attached to a Citation usually reaches the person through
+        # the event or person that owns the Citation.  Walk that backlink
+        # here so a missing census image identifies the individual as well.
+        for backlink_class, backlink_handle in db.find_backlink_handles(handle):
+            if backlink_class == "Person":
+                person = db.get_person_from_handle(backlink_handle)
+                if person is not None:
+                    add("Individual", person_label(person))
+            elif backlink_class == "Event":
+                event = db.get_event_from_handle(backlink_handle)
+                if event is None:
+                    continue
+                add("Event", "%s [%s]" % (event.get_type(), event.get_gramps_id()))
+                event_date = event.get_date_object()
+                if event_date and not event_date.is_empty():
+                    add("Event date", event_date)
+                for event_class, event_handle in db.find_backlink_handles(
+                    backlink_handle
+                ):
+                    if event_class != "Person":
+                        continue
+                    person = db.get_person_from_handle(event_handle)
+                    if person is not None:
+                        add("Individual", person_label(person))
 
     if not media or not media.get_handle():
         return details
