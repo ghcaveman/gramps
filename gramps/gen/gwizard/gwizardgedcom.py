@@ -2985,6 +2985,37 @@ class GedGWizard(GWizardBase):
                         return primary.ref
                     return None
 
+                def vital_dates_conflict(target_event: Any, source_event: Any) -> bool:
+                    """Return True when vital-event dates are materially incompatible."""
+                    target_date = target_event.get_date_object()
+                    source_date = source_event.get_date_object()
+                    if not target_date or not source_date:
+                        return False
+                    target_year = target_date.get_year()
+                    source_year = source_date.get_year()
+                    if not target_year or not source_year:
+                        return False
+                    if abs(target_year - source_year) > 1:
+                        return True
+                    target_month = target_date.get_month()
+                    source_month = source_date.get_month()
+                    if (
+                        target_year == source_year
+                        and target_month
+                        and source_month
+                        and target_month != source_month
+                    ):
+                        return True
+                    target_day = target_date.get_day()
+                    source_day = source_date.get_day()
+                    return bool(
+                        target_year == source_year
+                        and target_month == source_month
+                        and target_day
+                        and source_day
+                        and target_day != source_day
+                    )
+
                 def merge_or_replace_vital_event(
                     event_type_val: int,
                     resolution_val: str,
@@ -3013,6 +3044,25 @@ class GedGWizard(GWizardBase):
                                 copy_event_ref(
                                     s_evt_h, new_evt_h, trans, EventRoleType.PRIMARY
                                 )
+                            )
+                        return
+
+                    if t_evt and vital_dates_conflict(t_evt, s_evt):
+                        # Keep incompatible vital evidence with its own date.
+                        new_evt_h = copy_event(s_evt_h, trans)
+                        if new_evt_h:
+                            t_person.add_event_ref(
+                                copy_event_ref(
+                                    s_evt_h,
+                                    new_evt_h,
+                                    trans,
+                                    EventRoleType.UNKNOWN,
+                                )
+                            )
+                            LOG.info(
+                                "Kept conflicting vital event %s separate from %s",
+                                s_evt_h,
+                                t_evt_h,
                             )
                         return
 
