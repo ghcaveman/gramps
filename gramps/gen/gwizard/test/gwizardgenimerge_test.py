@@ -26,8 +26,9 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import os
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -37,12 +38,15 @@ from unittest.mock import MagicMock
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.lib import Person, Name, Surname, EventType
+from gramps.gen.gwizard.gwizardgeniusage import GeniUsage
 from gramps.gen.gwizard.gwizardgenimerge import (
     GENI_ID_ATTRIBUTE,
     GENI_REPOSITORY_NAME,
     GeniCatalogInterface,
     GeniGWizard,
     GeniRecordAttacher,
+    client_failure_text,
+    client_search_blocked,
     format_size,
     parse_geni_date,
 )
@@ -193,6 +197,101 @@ class TestGwGeniMerge(unittest.TestCase):
             if str(a.get_type()) == GENI_ID_ATTRIBUTE
         ]
         self.assertIn("profile-60000000012345", geni_attrs)
+
+
+def _response(status: int, body: object, text: str = "") -> MagicMock:
+    """Return a fake requests response."""
+    resp = MagicMock()
+    resp.status_code = status
+    resp.headers = {}
+    resp.json.return_value = body
+    resp.text = text or str(body)
+    return resp
+
+
+def _client(api_key: str, *responses: MagicMock) -> GeniCatalogInterface:
+    """Return a client whose requests get the given responses in turn."""
+    client = GeniCatalogInterface(api_key=api_key, usage=GeniUsage(None))
+    client.session = MagicMock()
+    client.session.get.side_effect = list(responses)
+    return client
+
+
+class TestGwGeniRefusals(unittest.TestCase):
+    """Geni's refusals are explained and remembered."""
+
+    def test_subscription_required(self) -> None:
+        """A 403 'Subscription required' on search blocks search only."""
+        client = _client(
+            "test-token",
+            _response(
+                403,
+                {"error": {"type": "ApiException", "message": "Subscription required"}},
+            ),
+        )
+        self.assertIsNone(client.search_profiles(first_name="John", last_name="Smith"))
+        self.assertIn("Subscription required", client.failure_text())
+        self.assertIn("Geni Pro", client.failure_text())
+        self.assertEqual(client.search_blocked_reason(), client.failure_text())
+        self.assertEqual(client.access_refused, "")
+
+    def test_invalid_token(self) -> None:
+        """A 401 says the token in GENI_API_KEY was rejected."""
+        client = _client(
+            "expired-token",
+            _response(
+                401,
+                {
+                    "error": {
+                        "type": "OAuthException",
+                        "message": "Invalid access token",
+                    }
+                },
+            ),
+        )
+        self.assertIsNone(client.search_profiles(last_name="Smith"))
+        self.assertIn("GENI_API_KEY", client.failure_text())
+        self.assertIn("Invalid access token", client.failure_text())
+        self.assertTrue(client.access_refused)
+        self.assertTrue(client.search_blocked_reason())
+
+    def test_missing_token(self) -> None:
+        """With no token the message says GENI_API_KEY is not set."""
+        with patch.dict(os.environ, {"GENI_API_KEY": ""}):
+            client = _client(
+                "",
+                _response(401, {"error": {"message": "Invalid access token"}}),
+            )
+        self.assertIsNone(client.search_profiles(last_name="Smith"))
+        self.assertIn("not set", client.failure_text())
+
+    def test_profile_refusal_does_not_block_search(self) -> None:
+        """A 403 on a profile fetch does not stop profile searches."""
+        client = _client(
+            "test-token",
+            _response(403, {"error": {"message": "Access denied"}}),
+        )
+        self.assertIsNone(client.fetch_profile("profile-1"))
+        self.assertIn("Access denied", client.failure_text())
+        self.assertEqual(client.search_blocked_reason(), "")
+
+    def test_success_clears_last_error(self) -> None:
+        """A later successful request clears the last failure."""
+        client = _client(
+            "test-token",
+            _response(500, {"error": {"message": "Server error"}}),
+            _response(200, {"results": []}),
+        )
+        self.assertIsNone(client.search_profiles(last_name="Smith"))
+        self.assertIn("HTTP 500", client.failure_text())
+        self.assertEqual(client.search_profiles(last_name="Smith"), {"results": []})
+        self.assertEqual(client.last_error, "")
+
+    def test_helpers_accept_other_clients(self) -> None:
+        """The helpers give safe answers for clients without these methods."""
+        self.assertEqual(client_search_blocked(MagicMock()), "")
+        self.assertEqual(client_search_blocked(object()), "")
+        self.assertEqual(client_failure_text(object()), "Geni profile search failed.")
 
 
 if __name__ == "__main__":

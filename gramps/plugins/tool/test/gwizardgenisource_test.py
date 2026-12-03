@@ -35,6 +35,8 @@ from unittest.mock import MagicMock
 #
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizardgenimerge import GeniCatalogInterface
+from gramps.gen.gwizard.gwizardgeniusage import GeniUsage
 from gramps.plugins.tool.gwizardgenisource import GeniSource, load_on_reg
 
 
@@ -95,6 +97,39 @@ class TestGwGeniSource(unittest.TestCase):
         matches = src.search(query)
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0].key, "profile-60000000012345")
+
+    def test_refused_search_stops_further_requests(self) -> None:
+        """After Geni refuses profile search, no more requests are sent."""
+        refused = MagicMock()
+        refused.status_code = 403
+        refused.headers = {}
+        refused.json.return_value = {
+            "error": {"type": "ApiException", "message": "Subscription required"}
+        }
+        refused.text = "Subscription required"
+        client = GeniCatalogInterface(api_key="test-token", usage=GeniUsage(None))
+        client.session = MagicMock()
+        client.session.get.return_value = refused
+
+        src = GeniSource(client=client)
+        self.assertEqual(src.available(), (True, ""))
+        query = RecordQuery(
+            given="John", surnames=["Smith"], birth_year=1850, death_year=1920
+        )
+        with self.assertRaises(RuntimeError) as first:
+            src.search(query)
+        self.assertIn("Geni Pro", str(first.exception))
+        self.assertEqual(client.session.get.call_count, 1)
+
+        with self.assertRaises(RuntimeError):
+            src.search(query)
+        self.assertEqual(client.session.get.call_count, 1)
+
+        available, reason = src.available()
+        self.assertFalse(available)
+        self.assertIn("Subscription required", reason)
+        self.assertEqual(src.requests_left(), 0)
+        self.assertIn("Subscription required", src.usage_text())
 
 
 if __name__ == "__main__":

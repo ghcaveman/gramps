@@ -29,7 +29,6 @@ Launcher and search dialog for the GWizard Geni World Family Tree merge flow.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
-import os
 import re
 import threading
 import webbrowser
@@ -57,6 +56,7 @@ from gramps.gen.gwizard.gwizardgenimatch import (
 )
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardgenimerge import (
+    client_failure_text,
     GeniCatalogInterface,
     GeniGWizard,
     GeniRecordAttacher,
@@ -268,7 +268,7 @@ class GeniSearchDialog(Gtk.Dialog):
 
         vbox_params.pack_start(grid_names, False, False, 0)
 
-        # Row 2: Birth Year, Death Year, Location, API Key
+        # Row 2: Birth Year, Death Year, Location
         grid_filters = Gtk.Grid()
         grid_filters.set_column_spacing(10)
         grid_filters.set_row_spacing(4)
@@ -292,17 +292,6 @@ class GeniSearchDialog(Gtk.Dialog):
         self.ent_loc = Gtk.Entry(text=self.defaults["location"])
         grid_filters.attach(self.chk_loc, 4, 0, 1, 1)
         grid_filters.attach(self.ent_loc, 5, 0, 1, 1)
-
-        lbl_token = Gtk.Label(label=_("Access Token:"), xalign=0)
-        curr_key = (
-            self.client.api_key
-            or os.environ.get("GENI_API_KEY", "")
-            or os.environ.get("GENI_ACCESS_TOKEN", "")
-        )
-        self.ent_token = Gtk.Entry(text=curr_key)
-        self.ent_token.set_placeholder_text(_("Optional Free App Token"))
-        grid_filters.attach(lbl_token, 6, 0, 1, 1)
-        grid_filters.attach(self.ent_token, 7, 0, 1, 1)
 
         vbox_params.pack_start(grid_filters, False, False, 0)
 
@@ -378,7 +367,7 @@ class GeniSearchDialog(Gtk.Dialog):
 
         self.show_all()
 
-    def build_query(self) -> tuple[str, str, str, str, str, str]:
+    def build_query(self) -> tuple[str, str, str, str, str]:
         """Collect current form terms."""
         fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
         mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
@@ -391,22 +380,17 @@ class GeniSearchDialog(Gtk.Dialog):
         b_yr = self.ent_byear.get_text().strip() if self.chk_byear.get_active() else ""
         d_yr = self.ent_dyear.get_text().strip() if self.chk_dyear.get_active() else ""
         loc = self.ent_loc.get_text().strip() if self.chk_loc.get_active() else ""
-        token = self.ent_token.get_text().strip()
 
-        return first_name, last_name, b_yr, d_yr, loc, token
+        return first_name, last_name, b_yr, d_yr, loc
 
     def cb_search(self, widget: Any) -> None:
         """Execute a background search against Geni."""
-        fn, ln, b_yr, d_yr, loc, token = self.build_query()
+        fn, ln, b_yr, d_yr, loc = self.build_query()
         if not fn and not ln:
             self.lbl_status.set_text(
                 _("Please specify a first or last name to search.")
             )
             return
-
-        if token:
-            self.client.api_key = token
-            self.client.headers["Authorization"] = f"Bearer {token}"
 
         self.btn_search.set_sensitive(False)
         self.spinner.start()
@@ -429,11 +413,7 @@ class GeniSearchDialog(Gtk.Dialog):
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if resp is None:
-                    self.lbl_status.set_text(
-                        _(
-                            "Search failed or access token required. Obtain a free token at https://www.geni.com/platform/developer/apps"
-                        )
-                    )
+                    self.lbl_status.set_text(client_failure_text(self.client))
                     return False
 
                 raw_hits = GeniCatalogInterface.extract_hits(resp)

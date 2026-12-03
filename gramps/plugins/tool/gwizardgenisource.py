@@ -136,9 +136,18 @@ class GeniSource(RecordSource):
             self._client = GeniCatalogInterface()
         return self._client
 
+    def _blocked(self) -> str:
+        """Return why Geni refused this token's searches, or ''."""
+        if self._client is None:
+            return ""
+        from gramps.gen.gwizard.gwizardgenimerge import client_search_blocked
+
+        return client_search_blocked(self._client)
+
     def available(self) -> tuple[bool, str]:
-        """Geni API is available."""
-        return True, ""
+        """Geni is available unless it has refused this token's searches."""
+        reason = self._blocked()
+        return (False, reason) if reason else (True, "")
 
     def queries_for(self, ind: dict[str, Any]) -> list[dict[str, Any]]:
         """Return search queries for an individual."""
@@ -188,15 +197,17 @@ class GeniSource(RecordSource):
         return usage
 
     def requests_left(self) -> int | None:
-        """Return remaining polite requests for this month."""
+        """Return remaining polite requests for this month (0 once refused)."""
+        if self._blocked():
+            return 0
         usage = self._usage()
         if usage.blocked():
             return 0
         return max(0, usage.remaining() - self.reserve_requests)
 
     def usage_text(self) -> str:
-        """Return usage summary string."""
-        return self._usage().summary_text()
+        """Return usage summary string, or why Geni refused the searches."""
+        return self._blocked() or self._usage().summary_text()
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search Geni and return scored SourceMatch objects."""
@@ -209,6 +220,9 @@ class GeniSource(RecordSource):
             return []
 
         client = self.client()
+        blocked = self._blocked()
+        if blocked:
+            raise RuntimeError(blocked)
         seen_ids: set[str] = set()
         matches: list[SourceMatch] = []
         successful_search = False
@@ -222,6 +236,8 @@ class GeniSource(RecordSource):
                 rows=self.search_limit,
             )
             if resp is None:
+                if self._blocked():
+                    break
                 continue
             successful_search = True
             for hit in client.extract_hits(resp):
@@ -256,7 +272,9 @@ class GeniSource(RecordSource):
                 break
 
         if not successful_search:
-            raise RuntimeError(_("Geni search failed."))
+            from gramps.gen.gwizard.gwizardgenimerge import client_failure_text
+
+            raise RuntimeError(client_failure_text(client))
 
         return matches
 

@@ -164,9 +164,12 @@ class GeniCitationSource(CitationSource):
 
         profile_data = self.client().fetch_profile(key)
         if profile_data is None:
+            from gramps.gen.gwizard.gwizardgenimerge import client_failure_text
+
             ErrorDialog(
                 _("GWizard Geni Merge"),
-                _("Geni profile %s could not be fetched.") % key,
+                _("Geni profile %(key)s could not be fetched.\n\n%(reason)s")
+                % {"key": key, "reason": client_failure_text(self.client())},
                 parent=parent,
             )
             return False

@@ -184,18 +184,14 @@ class GeniCatalogInterface:
         """
         Initialize the Geni API client.
 
-        :param api_key: Geni API key or OAuth access token; defaults to GENI_API_KEY
-            or GENI_ACCESS_TOKEN env variable.
+        :param api_key: Geni API key or OAuth access token; defaults to the GENI_API_KEY
+            environment variable. Sent only in the Authorization header.
         :param base_url: Base URL of Geni API.
         :param verify_ssl: SSL certificate verification flag or CA bundle.
         :param usage: Usage counter instance.
         :param timeout: Network timeout in seconds.
         """
-        self.api_key = (
-            api_key.strip()
-            or os.environ.get("GENI_API_KEY", "").strip()
-            or os.environ.get("GENI_ACCESS_TOKEN", "").strip()
-        )
+        self.api_key = api_key.strip() or os.environ.get("GENI_API_KEY", "").strip()
         self.base_url = base_url.rstrip("/")
         self.verify_ssl = verify_ssl if verify_ssl is not None else True
         self.usage = usage if usage is not None else shared_usage()
@@ -207,6 +203,80 @@ class GeniCatalogInterface:
         if self.api_key:
             self.headers["Authorization"] = f"Bearer {self.api_key}"
         self.session = requests.Session()
+        # Why the latest request failed ("" after a success), and why Geni
+        # refused this token ("" unless it answered 401) or refused profile
+        # search (403, e.g. "Subscription required").
+        self.last_error = ""
+        self.access_refused = ""
+        self.search_refused = ""
+
+    @staticmethod
+    def _error_message(resp: Any) -> str:
+        """Return Geni's error message from a failed response."""
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return str(err["message"]).strip()
+            if isinstance(err, str) and err.strip():
+                return err.strip()
+            if data.get("error_description"):
+                return str(data["error_description"]).strip()
+        return str(getattr(resp, "text", "") or "").strip()[:200]
+
+    def refusal_text(self, status: int, message: str) -> str:
+        """Return a user-facing explanation of a refused Geni request."""
+        if not self.api_key:
+            return _(
+                "Geni needs an access token, and the GENI_API_KEY environment "
+                "variable is not set."
+            )
+        if status == 401:
+            return _(
+                "Geni rejected the access token in GENI_API_KEY (%s). "
+                "Access tokens expire; get a new one, set GENI_API_KEY "
+                "and restart Gramps."
+            ) % (message or _("invalid access token"))
+        if status == 403 and "subscription" in message.casefold():
+            return (
+                _(
+                    "Geni refused the search: %s. Searching Geni profiles needs "
+                    "a Geni Pro subscription on your Geni account."
+                )
+                % message
+            )
+        return _("Geni refused the request (HTTP %(status)s): %(message)s") % {
+            "status": status,
+            "message": message or _("no reason given"),
+        }
+
+    def _note_failure(self, kind: str, resp: Any) -> None:
+        """Remember why a request failed."""
+        status = int(getattr(resp, "status_code", 0) or 0)
+        message = self._error_message(resp)
+        self.last_error = (
+            self.refusal_text(status, message)
+            if status in (401, 403)
+            else _("Geni request failed (HTTP %(status)s): %(message)s")
+            % {"status": status, "message": message or _("no reason given")}
+        )
+        if status == 401:
+            self.access_refused = self.last_error
+        elif status == 403 and kind == KIND_SEARCH:
+            self.search_refused = self.last_error
+
+    def search_blocked_reason(self) -> str:
+        """Return why profile search cannot work with this token, or ''."""
+        return self.access_refused or self.search_refused
+
+    def failure_text(self) -> str:
+        """Return why the latest request failed, for showing to the user."""
+        return self.last_error or _(
+            "Could not reach Geni; check the internet connection."
+        )
 
     def search_profiles(
         self,
@@ -234,8 +304,6 @@ class GeniCatalogInterface:
         """
         endpoint = f"{self.base_url}{self.SEARCH_ENDPOINT}"
         params: dict[str, Any] = {}
-        if self.api_key:
-            params["access_token"] = self.api_key
 
         if query:
             params["names"] = query.strip()
@@ -263,7 +331,10 @@ class GeniCatalogInterface:
             )
             self.usage.record(KIND_SEARCH, resp.status_code, resp.headers)
             if resp.status_code == 200:
-                return resp.json()
+                data = resp.json()
+                self.last_error = ""
+                return data
+            self._note_failure(KIND_SEARCH, resp)
             LOG.warning(
                 "Geni profile search failed (HTTP %s): %s",
                 resp.status_code,
@@ -271,6 +342,7 @@ class GeniCatalogInterface:
             )
             return None
         except (requests.RequestException, ValueError) as err:
+            self.last_error = _("Could not reach Geni: %s") % err
             LOG.warning("Error querying Geni API: %s", err)
             return None
 
@@ -281,8 +353,6 @@ class GeniCatalogInterface:
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}"
         params = {}
-        if self.api_key:
-            params["access_token"] = self.api_key
         try:
             resp = self.session.get(
                 endpoint,
@@ -293,9 +363,19 @@ class GeniCatalogInterface:
             )
             self.usage.record(KIND_PROFILE, resp.status_code, resp.headers)
             if resp.status_code == 200:
-                return resp.json()
+                data = resp.json()
+                self.last_error = ""
+                return data
+            self._note_failure(KIND_PROFILE, resp)
+            LOG.warning(
+                "Geni profile %s failed (HTTP %s): %s",
+                pid,
+                resp.status_code,
+                resp.text[:200],
+            )
             return None
         except (requests.RequestException, ValueError) as err:
+            self.last_error = _("Could not reach Geni: %s") % err
             LOG.warning("Error fetching Geni profile %s: %s", pid, err)
             return None
 
@@ -306,8 +386,6 @@ class GeniCatalogInterface:
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}/immediate-family"
         params = {}
-        if self.api_key:
-            params["access_token"] = self.api_key
         try:
             resp = self.session.get(
                 endpoint,
@@ -318,9 +396,19 @@ class GeniCatalogInterface:
             )
             self.usage.record(KIND_FAMILY, resp.status_code, resp.headers)
             if resp.status_code == 200:
-                return resp.json()
+                data = resp.json()
+                self.last_error = ""
+                return data
+            self._note_failure(KIND_FAMILY, resp)
+            LOG.warning(
+                "Geni family for %s failed (HTTP %s): %s",
+                pid,
+                resp.status_code,
+                resp.text[:200],
+            )
             return None
         except (requests.RequestException, ValueError) as err:
+            self.last_error = _("Could not reach Geni: %s") % err
             LOG.warning("Error fetching Geni family for %s: %s", pid, err)
             return None
 
@@ -432,6 +520,32 @@ class GeniCatalogInterface:
         }
 
 
+def client_failure_text(client: Any) -> str:
+    """Return the client's reason for its latest failure, or a generic one."""
+    text = getattr(client, "failure_text", None)
+    if callable(text):
+        try:
+            value = text()
+        except Exception:  # pylint: disable=broad-except
+            value = None
+        if isinstance(value, str) and value:
+            return value
+    return _("Geni profile search failed.")
+
+
+def client_search_blocked(client: Any) -> str:
+    """Return why the client cannot search Geni, or '' if it may try."""
+    reason = getattr(client, "search_blocked_reason", None)
+    if callable(reason):
+        try:
+            value = reason()
+        except Exception:  # pylint: disable=broad-except
+            value = None
+        if isinstance(value, str):
+            return value
+    return ""
+
+
 # ------------------------------------------------------------
 #
 # GeniGWizard
@@ -480,7 +594,7 @@ class GeniGWizard(GedGWizard):
                 rows=int(self.context.get("rows", 20)),
             )
             if resp is None:
-                raise RuntimeError(_("Geni profile search failed."))
+                raise RuntimeError(client_failure_text(client))
             hits = GeniCatalogInterface.extract_hits(resp)
         elif isinstance(hits, dict):
             hits = GeniCatalogInterface.extract_hits(hits)
