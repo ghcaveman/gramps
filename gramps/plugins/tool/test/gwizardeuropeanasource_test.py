@@ -65,8 +65,29 @@ class TestGwEuropeanaSource(unittest.TestCase):
             surnames=["Bach"],
             birth_year=1685,
             death_year=1750,
+            places=["Leipzig, Saxony, Germany"],
         )
         self.assertTrue(src.wants_search(q_valid))
+
+    def test_wants_search_needs_a_european_place(self) -> None:
+        """Only people with a place in Europe are searched (europe_only)."""
+        src = EuropeanaSource()
+        q_us = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            birth_year=1900,
+            places=["Boston, Massachusetts, USA"],
+        )
+        q_italy = RecordQuery(
+            given="Luigi",
+            surnames=["Rossi"],
+            birth_year=1880,
+            places=["Camogli (GE)"],
+        )
+        self.assertFalse(src.wants_search(q_us))
+        self.assertTrue(src.wants_search(q_italy))
+        src.europe_only = False
+        self.assertTrue(src.wants_search(q_us))
 
     def test_search_with_mock_client(self) -> None:
         """Test search execution returning SourceMatch."""
@@ -93,6 +114,45 @@ class TestGwEuropeanaSource(unittest.TestCase):
         matches = src.search(query)
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0].key, "/9200518/item123")
+
+    def test_search_skips_other_people_and_firms(self) -> None:
+        """Records that only share the surname are not offered as matches."""
+        mock_client = MagicMock()
+        mock_client.search_records.return_value = {
+            "items": [
+                {
+                    "id": "/1/other",
+                    "title": ["Ritratto di Angelo Rossi"],
+                    "year": ["1910"],
+                },
+                {
+                    "id": "/1/firm",
+                    "title": ["Fratelli Rossi, cantiere"],
+                    "year": ["1905"],
+                },
+                {
+                    "id": "/1/right",
+                    "title": ["Rossi, Luigi - fotografia"],
+                    "year": ["1910"],
+                    "dcDescription": ["Camogli"],
+                },
+            ]
+        }
+        mock_client.extract_hits = lambda resp: resp.get("items", [])
+        src = EuropeanaSource(client=mock_client)
+        query = RecordQuery(
+            given="Luigi",
+            surnames=["Rossi"],
+            birth_year=1880,
+            death_year=1950,
+            places=["Camogli (GE)"],
+        )
+        matches = src.search(query)
+        self.assertEqual([m.key for m in matches], ["/1/right"])
+        self.assertIn("Camogli", matches[0].label)
+        sent = mock_client.search_records.call_args_list[0].kwargs
+        self.assertIn('"Rossi Luigi"', sent["query"])
+        self.assertEqual(sent["creator"], "")
 
 
 if __name__ == "__main__":

@@ -166,6 +166,8 @@ from gramps.gen.lib import (
     EventType,
     Date,
     NameType,
+    Place,
+    PlaceName,
 )
 
 
@@ -250,6 +252,89 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
         person.add_alternate_name(alt)
 
         self.assertEqual(_married_surname(self.db, person), "Bach")
+
+    def _dialog(self, handle: str | None = None) -> Any:
+        """Return a search dialog, for the person with this handle if given."""
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        module = sys.modules["gramps.gui.gwizard.gwizardeuropeanalauncher"]
+        with patch.object(module, "SelectableLabel"):
+            return EuropeanaSearchDialog(
+                uistate=MagicMock(),
+                dbstate=MagicMock(db=self.db),
+                target_handle=handle,
+                client=client,
+            )
+
+    def _italian_person(self) -> str:
+        """Add an invented man born 1880 in Camogli (GE); return his handle."""
+        person = Person()
+        person.set_gender(Person.MALE)
+        name = Name()
+        name.set_first_name("Luigi")
+        surname = Surname()
+        surname.set_surname("Rossi")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        with DbTxn("Setup Person", self.db) as trans:
+            place = Place()
+            place_name = PlaceName()
+            place_name.set_value("Camogli (GE)")
+            place.set_name(place_name)
+            place.set_title("Camogli (GE)")
+            place_handle = self.db.add_place(place, trans)
+            birth = Event()
+            birth.set_type(EventType(EventType.BIRTH))
+            date = Date()
+            date.set_yr_mon_day(1880, 5, 1)
+            birth.set_date_object(date)
+            birth.set_place_handle(place_handle)
+            ref = EventRef()
+            ref.ref = self.db.add_event(birth, trans)
+            person.set_birth_ref(ref)
+            person.add_event_ref(ref)
+            return self.db.add_person(person, trans)
+
+    def test_results_listed_best_match_first(self) -> None:
+        """The person's record is listed before another man of the same surname."""
+        dialog = self._dialog(self._italian_person())
+        dialog.store_results = MagicMock()
+        hits = [
+            {"id": "/1/other", "title": ["Ritratto di Angelo Rossi"], "year": ["1910"]},
+            {
+                "id": "/1/right",
+                "title": ["Rossi, Luigi - fotografia"],
+                "year": ["1910"],
+                "dcDescription": ["Camogli"],
+            },
+        ]
+        dialog._show_hits(hits)
+        rows = [call.args[0] for call in dialog.store_results.append.call_args_list]
+        self.assertEqual([row[6] for row in rows], ["/1/right", "/1/other"])
+        self.assertTrue(rows[0][4].startswith("100%"))
+        self.assertIn("Camogli", rows[0][4])
+        self.assertIn("Rossi, Luigi", dialog.match_notes[1])
+
+    def test_build_query_searches_both_name_orders(self) -> None:
+        """The search covers 'Luigi Rossi', 'Rossi Luigi' and 'Louis Rossi'."""
+        dialog = self._dialog()
+        texts = {"ent_fn": "Luigi", "ent_mn": "", "ent_ln": "Rossi", "ent_mnm": ""}
+        for attr, text in texts.items():
+            setattr(dialog, attr, MagicMock(**{"get_text.return_value": text}))
+        for attr in (
+            "chk_fn",
+            "chk_ln",
+            "chk_mn",
+            "chk_mnm",
+            "chk_years",
+            "chk_country",
+        ):
+            active = attr in ("chk_fn", "chk_ln")
+            setattr(dialog, attr, MagicMock(**{"get_active.return_value": active}))
+        dialog.cb_type.get_active_id.return_value = ""
+        query = dialog.build_query()[0]
+        for phrase in ('"Luigi Rossi"', '"Rossi Luigi"', '"Louis Rossi"'):
+            self.assertIn(phrase, query)
 
 
 if __name__ == "__main__":

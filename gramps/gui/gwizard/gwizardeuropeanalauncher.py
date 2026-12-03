@@ -50,8 +50,10 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardeuropeanamatch import (
     best_match,
+    match_reasons,
     match_text,
 )
 from gramps.gen.lib import NameType, Person
@@ -61,6 +63,10 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
     EuropeanaRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardeuropeanaattachdialog import EuropeanaAttachDialog
+from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
+    name_query,
+    search_given_forms,
+)
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 
 _ = glocale.translation.sgettext
@@ -189,6 +195,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.client = client or EuropeanaCatalogInterface()
         self.hits: list[dict[str, Any]] = []
         self.parsed_records: list[dict[str, Any]] = []
+        self.match_notes: list[str] = []
         self._search_thread: threading.Thread | None = None
 
         self.person = (
@@ -396,15 +403,26 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.show_all()
 
     def build_query(self) -> tuple[str, str, str, str, str]:
-        """Collect current form terms."""
+        """
+        Collect current form terms. The name is searched given name first
+        and surname first, and in its other-language forms ("Luigi Rossi"
+        OR "Rossi Luigi" OR "Louis Rossi" ...), as catalogues write it.
+        """
         fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
         mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
         ln = self.ent_ln.get_text().strip() if self.chk_ln.get_active() else ""
         mnm = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
 
         surname = mnm or ln
-        names = [p for p in (fn, mn, surname) if p]
-        query_text = " ".join(names)
+        if fn and surname:
+            forms = search_given_forms(fn, mn)
+            if mn:
+                # The middle name was asked for: keep it in every form.
+                forms = [f"{fn} {mn}"] + [f for f in forms if " " in f]
+            query_text = name_query(forms, surname)
+        else:
+            names = [p for p in (fn, mn, surname) if p]
+            query_text = f'"{" ".join(names)}"' if names else ""
 
         s_yr = self.ent_syear.get_text().strip() if self.chk_years.get_active() else ""
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
@@ -431,7 +449,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
         def worker() -> None:
             resp = self.client.search_records(
-                query=f'"{q_text}"',
+                query=q_text,
                 start_year=s_yr,
                 end_year=e_yr,
                 country=country,
@@ -466,45 +484,53 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self._search_thread = threading.Thread(target=worker, daemon=True)
         self._search_thread.start()
 
+    def _record_query(self) -> RecordQuery | None:
+        """
+        Return the person's details for scoring: names (with married
+        surnames), years, gender, parents and places, as the Record Scan
+        uses them; None without a person.
+        """
+        if not self.person:
+            return None
+        try:
+            return query_for_person(self.dbstate.db, self.person)
+        except Exception:  # pylint: disable=broad-except
+            LOG.warning("Could not read the person's details", exc_info=True)
+        pname = self.person.get_primary_name()
+        fn = str(pname.get_first_name() or "") if pname else ""
+        ln = str(surname_text(pname) or "") if pname else ""
+        return RecordQuery(
+            given=fn.split()[0] if fn else "",
+            middle=" ".join(fn.split()[1:]),
+            surnames=[ln] if ln else [],
+            birth_year=int(self.defaults["birth_year"] or 0) or None,
+            death_year=int(self.defaults["death_year"] or 0) or None,
+        )
+
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
         """Populate tree view with normalized search results."""
         self.store_results.clear()
         self.hits = raw_hits
         self.parsed_records = []
+        self.match_notes = []
 
-        rec_query: RecordQuery | None = None
-        if self.person:
-            pname = self.person.get_primary_name()
-            fn = str(pname.get_first_name() or "") if pname else ""
-            ln = str(surname_text(pname) or "") if pname else ""
-            rec_query = RecordQuery(
-                given=fn.split()[0] if fn else "",
-                middle=" ".join(fn.split()[1:]) if len(fn.split()) > 1 else "",
-                surnames=[ln] if ln else [],
-                birth_year=(
-                    int(self.defaults["birth_year"])
-                    if self.defaults["birth_year"]
-                    else None
-                ),
-                death_year=(
-                    int(self.defaults["death_year"])
-                    if self.defaults["death_year"]
-                    else None
-                ),
-            )
+        rec_query = self._record_query()
 
-        selected_iter = None
+        rows = []
         for idx, hit in enumerate(raw_hits):
             parsed = EuropeanaCatalogInterface.parse_record(hit)
             self.parsed_records.append(parsed)
+            m_res = best_match(rec_query, parsed) if rec_query else None
+            self.match_notes.append(match_reasons(m_res) if m_res else "")
+            rows.append((m_res.score if m_res else 0.0, idx, parsed, m_res))
+        # Best matches first; Europeana's own order among equal scores.
+        rows.sort(key=lambda row: (-row[0], row[1]))
 
+        selected_iter = None
+        for _score, idx, parsed, m_res in rows:
             country_str = ", ".join(parsed["country"])
             img_avail = _("Yes") if parsed["image_url"] else _("No")
-
-            m_score_str = "-"
-            if rec_query:
-                m_res = best_match(rec_query, parsed)
-                m_score_str = match_text(m_res)
+            m_score_str = match_text(m_res) if m_res else "-"
 
             it = self.store_results.append(
                 [
@@ -543,7 +569,11 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
 
         desc = "\n\n".join(parsed.get("description") or [])
-        self.txt_preview.get_buffer().set_text(desc or _("(No description available)"))
+        notes = self.match_notes[idx] if idx < len(self.match_notes) else ""
+        text = desc or _("(No description available)")
+        if notes:
+            text = _("Match: %s") % notes + "\n\n" + text
+        self.txt_preview.get_buffer().set_text(text)
 
     def cb_open_browser(self, widget: Any) -> None:
         """Open item in web browser."""

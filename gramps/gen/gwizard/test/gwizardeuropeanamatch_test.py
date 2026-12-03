@@ -35,11 +35,17 @@ import unittest
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizardeuropeanamatch import (
+    SURNAME_ONLY_CAP,
     Candidate,
     best_match,
     candidates_from_record,
+    european_towns,
     extract_year_from_text,
+    given_name_forms,
+    match_reasons,
     match_text,
+    record_candidate,
+    same_given_name,
     score_candidate,
 )
 
@@ -86,6 +92,118 @@ class TestGwEuropeanaMatch(unittest.TestCase):
         res = best_match(query, parsed)
         self.assertTrue(res.score > 80.0)
         self.assertIn("%", match_text(res))
+
+
+def _luigi() -> RecordQuery:
+    """Return an invented Italian-born person to match records against."""
+    return RecordQuery(
+        given="Luigi",
+        surnames=["Rossi"],
+        birth_year=1880,
+        death_year=1950,
+        gender="male",
+        places=["Camogli (GE)", "Boston, Massachusetts, USA"],
+    )
+
+
+class TestGwEuropeanaMatchingRules(unittest.TestCase):
+    """Matching rules for European catalogue records."""
+
+    def test_other_person_with_same_surname_scores_low(self) -> None:
+        """'Angelo Rossi' is not taken as 'Luigi Rossi'."""
+        res = best_match(_luigi(), {"title": "Ritratto di Angelo Rossi", "year": 1915})
+        self.assertIsNotNone(res.candidate)
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.given, "Angelo")
+        self.assertLess(res.score, 50.0)
+
+    def test_surname_only_is_capped(self) -> None:
+        """A record naming only the family scores at most SURNAME_ONLY_CAP."""
+        res = best_match(_luigi(), {"title": "Fratelli Rossi, cantiere", "year": 1905})
+        self.assertLessEqual(res.score, SURNAME_ONLY_CAP)
+        self.assertIn("surname only", match_text(res))
+
+    def test_catalogue_order_and_italian_titles(self) -> None:
+        """'Rossi, Luigi' and 'Ritratto di Luigi Rossi' are the person."""
+        for title in (
+            "Rossi, Luigi - fotografia",
+            "ROSSI Luigi",
+            "Ritratto di Luigi Rossi",
+        ):
+            res = best_match(_luigi(), {"title": title, "year": 1910})
+            self.assertGreaterEqual(res.score, 90.0, title)
+
+    def test_name_in_another_language(self) -> None:
+        """'Louis Rossi' counts as 'Luigi Rossi'."""
+        res = best_match(_luigi(), {"title": "Lettre de Louis Rossi", "year": 1912})
+        self.assertGreaterEqual(res.score, 90.0)
+        self.assertIn("Louis is the same name", match_reasons(res))
+
+    def test_double_name_abbreviation(self) -> None:
+        """'Giobatta' is the traditional short form of 'Giovanni Battista'."""
+        query = RecordQuery(given="Giovanni", middle="Battista", surnames=["Rossi"])
+        res = best_match(query, {"title": "Rossi Giobatta, capitano", "year": 1890})
+        self.assertGreaterEqual(res.score, 90.0)
+        assert res.candidate is not None
+        rec = record_candidate(res.candidate, query)
+        self.assertEqual((rec.given, rec.middle), ("Giovanni", "Battista"))
+
+    def test_record_before_birth_is_marked_down(self) -> None:
+        """A record dated decades before the person's birth is not theirs."""
+        res = best_match(_luigi(), {"title": "Luigi Rossi", "year": 1820})
+        self.assertLess(res.score, 50.0)
+        self.assertIn("before birth", match_reasons(res))
+
+    def test_home_town_adds_to_the_score(self) -> None:
+        """A record naming the person's European town scores higher."""
+        query = _luigi()
+        query.birth_year = None
+        query.death_year = None
+        other = {"title": "Ritratto di Mario Rossi", "year": 1910}
+        plain = best_match(query, other).score
+        with_town = best_match(query, dict(other, description=["Camogli"]))
+        self.assertGreater(with_town.score, plain)
+        self.assertEqual(with_town.place, "Camogli")
+        self.assertIn("Camogli", match_text(with_town))
+
+    def test_creator_written_surname_first(self) -> None:
+        """A creator 'Rossi, Luigi, 1880-1950' is Luigi Rossi with his dates."""
+        cands = candidates_from_record(
+            {"title": "Veduta del porto", "creators": ["Rossi, Luigi, 1880-1950"]}
+        )
+        creator = [c for c in cands if c.role == "creator"][0]
+        self.assertEqual((creator.given, creator.surname), ("Luigi", "Rossi"))
+        self.assertEqual((creator.birth_year, creator.death_year), (1880, 1950))
+
+    def test_name_forms(self) -> None:
+        """Given names are known in several languages."""
+        self.assertEqual(given_name_forms("Luigi")[0], "Luigi")
+        self.assertIn("Louis", given_name_forms("Luigi"))
+        self.assertIn("Giobatta", given_name_forms("Giovanni", "Battista"))
+        self.assertTrue(same_given_name("Giuseppe", "Joseph"))
+        self.assertTrue(same_given_name("Stéphane", "stefano"))
+        self.assertFalse(same_given_name("Luigi", "Mario"))
+        self.assertEqual(given_name_forms(""), [])
+
+    def test_european_towns(self) -> None:
+        """Towns are read from the usual ways European places are written."""
+        towns = european_towns(
+            [
+                "Camogli (GE)",
+                "Genova Nervi, Cappella Verdi",
+                "Lyon, Rhône, France",
+                "Italy",
+                "Boston, Massachusetts, USA",
+            ]
+        )
+        self.assertEqual(towns, ["Camogli", "Genova Nervi", "Genova", "Nervi", "Lyon"])
+
+    def test_score_candidate_with_record(self) -> None:
+        """score_candidate takes the record into account when given one."""
+        cand = Candidate(given="Luigi", surname="Rossi")
+        alone, _compared = score_candidate(_luigi(), cand)
+        older, _compared = score_candidate(_luigi(), cand, {"title": "x", "year": 1800})
+        self.assertGreater(alone, older)
 
 
 if __name__ == "__main__":

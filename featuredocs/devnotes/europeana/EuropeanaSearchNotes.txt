@@ -46,10 +46,43 @@ How GWizard Uses This:
 ----------------------
 1. Multi-Archive Record Scan (gwizardeuropeanasource.py):
    Scans individuals in the Family Tree against Europeana collections.
+   Only people with a place in Europe are searched (europe_only), so a
+   scan's searches are not spent on people Europeana cannot hold records
+   of. Up to 3 requests per person, stopping at the first with a match.
 2. Multi-Archive Citation Scan (gwizardeuropeanacitesource.py):
    Identifies citations with EUROPEANA_ID attributes.
 3. Interactive Search Dialog (gwizardeuropeanalauncher.py):
-   Allows searching by names, years, country, and media type.
+   Allows searching by names, years, country, and media type. Results are
+   listed best match first, and the preview says why each one scored as
+   it did.
 4. Review & Attach Dialog (gwizardeuropeanaattachdialog.py):
    Reviews item details, downloads preview images into the base media path,
    and links/creates Repository, Source, Citation, and Events.
+
+Searching and Matching (gwizardeuropeanaquerybuilder.py, gwizardeuropeanamatch.py):
+-----------------------------------------------------------------------------------
+Note: the country field/filter is the country of the institution that
+provides the item, not where the person lived.
+
+Queries, in order:
+  1. The formal name in both orders and in other languages, in one request:
+     ("Luigi Rossi" OR "Rossi Luigi" OR "Louis Rossi" OR "Rossi Louis" ...)
+     Catalogues often write the surname first ("Rossi, Luigi"); phrase
+     search ignores the comma. Double names add their short forms
+     ("Giovanni Battista" -> "Giobatta", "Gio Batta", ...). Nicknames are
+     searched last, as archives rarely use them.
+  2. The surname with the person's European towns, in local and English
+     names: "Rossi" AND ("Camogli" OR "Genova" OR "Genoa" ...)
+  3. The name with each married surname.
+  Item years: birth year to death + 20 (or birth + 90 / death - 90).
+
+Scoring (on top of the shared GWizard name/year score):
+  - A given name in another language is the same name (Louis = Luigi).
+  - Names are only ever taken from the record. A record that shares just
+    the surname gets the given name written next to it ("Angelo Rossi")
+    or none; with none it scores at most 40 ("surname only").
+  - A record dated before the person's birth scores 0.4 times as much.
+  - A record naming one of the person's European towns scores 10 more.
+  - Creators written "Surname, Given, 1880-1950" are read that way, with
+    the life years.
+  - The Record Scan keeps matches scoring 50 or more.

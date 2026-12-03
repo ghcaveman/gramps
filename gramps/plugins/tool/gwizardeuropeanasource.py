@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
         build_europeana_queries,
         build_primary_europeana_query,
+        has_european_tie,
         is_valid_europeana_hit,
     )
 else:
@@ -54,12 +55,14 @@ else:
         from gwizardeuropeanaquerybuilder import (
             build_europeana_queries,
             build_primary_europeana_query,
+            has_european_tie,
             is_valid_europeana_hit,
         )
     except ImportError:
         from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
             build_europeana_queries,
             build_primary_europeana_query,
+            has_european_tie,
             is_valid_europeana_hit,
         )
 
@@ -70,7 +73,7 @@ else:
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
-from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -108,7 +111,16 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
 #
 # ------------------------------------------------------------
 class EuropeanaSource(RecordSource):
-    """Search Europeana for cultural heritage records matching people in the tree."""
+    """
+    Search Europeana for cultural heritage records matching people in the tree.
+
+    Europeana holds European archives, so with ``europe_only`` (the default)
+    only people with a place in Europe are searched; the scan's searches
+    then go to the people Europeana can have records of. Each person gets
+    up to ``max_queries_per_person`` requests (name in all its forms, the
+    surname with the person's European towns, a married name), stopping at
+    the first that finds a match.
+    """
 
     source_id = "europeana"
     title = "Europeana"
@@ -117,9 +129,10 @@ class EuropeanaSource(RecordSource):
     search_limit = 20
     min_score = 50.0
     tiers = (TIER_SCORE,)
-    max_queries_per_person = 1
+    max_queries_per_person = 3
     skip_cited = False
-    max_searches_per_scan = 50
+    max_searches_per_scan = 150
+    europe_only = True
     reserve_requests = 200
     first_record_year = 1000
     lifespan_years = 90
@@ -175,10 +188,16 @@ class EuropeanaSource(RecordSource):
         return idents
 
     def wants_search(self, query: RecordQuery) -> bool:
-        """Check if person has sufficient data for a search."""
+        """
+        Check if person has sufficient data for a search: a given name, a
+        surname and (with ``europe_only``) a place in Europe.
+        """
         if not (query.given and query.surnames):
             return False
-        return bool(self.queries_for(_record_query_to_ind(query)))
+        ind = _record_query_to_ind(query)
+        if self.europe_only and not has_european_tie(ind):
+            return False
+        return bool(self.queries_for(ind))
 
     def _usage(self) -> Any:
         """Return the EuropeanaUsage counter instance."""
@@ -240,18 +259,21 @@ class EuropeanaSource(RecordSource):
                 seen_ids.add(rec_id)
 
                 title = str(parsed.get("title") or "")
-                snippet = " ".join(parsed.get("description") or [])
+                snippet = " ".join(
+                    list(parsed.get("description") or [])
+                    + list(parsed.get("creators") or [])
+                )
                 if not is_valid_europeana_hit(title, ind, snippet):
                     continue
 
                 best = best_match(query, parsed)
-                if best.candidate is None:
+                if best.candidate is None or best.score < self.min_score:
                     continue
-                candidate = record_candidate(best.candidate)
-                if score_record(query, candidate).score < self.min_score:
-                    continue
+                candidate = record_candidate(best.candidate, query)
 
                 display_title = parsed.get("title") or rec_id
+                if best.place:
+                    display_title = f"{display_title} ({best.place})"
                 matches.append(
                     SourceMatch(
                         key=rec_id,
