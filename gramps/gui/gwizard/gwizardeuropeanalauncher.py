@@ -53,6 +53,7 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardeuropeanamatch import (
     best_match,
+    european_towns,
     match_reasons,
     match_text,
 )
@@ -64,8 +65,10 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
 )
 from gramps.gui.gwizard.gwizardeuropeanaattachdialog import EuropeanaAttachDialog
 from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
+    MAX_TOWNS,
     name_query,
     search_given_forms,
+    town_query,
 )
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 
@@ -433,12 +436,32 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
         return query_text, s_yr, e_yr, country, itype
 
+    def _town_search(self) -> tuple[str, list[str]]:
+        """
+        Return the fallback query the Record Scan also uses: the surname with
+        the person's European towns (empty without a surname or towns), and
+        those towns.
+        """
+        ln = self.ent_ln.get_text().strip() if self.chk_ln.get_active() else ""
+        mnm = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
+        surname = mnm or ln
+        query = self._record_query()
+        towns = european_towns(list(query.places)) if query is not None else []
+        if not (surname and towns):
+            return "", []
+        return town_query(surname, towns), towns[:MAX_TOWNS]
+
     def cb_search(self, widget: Any) -> None:
-        """Execute a background search against Europeana."""
+        """
+        Execute a background search against Europeana: the name first and,
+        when that finds nothing, the surname with the person's European
+        towns, as the Record Scan does.
+        """
         q_text, s_yr, e_yr, country, itype = self.build_query()
         if not q_text:
             self.lbl_status.set_text(_("Please specify a name to search."))
             return
+        town_text, towns = self._town_search()
 
         self.btn_search.set_sensitive(False)
         self.spinner.start()
@@ -447,15 +470,27 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.parsed_records.clear()
         self.lbl_status.set_text(_("Searching Europeana Cultural Heritage..."))
 
-        def worker() -> None:
-            resp = self.client.search_records(
-                query=q_text,
+        def search(text: str) -> dict[str, Any] | None:
+            return self.client.search_records(
+                query=text,
                 start_year=s_yr,
                 end_year=e_yr,
                 country=country,
                 item_type=itype,
                 rows=25,
             )
+
+        def worker() -> None:
+            resp = search(q_text)
+            by_town = False
+            if (
+                resp is not None
+                and town_text
+                and not EuropeanaCatalogInterface.extract_hits(resp)
+            ):
+                town_resp = search(town_text)
+                if town_resp is not None:
+                    resp, by_town = town_resp, True
 
             def on_finish() -> bool:
                 self.spinner.stop()
@@ -470,13 +505,14 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
                 raw_hits = EuropeanaCatalogInterface.extract_hits(resp)
                 self._show_hits(raw_hits)
-                self.lbl_status.set_text(
-                    _("Found %(count)d records. %(usage)s")
-                    % {
-                        "count": len(raw_hits),
-                        "usage": self.client.usage.summary_text(),
-                    }
-                )
+                if by_town:
+                    found = _(
+                        "No records with the name; found %(count)d naming "
+                        "the surname with %(towns)s."
+                    ) % {"count": len(raw_hits), "towns": ", ".join(towns)}
+                else:
+                    found = _("Found %d records.") % len(raw_hits)
+                self.lbl_status.set_text(f"{found} {self.client.usage.summary_text()}")
                 return False
 
             GLib.idle_add(on_finish)

@@ -315,6 +315,53 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
         self.assertIn("Camogli", rows[0][4])
         self.assertIn("Rossi, Luigi", dialog.match_notes[1])
 
+    def test_search_falls_back_to_surname_and_town(self) -> None:
+        """With nothing for the name, the surname is searched with the towns."""
+        dialog = self._dialog(self._italian_person())
+        dialog.store_results = MagicMock()
+        dialog.lbl_status = MagicMock()
+        texts = {"ent_fn": "Luigi", "ent_mn": "", "ent_ln": "Rossi", "ent_mnm": ""}
+        for attr, text in texts.items():
+            setattr(dialog, attr, MagicMock(**{"get_text.return_value": text}))
+        for attr in (
+            "chk_fn",
+            "chk_ln",
+            "chk_mn",
+            "chk_mnm",
+            "chk_years",
+            "chk_country",
+        ):
+            active = attr in ("chk_fn", "chk_ln")
+            setattr(dialog, attr, MagicMock(**{"get_active.return_value": active}))
+        dialog.cb_type.get_active_id.return_value = ""
+        hit = {"id": "/1/town", "title": ["Rossi, Luigi"], "year": ["1910"]}
+        dialog.client.search_records.side_effect = [{"items": []}, {"items": [hit]}]
+        dialog.client.usage.summary_text.return_value = ""
+
+        class _Now:
+            def __init__(self, target: Any, **_kwargs: Any) -> None:
+                self.target = target
+
+            def start(self) -> None:
+                self.target()
+
+        module = sys.modules["gramps.gui.gwizard.gwizardeuropeanalauncher"]
+        with patch.object(module.threading, "Thread", _Now), patch.object(
+            module.GLib, "idle_add", side_effect=lambda func: func()
+        ):
+            dialog.cb_search(None)
+
+        queries = [
+            c.kwargs["query"] for c in dialog.client.search_records.call_args_list
+        ]
+        self.assertEqual(len(queries), 2)
+        self.assertIn('"Rossi Luigi"', queries[0])
+        self.assertEqual(queries[1], '"Rossi" AND "Camogli"')
+        rows = [call.args[0] for call in dialog.store_results.append.call_args_list]
+        self.assertEqual([row[6] for row in rows], ["/1/town"])
+        status = dialog.lbl_status.set_text.call_args.args[0]
+        self.assertIn("Camogli", status)
+
     def test_build_query_searches_both_name_orders(self) -> None:
         """The search covers 'Luigi Rossi', 'Rossi Luigi' and 'Louis Rossi'."""
         dialog = self._dialog()
