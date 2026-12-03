@@ -68,25 +68,33 @@ class TestGwIaSource(unittest.TestCase):
         )
         self.assertTrue(src.wants_search(q_valid))
 
-    def test_search_with_mock_client(self) -> None:
-        """Test search execution returning SourceMatch."""
+        q_estimated = RecordQuery(
+            given="John", surnames=["Smith"], estimated_birth_year=1850
+        )
+        self.assertTrue(src.wants_search(q_estimated))
+
+    @staticmethod
+    def _mock_client(docs: list[dict]) -> MagicMock:
+        """Return a client whose searches return docs."""
         mock_client = MagicMock()
-        mock_client.search_records.return_value = {
-            "response": {
-                "docs": [
+        mock_client.search_records.return_value = {"response": {"docs": docs}}
+        mock_client.extract_hits = lambda resp: resp.get("response", {}).get("docs", [])
+        return mock_client
+
+    def test_search_with_mock_client(self) -> None:
+        """An item naming the person is returned as a match."""
+        src = IaSource(
+            client=self._mock_client(
+                [
                     {
-                        "identifier": "vitalrecordsofli00linco",
-                        "title": "Vital records of Lincoln, Massachusetts",
-                        "creator": "Lincoln, Mass.",
+                        "identifier": "memorialofsamue00linc",
+                        "title": "Memorial of Samuel Lincoln (1622-1690)",
+                        "creator": "Hingham Historical Society",
                         "date": "1908",
-                        "description": ["Vital records of Lincoln."],
                     }
                 ]
-            }
-        }
-        mock_client.extract_hits = lambda resp: resp.get("response", {}).get("docs", [])
-
-        src = IaSource(client=mock_client)
+            )
+        )
         query = RecordQuery(
             given="Samuel",
             surnames=["Lincoln"],
@@ -95,7 +103,29 @@ class TestGwIaSource(unittest.TestCase):
         )
         matches = src.search(query)
         self.assertEqual(len(matches), 1)
-        self.assertEqual(matches[0].key, "vitalrecordsofli00linco")
+        self.assertEqual(matches[0].key, "memorialofsamue00linc")
+
+    def test_search_skips_surname_only_items(self) -> None:
+        """A town or family sharing the surname is not a person match."""
+        docs = [
+            {
+                "identifier": "vitalrecordsofli00linco",
+                "title": "Vital records of Lincoln, Massachusetts",
+                "creator": "Lincoln, Mass.",
+                "date": "1908",
+                "description": ["Vital records of Lincoln."],
+            }
+        ]
+        query = RecordQuery(
+            given="Samuel",
+            surnames=["Lincoln"],
+            birth_year=1622,
+            death_year=1690,
+        )
+        self.assertEqual(IaSource(client=self._mock_client(docs)).search(query), [])
+        src = IaSource(client=self._mock_client(docs))
+        src.include_surname_only = True
+        self.assertEqual(len(src.search(query)), 1)
 
 
 if __name__ == "__main__":

@@ -28,7 +28,9 @@ Query builder and validation utilities for Internet Archive genealogy searches.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import difflib
 import re
+from collections import Counter
 from typing import Any
 
 # Standard U.S. State names and abbreviations for location extraction
@@ -88,22 +90,157 @@ US_STATES = {
 STATE_LOOKUP = {k.lower(): v for k, v in US_STATES.items()}
 STATE_LOOKUP.update({v.lower(): v for v in US_STATES.values()})
 
+# Place parts that name the country (skipped when looking for the state).
+US_COUNTRY_NAMES = {
+    "usa",
+    "us",
+    "u.s.a",
+    "u.s",
+    "united states",
+    "united states of america",
+    "america",
+    "british colonial america",
+}
+# A place ending in one of these is outside the U.S.: its parts are never
+# read as states (an Italian province "AL" is not Alabama).
+FOREIGN_COUNTRY_NAMES = {
+    "austria",
+    "belgium",
+    "canada",
+    "denmark",
+    "england",
+    "france",
+    "germany",
+    "greece",
+    "hungary",
+    "ireland",
+    "italia",
+    "italy",
+    "mexico",
+    "netherlands",
+    "norway",
+    "poland",
+    "portugal",
+    "russia",
+    "scotland",
+    "south africa",
+    "spain",
+    "sweden",
+    "switzerland",
+    "uk",
+    "ukraine",
+    "united kingdom",
+    "wales",
+}
+# An estimated birth year (from relatives) can be this far out, so the
+# search starts this many years earlier.
+ESTIMATE_MARGIN = 20
+# Full state names are matched with this similarity, so misspellings such as
+# "Pennslyvania" still count.
+STATE_NAME_CUTOFF = 0.85
 
-def _extract_name_parts(
-    raw_names: list[str], married_surnames: set[str]
-) -> tuple[list[str], list[str]]:
-    """Return cleaned given names and surnames."""
-    given_names: list[str] = []
-    surnames: list[str] = []
 
-    def add_given(val: str) -> None:
+def _match_state(text: str, allow_lower_abbrev: bool = True) -> str:
+    """Return the state a place part names, or ""."""
+    low = text.strip(" .").lower()
+    if not low:
+        return ""
+    if len(low) == 2:
+        if not allow_lower_abbrev and not text.strip(" .").isupper():
+            return ""
+        return STATE_LOOKUP.get(low, "")
+    if low in STATE_LOOKUP:
+        return STATE_LOOKUP[low]
+    if len(low) >= 6:
+        close = difflib.get_close_matches(
+            low, [v.lower() for v in US_STATES.values()], 1, STATE_NAME_CUTOFF
+        )
+        if close:
+            return STATE_LOOKUP[close[0]]
+    return ""
+
+
+def _place_state(place: str) -> str:
+    """
+    Return the U.S. state of one place, or "" when it has none.
+
+    Only the most general part (after any country) is looked at, so a town
+    named after a state ("Maine, Cook, Illinois") is not taken for it, and a
+    foreign place ("Voltaggio (AL), Italy") is not read as a state. A place
+    written without commas ("Bangor Maine", "Philadelphia PA") is matched
+    on its last words.
+    """
+    place = re.sub(r"\([^)]*\)", " ", place)
+    parts = [p.strip(" .") for p in place.split(",") if p.strip(" .")]
+    while parts and parts[-1].lower() in US_COUNTRY_NAMES:
+        parts.pop()
+    if not parts:
+        return ""
+    if parts[-1].lower() in FOREIGN_COUNTRY_NAMES:
+        return ""
+    last = parts[-1]
+    state = _match_state(last)
+    if state:
+        return state
+    words = last.split()
+    if len(words) >= 2:
+        state = _match_state(" ".join(words[-2:]), allow_lower_abbrev=False)
+        if not state:
+            state = _match_state(words[-1], allow_lower_abbrev=False)
+    if state:
+        return state
+    # Junk after the state ("..., Pennsylvania, USA MEMORIAL ID 123"): look
+    # further in, but only for a full state name.
+    for part in reversed(parts[:-1]):
+        if part.lower() in FOREIGN_COUNTRY_NAMES:
+            return ""
+        if len(part) > 2:
+            state = _match_state(part)
+            if state:
+                return state
+    return state
+
+
+def _given_variants(raw_given: str) -> list[str]:
+    """
+    Return the given-name forms to search on, best first: the first given
+    name, all given names, the first name with a middle initial, then any
+    nickname written in quotes or brackets.
+    """
+    variants: list[str] = []
+
+    def add(val: str) -> None:
         cleaned = re.sub(r"\s+", " ", val).strip(" .,")
         if (
             cleaned
             and not cleaned.lower().startswith(("unknown", "child", "baby"))
-            and cleaned not in given_names
+            and cleaned not in variants
         ):
-            given_names.append(cleaned)
+            variants.append(cleaned)
+
+    nicks = [
+        (n1 or n2).strip()
+        for n1, n2 in re.findall(r'["\']([^"\']+)["\']|\(([^)]+)\)', raw_given)
+    ]
+    formal = re.sub(r'["\'].*?["\']|\(.*?\)', " ", raw_given)
+    tokens = [t.strip(".") for t in formal.split() if t.strip(".")]
+    if tokens:
+        add(tokens[0])
+    if len(tokens) >= 2:
+        add(" ".join(tokens))
+        add(f"{tokens[0]} {tokens[1][0]}")
+    for nick in nicks:
+        if len(nick) > 1:
+            add(nick)
+    return variants
+
+
+def _extract_name_parts(
+    raw_names: list[str], married_surnames: set[str] | list[str]
+) -> tuple[list[str], list[str]]:
+    """Return given-name variants (best first) and surnames (birth first)."""
+    given_names: list[str] = []
+    surnames: list[str] = []
 
     def add_surname(val: str) -> None:
         cleaned = re.sub(r"\(.*?\)|\?", "", val).strip(" .,")
@@ -114,49 +251,45 @@ def _extract_name_parts(
         s_match = re.search(r"/([^/]+)/", raw)
         if s_match:
             add_surname(s_match.group(1))
+        for variant in _given_variants(raw.split("/")[0]):
+            if variant not in given_names:
+                given_names.append(variant)
 
-        given_part = raw.split("/")[0].strip()
-        for n1, n2 in re.findall(r'["\']([^"\']+)["\']|\(([^)]+)\)', given_part):
-            nick = (n1 or n2).strip()
-            if len(nick) > 1:
-                add_given(nick)
-
-        clean_given = re.sub(r'["\'].*?["\']|\(.*?\)', " ", given_part).strip()
-        clean_given = re.sub(r"\s+", " ", clean_given)
-        if clean_given:
-            tokens = [t.strip(".") for t in clean_given.split() if t.strip(".")]
-            if len(tokens) >= 2:
-                add_given(f"{tokens[0]} {tokens[1][0]}")
-                add_given(" ".join(tokens))
-            if tokens:
-                add_given(tokens[0])
-
-    for ms in sorted(married_surnames):
-        add_surname(ms)
+    for married in married_surnames:
+        add_surname(married)
 
     return given_names, surnames
 
 
 def _extract_us_states(places: list[str]) -> list[str]:
     """Map place strings to standardized state names."""
-    found_states = set()
-    for place in places:
-        tokens = [t.strip(" .") for t in re.split(r"[,/]", place)]
-        for tok in tokens:
-            low = tok.lower()
-            if low in STATE_LOOKUP:
-                found_states.add(STATE_LOOKUP[low])
-    return sorted(found_states)
+    return sorted({state for state in map(_place_state, places) if state})
+
+
+def _primary_state(places: list[str]) -> str:
+    """Return the state the person's places name most often, or ""."""
+    counts = Counter(state for state in map(_place_state, places) if state)
+    if not counts:
+        return ""
+    return counts.most_common(1)[0][0]
 
 
 def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return ordered list of query parameter dictionaries for an individual."""
+    """
+    Return ordered list of query parameter dictionaries for an individual.
+
+    Items are filtered on publication year, so the window starts at the
+    birth (or 100 years before the death, or ESTIMATE_MARGIN before a birth
+    estimated from relatives) and stays open: family histories naming a
+    person are often printed long after their death.
+    """
     byear = ind.get("birth_year")
     dyear = ind.get("death_year")
-    states = _extract_us_states(ind.get("places") or [])
+    estimate = ind.get("estimated_birth_year")
+    state = _primary_state(list(ind.get("places") or []))
 
     given_variants, surnames = _extract_name_parts(
-        ind.get("names") or [], ind.get("married_surnames") or set()
+        ind.get("names") or [], sorted(ind.get("married_surnames") or set())
     )
     if not given_variants or not surnames:
         return []
@@ -164,9 +297,14 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     queries: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    start_yr = str(byear) if byear else ""
-    end_yr = str(dyear + 20) if dyear else (str(byear + 90) if byear else "")
-    primary_state = states[0] if len(states) == 1 else ""
+    if byear:
+        start_yr = str(byear)
+    elif dyear:
+        start_yr = str(dyear - 100)
+    elif estimate:
+        start_yr = str(estimate - ESTIMATE_MARGIN)
+    else:
+        start_yr = ""
 
     def push_query(q_str: str) -> None:
         q_clean = re.sub(r"\s+", " ", q_str).strip()
@@ -180,15 +318,17 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
             }
             if start_yr:
                 q_dict["start_year"] = start_yr
-            if end_yr:
-                q_dict["end_year"] = end_yr
             queries.append(q_dict)
 
-    for s in surnames:
-        if primary_state:
-            push_query(f'"{given_variants[0]} {s}" AND "{primary_state}"')
-        push_query(f'"{given_variants[0]} {s}"')
-        push_query(f'title:("{s}") AND ("{given_variants[0]}")')
+    first = given_variants[0]
+    for surname in surnames:
+        if state:
+            push_query(f'"{first} {surname}" AND "{state}"')
+        push_query(f'"{first} {surname}"')
+    for variant in given_variants[1:]:
+        push_query(f'"{variant} {surnames[0]}"')
+    for surname in surnames:
+        push_query(f'title:("{surname}") AND ("{first}")')
 
     return queries
 
@@ -205,23 +345,19 @@ def is_valid_ia_hit(
     snippet: str = "",
     max_years_after_death: int = 50,
 ) -> bool:
-    """Validate that an Internet Archive hit matches person's name tokens."""
+    """Validate that an Internet Archive hit names one of the person's surnames."""
     haystack = f"{title} {snippet}".casefold()
     if not haystack.strip():
         return False
 
     given_variants, surnames = _extract_name_parts(
-        ind.get("names") or [], ind.get("married_surnames") or set()
+        ind.get("names") or [], sorted(ind.get("married_surnames") or set())
     )
     if not given_variants or not surnames:
         return False
 
-    surname_tokens = {s.casefold() for s in surnames if len(s) >= 2}
-    given_tokens = {
-        tok.casefold() for g in given_variants for tok in g.split() if len(tok) >= 3
-    }
-
-    has_surname = any(
-        re.search(rf"\b{re.escape(s)}\b", haystack) for s in surname_tokens
+    return any(
+        re.search(rf"\b{re.escape(s.casefold())}\b", haystack)
+        for s in surnames
+        if len(s) >= 2
     )
-    return has_surname

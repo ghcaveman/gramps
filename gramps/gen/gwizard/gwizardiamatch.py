@@ -63,10 +63,12 @@ __all__ = [
     "candidates_from_record",
     "extract_year_from_text",
     "jaro_winkler",
+    "lifespan_from_text",
     "match_text",
     "name_similarity",
     "record_candidate",
     "score_candidate",
+    "score_surname_only",
     "sounds_alike",
 ]
 
@@ -74,6 +76,12 @@ _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "esq", "md"}
 _TITLES = {"mr", "mrs", "miss", "ms", "dr", "rev", "hon", "col", "gen", "capt", "judge"}
 _YEARS = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
 _YEAR_RANGE = re.compile(r"\b(1[5-9]\d\d|20\d\d)\s*[-–]\s*(1[5-9]\d\d|20\d\d)\b")
+# A year range wider than this is a family span ("1637-1920"), not a life.
+MAX_LIFESPAN = 110
+# An item that only shares the person's surname (a family history with no
+# given name in its title or description) is a lead, not a person match:
+# its best possible score is cut to this share.
+SURNAME_ONLY_FACTOR = 0.6
 
 
 # ------------------------------------------------------------
@@ -93,6 +101,7 @@ class Candidate:
     role: str = ""
     source: str = ""
     place: str = ""
+    surname_only: bool = False
 
     def display(self) -> str:
         """Return name formatted as 'Surname, Given Middle'."""
@@ -137,6 +146,18 @@ def extract_year_from_text(text: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def lifespan_from_text(text: str) -> tuple[int | None, int | None]:
+    """
+    Return the first year range in text that can be one lifetime, else
+    (None, None); wider ranges are family spans and are skipped.
+    """
+    for match in _YEAR_RANGE.finditer(text):
+        first, last = int(match.group(1)), int(match.group(2))
+        if 0 < last - first <= MAX_LIFESPAN:
+            return first, last
+    return None, None
+
+
 def _parse_candidate_from_words(
     words: list[str], role: str = "subject", source: str = "title"
 ) -> Candidate | None:
@@ -177,15 +198,13 @@ def candidates_from_record(
             seen.add(key)
             found.append(cand)
 
-    item_year = parsed.get("year")
     title = str(parsed.get("title") or "")
     descriptions = [str(d) for d in (parsed.get("description") or []) if str(d).strip()]
     combined_text = f"{title} {' '.join(descriptions)}"
 
-    # Check for date ranges in title like (1809-1865)
-    yr_m = _YEAR_RANGE.search(combined_text)
-    birth_yr = int(yr_m.group(1)) if yr_m else None
-    death_yr = int(yr_m.group(2)) if yr_m else None
+    # A lifetime in the title like (1809-1865); the years come only from the
+    # item, never from the person searched for, so they are real evidence.
+    birth_yr, death_yr = lifespan_from_text(combined_text)
 
     # Check query names in title or description
     if query is not None:
@@ -201,8 +220,8 @@ def candidates_from_record(
                     given=given,
                     middle=middle,
                     surname=surname,
-                    birth_year=birth_yr or query.birth_year,
-                    death_year=death_yr or query.death_year,
+                    birth_year=birth_yr,
+                    death_year=death_yr,
                     role="subject",
                     source="match",
                 )
@@ -256,18 +275,16 @@ def candidates_from_record(
             )
             add_candidate(c_cand)
 
-    # If the target query's surname appears in the item's title or description
+    # Only the surname is in the item (a family history): keep it as a lead,
+    # marked so it scores below items that name the person.
     if query is not None and any(query.surnames):
         for s in query.surnames:
             if s and re.search(rf"\b{re.escape(s)}\b", combined_text, re.IGNORECASE):
                 query_cand = Candidate(
-                    given=query.given,
-                    middle=query.middle,
                     surname=s,
-                    birth_year=birth_yr,
-                    death_year=death_yr,
                     role="query",
                     source="item",
+                    surname_only=True,
                 )
                 add_candidate(query_cand)
 
@@ -288,9 +305,17 @@ def record_candidate(candidate: Candidate) -> RecordCandidate:
 
 def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bool]:
     """Score candidate against the query (0.0 to 100.0)."""
+    if candidate.surname_only:
+        return score_surname_only(query, candidate), False
     rec_cand = record_candidate(candidate)
     res: RecordScore = score_record(query, rec_cand)
     return res.score, res.compared_years
+
+
+def score_surname_only(query: RecordQuery, candidate: Candidate) -> float:
+    """Score an item that names only the surname, capped by SURNAME_ONLY_FACTOR."""
+    rec_cand = record_candidate(candidate)
+    return round(score_record(query, rec_cand).score * SURNAME_ONLY_FACTOR, 1)
 
 
 def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
@@ -298,6 +323,12 @@ def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
     candidates = candidates_from_record(parsed, query=query)
     if not candidates:
         return MatchResult(0.0, None, False, _("No name recognized"))
+
+    # An item that names someone is judged on that name, even when the years
+    # disagree; the surname-only lead is used only when no one is named.
+    named = [cand for cand in candidates if not cand.surname_only]
+    if named:
+        candidates = named
 
     best = MatchResult(0.0, None, False)
     for cand in candidates:
@@ -315,6 +346,8 @@ def match_text(result: MatchResult) -> str:
     if result.score <= 0:
         return _("No match")
     pct = f"{int(round(result.score))}%"
+    if result.candidate.surname_only:
+        return f"{pct} ({_('surname only')})"
     if not result.compared_years:
         return f"{pct} ({_('name only')})"
     return pct

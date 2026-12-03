@@ -71,7 +71,7 @@ else:
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
-from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -98,6 +98,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "sex": sex,
         "birth_year": query.birth_year,
         "death_year": query.death_year,
+        "estimated_birth_year": getattr(query, "estimated_birth_year", None),
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
     }
@@ -118,7 +119,12 @@ class IaSource(RecordSource):
     search_limit = 20
     min_score = 50.0
     tiers = (TIER_SCORE,)
-    max_queries_per_person = 1
+    # Later queries (married surname, middle name, nickname, surname in the
+    # title) only run when the earlier ones find nothing.
+    max_queries_per_person = 3
+    # Items naming only the surname (family histories) are leads for the
+    # search window, not matches for the scan; set True to count them too.
+    include_surname_only = False
     skip_cited = False
     max_searches_per_scan = 50
     reserve_requests = 200
@@ -174,8 +180,13 @@ class IaSource(RecordSource):
         return idents
 
     def wants_search(self, query: RecordQuery) -> bool:
-        """Check if person has sufficient data for an Internet Archive search."""
-        if not (query.birth_year or query.death_year):
+        """
+        Check if person has sufficient data for an Internet Archive search:
+        a name and a birth or death year, or a birth year estimated from
+        relatives.
+        """
+        estimate = getattr(query, "estimated_birth_year", None)
+        if not (query.birth_year or query.death_year or estimate):
             return False
         return bool(self.queries_for(_record_query_to_ind(query)))
 
@@ -241,9 +252,11 @@ class IaSource(RecordSource):
                 best = best_match(query, parsed)
                 if best.candidate is None:
                     continue
-                candidate = record_candidate(best.candidate)
-                if score_record(query, candidate).score < self.min_score:
+                if best.candidate.surname_only and not self.include_surname_only:
                     continue
+                if best.score < self.min_score:
+                    continue
+                candidate = record_candidate(best.candidate)
 
                 display_title = parsed.get("title") or rec_id
                 if len(display_title) > 90:

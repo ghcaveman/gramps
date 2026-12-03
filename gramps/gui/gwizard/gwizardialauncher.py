@@ -50,6 +50,7 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardiamatch import (
     best_match,
     match_text,
@@ -270,11 +271,9 @@ class IaSearchDialog(Gtk.Dialog):
         self.ent_syear = Gtk.Entry(text=self.defaults["birth_year"])
         self.ent_syear.set_width_chars(6)
         lbl_dash = Gtk.Label(label="-")
-        e_year = (
-            str(int(self.defaults["death_year"]) + 20)
-            if self.defaults["death_year"]
-            else ""
-        )
+        # Left open: the year searched is the item's publication year, and
+        # family histories are often printed long after a death.
+        e_year = ""
         self.ent_eyear = Gtk.Entry(text=e_year)
         self.ent_eyear.set_width_chars(6)
 
@@ -462,39 +461,29 @@ class IaSearchDialog(Gtk.Dialog):
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
         """Populate the tree view with normalized search results."""
         self.store_results.clear()
-        self.hits = raw_hits
         self.parsed_records = []
 
         rec_query: RecordQuery | None = None
         if self.person:
-            pname = self.person.get_primary_name()
-            fn = str(pname.get_first_name() or "") if pname else ""
-            ln = str(surname_text(pname) or "") if pname else ""
-            rec_query = RecordQuery(
-                given=fn.split()[0] if fn else "",
-                middle=" ".join(fn.split()[1:]) if len(fn.split()) > 1 else "",
-                surnames=[ln] if ln else [],
-                birth_year=(
-                    int(self.defaults["birth_year"])
-                    if self.defaults["birth_year"]
-                    else None
-                ),
-                death_year=(
-                    int(self.defaults["death_year"])
-                    if self.defaults["death_year"]
-                    else None
-                ),
-            )
+            rec_query = query_for_person(self.dbstate.db, self.person)
 
-        selected_iter = None
+        scored: list[tuple[float, int, dict[str, Any], str]] = []
         for idx, hit in enumerate(raw_hits):
             parsed = IaCatalogInterface.parse_record(hit)
-            self.parsed_records.append(parsed)
-
+            m_score = -1.0
             m_score_str = "-"
             if rec_query:
                 m_res = best_match(rec_query, parsed)
+                m_score = m_res.score if m_res.candidate is not None else -1.0
                 m_score_str = match_text(m_res)
+            scored.append((m_score, idx, parsed, m_score_str))
+        # Best matches first; Internet Archive's own order (downloads) breaks ties.
+        scored.sort(key=lambda row: (-row[0], row[1]))
+
+        selected_iter = None
+        self.hits = [raw_hits[row[1]] for row in scored]
+        for idx, (_score, _orig, parsed, m_score_str) in enumerate(scored):
+            self.parsed_records.append(parsed)
 
             media_avail = _("Yes") if parsed["image_url"] else _("No")
 

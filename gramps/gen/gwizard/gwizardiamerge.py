@@ -30,6 +30,7 @@ and merge framework.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import copy
+import datetime
 import logging
 import mimetypes
 import os
@@ -224,7 +225,7 @@ class IaCatalogInterface:
 
         if start_year or end_year:
             s_yr = start_year.strip() or "1600"
-            e_yr = end_year.strip() or "2025"
+            e_yr = end_year.strip() or str(datetime.date.today().year)
             query_parts.append(f"year:[{s_yr} TO {e_yr}]")
 
         full_query = " AND ".join(query_parts) if query_parts else "*:*"

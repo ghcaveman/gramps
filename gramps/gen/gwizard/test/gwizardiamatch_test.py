@@ -70,6 +70,10 @@ class TestGwIaMatch(unittest.TestCase):
         self.assertTrue(
             any(c.given == "Samuel" and c.surname == "Lincoln" for c in candidates)
         )
+        # 1637-1920 spans a family, not a life, so it gives no years.
+        headline = [c for c in candidates if c.given == "Samuel"][0]
+        self.assertIsNone(headline.birth_year)
+        self.assertIsNone(headline.death_year)
 
     def test_score_candidate_and_best_match(self) -> None:
         """Test candidate scoring against RecordQuery."""
@@ -87,6 +91,54 @@ class TestGwIaMatch(unittest.TestCase):
         res = best_match(query, parsed)
         self.assertTrue(res.score > 80.0)
         self.assertIn("%", match_text(res))
+
+    def test_surname_only_item_scored_as_lead(self) -> None:
+        """A family history naming only the surname is not a 100% match."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1820)
+        parsed = {
+            "title": "The Smith family genealogy",
+            "year": 1905,
+            "description": [],
+        }
+        res = best_match(query, parsed)
+        assert res.candidate is not None
+        self.assertTrue(res.candidate.surname_only)
+        self.assertLessEqual(res.score, 60.0)
+        self.assertIn("surname only", match_text(res))
+
+    def test_name_match_does_not_borrow_tree_years(self) -> None:
+        """Years count only when the item itself gives them."""
+        query = RecordQuery(
+            given="John", surnames=["Smith"], birth_year=1820, death_year=1890
+        )
+        parsed = {"title": "Memoir of John Smith", "year": 1895, "description": []}
+        res = best_match(query, parsed)
+        self.assertFalse(res.compared_years)
+        self.assertIn("name only", match_text(res))
+
+    def test_named_item_beats_surname_only_item(self) -> None:
+        """An item naming the person scores above one naming only the family."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1820)
+        named = best_match(
+            query,
+            {"title": "Memoir of John Smith (1820-1890)", "description": []},
+        )
+        family = best_match(
+            query, {"title": "The Smith family genealogy", "description": []}
+        )
+        self.assertGreater(named.score, family.score)
+
+    def test_wrong_years_not_hidden_by_surname_lead(self) -> None:
+        """A named person with conflicting years keeps their low score."""
+        query = RecordQuery(
+            given="John", surnames=["Smith"], birth_year=1820, death_year=1890
+        )
+        res = best_match(
+            query, {"title": "Memoir of John Smith (1760-1830)", "description": []}
+        )
+        assert res.candidate is not None
+        self.assertFalse(res.candidate.surname_only)
+        self.assertLess(res.score, 50.0)
 
 
 if __name__ == "__main__":

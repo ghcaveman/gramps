@@ -36,6 +36,8 @@ import unittest
 from gramps.plugins.tool.gwizardiaquerybuilder import (
     _extract_name_parts,
     _extract_us_states,
+    _place_state,
+    _primary_state,
     build_ia_queries,
     build_primary_ia_query,
     is_valid_ia_hit,
@@ -98,6 +100,109 @@ class TestGwIaQueryBuilder(unittest.TestCase):
 
         invalid = is_valid_ia_hit("History of the Adams family", ind)
         self.assertFalse(invalid)
+
+    def test_place_state_without_commas(self) -> None:
+        """A state written after the town with no comma is still found."""
+        self.assertEqual(_place_state("Springfield Illinois"), "Illinois")
+        self.assertEqual(_place_state("Dover DE"), "Delaware")
+        self.assertEqual(_place_state("Elmira New York"), "New York")
+
+    def test_place_state_ignores_town_named_after_state(self) -> None:
+        """Only the most general part names the state."""
+        self.assertEqual(_place_state("Maine, Cook, Illinois, USA"), "Illinois")
+
+    def test_place_state_foreign_province(self) -> None:
+        """A foreign province code is not read as a U.S. state."""
+        self.assertEqual(_place_state("Ovada, AL, Italy"), "")
+        self.assertEqual(_place_state("Ovada (AL)"), "")
+        self.assertEqual(_place_state("Lyon, France"), "")
+
+    def test_place_state_misspelled_and_trailing_text(self) -> None:
+        """Misspelled states and text after the country still resolve."""
+        self.assertEqual(_place_state("Reading, Pennslyvania"), "Pennsylvania")
+        self.assertEqual(
+            _place_state("Easton, Ohio, USA MEMORIAL ID 12345"),
+            "Ohio",
+        )
+
+    def test_primary_state_most_common(self) -> None:
+        """The state named most often is the one searched on."""
+        places = ["Columbus, Ohio", "Dayton, Ohio", "Tampa, Florida"]
+        self.assertEqual(_primary_state(places), "Ohio")
+        self.assertEqual(_primary_state(["Lyon, France"]), "")
+
+    def test_formal_name_searched_before_nickname(self) -> None:
+        """The formal first name leads; nicknames are tried later."""
+        given, _surnames = _extract_name_parts(
+            ['Mary "Polly" Ann /Jones/'], married_surnames=set()
+        )
+        self.assertEqual(given[0], "Mary")
+        self.assertIn("Polly", given)
+        queries = [
+            q["query"]
+            for q in build_ia_queries(
+                {"names": ['Mary "Polly" Ann /Jones/'], "birth_year": 1850}
+            )
+        ]
+        self.assertEqual(queries[0], '"Mary Jones"')
+        self.assertIn('"Polly Jones"', queries)
+
+    def test_middle_initial_not_in_first_query(self) -> None:
+        """Titles rarely carry a middle initial, so it is not searched first."""
+        queries = build_ia_queries(
+            {"names": ["John Robert /Smith/"], "birth_year": 1820}
+        )
+        self.assertEqual(queries[0]["query"], '"John Smith"')
+        self.assertIn('"John R Smith"', [q["query"] for q in queries])
+
+    def test_married_surname_queried(self) -> None:
+        """A married surname gets its own query after the birth surname."""
+        queries = [
+            q["query"]
+            for q in build_ia_queries(
+                {
+                    "names": ["Mary /Jones/"],
+                    "married_surnames": {"Brown"},
+                    "birth_year": 1850,
+                }
+            )
+        ]
+        self.assertLess(queries.index('"Mary Jones"'), queries.index('"Mary Brown"'))
+
+    def test_publication_years_left_open(self) -> None:
+        """Items printed long after the death are not filtered out."""
+        query = build_primary_ia_query(
+            {"names": ["John /Smith/"], "birth_year": 1750, "death_year": 1820}
+        )
+        assert query is not None
+        self.assertEqual(query["start_year"], "1750")
+        self.assertNotIn("end_year", query)
+        death_only = build_primary_ia_query(
+            {"names": ["John /Smith/"], "death_year": 1820}
+        )
+        assert death_only is not None
+        self.assertEqual(death_only["start_year"], "1720")
+
+    def test_estimated_birth_year_widens_window(self) -> None:
+        """A birth estimated from relatives starts the search earlier."""
+        query = build_primary_ia_query(
+            {"names": ["John /Smith/"], "estimated_birth_year": 1850}
+        )
+        assert query is not None
+        self.assertEqual(query["start_year"], "1830")
+        self.assertNotIn("end_year", query)
+
+    def test_known_years_win_over_estimate(self) -> None:
+        """A real birth year is used even when an estimate is present."""
+        query = build_primary_ia_query(
+            {
+                "names": ["John /Smith/"],
+                "birth_year": 1852,
+                "estimated_birth_year": 1850,
+            }
+        )
+        assert query is not None
+        self.assertEqual(query["start_year"], "1852")
 
 
 if __name__ == "__main__":
