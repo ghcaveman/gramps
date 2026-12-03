@@ -59,7 +59,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.errors import HandleError
-from gramps.gui.dialog import ICON
+from gramps.gui.dialog import ErrorDialog
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -86,7 +86,6 @@ from gramps.gen.gwizard.gwizard_base import (
     compare_place_specificity,
 )
 from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
-from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 
 try:
     from gramps.gen.fs.utils.attributes import get_fsftid
@@ -144,38 +143,6 @@ MERGE_SECTIONS = (
 )
 
 _ = glocale.translation.gettext
-
-
-def _show_copyable_error(title: str, message: str, parent: Any) -> None:
-    """Show an error dialog whose message text can be selected and copied."""
-    dialog = Gtk.MessageDialog(
-        transient_for=parent,
-        modal=True,
-        message_type=Gtk.MessageType.ERROR,
-        buttons=Gtk.ButtonsType.NONE,
-        text=title,
-    )
-    dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
-    dialog.set_markup(
-        '<span weight="bold" size="larger">%s</span>'
-        % GLib.markup_escape_text(title)
-    )
-    dialog.set_icon(ICON)
-    dialog.set_title("%s - Gramps" % title)
-    dialog.get_message_area().pack_start(
-        SelectableLabel(label=message, can_focus=True), False, False, 0
-    )
-
-    parent_modal = parent.get_modal() if parent else False
-    if parent_modal:
-        parent.set_modal(False)
-    try:
-        dialog.show()
-        dialog.run()
-    finally:
-        dialog.destroy()
-        if parent_modal:
-            parent.set_modal(True)
 
 
 # -------------------------------------------------------------------------
@@ -2054,17 +2021,17 @@ class GWizardMergeDialog(Gtk.Dialog):
             # The apply runs in one database transaction that is rolled
             # back when an exception escapes, so nothing was changed.
             LOG.exception("Apply failed: %s", e)
-            _show_copyable_error(
+            ErrorDialog(
                 _("Merge failed"),
                 _("No changes were made to your family tree.\n\n%s") % e,
-                self,
+                parent=self,
             )
             return
         if applied is False:
-            _show_copyable_error(
+            ErrorDialog(
                 _("Merge failed"),
                 _("The selected person could not be found in your family tree."),
-                self,
+                parent=self,
             )
             return
         self.response(Gtk.ResponseType.OK)

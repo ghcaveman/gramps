@@ -62,6 +62,7 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
     EuropeanaRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardeuropeanaattachdialog import EuropeanaAttachDialog
+from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -380,7 +381,11 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         vpaned.pack2(vbox_preview, False, False)
 
         # Status & usage footer
-        self.lbl_status = Gtk.Label(label=self.client.usage.summary_text(), xalign=0)
+        self.lbl_status = SelectableLabel(
+            label=self.client.usage.summary_text(),
+            can_focus=True,
+            max_width_chars=80,
+        )
         content.pack_start(self.lbl_status, False, False, 0)
 
         # Dialog Buttons

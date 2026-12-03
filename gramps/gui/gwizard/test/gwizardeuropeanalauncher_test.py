@@ -30,7 +30,7 @@ import importlib
 import sys
 import unittest
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 # -------------------------------------------------------------------------
@@ -180,6 +180,23 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
     def tearDown(self) -> None:
         """Close database."""
         self.db.close()
+
+    def test_status_label_is_selectable(self) -> None:
+        """Europeana status and error messages use the shared selectable label."""
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        module = sys.modules["gramps.gui.gwizard.gwizardeuropeanalauncher"]
+        with patch.object(module, "SelectableLabel") as selectable_label:
+            dialog = EuropeanaSearchDialog(
+                uistate=MagicMock(),
+                dbstate=MagicMock(db=self.db),
+                client=client,
+            )
+
+        selectable_label.assert_called_once_with(
+            label="Usage", can_focus=True, max_width_chars=80
+        )
+        self.assertIs(dialog.lbl_status, selectable_label.return_value)
 
     def test_without_nicknames(self) -> None:
         """Test nickname removal."""

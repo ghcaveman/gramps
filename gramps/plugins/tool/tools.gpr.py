@@ -648,9 +648,7 @@ register(
     GENERAL,
     id="gwizardeuropeanasource",
     name=_("GWizard Europeana record source"),
-    description=_(
-        "Lets the GWizard Multi-Archive Record Scan search Europeana."
-    ),
+    description=_("Lets the GWizard Multi-Archive Record Scan search Europeana."),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,

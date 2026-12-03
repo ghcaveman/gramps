@@ -125,7 +125,6 @@ except (ImportError, ValueError):
 # -------------------------------------------------------------------------
 from gramps.gen.lib import Date, EventRef, Name, Person, Surname
 from gramps.gen.gwizard.gwizard_base import surname_prefix_text, surname_text
-from gramps.gui.gwizard import gwizardmergedialog
 from gramps.gui.gwizard.gwizardmergedialog import (
     citation_sources_summary,
     field_values_differ,
@@ -170,29 +169,6 @@ def _mock_event(
 
 class GWizardMergeFieldRowsTest(unittest.TestCase):
     """Field row values for names that differ only by prefix or extra surname."""
-
-    def test_merge_error_message_uses_copyable_label(self) -> None:
-        """The merge error dialog presents its message in a selectable label."""
-        with (
-            patch.object(gwizardmergedialog.Gtk, "MessageDialog") as message_dialog,
-            patch.object(gwizardmergedialog, "SelectableLabel") as selectable_label,
-        ):
-            dialog = message_dialog.return_value
-            parent = Mock()
-            parent.get_modal.return_value = False
-
-            gwizardmergedialog._show_copyable_error(
-                "Merge failed", "No changes were made.", parent
-            )
-
-        selectable_label.assert_called_once_with(
-            label="No changes were made.", can_focus=True
-        )
-        dialog.get_message_area().pack_start.assert_called_once_with(
-            selectable_label.return_value, False, False, 0
-        )
-        dialog.run.assert_called_once_with()
-        dialog.destroy.assert_called_once_with()
 
     def test_surname_prefix_difference_is_flagged(self) -> None:
         """
