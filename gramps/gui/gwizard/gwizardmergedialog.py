@@ -567,7 +567,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("GWizard Merge"))
-        self.set_default_size(620, 850)
+        self.set_default_size(1290, 850)
         self.set_border_width(6)
         ensure_diff_styles_installed()
 

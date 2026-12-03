@@ -119,8 +119,12 @@ class TestGwEuropeanaMerge(unittest.TestCase):
         self.assertEqual(pname.get_first_name(), "Johann")
         self.assertEqual(pname.get_surname_list()[0].get_surname(), "Bach")
 
-        # Verify repository and source
-        repo = next(wizard.db.iter_repositories(), None)
+        # Keep the target DB on the wizard and expose the incoming DB to merge
+        # dialogs through the shared context.
+        self.assertIs(wizard.db, self.db)
+        source_db = wizard.context["source_db"]
+        self.assertIsNot(source_db, self.db)
+        repo = next(source_db.iter_repositories(), None)
         self.assertIsNotNone(repo)
         assert repo is not None
         self.assertEqual(repo.get_name(), EUROPEANA_REPOSITORY_NAME)

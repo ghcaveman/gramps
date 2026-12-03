@@ -29,7 +29,6 @@ Launcher and search dialog for the GWizard Europeana merge flow.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
-import os
 import re
 import threading
 import webbrowser
@@ -261,7 +260,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
         vbox_params.pack_start(grid_names, False, False, 0)
 
-        # Row 2: Years, Country, Media type, API Key (wskey)
+        # Row 2: Years, Country, Media type
         grid_filters = Gtk.Grid()
         grid_filters.set_column_spacing(10)
         grid_filters.set_row_spacing(4)
@@ -302,17 +301,6 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.cb_type.set_active(0)
         grid_filters.attach(lbl_type, 4, 0, 1, 1)
         grid_filters.attach(self.cb_type, 5, 0, 1, 1)
-
-        lbl_key = Gtk.Label(label=_("API Key (wskey):"), xalign=0)
-        curr_key = (
-            self.client.api_key
-            or os.environ.get("EUROPEANA_API_KEY", "")
-            or os.environ.get("EUROPEANA_WSKEY", "")
-        )
-        self.ent_key = Gtk.Entry(text=curr_key)
-        self.ent_key.set_placeholder_text(_("Optional Free API Key"))
-        grid_filters.attach(lbl_key, 6, 0, 1, 1)
-        grid_filters.attach(self.ent_key, 7, 0, 1, 1)
 
         vbox_params.pack_start(grid_filters, False, False, 0)
 
@@ -395,7 +383,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
-        self.btn_merge = Gtk.Button(label=_("Side-by-Side Merge"))
+        self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_merge, False, False, 0)
@@ -407,7 +395,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
         self.show_all()
 
-    def build_query(self) -> tuple[str, str, str, str, str, str]:
+    def build_query(self) -> tuple[str, str, str, str, str]:
         """Collect current form terms."""
         fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
         mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
@@ -424,19 +412,15 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             self.ent_country.get_text().strip() if self.chk_country.get_active() else ""
         )
         itype = self.cb_type.get_active_id() or ""
-        key = self.ent_key.get_text().strip()
 
-        return query_text, s_yr, e_yr, country, itype, key
+        return query_text, s_yr, e_yr, country, itype
 
     def cb_search(self, widget: Any) -> None:
         """Execute a background search against Europeana."""
-        q_text, s_yr, e_yr, country, itype, key = self.build_query()
+        q_text, s_yr, e_yr, country, itype = self.build_query()
         if not q_text:
             self.lbl_status.set_text(_("Please specify a name to search."))
             return
-
-        if key:
-            self.client.api_key = key
 
         self.btn_search.set_sensitive(False)
         self.spinner.start()
@@ -461,7 +445,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
                 if resp is None:
                     self.lbl_status.set_text(
                         _(
-                            "Search failed or API key required. Obtain a free key at https://pro.europeana.eu/page/get-api"
+                            "Search failed. Check that the EUROPEANA_API_KEY environment variable holds your API key (get a free key at https://pro.europeana.eu/page/get-api)."
                         )
                     )
                     return False
@@ -619,7 +603,11 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             self.target_handle,
             parent=self,
         )
-        dlg.run()
+        try:
+            dlg.run()
+        finally:
+            dlg.destroy()
+            wizard.close()
 
 
 # ------------------------------------------------------------

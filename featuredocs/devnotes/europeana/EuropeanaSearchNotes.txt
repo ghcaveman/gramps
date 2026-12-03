@@ -10,8 +10,8 @@ Europeana requires an API key (wskey). Free API keys can be requested at:
     https://pro.europeana.eu/page/get-api
 
 The tool reads:
-    EUROPEANA_API_KEY or EUROPEANA_WSKEY
-from the environment, or via the search dialog key input field.
+    EUROPEANA_API_KEY
+from the environment only; the search dialog has no key field.
 
 Endpoints:
 ----------
@@ -49,7 +49,7 @@ How GWizard Uses This:
 2. Multi-Archive Citation Scan (gwizardeuropeanacitesource.py):
    Identifies citations with EUROPEANA_ID attributes.
 3. Interactive Search Dialog (gwizardeuropeanalauncher.py):
-   Allows searching by names, years, country, media type, and API key.
+   Allows searching by names, years, country, and media type.
 4. Review & Attach Dialog (gwizardeuropeanaattachdialog.py):
    Reviews item details, downloads preview images into the base media path,
    and links/creates Repository, Source, Citation, and Events.

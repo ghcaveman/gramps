@@ -179,7 +179,7 @@ class EuropeanaCatalogInterface:
         """
         Initialize Europeana API client.
 
-        :param api_key: Europeana API key / wskey (from EUROPEANA_API_KEY env or argument).
+        :param api_key: Europeana API key / wskey (from EUROPEANA_API_KEY env var or argument).
         :param base_url: Base URL of Europeana API.
         :param verify_ssl: SSL certificate verification flag or CA bundle.
         :param usage: Usage counter instance.
@@ -188,7 +188,6 @@ class EuropeanaCatalogInterface:
         self.api_key = (
             api_key.strip()
             or os.environ.get("EUROPEANA_API_KEY", "").strip()
-            or os.environ.get("EUROPEANA_WSKEY", "").strip()
         )
         self.base_url = base_url.rstrip("/")
         self.verify_ssl = verify_ssl if verify_ssl is not None else True
@@ -422,8 +421,9 @@ class EuropeanaGWizard(GedGWizard):
 
     def close(self) -> None:
         """Close in-memory source database."""
-        if self.db is not None:
-            self.db.close()
+        source_db = self.context.get("source_db")
+        if source_db is not None:
+            source_db.close()
 
     def _connect(self, **kwargs: Any) -> bool:
         """Configure search parameters or hits for loading."""
@@ -600,7 +600,7 @@ class EuropeanaGWizard(GedGWizard):
                 )
             )
 
-        self.db = source_db
+        self.context["source_db"] = source_db
         return people
 
 
