@@ -63,6 +63,7 @@ from gramps.plugins.tool.gwizardcitationfix import (
     get_button_specs,
     REPORT_FILENAME,
     remediation_summary,
+    post_processing_comparison,
 )
 
 REPORT_TITLE = "Citation analysis file"
@@ -329,6 +330,42 @@ class GWizardCitationFixTest(unittest.TestCase):
         self.assertIn("REMEDIATION SUMMARY:", text)
         self.assertIn("Citations without pinpoint detail: 5 → 3 (+2 resolved)", text)
         self.assertIn("Citations missing GPS attributes: 8 → 1 (+7 resolved)", text)
+
+    def test_post_processing_comparison(self) -> None:
+        """The post-processing comparison reports counts and linkage changes."""
+        lines = post_processing_comparison(
+            {
+                "people": 10,
+                "sources": 5,
+                "repositories": 1,
+                "citations": 20,
+                "citation_reference_count": 20,
+                "citation_referenced_objects": 18,
+                "citations_no_page": 8,
+                "citations_missing_source": 1,
+                "people_unsourced": 4,
+                "vital_events_uncited": 6,
+                "citations_unclassified": 5,
+            },
+            {
+                "people": 10,
+                "sources": 4,
+                "repositories": 2,
+                "citations": 15,
+                "citation_reference_count": 20,
+                "citation_referenced_objects": 15,
+                "citations_no_page": 3,
+                "citations_missing_source": 0,
+                "people_unsourced": 3,
+                "vital_events_uncited": 4,
+                "citations_unclassified": 1,
+            },
+        )
+        text = "\n".join(lines)
+        self.assertIn("POST-PROCESSING COMPARISON:", text)
+        self.assertIn("Citation records: 20 → 15 (-5)", text)
+        self.assertIn("Citation references: 20 → 20 (+0)", text)
+        self.assertIn("Citations without pinpoint detail: 8 → 3 (+5 resolved)", text)
 
     def test_cb_auto_all_with_human_intervention_items(self) -> None:
         """cb_auto_all lists layers requiring human intervention when items cannot be automatically resolved."""

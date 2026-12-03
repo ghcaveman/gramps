@@ -196,6 +196,7 @@ class UnpackCitationsDialogTest(unittest.TestCase):
             "Entry for Edward C Fuller and Lilly Fuller, 1910",
         )
         self.assertEqual(plan[0]["suggested_notes"], "")
+        self.assertIn("Recoverable from Citation Note", plan[0]["hint_text"])
 
     def test_note_identifiers_fill_blank_page_without_moving_urls(self) -> None:
         """Recognize FamilySearch, memorial, and census identifiers in notes."""
@@ -233,6 +234,10 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         for citation_handle, (_text, expected) in zip(handles, examples):
             self.assertEqual(by_handle[citation_handle]["suggested_page"], expected)
             self.assertEqual(by_handle[citation_handle]["suggested_notes"], "")
+            self.assertIn(
+                "Recoverable from Citation Note",
+                by_handle[citation_handle]["hint_text"],
+            )
 
     def test_build_rows_and_accept_hints(self) -> None:
         """build_rows creates empty target entries and accept_hints populates them."""
