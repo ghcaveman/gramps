@@ -95,6 +95,9 @@ RECORD_SOURCE_CATEGORY = "GWizardRecordSource"
 
 # Default threshold (percent) for counting a match.
 DEFAULT_THRESHOLD = 70
+# Years before an estimated death taken as the birth, when relatives only
+# bound the death.
+ESTIMATED_LIFESPAN = 70
 
 # Scan outcomes for one person and source.
 STATUS_OK = "ok"  # searched (or looked up), results stored
@@ -390,6 +393,25 @@ def _vital_year(db: Any, person: Person, kind: str) -> int | None:
     return year if year and year > 0 else None
 
 
+def estimated_birth_year(db: Any, person: Person) -> int | None:
+    """
+    Return a birth year estimated from the person's relatives (parents,
+    spouses, siblings, children) with Gramps' probably-alive rules, or None.
+    """
+    from gramps.gen.utils.alive import probably_alive_range
+
+    try:
+        birth, death, _explain, _relative = probably_alive_range(person, db)
+    except Exception:
+        LOG.debug("No birth estimate for %s", person.get_gramps_id(), exc_info=True)
+        return None
+    if birth is not None and birth.get_year() > 0:
+        return int(birth.get_year())
+    if death is not None and death.get_year() > 0:
+        return int(death.get_year()) - ESTIMATED_LIFESPAN
+    return None
+
+
 def married_surnames(db: Any, person: Person) -> list[str]:
     """
     Return the person's married surnames: those of Married Name alternate
@@ -494,14 +516,18 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
         if married not in surnames:
             surnames.append(married)
     gender = {Person.MALE: "male", Person.FEMALE: "female"}.get(person.get_gender(), "")
+    birth_year = _vital_year(db, person, "birth")
+    death_year = _vital_year(db, person, "death")
+    estimate = None if birth_year or death_year else estimated_birth_year(db, person)
     places, tags = _person_places_and_tags(db, person)
     father, mother = _parent_given_names(db, person)
     return RecordQuery(
         given=given_names[0] if given_names else "",
         middle=" ".join(given_names[1:]),
         surnames=surnames,
-        birth_year=_vital_year(db, person, "birth"),
-        death_year=_vital_year(db, person, "death"),
+        birth_year=birth_year,
+        death_year=death_year,
+        estimated_birth_year=estimate,
         gender=gender,
         father_first_name=father,
         mother_first_name=mother,
