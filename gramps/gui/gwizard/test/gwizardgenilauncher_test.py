@@ -30,7 +30,7 @@ import importlib
 import sys
 import unittest
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 # -------------------------------------------------------------------------
@@ -141,6 +141,7 @@ def setUpModule() -> None:
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
     globals()["GeniSearchDialog"] = getattr(mod, "GeniSearchDialog")
+    globals()["Gtk"] = getattr(mod, "Gtk")
 
 
 def tearDownModule() -> None:
@@ -235,6 +236,19 @@ class TestGwGeniLauncher(unittest.TestCase):
         person.add_alternate_name(alt)
 
         self.assertEqual(_married_surname(self.db, person), "Lincoln")
+
+    def test_status_label_is_selectable(self) -> None:
+        """Geni status and error messages can be copied."""
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage summary"
+        with patch.object(Gtk, "Label"):
+            dialog = GeniSearchDialog(
+                uistate=MagicMock(),
+                dbstate=MagicMock(),
+                client=client,
+            )
+
+        dialog.lbl_status.set_selectable.assert_called_once_with(True)
 
 
 if __name__ == "__main__":

@@ -356,6 +356,7 @@ class GeniSearchDialog(Gtk.Dialog):
 
         # Status & usage footer
         self.lbl_status = Gtk.Label(label=self.client.usage.summary_text(), xalign=0)
+        self.lbl_status.set_selectable(True)
         content.pack_start(self.lbl_status, False, False, 0)
 
         # Dialog Buttons
