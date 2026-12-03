@@ -39,7 +39,7 @@ from typing import Any
 # GTK modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 # -------------------------------------------------------------------------
 #
@@ -4499,7 +4499,7 @@ class MediaFixReportDialog(Gtk.Dialog):
         tag = buffer.create_tag(
             "report-link",
             foreground="#0645ad",
-            underline=Gtk.TextTagUnderline.SINGLE,
+            underline=Pango.Underline.SINGLE,
         )
         for match in re.finditer(r"https?://[^\s<>]+", self.report_text):
             start, end = match.span()
@@ -4517,8 +4517,12 @@ class MediaFixReportDialog(Gtk.Dialog):
         bx, by = self.textview.window_to_buffer_coords(
             Gtk.TextWindowType.TEXT, int(event.x), int(event.y)
         )
-        _iter, _trailing = self.textview.get_iter_at_location(bx, by)
-        offset = _iter.get_offset()
+        iter_at_location = self.textview.get_iter_at_location(bx, by)
+        if isinstance(iter_at_location, tuple):
+            if not iter_at_location[0]:
+                return False
+            iter_at_location = iter_at_location[1]
+        offset = iter_at_location.get_offset()
         for start, end, url in self._link_spans:
             if start <= offset < end:
                 display_url(url, self.dbstate)
