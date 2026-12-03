@@ -648,9 +648,7 @@ register(
     GENERAL,
     id="gwizarddplasource",
     name=_("GWizard DPLA record source"),
-    description=_(
-        "Lets the GWizard Multi-Archive Record Scan search DPLA."
-    ),
+    description=_("Lets the GWizard Multi-Archive Record Scan search DPLA."),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
