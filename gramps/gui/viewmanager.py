@@ -178,6 +178,7 @@ _GWIZARD_TOOL_ORDER = (
     "gwizardwikitree",  # GWizard WikiTree Merge
     "gwizardnara",  # GWizard NARA Merge
     "gwizardfsmerge",  # GWizard FamilySearch Merge
+    "gwizarddpla",  # GWizard DPLA Merge
     "gwizardrecordscan",  # Multi-Archive Record Scan
     "gwizardcitescan",  # Multi-Archive Citation Scan
 )
