@@ -80,6 +80,27 @@ class DummyDialog:
         pass
 
 
+class DummyLabel:
+    """Minimal GTK label fake with selectable state for UI tests."""
+
+    def __init__(self, *_args: Any, **kwargs: Any) -> None:
+        """Store the initial label text."""
+        self.selectable = False
+        self.text = kwargs.get("label", "")
+
+    def set_selectable(self, selectable: bool) -> None:
+        """Record whether label text can be selected."""
+        self.selectable = selectable
+
+    def set_text(self, text: str) -> None:
+        """Store updated label text."""
+        self.text = text
+
+    def __getattr__(self, _name: str) -> Any:
+        """Provide no-op GTK methods not needed by these tests."""
+        return MagicMock()
+
+
 _STUB_MODULES: dict[str, Any] = {}
 _gi = MagicMock()
 _gi_repo = MagicMock()
@@ -89,6 +110,7 @@ _gi_repo.GLib = _glib
 
 _gtk = MagicMock()
 _gtk.Dialog = DummyDialog
+_gtk.Label = DummyLabel
 _gtk.DialogFlags.DESTROY_WITH_PARENT = 1
 _gtk.DialogFlags.MODAL = 2
 _gtk.ResponseType.OK = 1
@@ -121,10 +143,13 @@ def _uses_gtk(name: str) -> bool:
         name in ("gi", "gramps.gui")
         or name.startswith("gi.")
         or name.startswith("gramps.gui.")
+        or name == "gramps.plugins.tool.gwizard_mediafix_common"
     )
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+DplaSearchDialog: Any
+SelectableLabel: Any
 
 
 def setUpModule() -> None:
@@ -141,6 +166,7 @@ def setUpModule() -> None:
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
     globals()["DplaSearchDialog"] = getattr(mod, "DplaSearchDialog")
+    globals()["SelectableLabel"] = getattr(mod, "SelectableLabel")
 
 
 def tearDownModule() -> None:
@@ -172,6 +198,17 @@ from gramps.gen.lib import (
 
 class TestGwDplaLauncher(unittest.TestCase):
     """Test suite for gwizarddplalauncher helper logic."""
+
+    def test_status_uses_selectable_label(self) -> None:
+        """DPLA search and error status text can be selected and copied."""
+        dialog = DplaSearchDialog(
+            uistate=MagicMock(),
+            dbstate=MagicMock(db=self.db),
+            client=MagicMock(),
+        )
+
+        self.assertIsInstance(dialog.lbl_status, SelectableLabel)
+        self.assertTrue(dialog.lbl_status.selectable)
 
     def setUp(self) -> None:
         """Set up in-memory sqlite test database."""
