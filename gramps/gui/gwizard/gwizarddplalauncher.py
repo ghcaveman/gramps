@@ -30,7 +30,6 @@ Launcher and search dialog for the GWizard Digital Public Library of America
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
-import os
 import re
 import threading
 import webbrowser
@@ -269,7 +268,7 @@ class DplaSearchDialog(Gtk.Dialog):
 
         vbox_params.pack_start(grid_names, False, False, 0)
 
-        # Row 2: Years, State, City, API Key
+        # Row 2: Years, State, City
         grid_filters = Gtk.Grid()
         grid_filters.set_column_spacing(10)
         grid_filters.set_row_spacing(4)
@@ -307,13 +306,6 @@ class DplaSearchDialog(Gtk.Dialog):
         self.ent_city = Gtk.Entry(text=self.defaults["city"])
         grid_filters.attach(self.chk_city, 4, 0, 1, 1)
         grid_filters.attach(self.ent_city, 5, 0, 1, 1)
-
-        lbl_key = Gtk.Label(label=_("API Key:"), xalign=0)
-        curr_key = self.client.api_key or os.environ.get("DPLA_API_KEY", "")
-        self.ent_key = Gtk.Entry(text=curr_key)
-        self.ent_key.set_placeholder_text(_("Optional Free API Key"))
-        grid_filters.attach(lbl_key, 6, 0, 1, 1)
-        grid_filters.attach(self.ent_key, 7, 0, 1, 1)
 
         vbox_params.pack_start(grid_filters, False, False, 0)
 
@@ -394,7 +386,7 @@ class DplaSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
-        self.btn_merge = Gtk.Button(label=_("Side-by-Side Merge"))
+        self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_merge, False, False, 0)
@@ -406,7 +398,7 @@ class DplaSearchDialog(Gtk.Dialog):
 
         self.show_all()
 
-    def build_query(self) -> tuple[str, str, str, str, str, str]:
+    def build_query(self) -> tuple[str, str, str, str, str]:
         """Collect current form terms."""
         fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
         mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
@@ -421,19 +413,15 @@ class DplaSearchDialog(Gtk.Dialog):
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
         st = self.ent_state.get_text().strip() if self.chk_state.get_active() else ""
         ct = self.ent_city.get_text().strip() if self.chk_city.get_active() else ""
-        key = self.ent_key.get_text().strip()
 
-        return query_text, s_yr, e_yr, st, ct, key
+        return query_text, s_yr, e_yr, st, ct
 
     def cb_search(self, widget: Any) -> None:
         """Execute a background search against DPLA."""
-        q_text, s_yr, e_yr, st, ct, key = self.build_query()
+        q_text, s_yr, e_yr, st, ct = self.build_query()
         if not q_text:
             self.lbl_status.set_text(_("Please specify a name to search."))
             return
-
-        if key:
-            self.client.api_key = key
 
         self.btn_search.set_sensitive(False)
         self.spinner.start()
@@ -458,7 +446,7 @@ class DplaSearchDialog(Gtk.Dialog):
                 if resp is None:
                     self.lbl_status.set_text(
                         _(
-                            "Search failed or API key required. Obtain a free key at https://pro.dp.la/developers/api-codex"
+                            "Search failed. Check that the DPLA_API_KEY environment variable holds your API key (get a free key at https://pro.dp.la/developers/api-codex)."
                         )
                     )
                     return False
@@ -616,7 +604,10 @@ class DplaSearchDialog(Gtk.Dialog):
             self.target_handle,
             parent=self,
         )
-        dlg.run()
+        try:
+            dlg.run()
+        finally:
+            dlg.destroy()
 
 
 # ------------------------------------------------------------
