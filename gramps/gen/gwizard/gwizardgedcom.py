@@ -267,7 +267,7 @@ def is_blank_extra_item(kind: str, item: Any) -> bool:
             )
         # Addresses: every field and the date are blank.
         return not any(extra_signature(kind, item))
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
@@ -302,7 +302,7 @@ def _all_extra_items(kind: str, person: Any, db: Any) -> list[tuple[int, Any]]:
     for index, handle in enumerate(person.get_note_list()):
         try:
             note = db.get_note_from_handle(handle)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             continue
         if note is None or str(note.get_type()) == _IMPORT_NOTE_TYPE:
             continue
@@ -1650,7 +1650,7 @@ class GedGWizard(GWizardBase):
                 return title
             try:
                 return place_displayer.display(db, place).strip()
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 return place.get_name().get_value().strip()
 
         def place_index() -> dict[str, str]:
@@ -1742,7 +1742,7 @@ class GedGWizard(GWizardBase):
                 for handle in sorted(self.db.get_note_handles()):
                     try:
                         key = note_key(self.db.get_note_from_handle(handle))
-                    except Exception:  # pylint: disable=broad-except
+                    except Exception:
                         continue
                     if key and key not in notes_by_text:
                         notes_by_text[key] = handle
@@ -1989,7 +1989,7 @@ class GedGWizard(GWizardBase):
             for handle in obj.get_note_list():
                 try:
                     note = db.get_note_from_handle(handle) if handle else None
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     note = None
                 if note is not None:
                     texts.append((str(note.get_type()), note.get().strip()))
@@ -2012,12 +2012,12 @@ class GedGWizard(GWizardBase):
                 backlinks = list(
                     self.db.find_backlink_handles(t_source_handle, ["Citation"])
                 )
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 return None
             for _class, handle in sorted(backlinks, key=lambda item: item[1]):
                 try:
                     t_citation = self.db.get_citation_from_handle(handle)
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     continue
                 if (
                     t_citation is not None
@@ -2254,7 +2254,7 @@ class GedGWizard(GWizardBase):
             try:
                 backlinks = self.db.find_backlink_handles(event_handle)
                 return any(handle != person_handle for _cls, handle in backlinks)
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 return True
 
         def merge_into_copy(new_evt: Any, t_evt: Any, s_evt: Any) -> None:
@@ -2381,7 +2381,7 @@ class GedGWizard(GWizardBase):
                 event = get_birth_or_fallback(self.db, person)
                 if event is not None:
                     return event.get_date_object().get_sort_value()
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 pass
             return 0
 
@@ -2647,7 +2647,7 @@ class GedGWizard(GWizardBase):
             for sf_handle in family_handles:
                 try:
                     reconcile_family(sf_handle, trans)
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     LOG.warning("Could not link family %s", sf_handle, exc_info=True)
                     link_summary.append(
                         {
@@ -3392,7 +3392,7 @@ class GedGWizard(GWizardBase):
                         add_missing_family_members(sf_handle, s_person, trans)
                     try:
                         reconcile_family(sf_handle, trans, override=True)
-                    except Exception:  # pylint: disable=broad-except
+                    except Exception:
                         LOG.warning(
                             "Could not merge family %s", sf_handle, exc_info=True
                         )
@@ -3413,7 +3413,7 @@ class GedGWizard(GWizardBase):
                     continue
                 try:
                     reconcile_family(sf_handle, trans)
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     LOG.warning("Could not link family %s", sf_handle, exc_info=True)
 
         return True

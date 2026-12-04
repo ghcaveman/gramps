@@ -45,12 +45,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -318,7 +318,6 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
 
     def test_wizard_reports_media_problems(self) -> None:
         """The auto step and the review list both name media that breaks rules."""
-        # pylint: disable=import-outside-toplevel
         from gramps.plugins.tool import gwizardcitationfix as fix
 
         self._add_census_candidate(

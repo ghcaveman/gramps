@@ -159,7 +159,7 @@ class RecordTierTest(unittest.TestCase):
     QUERY = RecordQuery(
         given="Thomas",
         middle="Lee",
-        surnames=["Devault"],
+        surnames=["Pennebaker"],
         birth_year=1842,
         death_year=1910,
         gender="male",
@@ -170,7 +170,7 @@ class RecordTierTest(unittest.TestCase):
         cand = _candidate(
             given="Thomas",
             middle="Lee",
-            surname="Devault",
+            surname="Pennebaker",
             birth_years=(1842, 1842),
             death_years=(1910, 1910),
             gender="male",
@@ -183,7 +183,10 @@ class RecordTierTest(unittest.TestCase):
     def test_gs_ignores_years_and_middle(self) -> None:
         """g/s is judged on given and surname only."""
         cand = _candidate(
-            given="Thomas", middle="Xavier", surname="Devault", birth_years=(1700, 1700)
+            given="Thomas",
+            middle="Xavier",
+            surname="Pennebaker",
+            birth_years=(1700, 1700),
         )
         result = score_record_tier(self.QUERY, cand, TIER_GS)
         assert result is not None
@@ -192,7 +195,7 @@ class RecordTierTest(unittest.TestCase):
 
     def test_gsb_needs_birth_on_both_sides(self) -> None:
         """g/s/b cannot be judged without a candidate birth year."""
-        cand = _candidate(given="Thomas", surname="Devault")
+        cand = _candidate(given="Thomas", surname="Pennebaker")
         self.assertIsNone(score_record_tier(self.QUERY, cand, TIER_GSB))
         cand.birth_years = (1844, 1844)
         result = score_record_tier(self.QUERY, cand, TIER_GSB)
@@ -202,7 +205,9 @@ class RecordTierTest(unittest.TestCase):
 
     def test_gmsb_needs_middle_and_penalizes_other_middle(self) -> None:
         """g/m/s/b needs middle names and a differing one lowers the score."""
-        cand = _candidate(given="Thomas", surname="Devault", birth_years=(1842, 1842))
+        cand = _candidate(
+            given="Thomas", surname="Pennebaker", birth_years=(1842, 1842)
+        )
         self.assertIsNone(score_record_tier(self.QUERY, cand, TIER_GMSB))
         cand.middle = "Lee"
         same = score_record_tier(self.QUERY, cand, TIER_GMSB)
@@ -214,13 +219,13 @@ class RecordTierTest(unittest.TestCase):
 
     def test_tier_needs_names(self) -> None:
         """No tier can be judged without both a given name and a surname."""
-        cand = _candidate(surname="Devault", birth_years=(1842, 1842))
+        cand = _candidate(surname="Pennebaker", birth_years=(1842, 1842))
         for tier in (TIER_GS, TIER_GSB, TIER_GMSB):
             self.assertIsNone(score_record_tier(self.QUERY, cand, tier))
 
     def test_gender_halves_every_tier(self) -> None:
         """A differing known gender halves tier scores too."""
-        cand = _candidate(given="Thomas", surname="Devault", gender="female")
+        cand = _candidate(given="Thomas", surname="Pennebaker", gender="female")
         result = score_record_tier(self.QUERY, cand, TIER_GS)
         assert result is not None
         self.assertEqual(result.score, 50.0)
@@ -241,7 +246,7 @@ class RecordTierTest(unittest.TestCase):
         values = dict(
             given="Thomas",
             middle="Lee",
-            surname="Devault",
+            surname="Pennebaker",
             birth_years=(1842, 1842),
             gender="male",
         )
@@ -255,7 +260,7 @@ class RecordTierTest(unittest.TestCase):
         return RecordQuery(
             given="Thomas",
             middle="Lee",
-            surnames=["Devault"],
+            surnames=["Pennebaker"],
             birth_year=1842,
             gender="male",
             father_first_name=father,
@@ -430,17 +435,17 @@ class SourceMatchTest(unittest.TestCase):
     def test_round_trip(self) -> None:
         """A match survives to_dict/from_dict, year ranges as tuples."""
         match = SourceMatch(
-            "Devault-12",
-            "Thomas Devault (1842-1910)",
+            "Pennebaker-12",
+            "Thomas Pennebaker (1842-1910)",
             _candidate(
                 given="Thomas",
-                surname="Devault",
+                surname="Pennebaker",
                 birth_years=(1840, 1849),
                 gender="male",
                 maiden_from_middle=True,
             ),
-            url="https://example.org/Devault-12",
-            data={"profile": {"Name": "Devault-12"}},
+            url="https://example.org/Pennebaker-12",
+            data={"profile": {"Name": "Pennebaker-12"}},
         )
         back = SourceMatch.from_dict(match.to_dict())
         self.assertEqual(back, match)
@@ -519,11 +524,11 @@ class QueryForPersonTest(DatabaseTestBase):
 
     def test_names_years_gender(self) -> None:
         """Given names split into first and middle; birth year read."""
-        person = self.add_person("Thomas Lee", "Devault", birth=1842)
+        person = self.add_person("Thomas Lee", "Pennebaker", birth=1842)
         query = query_for_person(self.db, person)
         self.assertEqual(query.given, "Thomas")
         self.assertEqual(query.middle, "Lee")
-        self.assertEqual(query.surnames, ["Devault"])
+        self.assertEqual(query.surnames, ["Pennebaker"])
         self.assertEqual(query.birth_year, 1842)
         self.assertEqual(query.gender, "male")
 
@@ -634,17 +639,19 @@ class ScanTest(DatabaseTestBase):
     def setUp(self) -> None:
         """Three people and a source that knows one of them."""
         super().setUp()
-        self.devault = self.add_person("Thomas", "Devault", birth=1842)
+        self.pennebaker = self.add_person("Thomas", "Pennebaker", birth=1842)
         self.white = self.add_person("Kevin", "White", birth=1958, link="White-7")
         self.abbot = self.add_person("Ann", "Abbot", Person.FEMALE)
         self.source = FakeSource(
             {
-                "Devault": [
+                "Pennebaker": [
                     SourceMatch(
-                        "Devault-1",
-                        "Thomas Devault",
+                        "Pennebaker-1",
+                        "Thomas Pennebaker",
                         _candidate(
-                            given="Thomas", surname="Devault", birth_years=(1842, 1842)
+                            given="Thomas",
+                            surname="Pennebaker",
+                            birth_years=(1842, 1842),
                         ),
                     )
                 ]
@@ -660,18 +667,18 @@ class ScanTest(DatabaseTestBase):
 
             def cited_keys(self, db: Any, person: Person) -> list[str]:
                 surname = person.get_primary_name().get_surname()
-                return ["Devault-1"] if surname == "Devault" else []
+                return ["Pennebaker-1"] if surname == "Pennebaker" else []
 
         source = CitingSource(self.source.records)
         items = {i.surname: i for i in build_scan_items(self.db, sources=[source])}
-        self.assertEqual(items["Devault"].cited, {"citing": ["Devault-1"]})
+        self.assertEqual(items["Pennebaker"].cited, {"citing": ["Pennebaker-1"]})
         self.assertEqual(items["Abbot"].cited, {})
         # By default the person is still searched ...
-        self.assertEqual(scan_item(source, items["Devault"]).status, STATUS_OK)
+        self.assertEqual(scan_item(source, items["Pennebaker"]).status, STATUS_OK)
         # ... and with skip_cited no request is made.
         source.skip_cited = True
         source.searches.clear()
-        scan = scan_item(source, items["Devault"])
+        scan = scan_item(source, items["Pennebaker"])
         self.assertEqual(scan.status, STATUS_CITED)
         self.assertEqual(source.searches, [])
         self.assertEqual(scan_item(source, items["Abbot"]).status, STATUS_OK)
@@ -701,16 +708,16 @@ class ScanTest(DatabaseTestBase):
     def test_items_sorted_by_surname(self) -> None:
         """People come out by surname, with links read from the person."""
         items = build_scan_items(self.db, sources=[self.source])
-        self.assertEqual([i.surname for i in items], ["Abbot", "Devault", "White"])
+        self.assertEqual([i.surname for i in items], ["Abbot", "Pennebaker", "White"])
         self.assertEqual(items[2].links, {"fake": "White-7"})
         self.assertEqual(items[0].display_name(), "Abbot, Ann")
 
     def test_scan_item_outcomes(self) -> None:
         """Search, linked lookup, skipped and error outcomes."""
         items = {i.surname: i for i in build_scan_items(self.db, sources=[self.source])}
-        found = scan_item(self.source, items["Devault"])
+        found = scan_item(self.source, items["Pennebaker"])
         self.assertEqual(found.status, STATUS_OK)
-        self.assertEqual(found.matches[0].key, "Devault-1")
+        self.assertEqual(found.matches[0].key, "Pennebaker-1")
         linked = scan_item(self.source, items["White"])
         self.assertEqual(linked.status, STATUS_LINKED)
         self.assertEqual(self.source.lookups, ["White-7"])
@@ -742,10 +749,10 @@ class ScanTest(DatabaseTestBase):
             self.assertTrue(all(cached for _name, cached in seen))
             self.assertEqual(len(self.source.searches), 2)
 
-            items[1].change += 1  # Devault edited
+            items[1].change += 1  # Pennebaker edited
             seen.clear()
             again.run([self.source], items, cb_result)
-            self.assertEqual(dict(seen)["Devault"], False)
+            self.assertEqual(dict(seen)["Pennebaker"], False)
             self.assertEqual(len(self.source.searches), 3)
 
             seen.clear()
@@ -754,7 +761,7 @@ class ScanTest(DatabaseTestBase):
 
     def test_errors_are_not_cached(self) -> None:
         """A failed search is tried again next time."""
-        self.source.fail_for.add("Devault")
+        self.source.fail_for.add("Pennebaker")
         items = build_scan_items(self.db, sources=[self.source])
         scanner = RecordScanner()
         scanner.run([self.source], items, lambda *args: None)

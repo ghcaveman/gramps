@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program; if not, write to the Free Software
-# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -73,7 +73,7 @@ def main() -> int:
         # Open read-only so we don't need a write lock; this works even if
         # Gramps has the database open.
         db.load(args.dbdir, mode=DBMODE_R)
-    except Exception as exc:  # pylint: disable=broad-except
+    except Exception as exc:
         print(f"ERROR: could not open database '{args.dbdir}'")
         print(f"  Exception type: {type(exc).__name__}")
         print(f"  Exception repr: {exc!r}")
@@ -82,7 +82,7 @@ def main() -> int:
 
     try:
         handles = list(db.get_source_handles())
-    except Exception as exc:  # pylint: disable=broad-except
+    except Exception as exc:
         print(f"ERROR: could not read sources: {exc}")
         db.close()
         return 1
