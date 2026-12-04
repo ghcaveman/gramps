@@ -655,6 +655,7 @@ gramps/gui/glade/updateaddons.glade
 gramps/gui/grampsgui.py
 gramps/gui/gwizard/gwizardaltcompare.py
 gramps/gui/gwizard/gwizardcompare.py
+gramps/gui/gwizard/gwizard_filemerge_widgets.py
 gramps/gui/gwizard/gwizard_filemerge_launcher.py
 gramps/gui/gwizard/gwizardmergedialog.py
 gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py
@@ -890,6 +891,7 @@ gramps/plugins/tool/finddupes.py
 gramps/plugins/tool/findloop.py
 gramps/plugins/tool/gwizardmerge.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
+gramps/plugins/tool/gwizard_filemerge_toolutil.py
 gramps/plugins/tool/mediamanager.py
 gramps/plugins/tool/mergecitations.glade
 gramps/plugins/tool/mergecitations.py
