@@ -40,12 +40,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -180,7 +180,7 @@ class UnpackCitationsDialogTest(unittest.TestCase):
             note.set(
                 '"United States, Census, 1910", FamilySearch '
                 "(https://www.familysearch.org/ark:/61903/1:1:M25S-XWS), "
-                "Entry for Edward C Fuller and Lilly Fuller, 1910."
+                "Entry for Arthur C Hartwell and Nellie Hartwell, 1910."
             )
             note_handle = self.db.add_note(note, trans)
             citation = Citation()
@@ -193,7 +193,7 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         self.assertEqual(plan[0]["citation_handle"], citation_handle)
         self.assertEqual(
             plan[0]["suggested_page"],
-            "Entry for Edward C Fuller and Lilly Fuller, 1910",
+            "Entry for Arthur C Hartwell and Nellie Hartwell, 1910",
         )
         self.assertEqual(plan[0]["suggested_notes"], "")
         self.assertIn("Recoverable from Citation Note", plan[0]["hint_text"])

@@ -80,7 +80,7 @@ def show_error(title: str, message: str, parent: Any = None) -> None:
             "gramps.gui.gwizard.gwizard_filemerge_widgets", "gwizard_filemerge_widgets"
         )
         widgets.show_copyable_error(title, message, parent=parent)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         LOG.error("%s: %s", title, message)
 
 
@@ -155,6 +155,6 @@ def run_flow(
             ask_for_base_media_path(uistate, dbstate, title)
         launcher = resolve_launcher(addon_module, core_module, func_name)
         launcher(uistate, dbstate, parent=parent)
-    except Exception as err:  # pylint: disable=broad-except
+    except Exception as err:
         LOG.exception("%s failed", title)
         show_error(title, _("The tool could not finish: %s") % err, parent)

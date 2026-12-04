@@ -112,7 +112,7 @@ def _media_dir(db: Any) -> str:
     full = media_path(db)
     try:
         raw = expand_path(db.get_mediapath() or "", False)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return full
     if raw and os.path.isabs(raw):
         cased = os.path.normpath(raw)
@@ -143,7 +143,7 @@ def base_path_configured(db: Any) -> bool:
     """
     try:
         return bool((db.get_mediapath() or "").strip())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
@@ -373,7 +373,7 @@ def media_handles_of(obj: Any, db: Any) -> list[str]:
     for event_ref in getattr(obj, "get_event_ref_list", lambda: [])():
         try:
             event = db.get_event_from_handle(event_ref.ref)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             continue
         if event is not None:
             handles.extend(ref.get_reference_handle() for ref in event.get_media_list())
@@ -391,7 +391,7 @@ def media_note(media_handles: Iterable[str], source_db: Any, target_db: Any) -> 
     for handle in media_handles:
         try:
             media = source_db.get_media_from_handle(handle)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             continue
         if media is None or is_url(media.get_path() or ""):
             continue

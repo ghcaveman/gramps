@@ -112,7 +112,7 @@ def match_key(person: Person) -> tuple[str, str]:
         surname = name.surname_list[0].surname or ""
     try:
         sdx = soundex(surname) if surname else ""
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         sdx = ""
     initial = (name.first_name or " ").strip()[:1].lower()
     return (sdx, initial)
