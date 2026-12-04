@@ -526,7 +526,7 @@ def client_failure_text(client: Any) -> str:
     if callable(text):
         try:
             value = text()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             value = None
         if isinstance(value, str) and value:
             return value
@@ -539,7 +539,7 @@ def client_search_blocked(client: Any) -> str:
     if callable(reason):
         try:
             value = reason()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             value = None
         if isinstance(value, str):
             return value
