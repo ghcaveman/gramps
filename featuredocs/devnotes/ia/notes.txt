@@ -29,6 +29,26 @@ Parameters:
     output=json
         Returns JSON-formatted response.
 
+Full-Text Search Endpoint (searches the words inside scanned books):
+    GET https://archive.org/services/search/beta/page_production/
+    Marked beta by Internet Archive; when it fails the search falls back
+    to the Advanced Search endpoint above.
+
+Parameters:
+    service_backend=fts
+    user_query=<query>
+        Lucene-style, e.g. ("John Smith" OR "Smith John") AND
+        (collection:allen_county OR collection:americana)
+    hits_per_page=<rows>
+    page=<page>
+
+Response:
+    response.body.hits.hits[] with the item metadata in .fields and the
+    matching passages in .highlight.text, the matched words wrapped in
+    {{{ and }}}.
+
+Default collections searched: allen_county, genealogy, americana.
+
 Item Metadata Endpoint:
     GET https://archive.org/metadata/{identifier}
     Returns item metadata, files list, formats, and download links.

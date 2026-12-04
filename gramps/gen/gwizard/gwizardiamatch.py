@@ -425,7 +425,7 @@ def _is_name_word(word: str) -> bool:
 def _name_stands_alone(before: str, after: str) -> bool:
     """
     Return False when the highlighted words are only part of a longer name:
-    "Henry {{{Milton White}}}" or "{{{Milton White}}} Jennings".
+    "Henry {{{Walter Brown}}}" or "{{{Walter Brown}}} Jennings".
     """
     if before and before[-1].isalpha():
         return False
