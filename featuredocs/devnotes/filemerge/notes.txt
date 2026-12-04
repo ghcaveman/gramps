@@ -1,0 +1,109 @@
+GWizard File Merge developer notes
+==================================
+
+What the branch holds
+---------------------
+gwizard_filemerge is the lowest GWizard branch. Every other GWizard branch
+inherits from it (filemerge -> mediafix -> citationfix -> the
+gwizard_<archive>_merge branches), so code more than one tool needs lives
+here and reaches the others by merging. Change a shared file only in this
+branch, then merge down the chain; never edit it in a branch above.
+
+New modules are named gwizard_filemerge_*.py so their flat addon names
+cannot collide with another GWizard addon's modules.
+
+The merge engine (gramps/gen/gwizard)
+-------------------------------------
+gwizard_base.py
+    GWizard, the base class every importer builds on (connect, load,
+    match, apply), and the matching code all record sources share:
+    RecordQuery (the tree person), RecordCandidate (a record's person),
+    score_record() and the match tiers.
+    RecordQuery is also built with positional arguments (tests, older
+    callers), so new fields always go at the end of the class.
+gwizardgedcom.py
+    GedGWizard: loads the incoming GEDCOM or Gramps XML file into an
+    in-memory database and applies the chosen field resolutions to the
+    open Family Tree. Incoming handles that collide with tree handles are
+    remapped first. "Add as New" can link the new person to the families
+    of relatives already in the tree.
+gwizard_filemerge_media.py
+    Finds the file an incoming media path points at, relative to the
+    incoming file's folder or the media path it names, and records it
+    relative to the tree's base media path.
+gwizard_filemerge_medianaming.py
+    The media file name template shared with Media Fix and the record
+    sources: {ref_id}_{surname}_{given}-{doc_type}-{year}.{ext} by
+    default, set in Preferences (preferences.gwizardmediafix-filename-template).
+
+Rule for every merge: a merge must never reduce data. An incoming value
+that is shorter or emptier than the tree's (a missing middle name, say)
+must not replace it.
+
+Matching and scoring (gwizard_base.py)
+--------------------------------------
+score_record() gives 0 to 100 from the given, middle and surnames (name
+similarity, sound-alike surnames), birth and death years and gender. Only
+the parts both sides have count, so a record without dates is not
+penalised for them. Years far apart (more than BIRTH_YEARS_APART or
+DEATH_YEARS_APART) halve the score; a known gender that differs halves it
+again.
+
+The Multi-Archive Record Scan counts matches at three tiers:
+    g/m/s/b  given, middle, surname and birth year
+    g/s/b    given, surname and birth year
+    g/s      given and surname
+plus tiers that also need the father's and/or mother's first name.
+
+When a person has no dated birth or death, estimated_birth_year() works
+one out from dated relatives (parents, spouses, siblings, children) with
+Gramps' probably-alive rules. Sources may use it to
+decide whether and where to search; it is never scored.
+
+Multi-Archive Record Scan and Citation Scan
+-------------------------------------------
+The engines (gwizard_filemerge_recordscan.py,
+gwizard_filemerge_citationscan.py) and windows
+(gramps/gui/gwizard/gwizard_filemerge_*scandialog.py) live here, but the
+menu entries do not: each record-source branch registers them and bundles
+the thin tool modules (gramps/plugins/tool/gwizard_filemerge_scan.py and
+gwizard_filemerge_citescan.py), so the entries only appear once a record
+source is installed.
+
+A record source registers a GENERAL plugin with
+category="GWizardRecordSource" and load_on_reg=True; a citation adapter
+uses category="GWizardCitationSource". The scans find them at run time and
+need no list of sites.
+
+Sources with a request allowance (NARA: 10,000 a month) cap the searches
+one scan may make (max_searches_per_scan) and report requests_left; people
+left over are counted as deferred to the next scan. Results are cached, so
+a person searched by either scan costs no second request.
+
+Shared UI and start-up
+----------------------
+gramps/gui/gwizard/gwizard_filemerge_widgets.py
+    SelectableLabel and show_copyable_error(): text the user can select and
+    copy into a bug report. The merge window's errors use them.
+gramps/gui/gwizard/gwizardmergedialog.py
+    GWizardMergeDialog, the side-by-side merge window every tool reuses
+    (incoming on the left, the tree on the right). Callers destroy it after
+    run(); its Cancel button only emits a response.
+gramps/plugins/tool/gwizard_filemerge_toolutil.py
+    run_flow(): what every GWizard tool wrapper does before its window
+    opens (a tree must be open, the optional base-media-path question,
+    finding the launcher as an addon or in the source tree) and the
+    copyable error dialog if the launcher fails.
+
+Packaging
+---------
+addon_package_filemerge.toml builds the GWizardFileMerge addon with
+package_addon.py (from gramps_devutil). The packager flattens every module
+into one folder and rewrites imports to the flat names. Archive addons
+bundle the scan tool modules and gwizard_filemerge_toolutil.py from here.
+
+Test data
+---------
+gramps/gen/gwizard/test/data holds small invented files only. Names in
+tests are invented (common names such as John Smith are fine); nothing
+from a real family tree goes into git.
