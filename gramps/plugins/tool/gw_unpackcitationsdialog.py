@@ -268,6 +268,13 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                 _("Move URL '{url}' to notes").format(url=suggested_notes)
             )
 
+        if suggested_page and not raw_page:
+            hint_parts.append(
+                _("Recoverable from Citation Note; URL remains in the note")
+            )
+        elif not suggested_page and not raw_page and notes_text:
+            hint_parts.append(_("No safe record detail found; manual review needed"))
+
         hint_text = (
             "\n".join(hint_parts) if hint_parts else _("Unpack citation elements")
         )

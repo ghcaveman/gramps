@@ -31,6 +31,7 @@ before it opens when the family tree has no base media path.
 from __future__ import annotations
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from typing import Any
@@ -173,6 +174,24 @@ class EnsureBaseMediaPathTest(unittest.TestCase):
 
 class MediaFixOpensAfterAskingTest(unittest.TestCase):
     """GWizard Media Fix asks before it builds its window."""
+
+    def test_basepath_module_loads_when_tool_has_no_package(self) -> None:
+        """A top-level plugin load can still import the sibling basepath module."""
+        module_dir = os.path.dirname(os.path.abspath(mf.__file__))
+        search_path = [
+            path
+            for path in sys.path
+            if os.path.abspath(path or os.curdir) != module_dir
+        ]
+        with (
+            patch.object(mf, "__package__", ""),
+            patch.object(mf, "__spec__", None),
+            patch.object(sys, "path", search_path),
+            patch.dict(sys.modules, {"gwizardmediafix": mf}),
+        ):
+            basepath = mf._basepath_module()
+
+        self.assertTrue(callable(basepath.ensure_base_media_path_for))
 
     def test_init_asks_then_builds(self) -> None:
         calls: list[str] = []

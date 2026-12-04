@@ -1024,7 +1024,14 @@ class RecordScanDialog(Gtk.Dialog):
                     if meter.get_cancelled():
                         cancel.set()
                     continue
-                self._store_scan(item, scan)
+                try:
+                    self._store_scan(item, scan)
+                except Exception:
+                    LOG.exception(
+                        "Failed to process scan result for %s on %s",
+                        item.display_name(),
+                        scan.source_id,
+                    )
                 done += 1
                 searched += 0 if cached else 1
                 errors += 1 if scan.status == STATUS_ERROR else 0
