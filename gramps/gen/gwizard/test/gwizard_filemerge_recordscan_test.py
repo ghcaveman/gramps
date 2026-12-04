@@ -91,6 +91,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     matches_for_tier,
     needs_request,
     query_for_person,
+    spouse_names,
     scan_item,
     score_matches,
     source_tiers,
@@ -568,6 +569,26 @@ class QueryForPersonTest(DatabaseTestBase):
             self.db.commit_person(wife, trans)
         query = query_for_person(self.db, wife)
         self.assertEqual(query.surnames, ["Kreizer", "Jones", "Smith"])
+        self.assertEqual(query.spouses, [("John", "Smith")])
+
+    def test_spouse_names_both_ways(self) -> None:
+        """Each partner's query names the other; a lone person has none."""
+        wife = self.add_person("Mary Ann", "Jones", Person.FEMALE)
+        husband = self.add_person("John Robert", "Brown")
+        family = Family()
+        family.set_father_handle(husband.get_handle())
+        family.set_mother_handle(wife.get_handle())
+        with DbTxn("family", self.db) as trans:
+            self.db.add_family(family, trans)
+            for partner in (wife, husband):
+                partner.add_family_handle(family.get_handle())
+                self.db.commit_person(partner, trans)
+        self.assertEqual(spouse_names(self.db, wife), [("John", "Brown")])
+        self.assertEqual(
+            query_for_person(self.db, husband).spouses, [("Mary", "Jones")]
+        )
+        alone = self.add_person("William", "Gray")
+        self.assertEqual(query_for_person(self.db, alone).spouses, [])
 
     def test_birth_estimated_from_child(self) -> None:
         """An undated parent gets a birth year estimated from a dated child."""

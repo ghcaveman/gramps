@@ -980,6 +980,10 @@ class RecordQuery:
     gender: str = ""  # "male", "female" or "" (any case)
     father_first_name: str = ""
     mother_first_name: str = ""
+    # (first given name, surname) of each spouse, in family order. Sources
+    # may search on them, e.g. newspapers naming a wife "Mrs. John Smith";
+    # they are not scored.
+    spouses: list[tuple[str, str]] = field(default_factory=list)
     places: list[str] = field(default_factory=list)
     tags: set[str] = field(default_factory=set)
 
