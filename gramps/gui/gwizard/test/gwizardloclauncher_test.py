@@ -29,8 +29,16 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
+
+if TYPE_CHECKING:
+    from gramps.gui.gwizard.gwizardloclauncher import (
+        _extract_person_search_defaults,
+        _married_surname,
+        _without_nicknames,
+        candidate_person,
+    )
 
 
 # -------------------------------------------------------------------------

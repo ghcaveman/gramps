@@ -29,8 +29,11 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
+
+if TYPE_CHECKING:
+    from gramps.gui.gwizard.gwizardlocattachdialog import status_text
 
 
 # -------------------------------------------------------------------------
