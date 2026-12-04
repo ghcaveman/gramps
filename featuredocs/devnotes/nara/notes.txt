@@ -19,12 +19,12 @@ One exact phrase in double quotes.
 Surname first finds the most.
     "Smith John"                     108,220 hits
     Catalog titles mostly name people surname first ("Smith, John W.",
-    "WHITE Howard", "White, Howard Seymour - Canada"). The comma is
+    "WHITE Harold", "White, Harold Seymour - Canada"). The comma is
     ignored, so "Smith John" matches "Smith, John" and "Smith, John W.".
 
 A space between terms means AND: every term must appear.
     "John Smith" pension              17,832 hits
-    Use this to narrow by place or keyword: "White Howard" Montgomery.
+    Use this to narrow by place or keyword: "White Harold" Montgomery.
 
 A NAID on its own finds that record.
 
@@ -68,20 +68,20 @@ How GWizard uses this
 
 Multi-Archive Record Scan (gramps/plugins/tool/gwizardnaraquerybuilder.py,
 build_primary_nara_query): one request per person, the birth surname and
-first given name as one phrase, surname first: "White Howard". Middle
+first given name as one phrase, surname first: "White Harold". Middle
 names are left out, so records without them still match. The person's
 birth-to-death years go in dateRange.
 
 NARA search window (gramps/gui/gwizard/gwizardnaralauncher.py,
 build_nara_query): one request per Search click.
     - Name: one phrase, surname first; with Middle Name checked the
-      middle name follows the given name: "White Howard Kingston".
+      middle name follows the given name: "White Harold Kensington".
     - Married Name checked: the married surname goes in the phrase and
       the birth surname is a further word: "Smith Mary" Kreizer.
-    - Exact name: the name in the order written: "Howard Kingston White".
+    - Exact name: the name in the order written: "Harold Kensington White".
     - Cities and keywords: further words (AND).
     - Keywords that are only a NAID: that record alone.
-    - Nicknames in quotes or brackets in the given name ("King") are left
+    - Nicknames in quotes or brackets in the given name ("Hal") are left
       out of the First and Middle Name boxes.
     - Results dated wholly outside the checked years are left out (a
       record asked for by its NAID is always shown).
