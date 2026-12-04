@@ -26,20 +26,15 @@ gramps_versions = ["5.2.0", "6.2"]
 modules = [
     "gramps/gen/gwizard/*.py",
     "gramps/gui/gwizard/*.py",
+    "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
     "gramps/plugins/tool/gwizardmerge.py",
 ]
 tests = [
     "gramps/gen/gwizard/test/*_test.py",
     "gramps/gui/gwizard/test/*_test.py",
+    "gramps/plugins/tool/test/gwizard_filemerge_toolutil_test.py",
     "gramps/plugins/tool/test/gwizardmerge*_test.py",
 ]
-# gwizardmerge.py imports the launcher flat, and falls back to the core
-# location (an importlib string) when run from the source tree; keep that
-# fallback as written.
-keep_unrewritten = [
-    '^\s*"gramps\.gui\.gwizard\.gwizard_filemerge_launcher"\s*$',
-]
-
 # The Multi-Archive Record Scan's modules (gwizard_filemerge_recordscan.py,
 # gwizard_filemerge_recordscandialog.py) ship here, but its menu entry does
 # not: the record-source addons (WikiTree, NARA, FamilySearch) register it
