@@ -14,7 +14,8 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License along
-# with this program; if not, see <https://www.gnu.org/licenses/>.
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Normalization helpers for WikiTree person searches."""
@@ -215,7 +216,7 @@ def expand_surname_variants(raw_surnames: list[str]) -> list[str]:
             if prefix.lower() == "o":
                 add_variant(f"O'{rest_first}{tail}")
 
-        # Split unspaced Italian/French particles: "Decristoforo" -> "De Cristoforo"
+        # Split unspaced Italian/French particles: "Decarolis" -> "De Carolis"
         m_split = re.match(r"^(De|Di|Da|Del|Della|La|Le)([a-z]{3,})$", clean, re.I)
         if m_split:
             add_variant(f"{m_split.group(1)} {m_split.group(2).capitalize()}")

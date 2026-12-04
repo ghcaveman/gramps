@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program; if not, write to the Free Software
-# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -182,7 +182,7 @@ def candidate_from_profile(profile: dict[str, Any]) -> RecordCandidate:
         and not middle
     ):
         # Lets record_given_similarity's swapped-name check match preferred names
-        # (e.g., FirstName="Giacento", ColloquialName="Jean" or FirstName="Mary", ColloquialName="Mamie")
+        # (e.g., FirstName="Raffaele", ColloquialName="Ralph" or FirstName="Mary", ColloquialName="Mamie")
         middle = real_or_colloquial
 
     if " " in given and not middle:

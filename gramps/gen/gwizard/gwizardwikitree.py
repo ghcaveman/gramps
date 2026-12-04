@@ -209,7 +209,7 @@ def _is_name_token(token: str) -> bool:
 
 def split_author(text: str) -> tuple[str, str]:
     """
-    Split a leading author list ("Warner, Ralph F. Warner, R. David.") from
+    Split a leading author list ("Brown, Ralph F. Brown, R. David.") from
     a bibliographic citation. Returns (author, rest); author is '' when the
     text does not start with a "Surname, Given" author.
     """
@@ -223,7 +223,7 @@ def split_author(text: str) -> tuple[str, str]:
             continue
         following = tokens[index + 1] if index + 1 < len(tokens) else ""
         if _is_initial(token):
-            # "Ralph F. Warner," and "R. David." go on with the author list;
+            # "Ralph F. Brown," and "R. David." go on with the author list;
             # "Scott S. The ..." starts the title.
             if (
                 following.endswith((",", "."))
@@ -552,7 +552,7 @@ _DEFAULT_FIELDS = (
 #
 # ------------------------------------------------------------
 # WikiTree keeps full-size images MediaWiki-style, under two folders named
-# from the MD5 of the file name: /photo.php/a/a6/Warner-1.jpg. The "/photo/
+# from the MD5 of the file name: /photo.php/6/67/Brown-1.jpg. The "/photo/
 # jpg/<name>" address is the image's web page, not the image.
 WIKITREE_IMAGE_BASE = "https://www.wikitree.com/photo.php"
 # Folder under the media base path that photos are downloaded into first;
@@ -1719,12 +1719,12 @@ class WikiTreeGWizard(GedGWizard):
             for cit_handle in target_person.get_citation_list():
                 try:
                     citation = db.get_citation_from_handle(cit_handle)
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     continue
                 for note_handle in citation.get_note_list():
                     try:
                         text = db.get_note_from_handle(note_handle).get()
-                    except Exception:  # pylint: disable=broad-except
+                    except Exception:
                         continue
                     for found in re.findall(r"^Last Modified:\s*(.+)$", text, re.M):
                         found = found.strip()
@@ -1789,7 +1789,7 @@ class WikiTreeGWizard(GedGWizard):
                 key = str(entry.get("Name") or parent)
                 try:
                     data = client.get_person(key)
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     LOG.warning(
                         "Could not fetch %s for its spouses", key, exc_info=True
                     )
@@ -2548,7 +2548,7 @@ class WikiTreeGWizard(GedGWizard):
                                 acc_date = dateparser.parse(s_info["accessed"])
                                 if acc_date.get_year() > 0:
                                     cit_obj.set_date_object(acc_date)
-                            except Exception:  # pylint: disable=broad-except
+                            except Exception:
                                 pass
 
                         s_page = s_info["page"]

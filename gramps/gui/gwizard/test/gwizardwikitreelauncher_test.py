@@ -160,7 +160,7 @@ def _uses_gtk(name: str) -> bool:
 _SAVED_MODULES: dict[str, Any] = {}
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """
     Import the launcher under this module's own GTK stand-ins.
 
@@ -188,7 +188,7 @@ def setUpModule() -> None:  # pylint: disable=invalid-name
     SEARCH_TERM_DEFAULTS = launcher.SEARCH_TERM_DEFAULTS
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Put back the modules setUpModule set aside."""
     sys.modules.clear()
     sys.modules.update(_SAVED_MODULES)
@@ -703,14 +703,14 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """Verify the first given name and the middle names are kept apart."""
         person = Person()
         pname = Name()
-        pname.set_first_name("Kimberly  Wren Ann")
+        pname.set_first_name("Corinne  Wren Ann")
         surn = Surname()
         surn.set_surname("White")
         pname.add_surname(surn)
         person.set_primary_name(pname)
 
         defaults = _extract_person_search_defaults(self.db, person)
-        self.assertEqual(defaults["first_name"], "Kimberly")
+        self.assertEqual(defaults["first_name"], "Corinne")
         self.assertEqual(defaults["middle_name"], "Wren Ann")
         self.assertEqual(defaults["last_name"], "White")
 
@@ -760,7 +760,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """Verify unchecked terms are not sent even though they hold text."""
         dialog = self._make_term_dialog(
             {
-                "first_name": "Kimberly",
+                "first_name": "Corinne",
                 "middle_name": "W",
                 "last_name": "White",
                 "gender": "Female",
@@ -774,7 +774,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         dialog.cb_search()
 
         kwargs = dialog.client.search_person.call_args.kwargs
-        self.assertEqual(kwargs["first_name"], "Kimberly")
+        self.assertEqual(kwargs["first_name"], "Corinne")
         self.assertEqual(kwargs["last_name"], "White")
         self.assertEqual(kwargs["birth_date"], "1965")
         self.assertEqual(kwargs["death_date"], "")
@@ -786,7 +786,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """Verify checking middle name and death year adds them to the search."""
         dialog = self._make_term_dialog(
             {
-                "first_name": "Kimberly",
+                "first_name": "Corinne",
                 "middle_name": "W",
                 "last_name": "White",
                 "birth_year": "1965",
@@ -800,13 +800,13 @@ class TestWikiTreeLauncher(unittest.TestCase):
         dialog.cb_search()
 
         kwargs = dialog.client.search_person.call_args_list[0].kwargs
-        self.assertEqual(kwargs["first_name"], "Kimberly W")
+        self.assertEqual(kwargs["first_name"], "Corinne W")
         self.assertEqual(kwargs["birth_date"], "")
         self.assertEqual(kwargs["death_date"], "2020")
 
     def test_dialog_search_all_terms_unchecked(self) -> None:
         """Verify searching with every term unchecked asks for a term instead."""
-        dialog = self._make_term_dialog({"first_name": "Kimberly"})
+        dialog = self._make_term_dialog({"first_name": "Corinne"})
         for check in dialog.term_checks.values():
             check.get_active.return_value = False
 
@@ -834,7 +834,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
     def test_dialog_search_sends_date_spread_and_limit(self) -> None:
         """Verify the date spread and the 100-result limit reach search_person."""
         dialog = self._make_term_dialog(
-            {"first_name": "Kimberly", "last_name": "White", "birth_year": "1965"}
+            {"first_name": "Corinne", "last_name": "White", "birth_year": "1965"}
         )
         dialog.date_spread_spin.get_value_as_int.return_value = 5
 
@@ -965,11 +965,11 @@ class TestWikiTreeLauncher(unittest.TestCase):
 
     def test_married_name_from_alternate_name(self) -> None:
         """Verify a Married Name alternate name fills the married name."""
-        person = self._named_person("Kimberly", "White", Person.FEMALE)
+        person = self._named_person("Corinne", "White", Person.FEMALE)
         alt = Name()
         alt.set_type(NameType(NameType.MARRIED))
         surn = Surname()
-        surn.set_surname("Devault")
+        surn.set_surname("Pennebaker")
         alt.add_surname(surn)
         person.add_alternate_name(alt)
         with DbTxn("Add wife", self.db) as trans:
@@ -977,11 +977,11 @@ class TestWikiTreeLauncher(unittest.TestCase):
         self._add_marriage(person, "Smith")
 
         defaults = _extract_person_search_defaults(self.db, person)
-        self.assertEqual(defaults["married_name"], "Devault")
+        self.assertEqual(defaults["married_name"], "Pennebaker")
 
     def test_married_name_from_latest_husband(self) -> None:
         """Verify a woman without a married name gets her last husband's surname."""
-        person = self._named_person("Kimberly", "White", Person.FEMALE)
+        person = self._named_person("Corinne", "White", Person.FEMALE)
         with DbTxn("Add wife", self.db) as trans:
             self.db.add_person(person, trans)
         self._add_marriage(person, "Smith")
@@ -1002,7 +1002,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
     def test_married_name_sent_only_when_checked(self) -> None:
         """Verify the married name is sent as LastNameCurrent only when checked."""
         dialog = self._make_term_dialog(
-            {"last_name": "White", "married_name": "Devault"}
+            {"last_name": "White", "married_name": "Pennebaker"}
         )
         dialog.cb_search()
         self.assertNotIn(
@@ -1013,7 +1013,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         dialog.term_checks["last_name"].get_active.return_value = False
         dialog.cb_search()
         kwargs = dialog.client.search_person.call_args.kwargs
-        self.assertEqual(kwargs["LastNameCurrent"], "Devault")
+        self.assertEqual(kwargs["LastNameCurrent"], "Pennebaker")
         self.assertEqual(kwargs["last_name"], "")
 
     def test_term_toggle_sets_entry_sensitivity(self) -> None:
@@ -1034,7 +1034,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """Verify Reset refills the target's values and the default selection."""
         person = Person()
         pname = Name()
-        pname.set_first_name("Kimberly W")
+        pname.set_first_name("Corinne W")
         surn = Surname()
         surn.set_surname("White")
         pname.add_surname(surn)
@@ -1051,7 +1051,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         dialog.cb_reset_terms()
 
         dialog.death_year_entry.set_text.assert_any_call("")
-        dialog.first_name_entry.set_text.assert_called_with("Kimberly")
+        dialog.first_name_entry.set_text.assert_called_with("Corinne")
         dialog.middle_name_entry.set_text.assert_called_with("W")
         dialog.last_name_entry.set_text.assert_called_with("White")
         for key, check in dialog.term_checks.items():
@@ -1065,7 +1065,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """Verify get_query_parameters leaves out unchecked terms."""
         dialog = self._make_term_dialog(
             {
-                "first_name": "Kimberly",
+                "first_name": "Corinne",
                 "middle_name": "W",
                 "last_name": "White",
                 "birth_year": "1965",
@@ -1075,11 +1075,11 @@ class TestWikiTreeLauncher(unittest.TestCase):
 
         params = dialog.get_query_parameters()
 
-        self.assertEqual(params["first_name"], "Kimberly")
+        self.assertEqual(params["first_name"], "Corinne")
         self.assertEqual(params["last_name"], "White")
         self.assertEqual(params["birth_date"], "1965")
         self.assertEqual(params["death_date"], "")
-        self.assertEqual(params["query"], "Kimberly White")
+        self.assertEqual(params["query"], "Corinne White")
         self.assertEqual(params["date_spread"], 0)
 
     def test_ask_wikitree_parameters_compatibility(self) -> None:

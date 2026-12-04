@@ -136,7 +136,7 @@ class WikiTreeSource(RecordSource):
         Progressive search cascade for RecordQuery (worker-thread safe):
         1. Given (+ middle) + birth surname + birth year (±2) + gender
         2. Given alone + birth surname + birth year (±2) (if middle name missed)
-        3. Alternate surnames (married name, collapsed particles like Dilauro)
+        3. Alternate surnames (married name, collapsed particles like Dimarco)
            or inline nicknames (Mamie, King, Buzz) with birth year
         4. Death year (±2), when the person has one and Tiers 1-3 found
            nobody: finds profiles with no or a wrong birth date.
