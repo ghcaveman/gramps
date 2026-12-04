@@ -546,7 +546,7 @@ def build_source_fix_rows(
                                 repo_name_by_handle[src_h] = str(
                                     repo.get_name() or ""
                                 ).strip()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             pass
 
     # 1) Near-duplicate groups -> merge action
@@ -787,7 +787,7 @@ def build_source_fix_rows(
                     author = str(src_obj.get_author() or "")
                     pub = str(src_obj.get_publication_info() or "")
                     abbr = str(src_obj.get_abbreviation() or "")
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 pass
 
         ws_fields = []

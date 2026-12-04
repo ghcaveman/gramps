@@ -1,0 +1,61 @@
+GWizard Citation Fix developer notes
+====================================
+
+What the tool does
+------------------
+GWizard Citation Fix (Tools > Family Tree Processing) cleans up
+repositories, sources, citations and notes, one step at a time:
+    1. Unpack Conflated Source      split mixed source titles into a
+                                    repository, a title and publication
+                                    information
+    2. Repository Consolidate       merge duplicate repositories
+    3. Fix Repositories             give each source its repository
+    4. Fix Sources                  tidy source records
+    5. Unpack Conflated Citation    move pages, dates, URLs and notes out
+                                    of the citation text
+    6. Citation Attributes          GPS source/information/evidence types
+                                    and confidence (QUAY)
+    7. Link Citation Media          link media to citations, checking that
+                                    the media follow the Media Fix rules
+    8. Fix Notes                    remove import debris and empty notes
+plus Generate report and Accept all hints.
+
+Accept all hints only calls each step's own button logic, in the order of
+AUTO_STEP_LAYERS in gwizardcitationfix.py, and every dialog and Accept all
+hints share the same hint selection. The former Fix Citations step was
+dropped; Unpack Conflated Citation and Citation Attributes cover it.
+
+Files
+-----
+gramps/plugins/tool/gwizardcitationfix.py      the tool and Accept all hints
+gramps/plugins/tool/gwizardcitationrepairengine.py
+                                               database repairs (no GUI)
+gramps/plugins/tool/gwizardcitationreport.py   the report's scan and text
+gramps/plugins/tool/gwizardcitationshared.py   pure-logic helpers
+gramps/plugins/tool/gwizardcitationmediaengine.py
+                                               media-to-citation matching
+gramps/plugins/tool/gw_*dialog.py              one dialog per step
+gramps/plugins/tool/gw_goldstandardrepos.py    well-known repositories used
+                                               to recognise and fill in
+                                               repository records
+
+Matching rules
+--------------
+For repositories and sources, any 4-digit number starting with 1 or 20 is
+read as a year, and years only match within about 4 years of each other
+(collections are often a decade apart).
+
+Dependencies
+------------
+Citation Fix needs Media Fix: the CitationFix addon depends on the MediaFix
+addon (and so on GWizardFileMerge). The Multi-Archive Citation Scan in
+gwizard_filemerge repeats the report's page and title checks, because
+gwizard_filemerge cannot import from this branch; keep the two in step.
+
+Testing
+-------
+Test runs import a GEDCOM file into a fresh database, apply Media Fix,
+then run the steps in order (and separately Accept all hints), saving a
+report and a GEDCOM export after each step. Those files stay outside git.
+
+See also featuredocs/devnotes/citationfix/ for background notes.
