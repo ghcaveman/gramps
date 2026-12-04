@@ -48,20 +48,20 @@ if TYPE_CHECKING:
     from gramps.plugins.tool.gwizarddplaquerybuilder import (
         build_dpla_queries,
         build_primary_dpla_query,
-        is_valid_dpla_hit,
+        queries_for_record_query,
     )
 else:
     try:
         from gwizarddplaquerybuilder import (
             build_dpla_queries,
             build_primary_dpla_query,
-            is_valid_dpla_hit,
+            queries_for_record_query,
         )
     except ImportError:
         from gramps.plugins.tool.gwizarddplaquerybuilder import (
             build_dpla_queries,
             build_primary_dpla_query,
-            is_valid_dpla_hit,
+            queries_for_record_query,
         )
 
 # -------------------------------------------------------------------------
@@ -71,7 +71,7 @@ else:
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
-from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -82,25 +82,6 @@ LOG = logging.getLogger(__name__)
 
 DPLA_URL = "https://dp.la/item/%s"
 TIER_SCORE = getattr(gwizard_base, "TIER_SCORE", "match")
-
-
-def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
-    """Adapt RecordQuery into dictionary format for the query builder."""
-    full_given = " ".join(p for p in (query.given, query.middle) if p).strip()
-    birth_surname = query.surnames[0] if query.surnames else ""
-    married_surnames = set(query.surnames[1:]) if len(query.surnames) > 1 else set()
-    sex = {"male": "M", "female": "F"}.get(query.gender.casefold(), "")
-    return {
-        "names": (
-            [f"{full_given} /{birth_surname}/"] if (full_given or birth_surname) else []
-        ),
-        "married_surnames": married_surnames,
-        "sex": sex,
-        "birth_year": query.birth_year,
-        "death_year": query.death_year,
-        "places": list(getattr(query, "places", []) or []),
-        "tags": set(getattr(query, "tags", set()) or set()),
-    }
 
 
 # ------------------------------------------------------------
@@ -116,9 +97,12 @@ class DplaSource(RecordSource):
     min_interval = 1.0
     has_links = False
     search_limit = 20
-    min_score = 50.0
+    # Matches below this DPLA confidence (see dpla_confidence) are dropped.
+    min_score = 70.0
     tiers = (TIER_SCORE,)
-    max_queries_per_person = 1
+    # A search kept to the person's state is followed by one without it
+    # when it finds nothing.
+    max_queries_per_person = 2
     skip_cited = False
     max_searches_per_scan = 50
     reserve_requests = 200
@@ -175,9 +159,7 @@ class DplaSource(RecordSource):
 
     def wants_search(self, query: RecordQuery) -> bool:
         """Check if person has sufficient data for a DPLA search."""
-        if not (query.given and query.surnames):
-            return False
-        return bool(self.queries_for(_record_query_to_ind(query)))
+        return bool(queries_for_record_query(query))
 
     def _usage(self) -> Any:
         """Return the DplaUsage counter instance."""
@@ -200,18 +182,26 @@ class DplaSource(RecordSource):
         return self._usage().summary_text()
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search DPLA and return scored SourceMatch objects."""
-        from gramps.gen.gwizard.gwizarddplamatch import best_match, record_candidate
+        """
+        Search DPLA and return the items that name the person, most
+        likely first. Each item is judged on the name as the record writes
+        it, the years and the places (see dpla_confidence); items below
+        min_score are dropped.
+        """
+        from gramps.gen.gwizard.gwizarddplamatch import (
+            best_match,
+            dpla_confidence,
+            record_candidate,
+        )
         from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
 
-        ind = _record_query_to_ind(query)
-        queries = self.queries_for(ind)
+        queries = queries_for_record_query(query)[: max(1, self.max_queries_per_person)]
         if not queries:
             return []
 
         client = self.client()
         seen_ids: set[str] = set()
-        matches: list[SourceMatch] = []
+        scored: list[tuple[float, SourceMatch]] = []
         successful_search = False
 
         for q_params in queries:
@@ -232,35 +222,34 @@ class DplaSource(RecordSource):
                     continue
                 seen_ids.add(rec_id)
 
-                title = str(parsed.get("title") or "")
-                snippet = " ".join(parsed.get("description") or [])
-                if not is_valid_dpla_hit(title, ind, snippet):
-                    continue
-
                 best = best_match(query, parsed)
                 if best.candidate is None:
                     continue
-                candidate = record_candidate(best.candidate)
-                if score_record(query, candidate).score < self.min_score:
+                confidence = dpla_confidence(query, parsed, best)
+                if confidence < self.min_score:
                     continue
 
                 display_title = parsed.get("title") or rec_id
-                matches.append(
-                    SourceMatch(
-                        key=rec_id,
-                        label=display_title,
-                        candidate=candidate,
-                        url=parsed.get("web_url") or (DPLA_URL % rec_id),
-                        data={"hit": hit},
+                scored.append(
+                    (
+                        confidence,
+                        SourceMatch(
+                            key=rec_id,
+                            label=display_title,
+                            candidate=record_candidate(best.candidate),
+                            url=parsed.get("web_url") or (DPLA_URL % rec_id),
+                            data={"hit": hit, "confidence": confidence},
+                        ),
                     )
                 )
-            if matches:
+            if scored:
                 break
 
         if not successful_search:
             raise RuntimeError(_("DPLA search failed."))
 
-        return matches
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [match for _conf, match in scored]
 
     def open_merge(
         self,

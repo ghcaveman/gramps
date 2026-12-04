@@ -51,9 +51,16 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizarddplamatch import (
+    QueryNames,
     best_match,
-    match_text,
+    dominant_us_state,
+    dpla_confidence,
+    dpla_name_query,
+    is_common_surname,
+    query_names,
+    search_window,
 )
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizarddplamerge import (
@@ -128,6 +135,8 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
         "death_year": "",
         "state": "",
         "city": "",
+        "start_year": "",
+        "end_year": "",
     }
     if not person:
         return defaults
@@ -163,6 +172,14 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             ddate = devt.get_date_object()
             if ddate and ddate.get_year() > 0:
                 defaults["death_year"] = str(ddate.get_year())
+
+    if db:
+        query = query_for_person(db, person)
+        defaults["state"] = dominant_us_state(list(query.places))
+        window = search_window(query)
+        if window:
+            defaults["start_year"] = str(window[0])
+            defaults["end_year"] = str(window[1])
 
     return defaults
 
@@ -205,6 +222,9 @@ class DplaSearchDialog(Gtk.Dialog):
             else None
         )
         self.defaults = _extract_person_search_defaults(self.dbstate.db, self.person)
+        self.rec_query: RecordQuery | None = (
+            query_for_person(self.dbstate.db, self.person) if self.person else None
+        )
 
         self._build_ui()
 
@@ -274,17 +294,12 @@ class DplaSearchDialog(Gtk.Dialog):
         grid_filters.set_row_spacing(4)
 
         self.chk_years = Gtk.CheckButton(label=_("Years (Start - End):"))
-        has_years = bool(self.defaults["birth_year"] or self.defaults["death_year"])
+        has_years = bool(self.defaults["start_year"] or self.defaults["end_year"])
         self.chk_years.set_active(has_years)
-        self.ent_syear = Gtk.Entry(text=self.defaults["birth_year"])
+        self.ent_syear = Gtk.Entry(text=self.defaults["start_year"])
         self.ent_syear.set_width_chars(6)
         lbl_dash = Gtk.Label(label="-")
-        e_year = (
-            str(int(self.defaults["death_year"]) + 20)
-            if self.defaults["death_year"]
-            else ""
-        )
-        self.ent_eyear = Gtk.Entry(text=e_year)
+        self.ent_eyear = Gtk.Entry(text=self.defaults["end_year"])
         self.ent_eyear.set_width_chars(6)
 
         hbox_y = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -296,8 +311,13 @@ class DplaSearchDialog(Gtk.Dialog):
         grid_filters.attach(hbox_y, 1, 0, 1, 1)
 
         self.chk_state = Gtk.CheckButton(label=_("State:"))
-        self.chk_state.set_active(False)
-        self.ent_state = Gtk.Entry(text="")
+        # Common surnames are kept to the person's state, as the scan does.
+        surnames = [self.defaults["last_name"], self.defaults["married_name"]]
+        self.chk_state.set_active(
+            bool(self.defaults["state"])
+            and any(is_common_surname(s) for s in surnames if s)
+        )
+        self.ent_state = Gtk.Entry(text=self.defaults["state"])
         grid_filters.attach(self.chk_state, 2, 0, 1, 1)
         grid_filters.attach(self.ent_state, 3, 0, 1, 1)
 
@@ -405,9 +425,14 @@ class DplaSearchDialog(Gtk.Dialog):
         ln = self.ent_ln.get_text().strip() if self.chk_ln.get_active() else ""
         mnm = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
 
-        surname = mnm or ln
-        names = [p for p in (fn, mn, surname) if p]
-        query_text = " ".join(names)
+        surnames = [s for s in (ln, mnm) if s]
+        nicknames = query_names(self.rec_query).nicknames if self.rec_query else []
+        query_text = dpla_name_query(
+            QueryNames(fn, mn.split(), nicknames if fn else [], surnames)
+        )
+        if not query_text:
+            # Only part of a name: search the words as they are.
+            query_text = " ".join(p for p in (fn, mn, *surnames) if p)
 
         s_yr = self.ent_syear.get_text().strip() if self.chk_years.get_active() else ""
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
@@ -473,39 +498,31 @@ class DplaSearchDialog(Gtk.Dialog):
         self.hits = raw_hits
         self.parsed_records = []
 
-        rec_query: RecordQuery | None = None
-        if self.person:
-            pname = self.person.get_primary_name()
-            fn = str(pname.get_first_name() or "") if pname else ""
-            ln = str(surname_text(pname) or "") if pname else ""
-            rec_query = RecordQuery(
-                given=fn.split()[0] if fn else "",
-                middle=" ".join(fn.split()[1:]) if len(fn.split()) > 1 else "",
-                surnames=[ln] if ln else [],
-                birth_year=(
-                    int(self.defaults["birth_year"])
-                    if self.defaults["birth_year"]
-                    else None
-                ),
-                death_year=(
-                    int(self.defaults["death_year"])
-                    if self.defaults["death_year"]
-                    else None
-                ),
-            )
-
-        selected_iter = None
+        rec_query = self.rec_query
+        rows: list[tuple[float, int, dict[str, Any], str]] = []
         for idx, hit in enumerate(raw_hits):
             parsed = DplaCatalogInterface.parse_record(hit)
             self.parsed_records.append(parsed)
-
-            loc_str = ", ".join(parsed["city"] + parsed["state"])
-            img_avail = _("Yes") if parsed["image_url"] else _("No")
-
+            confidence = -1.0
             m_score_str = "-"
             if rec_query:
                 m_res = best_match(rec_query, parsed)
-                m_score_str = match_text(m_res)
+                if m_res.candidate is None:
+                    m_score_str = m_res.note or "-"
+                else:
+                    confidence = dpla_confidence(rec_query, parsed, m_res)
+                    m_score_str = f"{confidence:.0f}%"
+                    if not m_res.compared_years:
+                        m_score_str += f" ({_('name only')})"
+            rows.append((confidence, idx, parsed, m_score_str))
+        # Most likely first; DPLA's own order breaks ties.
+        rows.sort(key=lambda row: (-row[0], row[1]))
+
+        selected_iter = None
+        for row in rows:
+            idx, parsed, m_score_str = row[1], row[2], row[3]
+            loc_str = ", ".join(parsed["city"] + parsed["state"])
+            img_avail = _("Yes") if parsed["image_url"] else _("No")
 
             it = self.store_results.append(
                 [

@@ -36,11 +36,21 @@ import unittest
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizarddplamatch import (
     Candidate,
+    MatchResult,
     best_match,
     candidates_from_record,
+    dominant_us_state,
+    dpla_confidence,
+    dpla_name_query,
+    extract_us_states,
     extract_year_from_text,
+    find_name_mentions,
+    is_foreign_only,
+    item_years,
     match_text,
+    query_names,
     score_candidate,
+    search_window,
 )
 
 
@@ -85,6 +95,179 @@ class TestGwDplaMatch(unittest.TestCase):
         res = best_match(query, parsed)
         self.assertTrue(res.score > 80.0)
         self.assertIn("%", match_text(res))
+
+    def test_surname_alone_is_not_a_candidate(self) -> None:
+        """A shared surname, or the surname as a word, names nobody."""
+        query = RecordQuery(given="Walter", surnames=["Green"], birth_year=1880)
+        for title in (
+            "Green River landscape",
+            "Portrait of Edna Green",
+            "walter green fields",
+            "Greenfield, Walter",
+        ):
+            parsed = {"title": title, "year": 1910}
+            cands = candidates_from_record(parsed, query=query)
+            self.assertFalse(
+                any(c.surname == "Green" and c.given == "Walter" for c in cands),
+                title,
+            )
+            self.assertLess(best_match(query, parsed).score, 70.0, title)
+
+    def test_name_forms_found(self) -> None:
+        """Given Surname, Given M. Surname, Surname, Given and capitals."""
+        names = query_names(
+            RecordQuery(given="Oswin", middle="Hale", surnames=["Thackeray"])
+        )
+        for text in (
+            "Oswin Thackeray at the mill",
+            "Oswin H. Thackeray house",
+            "Oswin Hale Thackeray",
+            "Thackeray, Oswin H.",
+            "THACKERAY, OSWIN",
+        ):
+            self.assertTrue(find_name_mentions(text, names), text)
+
+    def test_nickname_counts_as_given_name(self) -> None:
+        """A quoted nickname in the tree finds the person under it."""
+        query = RecordQuery(
+            given="Lettie", middle='"Lou"', surnames=["Brambleton"], birth_year=1890
+        )
+        names = query_names(query)
+        self.assertEqual(names.given, "Lettie")
+        self.assertEqual(names.nicknames, ["Lou"])
+        self.assertEqual(names.middle, [])
+        found = find_name_mentions("Lou Brambleton with her class", names)
+        self.assertEqual(found[0].given, "Lettie")
+
+    def test_subject_heading_life_dates(self) -> None:
+        """Life dates beside a name in a subject heading are compared."""
+        query = RecordQuery(
+            given="Oswin", surnames=["Thackeray"], birth_year=1851, death_year=1922
+        )
+        parsed = {
+            "title": "Letters, 1880-1890",
+            "subjects": ["Thackeray, Oswin (Oswin Hale), 1851-1922"],
+            "year": 1880,
+            "year_end": 1890,
+        }
+        result = best_match(query, parsed)
+        self.assertTrue(result.compared_years)
+        self.assertGreater(dpla_confidence(query, parsed, result), 95.0)
+
+    def test_item_dates_are_not_life_dates(self) -> None:
+        """A date range away from the name is not taken as birth and death."""
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1851)
+        parsed = {"title": "Oswin Thackeray photographs, 1890-1895", "year": 1890}
+        result = best_match(query, parsed)
+        self.assertIsNotNone(result.candidate)
+        self.assertFalse(result.compared_years)
+
+    def test_confidence_rejects_item_before_birth(self) -> None:
+        """An item that ends before the person was born is not about them."""
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1900)
+        parsed = {"title": "Oswin Thackeray", "year": 1850, "year_end": 1860}
+        self.assertEqual(dpla_confidence(query, parsed, best_match(query, parsed)), 0)
+
+    def test_confidence_place_and_common_surname(self) -> None:
+        """The item's state counts; a common surname needs more than a name."""
+        query = RecordQuery(
+            given="Walter",
+            surnames=["Green"],
+            birth_year=1880,
+            death_year=1950,
+            places=["Erie, Pennsylvania, United States"],
+        )
+        same = {"title": "Walter Green", "year": 1910, "state": ["Pennsylvania"]}
+        other = {"title": "Walter Green", "year": 1910, "state": ["Oregon"]}
+        unknown = {"title": "Walter Green", "year": 1910}
+        conf_same = dpla_confidence(query, same, best_match(query, same))
+        conf_other = dpla_confidence(query, other, best_match(query, other))
+        conf_unknown = dpla_confidence(query, unknown, best_match(query, unknown))
+        self.assertGreater(conf_same, conf_unknown)
+        self.assertGreater(conf_unknown, conf_other)
+        self.assertLess(conf_other, 70.0)
+
+    def test_confidence_middle_initial_conflict(self) -> None:
+        """A different middle initial counts against the match."""
+        query = RecordQuery(
+            given="Oswin", middle="Hale", surnames=["Thackeray"], birth_year=1851
+        )
+        same = {"title": "Oswin H. Thackeray", "year": 1880}
+        other = {"title": "Oswin J. Thackeray", "year": 1880}
+        self.assertGreater(
+            dpla_confidence(query, same, best_match(query, same)),
+            dpla_confidence(query, other, best_match(query, other)) + 20,
+        )
+
+    def test_confidence_without_candidate(self) -> None:
+        """No recognized name has no confidence."""
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"])
+        self.assertEqual(dpla_confidence(query, {}, MatchResult()), 0.0)
+
+    def test_item_years(self) -> None:
+        """Item spans come from the year, end year and date text."""
+        self.assertEqual(item_years({"year": 1890, "year_end": 1905}), (1890, 1905))
+        self.assertEqual(item_years({"date_str": "circa 1900-1910"}), (1900, 1910))
+        self.assertIsNone(item_years({}))
+
+    def test_us_states(self) -> None:
+        """The rightmost state of a place counts; trailing states too."""
+        self.assertEqual(
+            extract_us_states(
+                [
+                    "Maine, Cook, Illinois, United States",
+                    "Bangor Maine",
+                    "Erie PA",
+                    "Erie, Pa",
+                    "Lake in the Hills",
+                ]
+            ),
+            ["Pennsylvania", "Illinois", "Maine"],
+        )
+        self.assertEqual(
+            dominant_us_state(["Erie, PA", "Erie, PA", "Salem, Oregon"]),
+            "Pennsylvania",
+        )
+        self.assertEqual(dominant_us_state(["Erie, PA", "Salem, Oregon"]), "")
+
+    def test_is_foreign_only(self) -> None:
+        """People with only places outside the U.S. are recognized."""
+        self.assertTrue(is_foreign_only(["Genova", "Borgo (AL)", "Lyon, France"]))
+        self.assertFalse(is_foreign_only(["Genova", "Erie, Pennsylvania"]))
+        self.assertFalse(is_foreign_only(["Same Place"]))
+        self.assertFalse(is_foreign_only([]))
+
+    def test_dpla_name_query(self) -> None:
+        """All name forms are joined into one OR search."""
+        names = query_names(
+            RecordQuery(
+                given="Lettie",
+                middle='Ann "Lou"',
+                surnames=["Brambleton", "Quill"],
+            )
+        )
+        text = dpla_name_query(names)
+        for phrase in (
+            '"Lettie Brambleton"',
+            '"Brambleton, Lettie"',
+            '"Lettie A Brambleton"',
+            '"Lou Brambleton"',
+            '"Lettie Quill"',
+        ):
+            self.assertIn(phrase, text)
+        self.assertEqual(text.count(" OR "), 7)
+        self.assertEqual(dpla_name_query(query_names(RecordQuery(given="Lettie"))), "")
+
+    def test_search_window(self) -> None:
+        """Birth to some years after death, or a lifespan after birth."""
+        self.assertEqual(
+            search_window(RecordQuery(birth_year=1850, death_year=1900)), (1850, 1930)
+        )
+        self.assertEqual(search_window(RecordQuery(birth_year=1800)), (1800, 1895))
+        self.assertEqual(
+            search_window(RecordQuery(estimated_birth_year=1800)), (1790, 1895)
+        )
+        self.assertIsNone(search_window(RecordQuery(given="Lettie")))
 
 
 if __name__ == "__main__":

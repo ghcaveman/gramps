@@ -82,6 +82,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizarddplamatch import extract_us_states
 from .gwizarddplapages import page_number, classify_page
 from .gwizardgedcom import GedGWizard
 from .gwizarddplausage import (
@@ -160,6 +161,33 @@ def parse_dpla_date(date_data: Any) -> Date | None:
         return dateparser.parse(date_str)
     except Exception:
         return None
+
+
+def _date_end_year(date_data: Any) -> int | None:
+    """
+    Return the last year of a DPLA date ({"begin", "end", "displayDate"},
+    a list of them, or text), or None.
+    """
+    entries = date_data if isinstance(date_data, list) else [date_data]
+    years: list[int] = []
+    for entry in entries:
+        if isinstance(entry, dict):
+            text = str(entry.get("end") or entry.get("displayDate") or "")
+        else:
+            text = str(entry or "")
+        years.extend(int(y) for y in re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", text))
+    return max(years) if years else None
+
+
+def _spatial_name_state(name: str) -> str:
+    """Return the U.S. state a DPLA place name is in, or ""."""
+    parts = re.findall(r"\(([^)]+)\)", name)
+    parts += [p for p in re.split(r"--|,", re.sub(r"\([^)]*\)", "", name)) if p]
+    for part in parts:
+        states = extract_us_states([part.strip()])
+        if states:
+            return states[0]
+    return ""
 
 
 # ------------------------------------------------------------
@@ -351,7 +379,10 @@ class DplaCatalogInterface:
         # Location extraction from spatial
         cities: list[str] = []
         states: list[str] = []
-        for sp in sr.get("spatial") or []:
+        spatial = sr.get("spatial") or []
+        if isinstance(spatial, dict):
+            spatial = [spatial]
+        for sp in spatial:
             if isinstance(sp, dict):
                 c = sp.get("city")
                 if c:
@@ -359,6 +390,26 @@ class DplaCatalogInterface:
                 s = sp.get("state")
                 if s:
                     states.append(str(s).strip())
+                elif sp.get("name"):
+                    # Only a name, such as "Philadelphia (Pa.)" or
+                    # "Pennsylvania--Philadelphia".
+                    found = _spatial_name_state(str(sp.get("name")))
+                    if found:
+                        states.append(found)
+        states = list(dict.fromkeys(states))
+
+        subjects: list[str] = []
+        raw_subjects = sr.get("subject") or []
+        if isinstance(raw_subjects, (str, dict)):
+            raw_subjects = [raw_subjects]
+        for subj in raw_subjects:
+            name = subj.get("name") if isinstance(subj, dict) else subj
+            if name and str(name).strip():
+                subjects.append(str(name).strip())
+
+        year_end = _date_end_year(date_data)
+        if year is not None and year_end is not None and year_end < year:
+            year_end = None
 
         web_url = str(hit.get("isShownAt") or f"https://dp.la/item/{ident}").strip()
         thumb_url = str(hit.get("object") or "").strip()
@@ -392,6 +443,8 @@ class DplaCatalogInterface:
             "date": date_str,
             "date_str": date_str,
             "year": year,
+            "year_end": year_end,
+            "subjects": subjects,
             "date_obj": date_obj,
             "city": cities,
             "state": states,

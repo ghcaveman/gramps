@@ -101,6 +101,26 @@ class TestGwDplaMerge(unittest.TestCase):
         self.assertEqual(parsed["city"], ["Washington"])
         self.assertTrue(len(parsed["digital_objects"]) >= 1)
 
+    def test_parse_record_subjects_dates_and_places(self) -> None:
+        """Subjects, the date span and states from place names are kept."""
+        raw_doc = {
+            "id": "abc123",
+            "sourceResource": {
+                "title": "Thackeray family letters",
+                "subject": [
+                    {"name": "Thackeray, Oswin, 1851-1922"},
+                    {"name": "Mills"},
+                ],
+                "date": [{"displayDate": "1880-1895", "begin": "1880", "end": "1895"}],
+                "spatial": [{"name": "Erie (Pa.)"}, {"name": "United States"}],
+            },
+        }
+        parsed = DplaCatalogInterface.parse_record(raw_doc)
+        self.assertEqual(parsed["subjects"], ["Thackeray, Oswin, 1851-1922", "Mills"])
+        self.assertEqual(parsed["year"], 1880)
+        self.assertEqual(parsed["year_end"], 1895)
+        self.assertEqual(parsed["state"], ["Pennsylvania"])
+
     def test_dpla_gwizard_load(self) -> None:
         """Test DplaGWizard loading hits into in-memory database."""
         raw_doc = {

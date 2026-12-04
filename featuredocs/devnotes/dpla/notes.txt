@@ -59,3 +59,42 @@ How GWizard Uses This:
 4. Review & Attach Dialog (gwizarddplaattachdialog.py):
    Reviews item details, downloads images into the base media path,
    and links/creates Repository, Source, Citation, and Events.
+
+Matching and False Positives (Dec 2026)
+---------------------------------------
+Tuned for a family tree of ~700 people, mostly in one U.S. state, with
+several very common surnames and many people born outside the U.S.
+
+Searching (gwizarddplaquerybuilder.py, search_window in gwizarddplamatch.py):
+- One request per person covers every way the name is written: quoted
+  phrases joined by OR, e.g.
+    "John Smith" OR "Smith, John" OR "John Q Smith" OR "Jack Smith"
+  (DPLA ignores punctuation in phrases, so "John Q Smith" finds
+  "John Q. Smith"). Married surnames and quoted nicknames are included.
+- Years: birth to death + 30, or birth + 95 with no death date; an
+  estimated birth year widens this by 10 years.
+- Common surnames (COMMON_US_SURNAMES) are searched in the person's main
+  state first (sourceResource.spatial.state), then everywhere if that
+  finds nothing. Rare surnames are searched everywhere at once.
+- Not searched: no dates, born after 1950 with no death date (likely
+  living; DPLA holds little that late), or every known place outside
+  the U.S.
+
+Matching (gwizarddplamatch.py):
+- A person is only recognized where the record names them: given name
+  (or a known nickname) beside the surname, "Given M. Surname" or
+  "Surname, Given", in the title, description, subject headings or
+  creators. A surname alone, or as a lower-case word ("green"), is not
+  a match. The old fallback that copied the tree's own given name and
+  years onto any record containing the surname is gone.
+- Life dates are taken only when written beside the name (subject
+  headings such as "Smith, John, 1850-1920"), never from a date range
+  elsewhere in the text.
+- dpla_confidence adjusts the name score: x0.85 name only; x1.1 / x0.75
+  item state matches / differs from the person's states; x0.85 common
+  surname with name only and no place agreement; x0.7 different middle
+  initial; x0.6 item dated 40+ years after death; 0 for items ending
+  before birth or starting after any possible lifetime.
+- The record scan drops matches below 70 (DplaSource.min_score) and lists
+  the rest best first; the search dialog shows the same confidence and
+  sorts by it.

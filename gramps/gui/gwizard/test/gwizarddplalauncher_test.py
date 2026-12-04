@@ -263,6 +263,10 @@ class TestGwDplaLauncher(unittest.TestCase):
         self.assertEqual(defaults["last_name"], "Lincoln")
         self.assertEqual(defaults["birth_year"], "1809")
         self.assertEqual(defaults["city"], "Hardin County")
+        # Searched from birth to a lifespan after it; no state is known.
+        self.assertEqual(defaults["start_year"], "1809")
+        self.assertEqual(defaults["end_year"], "1904")
+        self.assertEqual(defaults["state"], "")
 
     def test_married_surname_detection(self) -> None:
         """Test finding married surname for females."""

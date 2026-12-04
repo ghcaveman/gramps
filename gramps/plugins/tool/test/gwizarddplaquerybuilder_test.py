@@ -39,7 +39,10 @@ from gramps.plugins.tool.gwizarddplaquerybuilder import (
     build_dpla_queries,
     build_primary_dpla_query,
     is_valid_dpla_hit,
+    queries_for_record_query,
+    skip_reason,
 )
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 
 
 class TestGwDplaQueryBuilder(unittest.TestCase):
@@ -69,7 +72,8 @@ class TestGwDplaQueryBuilder(unittest.TestCase):
         }
         queries = build_dpla_queries(ind)
         self.assertTrue(len(queries) >= 1)
-        self.assertIn("Abraham Lincoln", queries[0]["query"])
+        self.assertIn('"Abraham Lincoln"', queries[0]["query"])
+        self.assertIn('"Lincoln, Abraham"', queries[0]["query"])
 
     def test_build_primary_dpla_query(self) -> None:
         """Test primary query generation."""
@@ -89,8 +93,61 @@ class TestGwDplaQueryBuilder(unittest.TestCase):
             "names": ["Abraham /Lincoln/"],
             "married_surnames": set(),
         }
-        self.assertTrue(is_valid_dpla_hit("Portrait of Lincoln", ind))
+        self.assertTrue(is_valid_dpla_hit("Portrait of Abraham Lincoln", ind))
+        self.assertTrue(is_valid_dpla_hit("Photograph", ind, "Lincoln, Abraham"))
+        # The surname alone does not name the person.
+        self.assertFalse(is_valid_dpla_hit("Portrait of Lincoln", ind))
         self.assertFalse(is_valid_dpla_hit("Portrait of Washington", ind))
+
+    def test_first_name_before_nickname(self) -> None:
+        """The first given name leads; nicknames come last."""
+        given, _surnames = _extract_name_parts(
+            ['Lettie Ann "Lou" /Brambleton/'], married_surnames=set()
+        )
+        self.assertEqual(given[0], "Lettie")
+        self.assertEqual(given[-1], "Lou")
+
+    def test_skip_reasons(self) -> None:
+        """People DPLA is unlikely to hold are not searched."""
+        base = {"given": "Oswin", "surnames": ["Thackeray"]}
+        self.assertEqual(skip_reason(RecordQuery(given="Oswin")), "name")
+        self.assertEqual(skip_reason(RecordQuery(**base)), "dates")
+        self.assertEqual(skip_reason(RecordQuery(birth_year=1975, **base)), "recent")
+        self.assertEqual(
+            skip_reason(RecordQuery(birth_year=1975, death_year=2020, **base)), ""
+        )
+        self.assertEqual(
+            skip_reason(
+                RecordQuery(birth_year=1850, places=["Genova", "Lyon, France"], **base)
+            ),
+            "foreign",
+        )
+        self.assertEqual(
+            skip_reason(
+                RecordQuery(birth_year=1850, places=["Genova", "Erie, PA"], **base)
+            ),
+            "",
+        )
+
+    def test_state_only_for_common_surnames(self) -> None:
+        """Common surnames search the person's state first; rare ones do not."""
+        places = ["Erie, Pennsylvania", "Erie, Pennsylvania"]
+        common = queries_for_record_query(
+            RecordQuery(
+                given="Walter", surnames=["Green"], birth_year=1880, places=places
+            )
+        )
+        self.assertEqual(len(common), 2)
+        self.assertEqual(common[0]["state"], "Pennsylvania")
+        self.assertNotIn("state", common[1])
+        rare = queries_for_record_query(
+            RecordQuery(
+                given="Oswin", surnames=["Thackeray"], birth_year=1880, places=places
+            )
+        )
+        self.assertEqual(len(rare), 1)
+        self.assertNotIn("state", rare[0])
+        self.assertEqual(rare[0]["start_year"], "1880")
 
 
 if __name__ == "__main__":

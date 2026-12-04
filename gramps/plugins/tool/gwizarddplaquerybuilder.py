@@ -21,6 +21,13 @@
 """
 Query builder and validation utilities for Digital Public Library of America
 (DPLA) searches.
+
+One search covers every way the person's name is likely written: quoted
+phrases joined by OR ("John Smith" OR "Smith, John" OR "John Q Smith" ...),
+limited to the years the person could appear in a record. People DPLA is
+unlikely to hold records for are not searched: those with no dates, those
+born after LATEST_BIRTH_YEAR who have no death date, and those whose places
+are all outside the U.S.
 """
 
 # -------------------------------------------------------------------------
@@ -32,68 +39,52 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# Standard U.S. State names and abbreviations for location extraction
-US_STATES = {
-    "AL": "Alabama",
-    "AK": "Alaska",
-    "AZ": "Arizona",
-    "AR": "Arkansas",
-    "CA": "California",
-    "CO": "Colorado",
-    "CT": "Connecticut",
-    "DE": "Delaware",
-    "FL": "Florida",
-    "GA": "Georgia",
-    "HI": "Hawaii",
-    "ID": "Idaho",
-    "IL": "Illinois",
-    "IN": "Indiana",
-    "IA": "Iowa",
-    "KS": "Kansas",
-    "KY": "Kentucky",
-    "LA": "Louisiana",
-    "ME": "Maine",
-    "MD": "Maryland",
-    "MA": "Massachusetts",
-    "MI": "Michigan",
-    "MN": "Minnesota",
-    "MS": "Mississippi",
-    "MO": "Missouri",
-    "MT": "Montana",
-    "NE": "Nebraska",
-    "NV": "Nevada",
-    "NH": "New Hampshire",
-    "NJ": "New Jersey",
-    "NM": "New Mexico",
-    "NY": "New York",
-    "NC": "North Carolina",
-    "ND": "North Dakota",
-    "OH": "Ohio",
-    "OK": "Oklahoma",
-    "OR": "Oregon",
-    "PA": "Pennsylvania",
-    "RI": "Rhode Island",
-    "SC": "South Carolina",
-    "SD": "South Dakota",
-    "TN": "Tennessee",
-    "TX": "Texas",
-    "UT": "Utah",
-    "VT": "Vermont",
-    "VA": "Virginia",
-    "WA": "Washington",
-    "WV": "West Virginia",
-    "WI": "Wisconsin",
-    "WY": "Wyoming",
-    "DC": "District of Columbia",
-}
-STATE_LOOKUP = {k.lower(): v for k, v in US_STATES.items()}
-STATE_LOOKUP.update({v.lower(): v for v in US_STATES.values()})
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizarddplamatch import (
+    STATE_LOOKUP,
+    US_STATES,
+    QueryNames,
+    dominant_us_state,
+    dpla_name_query,
+    extract_us_states,
+    find_name_mentions,
+    is_common_surname,
+    is_foreign_only,
+    query_names,
+    search_window,
+)
+
+__all__ = [
+    "LATEST_BIRTH_YEAR",
+    "STATE_LOOKUP",
+    "US_STATES",
+    "build_dpla_queries",
+    "build_primary_dpla_query",
+    "ind_to_record_query",
+    "is_valid_dpla_hit",
+    "queries_for_record_query",
+    "search_window",
+]
+
+# DPLA holds little from after the mid 20th century, and people born since
+# are often living: those born later are only searched with a death date.
+LATEST_BIRTH_YEAR = 1950
 
 
 def _extract_name_parts(
     raw_names: list[str], married_surnames: set[str]
 ) -> tuple[list[str], list[str]]:
-    """Return cleaned given names and surnames."""
+    """
+    Return cleaned given names and surnames from GEDCOM style names
+    ('John Q. "Jack" /Smith/'): the first given name comes first, then
+    the given names in full, the first name with a middle initial, and
+    nicknames last.
+    """
     given_names: list[str] = []
     surnames: list[str] = []
 
@@ -111,6 +102,7 @@ def _extract_name_parts(
         if cleaned and cleaned.lower() != "unknown" and cleaned not in surnames:
             surnames.append(cleaned)
 
+    nicknames: list[str] = []
     for raw in raw_names:
         s_match = re.search(r"/([^/]+)/", raw)
         if s_match:
@@ -120,18 +112,19 @@ def _extract_name_parts(
         for n1, n2 in re.findall(r'["\']([^"\']+)["\']|\(([^)]+)\)', given_part):
             nick = (n1 or n2).strip()
             if len(nick) > 1:
-                add_given(nick)
+                nicknames.append(nick)
 
         clean_given = re.sub(r'["\'].*?["\']|\(.*?\)', " ", given_part).strip()
         clean_given = re.sub(r"\s+", " ", clean_given)
-        if clean_given:
-            tokens = [t.strip(".") for t in clean_given.split() if t.strip(".")]
-            if len(tokens) >= 2:
-                add_given(f"{tokens[0]} {tokens[1][0]}")
-                add_given(" ".join(tokens))
-            if tokens:
-                add_given(tokens[0])
+        tokens = [t.strip(".") for t in clean_given.split() if t.strip(".")]
+        if tokens:
+            add_given(tokens[0])
+        if len(tokens) >= 2:
+            add_given(" ".join(tokens))
+            add_given(f"{tokens[0]} {tokens[1][0]}")
 
+    for nick in nicknames:
+        add_given(nick)
     for ms in sorted(married_surnames):
         add_surname(ms)
 
@@ -139,60 +132,93 @@ def _extract_name_parts(
 
 
 def _extract_us_states(places: list[str]) -> list[str]:
-    """Map place strings to standardized state names."""
-    found_states = set()
-    for place in places:
-        tokens = [t.strip(" .") for t in re.split(r"[,/]", place)]
-        for tok in tokens:
-            low = tok.lower()
-            if low in STATE_LOOKUP:
-                found_states.add(STATE_LOOKUP[low])
-    return sorted(found_states)
+    """Map place strings to state names, the most often named first."""
+    return extract_us_states(places)
+
+
+def ind_to_record_query(ind: dict[str, Any]) -> RecordQuery:
+    """Return the RecordQuery for a query builder person dictionary."""
+    raw_names = list(ind.get("names") or [])
+    given = middle = ""
+    surnames: list[str] = []
+    if raw_names:
+        given_part = raw_names[0].split("/")[0].strip()
+        words = given_part.split()
+        given = words[0] if words else ""
+        middle = " ".join(words[1:])
+    for raw in raw_names:
+        s_match = re.search(r"/([^/]+)/", raw)
+        if s_match and s_match.group(1).strip() not in surnames:
+            surnames.append(s_match.group(1).strip())
+    for married in sorted(ind.get("married_surnames") or set()):
+        if married not in surnames:
+            surnames.append(married)
+    gender = {"M": "male", "F": "female"}.get(str(ind.get("sex") or ""), "")
+    return RecordQuery(
+        given=given,
+        middle=middle,
+        surnames=surnames,
+        birth_year=ind.get("birth_year"),
+        death_year=ind.get("death_year"),
+        gender=gender,
+        places=list(ind.get("places") or []),
+        tags=set(ind.get("tags") or set()),
+        estimated_birth_year=ind.get("estimated_birth_year"),
+    )
+
+
+def skip_reason(query: RecordQuery) -> str:
+    """
+    Return why DPLA is not worth searching for the person, or "" to search:
+    "name" (no given name and surname), "dates" (no dates to limit the
+    search), "recent" (born after LATEST_BIRTH_YEAR, no death date) or
+    "foreign" (every known place is outside the U.S.).
+    """
+    names = query_names(query)
+    if not names.given or not names.surnames:
+        return "name"
+    if search_window(query) is None:
+        return "dates"
+    born = query.birth_year or query.estimated_birth_year
+    if born and born > LATEST_BIRTH_YEAR and not query.death_year:
+        return "recent"
+    if is_foreign_only(list(query.places or [])):
+        return "foreign"
+    return ""
+
+
+def queries_for_record_query(query: RecordQuery) -> list[dict[str, Any]]:
+    """
+    Return the DPLA searches for a person, best first: one search for all
+    the ways the name is written, kept to the person's state when the
+    surname is common and one state holds most of their places, then (for
+    a person searched by state) the same search without it.
+    """
+    if skip_reason(query):
+        return []
+    names = query_names(query)
+    text = dpla_name_query(names)
+    window = search_window(query)
+    if not text or window is None:
+        return []
+    start, end = window
+    base: dict[str, Any] = {
+        "query": text,
+        "rows": 20,
+        "start_year": str(start),
+        "end_year": str(end),
+    }
+    queries: list[dict[str, Any]] = []
+    state = dominant_us_state(list(query.places or []))
+    if state and any(is_common_surname(s) for s in names.surnames):
+        queries.append(dict(base, state=state))
+    queries.append(base)
+    return queries
 
 
 def build_dpla_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     """Return ordered list of DPLA query parameter dictionaries for an individual."""
-    byear = ind.get("birth_year")
-    dyear = ind.get("death_year")
-    states = _extract_us_states(ind.get("places") or [])
-
-    given_variants, surnames = _extract_name_parts(
-        ind.get("names") or [], ind.get("married_surnames") or set()
-    )
-    if not given_variants or not surnames:
-        return []
-
-    queries: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    start_yr = str(byear) if byear else ""
-    end_yr = str(dyear + 20) if dyear else (str(byear + 90) if byear else "")
-    primary_state = states[0] if len(states) == 1 else ""
-
-    def push_query(q_str: str, st: str = "") -> None:
-        q_clean = re.sub(r"\s+", " ", q_str).strip()
-        key = f"{q_clean}::{st}"
-        if q_clean and key not in seen:
-            seen.add(key)
-            q_dict: dict[str, Any] = {
-                "query": q_clean,
-                "rows": 20,
-            }
-            if start_yr:
-                q_dict["start_year"] = start_yr
-            if end_yr:
-                q_dict["end_year"] = end_yr
-            if st:
-                q_dict["state"] = st
-            queries.append(q_dict)
-
-    for s in surnames:
-        if primary_state:
-            push_query(f'"{given_variants[0]} {s}"', st=primary_state)
-        push_query(f'"{given_variants[0]} {s}"')
-        push_query(f'"{s}, {given_variants[0]}"')
-
-    return queries
+    return queries_for_record_query(ind_to_record_query(ind))
 
 
 def build_primary_dpla_query(ind: dict[str, Any]) -> dict[str, Any] | None:
@@ -201,22 +227,19 @@ def build_primary_dpla_query(ind: dict[str, Any]) -> dict[str, Any] | None:
     return queries[0] if queries else None
 
 
+def _names_for(ind: dict[str, Any]) -> QueryNames:
+    """Return the cleaned names of a query builder person dictionary."""
+    return query_names(ind_to_record_query(ind))
+
+
 def is_valid_dpla_hit(
     title: str,
     ind: dict[str, Any],
     snippet: str = "",
-    max_years_after_death: int = 50,
 ) -> bool:
-    """Validate that a DPLA hit matches person's name tokens."""
-    haystack = f"{title} {snippet}".casefold()
-    if not haystack.strip():
-        return False
-
-    given_variants, surnames = _extract_name_parts(
-        ind.get("names") or [], ind.get("married_surnames") or set()
-    )
-    if not surnames:
-        return False
-
-    surname_tokens = {s.casefold() for s in surnames if len(s) >= 2}
-    return any(re.search(rf"\b{re.escape(s)}\b", haystack) for s in surname_tokens)
+    """
+    Return True when the title or snippet names the person: the given name
+    (or a nickname) beside the surname, not the surname alone.
+    """
+    names = _names_for(ind)
+    return any(find_name_mentions(text, names) for text in (title, snippet) if text)
