@@ -186,8 +186,7 @@ class EuropeanaCatalogInterface:
         :param timeout: Network timeout in seconds.
         """
         self.api_key = (
-            api_key.strip()
-            or os.environ.get("EUROPEANA_API_KEY", "").strip()
+            api_key.strip() or os.environ.get("EUROPEANA_API_KEY", "").strip()
         )
         self.base_url = base_url.rstrip("/")
         self.verify_ssl = verify_ssl if verify_ssl is not None else True

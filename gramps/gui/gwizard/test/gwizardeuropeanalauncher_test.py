@@ -125,6 +125,10 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+EuropeanaSearchDialog: Any
+_without_nicknames: Any
+_extract_person_search_defaults: Any
+_married_surname: Any
 
 
 def setUpModule() -> None:
@@ -346,8 +350,9 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
                 self.target()
 
         module = sys.modules["gramps.gui.gwizard.gwizardeuropeanalauncher"]
-        with patch.object(module.threading, "Thread", _Now), patch.object(
-            module.GLib, "idle_add", side_effect=lambda func: func()
+        with (
+            patch.object(module.threading, "Thread", _Now),
+            patch.object(module.GLib, "idle_add", side_effect=lambda func: func()),
         ):
             dialog.cb_search(None)
 

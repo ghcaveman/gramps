@@ -882,6 +882,7 @@ def _candidate_from_creator(creator: str) -> Candidate | None:
     """
     years = _YEAR_RANGE.search(creator)
     text = _YEARS.sub(" ", _YEAR_RANGE.sub(" ", creator))
+    cand: Candidate | None
     if "," in text:
         surname_part, given_part = text.split(",", 1)
         surname_words = _clean_words(surname_part)
