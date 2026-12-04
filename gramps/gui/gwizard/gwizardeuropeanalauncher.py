@@ -530,7 +530,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             return None
         try:
             return query_for_person(self.dbstate.db, self.person)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.warning("Could not read the person's details", exc_info=True)
         pname = self.person.get_primary_name()
         fn = str(pname.get_first_name() or "") if pname else ""
