@@ -30,8 +30,18 @@ import importlib
 import sys
 import unittest
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
+
+if TYPE_CHECKING:
+    from gramps.gui.gwizard.gwizardialauncher import (
+        IaSearchDialog,
+        _extract_person_search_defaults,
+        _married_surname,
+        _without_nicknames,
+        candidate_person,
+        open_ia_merge,
+    )
 
 
 # -------------------------------------------------------------------------
@@ -312,15 +322,16 @@ class TestGwIaLauncher(unittest.TestCase):
             chk_kw=check(False),
             ent_coll=entry("allen_county, americana"),
         )
-        form.collections = lambda: IaSearchDialog.collections(form)
+        dialog = cast(IaSearchDialog, form)
+        form.collections = lambda: IaSearchDialog.collections(dialog)
         self.assertEqual(form.collections(), ["allen_county", "americana"])
         self.assertEqual(
-            IaSearchDialog.build_fulltext_query(form),
+            IaSearchDialog.build_fulltext_query(dialog),
             '("John Smith" OR "Smith John") AND '
             "(collection:allen_county OR collection:americana)",
         )
         form.ent_coll = entry("")
-        self.assertIn("allen_county", IaSearchDialog.collections(form))
+        self.assertIn("allen_county", IaSearchDialog.collections(dialog))
 
 
 if __name__ == "__main__":
