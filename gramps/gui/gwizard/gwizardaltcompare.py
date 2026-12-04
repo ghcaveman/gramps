@@ -439,7 +439,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
                 source_person_handle=source_handle,
                 target_person_handle=target_handle,
             )
-        except Exception as err:  # pylint: disable=broad-except
+        except Exception as err:
             LOG.warning("Comparison failed for %s: %s", source_handle, err)
             return True
         return any(

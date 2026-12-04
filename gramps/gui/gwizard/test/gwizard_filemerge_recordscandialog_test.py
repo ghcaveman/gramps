@@ -109,13 +109,13 @@ class FakeSource(RecordSource):
     min_interval = 0.0
 
     def __init__(self) -> None:
-        """Two candidates for White, one for Devault."""
+        """Two candidates for White, one for Pennebaker."""
         self.records = {
             "White": [
                 _match("W1", "Kevin", "White", 1958),
                 _match("W2", "Kevin", "White", None),
             ],
-            "Devault": [_match("D1", "Thomas", "Devault", 1842)],
+            "Pennebaker": [_match("D1", "Thomas", "Pennebaker", 1842)],
         }
         self.opened: list[tuple[str, str]] = []
         self.delay = 0.0
@@ -301,7 +301,7 @@ class RecordScanDialogTest(unittest.TestCase):
         with DbTxn("people", self.db) as trans:
             for given, surname in (
                 ("Kevin", "White"),
-                ("Thomas", "Devault"),
+                ("Thomas", "Pennebaker"),
                 ("Ann", "Abbot"),
             ):
                 person = Person()
@@ -358,7 +358,7 @@ class RecordScanDialogTest(unittest.TestCase):
         )
         self.assertEqual(done, 3)
         self.assertEqual(self._cell(dialog, "White", TIER_GS), "2 · 100%")
-        self.assertEqual(self._cell(dialog, "Devault", TIER_GS), "1 · 100%")
+        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "1 · 100%")
         self.assertEqual(self._cell(dialog, "Abbot", TIER_GS), "–")
         self.assertEqual(self._cell(dialog, "White", TIER_GMSB), "n/a")
         self.assertIn("3 of 3 scanned", dialog.summary_label.get_text())
@@ -394,7 +394,7 @@ class RecordScanDialogTest(unittest.TestCase):
         class CitingSource(FakeSource):
             def cited_keys(self, db: Any, person: Any) -> list[str]:
                 surname = person.get_primary_name().get_surname()
-                return {"White": ["W1"], "Devault": ["D1"]}.get(surname, [])
+                return {"White": ["W1"], "Pennebaker": ["D1"]}.get(surname, [])
 
         self.source = CitingSource()
         dialog = self._dialog()
@@ -404,12 +404,12 @@ class RecordScanDialogTest(unittest.TestCase):
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
         # White: W2 is new, W1 is already cited.
         self.assertEqual(self._cell(dialog, "White", TIER_GS), "1 · 100%")
-        # Devault: the only record found is already cited.
-        self.assertEqual(self._cell(dialog, "Devault", TIER_GS), "cited")
+        # Pennebaker: the only record found is already cited.
+        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "cited")
         self.assertEqual(self._cell(dialog, "Abbot", TIER_GS), "–")
         dialog.offer_matches(self.handles["White"], self.source, TIER_GS)
         self.assertEqual(self.source.opened, [(self.handles["White"], "W2")])
-        dialog.offer_matches(self.handles["Devault"], self.source, TIER_GS)
+        dialog.offer_matches(self.handles["Pennebaker"], self.source, TIER_GS)
         self.assertIn("already cited", dialog.status_label.get_text())
 
     def test_skip_cited_people(self) -> None:
@@ -420,7 +420,7 @@ class RecordScanDialogTest(unittest.TestCase):
 
             def cited_keys(self, db: Any, person: Any) -> list[str]:
                 surname = person.get_primary_name().get_surname()
-                return ["D1"] if surname == "Devault" else []
+                return ["D1"] if surname == "Pennebaker" else []
 
             def search(self, query: RecordQuery) -> list[SourceMatch]:
                 self.searched_names = getattr(self, "searched_names", [])
@@ -430,8 +430,8 @@ class RecordScanDialogTest(unittest.TestCase):
         self.source = SkippingSource()
         dialog = self._dialog()
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        self.assertNotIn("Devault", self.source.searched_names)
-        self.assertEqual(self._cell(dialog, "Devault", TIER_GS), "cited")
+        self.assertNotIn("Pennebaker", self.source.searched_names)
+        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "cited")
 
     def test_saved_results_shown_on_open(self) -> None:
         """Results saved by one window are shown by the next."""
@@ -467,8 +467,8 @@ class RecordScanDialogTest(unittest.TestCase):
         """One match opens directly; the source records the merge."""
         dialog = self._dialog()
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        dialog.offer_matches(self.handles["Devault"], self.source, TIER_GSB)
-        self.assertEqual(self.source.opened, [(self.handles["Devault"], "D1")])
+        dialog.offer_matches(self.handles["Pennebaker"], self.source, TIER_GSB)
+        self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
         # Two matches for White: a menu is offered and nothing opens yet.
         dialog.offer_matches(self.handles["White"], self.source, TIER_GS)
         self.assertEqual(len(self.source.opened), 1)
@@ -498,7 +498,7 @@ class RecordScanDialogTest(unittest.TestCase):
             self.assertIs(dialog.get_widget_for_response(response), button)
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
         path = Gtk.TreePath(
-            [r.path[0] for r in dialog.sort_model if r[1] == "Devault"][0]
+            [r.path[0] for r in dialog.sort_model if r[1] == "Pennebaker"][0]
         )
         dialog.tree_view.get_selection().select_path(path)
         dialog.tree_view.set_cursor(path, None, False)
@@ -519,8 +519,8 @@ class RecordScanDialogTest(unittest.TestCase):
 
         GLib.timeout_add(50, cb_step)
         self.assertEqual(dialog.run(), Gtk.ResponseType.CLOSE)
-        self.assertEqual(self.source.searched, [self.handles["Devault"]])
-        self.assertEqual(self.source.opened, [(self.handles["Devault"], "D1")])
+        self.assertEqual(self.source.searched, [self.handles["Pennebaker"]])
+        self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
 
     def test_export_csv(self) -> None:
         """The CSV has a header and one row per person."""

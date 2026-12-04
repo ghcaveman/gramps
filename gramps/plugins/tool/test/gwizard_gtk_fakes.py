@@ -31,10 +31,8 @@ Gramps tests in the same run (test discovery imports every module first).
 This module is not named ``*_test.py`` and so is not collected as a test.
 """
 
-# The fakes copy GTK's method names and signatures; documenting each one or
-# using every argument would add nothing, so those checks are off here.
-# pylint: disable=missing-function-docstring,unused-argument,invalid-name
-# pylint: disable=too-few-public-methods,attribute-defined-outside-init
+# The fakes copy GTK's method names and signatures, so most methods have no
+# docstring and some ignore their arguments.
 
 # -------------------------------------------------------------------------
 #
@@ -460,7 +458,6 @@ def gtk() -> Any:
     """
     if "gi" not in sys.modules:
         try:
-            # pylint: disable-next=import-outside-toplevel
             import gi
 
             gi.require_version("Gtk", "3.0")
@@ -469,7 +466,7 @@ def gtk() -> Any:
             gi_mock = MagicMock()
             sys.modules["gi"] = gi_mock
             sys.modules["gi.repository"] = gi_mock.repository
-    from gi.repository import Gtk  # pylint: disable=import-outside-toplevel
+    from gi.repository import Gtk
 
     return Gtk
 
@@ -502,7 +499,6 @@ def install() -> Any:
         if current is not fake:
             _originals.setdefault(name, current)
             setattr(module, name, fake)
-    # pylint: disable-next=import-outside-toplevel
     from gramps.gui import dialog
 
     for name in _MESSAGE_DIALOGS:
@@ -518,7 +514,6 @@ def uninstall() -> None:
     for name, original in _originals.items():
         setattr(module, name, original)
     _originals.clear()
-    # pylint: disable-next=import-outside-toplevel
     from gramps.gui import dialog
 
     for name, original in _dialog_originals.items():
