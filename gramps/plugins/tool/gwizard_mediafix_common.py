@@ -42,7 +42,7 @@ from typing import Any, Callable, TypeVar
 # GTK modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk, Pango
+from gi.repository import Gtk
 
 # -------------------------------------------------------------------------
 #
@@ -53,6 +53,12 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
 from gramps.gen.utils.file import create_checksum, media_path_full
+
+# SelectableLabel moved to gwizard_filemerge so the merge window can use it;
+# it is still importable from here for existing callers.
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (  # noqa: F401
+    SelectableLabel,
+)
 from gramps.gen.gwizard.gwizard_filemerge_medianaming import (
     numbered_name,
     numbered_variant,
@@ -119,49 +125,6 @@ def escape_markup(text: Any) -> str:
     :returns: The escaped text.
     """
     return html.escape(str(text), quote=False)
-
-
-# ------------------------------------------------------------
-#
-# SelectableLabel
-#
-# ------------------------------------------------------------
-class SelectableLabel(Gtk.Label):
-    """Gtk.Label subclass that is selectable, left-aligned, and wrappable by default."""
-
-    def __init__(
-        self,
-        label: str = "",
-        selectable: bool = True,
-        wrap: bool = True,
-        xalign: float = 0.0,
-        markup: bool = False,
-        can_focus: bool = False,
-        max_width_chars: int | None = None,
-        size_request: tuple[int, int] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """Initialize the selectable label with standard formatting defaults."""
-        super().__init__(**kwargs)
-        if markup:
-            self.set_markup(label)
-        else:
-            self.set_text(label)
-
-        self.set_selectable(selectable)
-        self.set_halign(Gtk.Align.START)
-        self.set_xalign(xalign)
-        self.set_can_focus(can_focus)
-
-        if wrap:
-            self.set_line_wrap(True)
-            self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-
-        if max_width_chars is not None:
-            self.set_max_width_chars(max_width_chars)
-
-        if size_request is not None:
-            self.set_size_request(*size_request)
 
 
 # ------------------------------------------------------------
