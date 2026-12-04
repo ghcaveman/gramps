@@ -29,6 +29,7 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -150,6 +151,9 @@ def _uses_gtk(name: str) -> bool:
 _SAVED_MODULES: dict[str, Any] = {}
 DplaSearchDialog: Any
 SelectableLabel: Any
+_extract_person_search_defaults: Callable[[Any, Any], dict[str, str]]
+_married_surname: Callable[[Any, Any], str]
+_without_nicknames: Callable[[str], str]
 
 
 def setUpModule() -> None:

@@ -29,6 +29,7 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -100,6 +101,7 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+status_text: Callable[[str], str]
 
 
 def setUpModule() -> None:
