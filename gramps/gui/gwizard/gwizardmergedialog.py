@@ -59,7 +59,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.errors import HandleError
-from gramps.gui.dialog import ErrorDialog
+from gramps.gui.gwizard.gwizard_filemerge_widgets import show_copyable_error
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -568,7 +568,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("GWizard Merge"))
-        self.set_default_size(620, 850)
+        self.set_default_size(1290, 850)
         self.set_border_width(6)
         ensure_diff_styles_installed()
 
@@ -2113,14 +2113,14 @@ class GWizardMergeDialog(Gtk.Dialog):
             # The apply runs in one database transaction that is rolled
             # back when an exception escapes, so nothing was changed.
             LOG.exception("Apply failed: %s", e)
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("No changes were made to your family tree.\n\n%s") % e,
                 parent=self,
             )
             return
         if applied is False:
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("The selected person could not be found in your family tree."),
                 parent=self,
