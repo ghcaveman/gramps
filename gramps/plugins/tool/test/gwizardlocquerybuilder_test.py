@@ -49,9 +49,9 @@ class TestGwLocQueryBuilder(unittest.TestCase):
 
     def test_extract_name_parts(self) -> None:
         """Test extraction of cleaned given variants and surnames."""
-        names = ['Howard "King" Kingston /White/', "H. K. /White/"]
+        names = ['Harold "Hal" Kensington /White/', "H. K. /White/"]
         given, surnames = _extract_name_parts(names, married_surnames=set())
-        self.assertIn("Howard Kingston", given)
+        self.assertIn("Harold Kensington", given)
         self.assertIn("White", surnames)
 
     def test_extract_us_states(self) -> None:

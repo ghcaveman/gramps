@@ -53,6 +53,15 @@ Images & IIIF:
     https://tile.loc.gov/image-services/iiif/.../full/pct:50/0/default.jpg
     https://tile.loc.gov/image-services/iiif/.../full/full/0/default.jpg (full resolution)
 
+Rate Limits:
+------------
+loc.gov allows about 20 requests a minute
+(https://www.loc.gov/apis/json-and-yaml/working-within-limits/). Going
+over earns HTTP 429 or a CAPTCHA page and a block of about an hour.
+GWizard spaces its requests 60/20 + 0.1 seconds apart
+(LOC_REQUESTS_PER_MINUTE in gwizardlocusage.py) and, after a 429, does not
+ask again until LOC_BLOCK_SECONDS (an hour) have passed.
+
 How GWizard Uses This:
 ----------------------
 1. Multi-Archive Record Scan (gwizardlocsource.py):

@@ -194,7 +194,7 @@ class TestGwLocLauncher(unittest.TestCase):
     def test_without_nicknames(self) -> None:
         """Test stripping quoted nicknames."""
         self.assertEqual(
-            _without_nicknames('Howard "King" Kingston'), "Howard Kingston"
+            _without_nicknames('Harold "Hal" Kensington'), "Harold Kensington"
         )
         self.assertEqual(_without_nicknames("Mary (Mollie) White"), "Mary White")
         self.assertEqual(_without_nicknames("John Smith."), "John Smith")
