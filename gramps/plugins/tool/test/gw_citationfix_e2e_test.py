@@ -48,12 +48,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -213,7 +213,7 @@ class CitationFixEndToEndTest(unittest.TestCase):
                 "accessed 3 Jan 2020",
                 notes=["https://www.familysearch.org/ark:/61903/1:1:QQQ"],
             )
-            citation(source("LoisWhite - PittalugaFAMILY TREE.jpg", nara), "")
+            citation(source("JaneWhite - MarchettiFAMILY TREE.jpg", nara), "")
             for text in (
                 "Records not imported into REPO (repository) Gramps ID "
                 "R00001:ADDR element ignored 'x'",
