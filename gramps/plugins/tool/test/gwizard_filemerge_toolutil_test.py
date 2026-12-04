@@ -66,7 +66,7 @@ class ResolveLauncherTest(unittest.TestCase):
 class RunFlowTest(unittest.TestCase):
     """Preconditions and error handling around a tool's launcher."""
 
-    def _run(self, dbstate: MagicMock, **kwargs: object) -> None:
+    def _run(self, dbstate: MagicMock, check_media_path: bool = False) -> None:
         toolutil.run_flow(
             MagicMock(window="WINDOW"),
             dbstate,
@@ -74,7 +74,7 @@ class RunFlowTest(unittest.TestCase):
             core_module="gw_core",
             func_name="run",
             title="GWizard Test",
-            **kwargs,
+            check_media_path=check_media_path,
         )
 
     def test_runs_launcher_with_parent(self) -> None:
