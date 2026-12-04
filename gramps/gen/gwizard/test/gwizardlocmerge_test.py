@@ -126,6 +126,7 @@ class TestGwLocMerge(unittest.TestCase):
 
         people = wizard.load()
         self.assertTrue(len(people) >= 1)
+        self.assertIs(wizard.context["source_db"], wizard.db)
         p = people[0]
         pname = p.get_primary_name()
         self.assertEqual(pname.get_first_name(), "Abraham")

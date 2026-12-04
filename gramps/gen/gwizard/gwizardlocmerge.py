@@ -633,6 +633,7 @@ class LocGWizard(GedGWizard):
             )
 
         self.db = source_db
+        self.context["source_db"] = source_db
         return people
 
 
