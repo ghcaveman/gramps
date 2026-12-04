@@ -61,7 +61,7 @@ class TestWikiTreeMatch(unittest.TestCase):
 
     def test_exact_match(self) -> None:
         """Verify a profile matching on every part scores 100%."""
-        query = MatchQuery("Benjamin", "", ["Franklin"], 1706, 1790, "Male")
+        query = MatchQuery("Benjamin", "", ["Franklin"], 1706, 1790, gender="Male")
         result = score_profile(query, FRANKLIN)
         self.assertEqual(result.score, 100.0)
         self.assertEqual(match_text(result), "100%")
@@ -119,7 +119,7 @@ class TestWikiTreeMatch(unittest.TestCase):
 
     def test_different_gender_halves_score(self) -> None:
         """Verify a known gender that differs halves the score."""
-        query = MatchQuery("Benjamin", "", ["Franklin"], 1706, 1790, "Female")
+        query = MatchQuery("Benjamin", "", ["Franklin"], 1706, 1790, gender="Female")
         self.assertEqual(score_profile(query, FRANKLIN).score, 50.0)
         query.gender = ""
         self.assertEqual(score_profile(query, FRANKLIN).score, 100.0)
