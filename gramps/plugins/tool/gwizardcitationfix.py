@@ -22,7 +22,6 @@
 
 # The step dialogs import this module, so they are imported inside the
 # functions that open them to avoid a circular import.
-# pylint: disable=import-outside-toplevel
 
 # -------------------------------------------------------------------------
 #
@@ -228,7 +227,7 @@ def collect_sources_by_repo(db: DbReadBase) -> dict[str, list[str]]:
             name = str(repo.get_name() or "")
             if handle and name:
                 handle_to_name[handle] = name
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read repository")
 
     sources_by_repo: dict[str, list[str]] = defaultdict(list)
@@ -247,7 +246,7 @@ def collect_sources_by_repo(db: DbReadBase) -> dict[str, list[str]]:
                     sources_by_repo[repo_name].append(title)
                 else:
                     sources_by_repo[UNATTACHED_REPO_KEY].append(title)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read source")
 
     return {name: sorted(titles) for name, titles in sources_by_repo.items()}
@@ -492,7 +491,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Repository Consolidate"))
@@ -506,7 +505,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_repo_consolidate_rows(db)),
             str(_("repositories still have ambiguous matches or address problems.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Repositories"))
@@ -530,7 +529,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             orphan_count,
             str(_("sources could not be linked to any known repository.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Sources"))
@@ -543,7 +542,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_source_fix_rows(collect_db_stats(db), db)),
             str(_("sources still need a decision (duplicates or non-sources).")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Unpack Conflated Citation"))
@@ -557,7 +556,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(plan_unpack_conflated_citations(db)),
             str(_("citations still have text that could not be separated.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Citation Attributes"))
@@ -586,7 +585,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Link Citation Media"))
@@ -617,7 +616,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Notes"))
@@ -629,7 +628,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_note_fix_rows(db)),
             str(_("notes still need manual cleanup.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
     return items
 
@@ -718,7 +717,6 @@ def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None
     )
     if os.path.isdir(media_fix_dir) and media_fix_dir not in sys.path:
         sys.path.insert(0, media_fix_dir)
-    # pylint: disable=import-outside-toplevel
     try:
         from gramps.plugins.tool.gwizard_mediafix_basepath import (
             ensure_base_media_path_for,
@@ -1074,7 +1072,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         for number, layer in enumerate(AUTO_STEP_LAYERS, 1):
             try:
                 message = run_auto_layer(layer, db)
-            except Exception as error:  # pylint: disable=broad-except
+            except Exception as error:
                 LOG.exception("Auto step %d (%s) failed", number, layer)
                 message = _("FAILED: {error}").format(error=error)
             lines.append("  %d. %s: %s" % (number, titles[layer], message))

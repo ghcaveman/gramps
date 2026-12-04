@@ -5146,7 +5146,6 @@ def _basepath_module() -> Any:
     Return gwizard_mediafix_basepath (imported when first needed: it
     imports this module).
     """
-    # pylint: disable=import-outside-toplevel
     try:
         from . import gwizard_mediafix_basepath
     except (ImportError, ValueError):
