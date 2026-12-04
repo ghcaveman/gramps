@@ -137,7 +137,7 @@ def _citation_has_date(citation: Any) -> bool:
     try:
         date_obj = citation.get_date_object()
         return date_obj is not None and not date_obj.is_empty()
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
