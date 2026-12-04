@@ -100,6 +100,7 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+status_text: Any
 
 
 def setUpModule() -> None:

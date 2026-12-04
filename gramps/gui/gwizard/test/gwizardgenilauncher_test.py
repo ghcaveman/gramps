@@ -125,6 +125,11 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+_extract_person_search_defaults: Any
+_without_nicknames: Any
+_married_surname: Any
+GeniSearchDialog: Any
+Gtk: Any
 
 
 def setUpModule() -> None:

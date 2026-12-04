@@ -352,7 +352,7 @@ class GeniCatalogInterface:
         if not pid.startswith("profile-") and pid.isdigit():
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}"
-        params = {}
+        params: dict[str, Any] = {}
         try:
             resp = self.session.get(
                 endpoint,
@@ -385,7 +385,7 @@ class GeniCatalogInterface:
         if not pid.startswith("profile-") and pid.isdigit():
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}/immediate-family"
-        params = {}
+        params: dict[str, Any] = {}
         try:
             resp = self.session.get(
                 endpoint,
