@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import csv
+import functools
 import html
 import logging
 import os
@@ -34,14 +35,14 @@ import re
 import shutil
 import sys
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 # -------------------------------------------------------------------------
 #
 # GTK modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk, Pango
+from gi.repository import Gtk
 
 # -------------------------------------------------------------------------
 #
@@ -52,6 +53,12 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
 from gramps.gen.utils.file import create_checksum, media_path_full
+
+# SelectableLabel moved to gwizard_filemerge so the merge window can use it;
+# it is still importable from here for existing callers.
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (  # noqa: F401
+    SelectableLabel,
+)
 from gramps.gen.gwizard.gwizard_filemerge_medianaming import (
     numbered_name,
     numbered_variant,
@@ -70,6 +77,42 @@ LOG = logging.getLogger(__name__)
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 
+_Method = TypeVar("_Method", bound=Callable[..., Any])
+
+
+def reports_apply_errors(method: _Method) -> _Method:
+    """Decorate a dialog's Apply handler so a failure is shown, not lost.
+
+    The apply functions run in one transaction and let errors through, so
+    Gramps rolls the whole transaction back. This shows the user that
+    nothing was changed, and logs the details.
+
+    :param method: A dialog method; ``self`` is used as the dialog parent.
+    :returns: The wrapped method.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return method(self, *args, **kwargs)
+        except Exception as error:  # pylint: disable=broad-except
+            LOG.exception("Apply failed in %s", type(self).__name__)
+            # pylint: disable-next=import-outside-toplevel
+            from gramps.gui.dialog import ErrorDialog
+
+            ErrorDialog(
+                _("Changes not applied"),
+                _(
+                    "Something went wrong, so nothing was changed. "
+                    "The details are in the Gramps log.\n\n{error}"
+                ).format(error=error),
+                parent=self,
+            )
+            return None
+
+    return wrapper  # type: ignore[return-value]
+
+
 def escape_markup(text: Any) -> str:
     """
     Escape text for use inside Pango markup.
@@ -82,49 +125,6 @@ def escape_markup(text: Any) -> str:
     :returns: The escaped text.
     """
     return html.escape(str(text), quote=False)
-
-
-# ------------------------------------------------------------
-#
-# SelectableLabel
-#
-# ------------------------------------------------------------
-class SelectableLabel(Gtk.Label):
-    """Gtk.Label subclass that is selectable, left-aligned, and wrappable by default."""
-
-    def __init__(
-        self,
-        label: str = "",
-        selectable: bool = True,
-        wrap: bool = True,
-        xalign: float = 0.0,
-        markup: bool = False,
-        can_focus: bool = False,
-        max_width_chars: int | None = None,
-        size_request: tuple[int, int] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """Initialize the selectable label with standard formatting defaults."""
-        super().__init__(**kwargs)
-        if markup:
-            self.set_markup(label)
-        else:
-            self.set_text(label)
-
-        self.set_selectable(selectable)
-        self.set_halign(Gtk.Align.START)
-        self.set_xalign(xalign)
-        self.set_can_focus(can_focus)
-
-        if wrap:
-            self.set_line_wrap(True)
-            self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-
-        if max_width_chars is not None:
-            self.set_max_width_chars(max_width_chars)
-
-        if size_request is not None:
-            self.set_size_request(*size_request)
 
 
 # ------------------------------------------------------------
