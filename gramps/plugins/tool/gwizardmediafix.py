@@ -39,7 +39,7 @@ from typing import Any
 # GTK modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 # -------------------------------------------------------------------------
 #
@@ -54,6 +54,7 @@ from gramps.gen.errors import HandleError
 from gramps.gen.types import EventHandle, MediaHandle, PersonHandle
 from gramps.gen.utils.file import expand_path, media_path, media_path_full
 from gramps.gui.dialog import OkDialog, QuestionDialog2
+from gramps.gui.display import display_url
 from gramps.gui.managedwindow import ManagedWindow
 from gramps.gui.plug import tool
 
@@ -1148,6 +1149,110 @@ def scan_unreadable_media(
         else:
             missing.append((gid, desc, raw))
     return missing, denied
+
+
+def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
+    """Return searchable citation and person details for a missing media record."""
+    details: list[str] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(label: str, value: Any) -> None:
+        text = str(value or "").strip()
+        if text:
+            details.append(f"{label}: {text}")
+
+    def note_text(handle: str) -> list[str]:
+        note = db.get_note_from_handle(handle)
+        if note is None:
+            return []
+        text_value = note.get() if hasattr(note, "get") else ""
+        if not text_value and hasattr(note, "get_styledtext"):
+            text_value = note.get_styledtext()
+        text = str(text_value or "").strip()
+        return [text] if text else []
+
+    def person_label(person: Any) -> str:
+        name = person.get_primary_name()
+        return "%s %s [%s]" % (
+            str(name.get_first_name() or "").strip(),
+            str(name.get_surname() or "").strip(),
+            str(person.get_gramps_id() or "").strip(),
+        )
+
+    def add_citation(handle: str) -> None:
+        key = ("Citation", handle)
+        if key in seen:
+            return
+        seen.add(key)
+        citation = db.get_citation_from_handle(handle)
+        if citation is None:
+            return
+        source = db.get_source_from_handle(citation.get_reference_handle())
+        add("Citation", citation.get_gramps_id())
+        if source is not None:
+            add("Source", "%s [%s]" % (source.get_title(), source.get_gramps_id()))
+            for repo_ref in source.get_reporef_list():
+                repo = db.get_repository_from_handle(repo_ref.get_reference_handle())
+                if repo is not None:
+                    add(
+                        "Repository",
+                        "%s [%s]" % (repo.get_name(), repo.get_gramps_id()),
+                    )
+        add("Page/detail", citation.get_page())
+        citation_date = citation.get_date_object()
+        if citation_date and not citation_date.is_empty():
+            add("Citation date", citation_date)
+        for note_handle in citation.get_note_list():
+            for text in note_text(note_handle):
+                add("Citation note", text)
+
+        # Media attached to a Citation usually reaches the person through
+        # the event or person that owns the Citation.  Walk that backlink
+        # here so a missing census image identifies the individual as well.
+        for backlink_class, backlink_handle in db.find_backlink_handles(handle):
+            if backlink_class == "Person":
+                person = db.get_person_from_handle(backlink_handle)
+                if person is not None:
+                    add("Individual", person_label(person))
+            elif backlink_class == "Event":
+                event = db.get_event_from_handle(backlink_handle)
+                if event is None:
+                    continue
+                add("Event", "%s [%s]" % (event.get_type(), event.get_gramps_id()))
+                event_date = event.get_date_object()
+                if event_date and not event_date.is_empty():
+                    add("Event date", event_date)
+                for event_class, event_handle in db.find_backlink_handles(
+                    backlink_handle
+                ):
+                    if event_class != "Person":
+                        continue
+                    person = db.get_person_from_handle(event_handle)
+                    if person is not None:
+                        add("Individual", person_label(person))
+
+    if not media or not media.get_handle():
+        return details
+    for class_name, handle in db.find_backlink_handles(media.get_handle()):
+        if class_name == "Citation":
+            add_citation(handle)
+        elif class_name == "Person":
+            person = db.get_person_from_handle(handle)
+            if person is not None:
+                add("Individual", person_label(person))
+        elif class_name == "Event":
+            event = db.get_event_from_handle(handle)
+            if event is not None:
+                add("Event", "%s [%s]" % (event.get_type(), event.get_gramps_id()))
+                add("Event date", event.get_date_object())
+                for citation_handle in event.get_citation_list():
+                    add_citation(citation_handle)
+                for person_class, person_handle in db.find_backlink_handles(handle):
+                    if person_class == "Person":
+                        person = db.get_person_from_handle(person_handle)
+                        if person is not None:
+                            add("Individual", person_label(person))
+    return details
 
 
 def parse_name_from_text(text: str) -> tuple[str, str, str]:
@@ -4380,10 +4485,49 @@ class MediaFixReportDialog(Gtk.Dialog):
         self.textview.set_editable(False)
         self.textview.set_monospace(True)
         self.textview.set_wrap_mode(Gtk.WrapMode.WORD)
-        self.textview.get_buffer().set_text(self.report_text)
+        self._link_spans: list[tuple[int, int, str]] = []
+        self._set_report_text_with_links()
+        self.textview.connect("button-press-event", self.cb_report_link_clicked)
         scrolled.add(self.textview)
 
         content.pack_start(scrolled, True, True, 0)
+
+    def _set_report_text_with_links(self) -> None:
+        """Insert the report and style URLs as clickable blue links."""
+        buffer = self.textview.get_buffer()
+        buffer.set_text(self.report_text)
+        tag = buffer.create_tag(
+            "report-link",
+            foreground="#0645ad",
+            underline=Pango.Underline.SINGLE,
+        )
+        for match in re.finditer(r"https?://[^\s<>]+", self.report_text):
+            start, end = match.span()
+            url = match.group(0).rstrip(".,;)]")
+            end = start + len(url)
+            start_iter = buffer.get_iter_at_offset(start)
+            end_iter = buffer.get_iter_at_offset(end)
+            buffer.apply_tag(tag, start_iter, end_iter)
+            self._link_spans.append((start, end, url))
+
+    def cb_report_link_clicked(self, _widget: Gtk.TextView, event: Any) -> bool:
+        """Open a report URL when the user clicks a styled link."""
+        if event.button != 1:
+            return False
+        bx, by = self.textview.window_to_buffer_coords(
+            Gtk.TextWindowType.TEXT, int(event.x), int(event.y)
+        )
+        iter_at_location = self.textview.get_iter_at_location(bx, by)
+        if isinstance(iter_at_location, tuple):
+            if not iter_at_location[0]:
+                return False
+            iter_at_location = iter_at_location[1]
+        offset = iter_at_location.get_offset()
+        for start, end, url in self._link_spans:
+            if start <= offset < end:
+                display_url(url, self.dbstate)
+                return True
+        return False
 
 
 # ------------------------------------------------------------
@@ -4491,6 +4635,8 @@ def generate_media_fix_report(
     changed_handles: list[str] = []
 
     missing_list: list[tuple[str, str, str]] = []
+    missing_evidence: dict[str, list[str]] = {}
+    missing_lookup: list[tuple[str, str, str, list[str]]] = []
     perm_denied_list: list[tuple[str, str, str, str]] = []
     abs_list: list[tuple[str, str, str]] = []
     non_std_list: list[tuple[str, str, str, str, str]] = []
@@ -4589,6 +4735,11 @@ def generate_media_fix_report(
                     missing += 1
                     missing_with_checksum += int(has_checksum)
                     missing_list.append((m_gid, desc, raw_path))
+                    if m_gid not in missing_evidence:
+                        missing_evidence[m_gid] = missing_media_evidence(db, media)
+                    missing_lookup.append(
+                        (m_gid, desc, raw_path, missing_evidence[m_gid])
+                    )
 
             # Check absolute path
             if is_absolute_path(clean_raw):
@@ -4857,7 +5008,79 @@ def generate_media_fix_report(
         for gid, desc, path in missing_list:
             lines.append(f"  [{gid}] {desc}")
             lines.append(field(_("Path:"), path))
+            for detail in missing_evidence.get(gid, []):
+                lines.append(field(_("Search detail:"), detail))
         lines.append("")
+
+        # A compact, search-oriented view follows the diagnostic view.  Keep
+        # the full report above for Gramps troubleshooting, but make online
+        # lookup practical by grouping repeated people and shortening paths.
+        lookup_people: dict[str, list[tuple[str, str, list[str]]]] = {}
+        for gid, desc, path, details in missing_lookup:
+            people = sorted(
+                {
+                    detail.split(": ", 1)[1]
+                    for detail in details
+                    if detail.startswith("Individual: ")
+                }
+            ) or [_("Unidentified individual")]
+            for person in people:
+                entry = (os.path.basename(path), desc or unnamed, details)
+                if entry not in lookup_people.setdefault(person, []):
+                    lookup_people[person].append(entry)
+
+        heading(
+            _("MISSING MEDIA LOOKUP SHEET (%d items, grouped by individual):")
+            % len(missing_lookup)
+        )
+        for person, entries in sorted(lookup_people.items()):
+            lines.append("  %s %s" % (_("INDIVIDUAL:"), person))
+            for index, (filename, description, details) in enumerate(entries, 1):
+                source = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Source: ")
+                    ),
+                    description,
+                )
+                page = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Page/detail: ")
+                    ),
+                    "",
+                )
+                note = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Citation note: ")
+                    ),
+                    "",
+                )
+                event_date = next(
+                    (
+                        detail.split(": ", 1)[1]
+                        for detail in details
+                        if detail.startswith("Event date: ")
+                    ),
+                    "",
+                )
+                search_terms = " ".join(
+                    re.sub(r"\s*\[[A-Z]+\d+\]", "", part)
+                    for part in (person, source, event_date, page)
+                    if part
+                )
+                lines.append(f"    {index}. {source}")
+                lines.append(field(_("File:"), filename, 15))
+                lines.append(field(_("Search terms:"), search_terms, 15))
+                if page:
+                    lines.append(field(_("Lookup keys:"), page, 15))
+                if note:
+                    lines.append(field(_("Citation note:"), note, 15))
+            lines.append("")
 
     if changed_list:
         heading(

@@ -87,6 +87,19 @@ _VITAL_EVENT_SOURCE_HINTS = {
     "Census": ("census", "censuses", "enumeration"),
     "Residence": ("residence", "residences", "directory", "directories", "address"),
 }
+_INTERNAL_EVENT_TYPES = {
+    "_PPEXCLUDE",
+    "_PREF",
+    "_FSLINK",
+    "_STAT",
+    "_UID",
+    "_FSFTID",
+}
+
+
+def _is_reportable_event_type(event_type: str) -> bool:
+    """Return whether an event type represents evidence-bearing life data."""
+    return bool(event_type) and event_type not in _INTERNAL_EVENT_TYPES
 
 
 def _source_matches_vital_event(event_type: str, source_title: str) -> bool:
@@ -167,6 +180,19 @@ def _citation_has_expected_detail(category: str, page: str) -> bool:
         "index": r"\b(?:entry|record|certificate|file|image|page|number|no\.)\b",
     }
     return bool(patterns.get(category) and re.search(patterns[category], text, re.I))
+
+
+def _note_has_recoverable_detail(text: str) -> bool:
+    """Return whether note text contains a supported structured identifier."""
+    return bool(
+        re.search(
+            r"(?:entry\s+for|person\s+id|memorial\s+id|ark:/\d+/1:1:|"
+            r"certificate\s+(?:no|number)|registration\s+(?:no|number)|"
+            r"file\s+(?:no|number)|\b(?:roll|sheet|image|film|enumeration district)\b)",
+            text or "",
+            re.I,
+        )
+    )
 
 
 def _page_template(page: str) -> str:
@@ -632,6 +658,54 @@ class GWizardCitationReport:
         stats["citations_without_media"] = max(0, len(citations) - with_media)
         stats["citations_with_page"] = max(0, len(citations) - no_page)
         stats["citations_missing_source"] = citations_missing_source
+
+        # Citation linkage integrity -----------------------------------
+        referenced_citations: Counter = Counter()
+        citation_backlink_examples: dict[str, list[str]] = defaultdict(list)
+        for object_type, iterator_name in (
+            ("Person", "iter_people"),
+            ("Family", "iter_families"),
+            ("Event", "iter_events"),
+            ("Place", "iter_places"),
+            ("Source", "iter_sources"),
+            ("Repository", "iter_repositories"),
+        ):
+            try:
+                for obj in getattr(db, iterator_name)():
+                    handles = (
+                        obj.get_all_citation_lists()
+                        if hasattr(obj, "get_all_citation_lists")
+                        else obj.get_citation_list()
+                    )
+                    for handle in handles or []:
+                        citation_handle = str(handle or "")
+                        if not citation_handle:
+                            continue
+                        referenced_citations[citation_handle] += 1
+                        if len(citation_backlink_examples[citation_handle]) < 3:
+                            citation_backlink_examples[citation_handle].append(
+                                object_type
+                            )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record(
+                    "citations: linkage scan (%s)" % object_type, exc, None
+                )
+        stats["citation_reference_count"] = sum(referenced_citations.values())
+        stats["citation_referenced_objects"] = len(referenced_citations)
+        stats["citation_orphans"] = [
+            str(citation.get_gramps_id() or "")
+            for citation in citations
+            if str(citation.get_handle() or "") not in referenced_citations
+        ]
+        stats["citation_missing_backlinks"] = [
+            {
+                "gramps_id": str(citation.get_gramps_id() or ""),
+                "handle": str(citation.get_handle() or ""),
+            }
+            for citation in citations
+            if str(citation.get_handle() or "") not in referenced_citations
+        ]
+        stats["citation_fanout"] = Counter(referenced_citations.values())
         missing_page_by_source: Counter = Counter()
         citation_notes_with_urls: Counter = Counter()
         for cit in citations:
@@ -713,16 +787,23 @@ class GWizardCitationReport:
                 if not category:
                     continue
                 page = str(citation.get_page() or "").strip()
-                row = detail_audit.setdefault(
+                detail_row = detail_audit.setdefault(
                     category,
                     {"total": 0, "missing": 0, "sources": Counter(), "examples": []},
                 )
-                row["total"] += 1
+                detail_row["total"] += 1
                 if not _citation_has_expected_detail(category, page):
-                    row["missing"] += 1
-                    row["sources"][title] += 1
-                    if len(row["examples"]) < 5:
-                        row["examples"].append(
+                    detail_row["missing"] += 1
+                    detail_row["sources"][title] += 1
+                    if any(
+                        _note_has_recoverable_detail(self._note_text(note))
+                        for note_handle in citation.get_note_list() or []
+                        if (note := db.get_note_from_handle(note_handle)) is not None
+                    ):
+                        detail_row.setdefault("recoverable", 0)
+                        detail_row["recoverable"] += 1
+                    if len(detail_row["examples"]) < 5:
+                        detail_row["examples"].append(
                             {
                                 "gramps_id": str(citation.get_gramps_id() or ""),
                                 "page": page,
@@ -794,6 +875,8 @@ class GWizardCitationReport:
         for event in events:
             try:
                 event_type = str(event.get_type() or "")
+                if not _is_reportable_event_type(event_type):
+                    continue
                 if not event_type:
                     event_type = _("Unknown event")
                 coverage[event_type]["total"] += 1
@@ -816,6 +899,28 @@ class GWizardCitationReport:
             if counts["total"]
         }
         stats["events_uncited_examples"] = dict(unsourced_events)
+
+        marriage_signatures: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for event in events:
+            try:
+                if str(event.get_type() or "") != "Marriage":
+                    continue
+                date = event.get_date_object()
+                date_key = str(date.serialize()) if date and not date.is_empty() else ""
+                place_handle = str(event.get_place_handle() or "")
+                place = db.get_place_from_handle(place_handle) if place_handle else None
+                place_key = str(place.get_title() or "").casefold() if place else ""
+                if date_key or place_key:
+                    marriage_signatures[(date_key, place_key)].append(
+                        str(event.get_gramps_id() or "")
+                    )
+            except Exception as exc:  # pylint: disable=broad-except
+                self._errors.record("events: duplicate marriage scan", exc, event)
+        stats["duplicate_marriage_events"] = [
+            {"date": date, "place": place, "event_ids": ids}
+            for (date, place), ids in marriage_signatures.items()
+            if len(ids) > 1
+        ]
 
         # Person-facing vital event coverage ---------------------------
         source_titles_by_handle = {
@@ -920,6 +1025,86 @@ class GWizardCitationReport:
                             linked_events_by_person[person_handle].add(event_handle)
             except Exception as exc:  # pylint: disable=broad-except
                 self._errors.record("families: vital event citation index", exc, family)
+
+        # Enrich possible duplicate marriage groups for manual review.
+        person_names = {
+            str(person.get_handle() or ""): str(
+                person.get_primary_name().get_name()
+                if person.get_primary_name() is not None
+                else ""
+            )
+            for person in people
+        }
+        marriage_details: dict[str, dict[str, Any]] = {}
+        for event in events:
+            event_id = str(event.get_gramps_id() or "")
+            if event_id not in {
+                event_id
+                for group in stats["duplicate_marriage_events"]
+                for event_id in group["event_ids"]
+            }:
+                continue
+            marriage_details[event_id] = {
+                "event_id": event_id,
+                "families": [],
+                "citations": [],
+            }
+            for citation_handle in event.get_citation_list() or []:
+                citation = next(
+                    (
+                        item
+                        for item in citations
+                        if str(item.get_handle()) == str(citation_handle)
+                    ),
+                    None,
+                )
+                if citation is not None:
+                    marriage_details[event_id]["citations"].append(
+                        {
+                            "citation_id": str(citation.get_gramps_id() or ""),
+                            "source": source_titles_by_handle.get(
+                                str(citation.get_reference_handle() or ""), ""
+                            ),
+                            "page": str(citation.get_page() or ""),
+                            "notes": len(citation.get_note_list() or []),
+                            "media": len(citation.get_media_list() or []),
+                        }
+                    )
+        for family in families:
+            spouses = [
+                person_names.get(str(handle), "")
+                for handle in (
+                    family.get_father_handle(),
+                    family.get_mother_handle(),
+                )
+                if handle
+            ]
+            family_id = str(family.get_gramps_id() or "")
+            for ref in family.get_event_ref_list():
+                event = event_rows.get(str(ref.ref or ""))
+                if event and event["gramps_id"] in marriage_details:
+                    marriage_details[event["gramps_id"]]["families"].append(
+                        {"family_id": family_id, "spouses": spouses}
+                    )
+        for group in stats["duplicate_marriage_events"]:
+            group["details"] = [
+                marriage_details.get(event_id, {"event_id": event_id})
+                for event_id in group["event_ids"]
+            ]
+            scores = [
+                len(detail.get("families", [])) * 10
+                + len(detail.get("citations", [])) * 5
+                + sum(
+                    bool(item.get("page"))
+                    + bool(item.get("notes"))
+                    + bool(item.get("media"))
+                    for item in detail.get("citations", [])
+                )
+                for detail in group["details"]
+            ]
+            group["recommended_event_id"] = (
+                group["event_ids"][scores.index(max(scores))] if scores else ""
+            )
 
         person_event_coverage: dict[str, Counter] = defaultdict(Counter)
         person_event_examples: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -1175,7 +1360,11 @@ class GWizardCitationReport:
         custom = 0
         for event in events:
             try:
-                if event.get_type().is_custom():
+                event_type = str(event.get_type() or "")
+                if (
+                    _is_reportable_event_type(event_type)
+                    and event.get_type().is_custom()
+                ):
                     custom += 1
             except Exception as exc:  # pylint: disable=broad-except
                 self._errors.record("events: custom type scan", exc, event)
@@ -1763,8 +1952,15 @@ class GWizardCitationReport:
             lines.append(
                 _(
                     "{missing} of {total} citations from {source_type} lack the "
-                    "expected record detail."
-                ).format(missing=missing, total=total, source_type=label)
+                    "expected record detail ({recoverable} recoverable from "
+                    "existing Citation Notes; {manual} need manual review)."
+                ).format(
+                    missing=missing,
+                    total=total,
+                    source_type=label,
+                    recoverable=row.get("recoverable", 0),
+                    manual=missing - row.get("recoverable", 0),
+                )
             )
             for source, count in row.get("sources", Counter()).most_common(3):
                 lines.append("  ↳ %d — %s" % (count, source[:100]))
@@ -1774,6 +1970,109 @@ class GWizardCitationReport:
                 lines.append("     %s: %s" % (citation_id, page[:120]))
         if len(lines) == 2:
             lines.append(_("All categorized citations have expected record detail."))
+        return lines
+
+    @staticmethod
+    def _format_duplicate_marriages(stats: dict[str, Any]) -> list[str]:
+        """Format marriage-event groups sharing the same date and place."""
+        groups = stats.get("duplicate_marriage_events", [])
+        if not groups:
+            return []
+        lines = ["", _("POSSIBLE DUPLICATE MARRIAGE EVENTS")]
+        lines.append(
+            _(
+                "These marriage events share a date and place; review before "
+                "merging or deleting anything."
+            )
+        )
+        for group in groups[:20]:
+            date = group.get("date") or _("(no date)")
+            place = group.get("place") or _("(no place)")
+            lines.append("  ↳ %s — %s" % (date, place))
+            for detail in group.get("details", []):
+                family_ids = ", ".join(
+                    family.get("family_id", "")
+                    for family in detail.get("families", [])
+                    if family.get("family_id")
+                )
+                spouses = sorted(
+                    {
+                        spouse
+                        for family in detail.get("families", [])
+                        for spouse in family.get("spouses", [])
+                        if spouse
+                    }
+                )
+                citation_text = ", ".join(
+                    citation.get("source", "")
+                    + (" — " + citation.get("page", "") if citation.get("page") else "")
+                    for citation in detail.get("citations", [])
+                ) or _("none")
+                lines.append(
+                    "     %s — %s; family %s; citations: %s"
+                    % (
+                        detail.get("event_id", ""),
+                        ", ".join(spouses) or _("spouses unavailable"),
+                        family_ids or _("unlinked"),
+                        citation_text,
+                    )
+                )
+            if group.get("recommended_event_id"):
+                lines.append(
+                    "     "
+                    + _(
+                        "Likely keeper for review: {event_id} (more complete family "
+                        "or citation evidence; do not merge automatically)."
+                    ).format(event_id=group["recommended_event_id"])
+                )
+        return lines
+
+    @staticmethod
+    def _format_citation_linkage_integrity(stats: dict[str, Any]) -> list[str]:
+        """Format citation-reference preservation and orphan diagnostics."""
+        total = stats.get("citations", 0)
+        if not total:
+            return []
+        referenced = stats.get("citation_referenced_objects", 0)
+        references = stats.get("citation_reference_count", 0)
+        orphans = stats.get("citation_orphans", [])
+        lines = ["", _("CITATION LINKAGE INTEGRITY")]
+        lines.append(
+            _(
+                "{references} citation references point to {referenced} distinct "
+                "referenced Citation records out of {total} total Citation records."
+            ).format(
+                references=references,
+                referenced=referenced,
+                total=total,
+            )
+        )
+        if referenced:
+            lines.append(
+                _(
+                    "Average references per referenced Citation record: {average:.2f}."
+                ).format(average=references / referenced)
+            )
+        if orphans:
+            lines.append(
+                _(
+                    "Citation records with no direct Person, Family, Event, Place, "
+                    "Source, or Repository backlink: {number_of}."
+                ).format(number_of=len(orphans))
+            )
+            lines.append("  ↳ " + ", ".join(orphans[:20]))
+        fanout = stats.get("citation_fanout", Counter())
+        if fanout:
+            distribution = ", ".join(
+                "%dx: %d" % (fanout_count, citation_count)
+                for fanout_count, citation_count in sorted(fanout.items())
+            )
+            lines.append(
+                _(
+                    "Citation fan-out distribution (references per citation): "
+                    "{distribution}."
+                ).format(distribution=distribution)
+            )
         return lines
 
     def _format_overall_health(self, stats: dict[str, Any]) -> list[str]:
@@ -2292,6 +2591,8 @@ class GWizardCitationReport:
         lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
         lines.extend(self._format_citation_detail_audit(stats))
+        lines.extend(self._format_duplicate_marriages(stats))
+        lines.extend(self._format_citation_linkage_integrity(stats))
 
         debris = get("notes_debris", [])
         lines.append(
