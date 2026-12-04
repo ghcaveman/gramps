@@ -59,7 +59,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.errors import HandleError
-from gramps.gui.dialog import ErrorDialog
+from gramps.gui.gwizard.gwizard_filemerge_widgets import show_copyable_error
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -237,6 +237,7 @@ def create_diff_cell(markup: str, differs: bool, xalign: float) -> Gtk.Label:
     cell.set_halign(Gtk.Align.FILL)
     cell.set_hexpand(True)
     cell.set_line_wrap(True)
+    cell.set_selectable(True)
     if differs:
         cell.get_style_context().add_class(DIFF_STYLE_CLASS)
     return cell
@@ -567,7 +568,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("GWizard Merge"))
-        self.set_default_size(620, 850)
+        self.set_default_size(1290, 850)
         self.set_border_width(6)
         ensure_diff_styles_installed()
 
@@ -1169,10 +1170,10 @@ class GWizardMergeDialog(Gtk.Dialog):
         source_groups = person_events_by_type(sd, left)
         target_groups = person_events_by_type(td, right)
 
-        def event_match_key(db: Any, handle: str) -> tuple[int, int, str, str, str]:
+        def event_match_key(db: Any, handle: str) -> tuple[Any, ...]:
             ev = safe_get_event(db, handle)
             if not ev:
-                return (0, 0, "", "", "")
+                return (0, 0, 0, 0, 0, "", "", "")
             date = ev.get_date_object()
             place = ""
             place_handle = ev.get_place_handle()
@@ -1180,11 +1181,14 @@ class GWizardMergeDialog(Gtk.Dialog):
                 place_obj = safe_get_place(db, place_handle)
                 if place_obj:
                     place = place_obj.get_name().get_value() or ""
-            date_text = date.get_text() if date.get_sort_value() == 0 else ""
+            # Include actual date components in the identity key. Using only
+            # sort_value can pair a blank date with a year-only date, which is
+            # unsafe for repeated Residence events at the same place.
             return (
-                date.get_sort_value(),
+                date.get_year(),
+                date.get_month(),
+                date.get_day(),
                 date.get_modifier(),
-                " ".join(date_text.split()).casefold(),
                 " ".join(place.split()).casefold(),
                 " ".join((ev.get_description() or "").split()).casefold(),
             )
@@ -1531,6 +1535,43 @@ class GWizardMergeDialog(Gtk.Dialog):
             return True
         return False
 
+    @staticmethod
+    def _event_date_text(event: Any | None) -> str:
+        """Return a readable date for a data-loss warning."""
+        if event is None:
+            return _("(missing)")
+        date = event.get_date_object()
+        if date is None or date.is_empty():
+            return _("(blank)")
+        return str(glocale.date_displayer.display(date) or "")
+
+    @staticmethod
+    def _event_place_text(db: Any, event: Any | None) -> str:
+        """Return a readable place for a data-loss warning."""
+        if event is None or not event.get_place_handle():
+            return _("(none)")
+        place = safe_get_place(db, event.get_place_handle())
+        return place.get_name().get_value() if place else _("(missing)")
+
+    def _precision_warning(
+        self,
+        event_type: str,
+        target_event: Any,
+        source_event: Any,
+    ) -> str:
+        """Describe exactly which event date would lose precision."""
+        return _(
+            "%(etype)s event %(target_id)s date would lose precision: "
+            "tree has '%(target_date)s', incoming has '%(source_date)s' "
+            "(place: %(place)s)."
+        ) % {
+            "etype": event_type,
+            "target_id": str(target_event.get_gramps_id() or "(no ID)"),
+            "target_date": self._event_date_text(target_event),
+            "source_date": self._event_date_text(source_event),
+            "place": self._event_place_text(self.target_db, target_event),
+        }
+
     def _check_data_loss(self) -> list[str]:
         """
         Scan accepted resolutions for fields where taking the source value
@@ -1555,13 +1596,65 @@ class GWizardMergeDialog(Gtk.Dialog):
                     self.source_db, self.source_person, kind
                 )
                 if self._date_loses_precision(t_date, s_date):
-                    warnings.append(
-                        _(
-                            "%(kind)s date would lose precision "
-                            "(from a specific date to a less precise one)."
-                        )
-                        % {"kind": kind.capitalize()}
+                    target_ref = vital_event_ref(
+                        self.target_db, self.target_person, kind
                     )
+                    source_ref = vital_event_ref(
+                        self.source_db, self.source_person, kind
+                    )
+                    target_event = (
+                        safe_get_event(self.target_db, target_ref.ref)
+                        if target_ref is not None
+                        else None
+                    )
+                    source_event = (
+                        safe_get_event(self.source_db, source_ref.ref)
+                        if source_ref is not None
+                        else None
+                    )
+                    warnings.append(
+                        self._precision_warning(
+                            kind.capitalize(),
+                            target_event,
+                            source_event,
+                        )
+                    )
+                elif t_date and s_date:
+                    date_specificity = compare_date_specificity(s_date, t_date)
+                    if date_specificity > 0:
+                        target_ref = vital_event_ref(
+                            self.target_db, self.target_person, kind
+                        )
+                        source_ref = vital_event_ref(
+                            self.source_db, self.source_person, kind
+                        )
+                        target_event = (
+                            safe_get_event(self.target_db, target_ref.ref)
+                            if target_ref is not None
+                            else None
+                        )
+                        source_event = (
+                            safe_get_event(self.source_db, source_ref.ref)
+                            if source_ref is not None
+                            else None
+                        )
+                        if target_event and source_event:
+                            warnings.append(
+                                _(
+                                    "%(kind)s event %(target_id)s date will be "
+                                    "refined from '%(target_date)s' to "
+                                    "'%(source_date)s'. Existing evidence will be "
+                                    "retained and incoming evidence will be added."
+                                )
+                                % {
+                                    "kind": kind.capitalize(),
+                                    "target_id": str(
+                                        target_event.get_gramps_id() or "(no ID)"
+                                    ),
+                                    "target_date": self._event_date_text(target_event),
+                                    "source_date": self._event_date_text(source_event),
+                                }
+                            )
                 if t_place and not s_place:
                     warnings.append(
                         _("%(kind)s place would be removed.")
@@ -1598,8 +1691,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                             t_place = t_place_obj.get_name().get_value() or ""
                     if self._date_loses_precision(t_date, s_date):
                         warnings.append(
-                            _("%(etype)s event date would lose precision")
-                            % {"etype": etype}
+                            self._precision_warning(etype, t_event, s_event)
                         )
                     if t_place and not s_place:
                         warnings.append(
@@ -2021,14 +2113,14 @@ class GWizardMergeDialog(Gtk.Dialog):
             # The apply runs in one database transaction that is rolled
             # back when an exception escapes, so nothing was changed.
             LOG.exception("Apply failed: %s", e)
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("No changes were made to your family tree.\n\n%s") % e,
                 parent=self,
             )
             return
         if applied is False:
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("The selected person could not be found in your family tree."),
                 parent=self,

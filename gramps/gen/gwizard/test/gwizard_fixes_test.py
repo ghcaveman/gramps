@@ -109,6 +109,26 @@ TARGET_WITH_FAMILY = """0 HEAD
 {chil}0 TRLR
 """
 
+CONFLICTING_BIRTH_SOURCE = """0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Kid /Doe/
+1 BIRT
+2 DATE 1855
+2 PLAC Philadelphia, PA
+0 TRLR
+"""
+
+CONFLICTING_BIRTH_TARGET = """0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Kid /Doe/
+1 BIRT
+2 DATE 1822
+2 PLAC Montgomery, PA
+0 TRLR
+"""
+
 
 class GWizardMergeFixesTest(unittest.TestCase):
     """Merge keeps both sides of a relationship consistent."""
@@ -262,6 +282,29 @@ class GWizardMergeFixesTest(unittest.TestCase):
         self.assertEqual(
             self.db.get_event_from_handle(birth_ref.ref).get_date_object().get_year(),
             1900,
+        )
+
+    def test_conflicting_birth_keeps_incoming_event_separate(self) -> None:
+        """Do not attach evidence for a conflicting birth date to the tree event."""
+        self._open(CONFLICTING_BIRTH_TARGET, CONFLICTING_BIRTH_SOURCE)
+        self._apply("Kid", {"birth_event": "source"})
+
+        kid = self._person(self.db, "Kid")
+        birth_ref = kid.get_birth_ref()
+        self.assertIsNotNone(birth_ref)
+        self.assertEqual(
+            self.db.get_event_from_handle(birth_ref.ref).get_date_object().get_year(),
+            1822,
+        )
+        birth_events = [
+            self.db.get_event_from_handle(ref.ref)
+            for ref in kid.get_event_ref_list()
+            if self.db.get_event_from_handle(ref.ref).get_type() == EventType.BIRTH
+        ]
+        self.assertEqual(len(birth_events), 2)
+        self.assertEqual(
+            sorted(event.get_date_object().get_year() for event in birth_events),
+            [1822, 1855],
         )
 
     # ------------------------------------------------------------------
