@@ -74,7 +74,7 @@ def filename_template() -> str:
     """Return the filename template set in Media Fix's Preferences."""
     try:
         return str(config.get(FILENAME_TEMPLATE_KEY) or DEFAULT_FILENAME_TEMPLATE)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return DEFAULT_FILENAME_TEMPLATE
 
 
@@ -215,7 +215,7 @@ def person_year(db: Any, person: Any) -> str:
                 and event.get_date_object().get_year() > 0
             ):
                 return str(event.get_date_object().get_year())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         pass
     if hasattr(person, "get_event_ref_list"):
         for eref in person.get_event_ref_list():
@@ -228,7 +228,7 @@ def person_year(db: Any, person: Any) -> str:
                         and evt.get_date_object().get_year() > 0
                     ):
                         return str(evt.get_date_object().get_year())
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     continue
     return ""
 

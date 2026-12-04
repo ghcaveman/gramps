@@ -1,0 +1,67 @@
+GWizard Media Fix developer notes
+=================================
+
+What the tool does
+------------------
+GWizard Media Fix (Tools > Family Tree Processing) checks and repairs the
+media of a Family Tree. Its main window offers:
+    Generate report               media problems found in the tree
+    Find missing media            records whose file is not on disk, with
+                                  suggested files to use instead
+    Fix media references          duplicate media records and files shared
+                                  by several records
+    Consolidate media location    move files under the base media path and
+                                  rename them to the naming template
+    Undo last file moves          put the last moved files back
+    Accept all hints              run every step with its suggestions
+
+Accept all hints only calls each step's own logic; a fix made in one step
+applies to the Accept all hints run without further work.
+
+Files
+-----
+gramps/plugins/tool/gwizardmediafix.py
+    The tool, the report and the Find Missing / Consolidate dialogs.
+gramps/plugins/tool/gw_fixmediareferencesdialog.py
+    Fix media references (duplicates and shared files).
+gramps/plugins/tool/gw_mediapreview.py
+    Image preview pane: the file a row would use, with the regions of each
+    media reference outlined.
+gramps/plugins/tool/gwizard_mediafix_basepath.py
+    ensure_base_media_path_for(): before a GWizard tool opens, offer to set
+    the tree's base media path when none is set. The tool opens anyway if
+    the user goes on without one. Called through run_flow() in
+    gwizard_filemerge_toolutil.py (gwizard_filemerge).
+gramps/plugins/tool/gwizard_mediafix_common.py
+    Shared GTK label and grid helpers (TableLabel, HeaderLabel,
+    create_table_grid). SelectableLabel itself moved to gwizard_filemerge
+    (gwizard_filemerge_widgets.py) and is re-exported here.
+
+File naming
+-----------
+Files are named from a template of tokens, by default
+    {ref_id}_{surname}_{given}-{doc_type}-{year}.{ext}
+The naming code is in gwizard_filemerge
+(gramps/gen/gwizard/gwizard_filemerge_medianaming.py), because the record
+sources (NARA, WikiTree, ...) name the images they download the same way.
+The MediaFix addon therefore depends on GWizardFileMerge.
+
+Base media path
+---------------
+A tree with no base media path only happens when a database is rebuilt
+from a GEDCOM file (testing). GWizard does not guess a base media path; it
+asks.
+
+Checksums
+---------
+The report can check file contents against the stored checksums
+(slower); it does so only when the user ticks that option.
+
+Testing
+-------
+Test runs start from a database imported from a GEDCOM file, with Media
+Fix applied step by step and a report and GEDCOM export saved after each
+step. Test images and family-tree GEDCOM files stay outside git.
+
+See also featuredocs/devnotes/mediafix/ for the tool comparisons and
+improvement notes.

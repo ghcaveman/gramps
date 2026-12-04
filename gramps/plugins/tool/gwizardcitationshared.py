@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import difflib
+import functools
 import html
 import re
 from collections import Counter, defaultdict
@@ -155,7 +156,7 @@ def note_text(note: Any) -> str:
         styled = note.get_styledtext()
         if styled is not None and hasattr(styled, "get_string"):
             return str(styled.get_string())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         pass
     return str(note.get() or "")
 
@@ -383,15 +384,18 @@ _DOMAIN_RE = re.compile(
     r"(?:com|org|net|gov|edu|info|ie|uk|nl|au|ca|eu|fr|de|il|se))\b",
     re.IGNORECASE,
 )
-_matcher_cache: list[tuple[str, re.Pattern]] | None = None
 
 
 def _flex(text: str) -> str:
     return re.escape(text).replace(r"\ ", r"\s+")
 
 
-def _build_matchers() -> list[tuple[str, re.Pattern]]:
-    """Build (golden name, regex) pairs used to spot repository mentions."""
+@functools.cache
+def _build_matchers() -> tuple[tuple[str, re.Pattern], ...]:
+    """
+    Build (golden name, regex) pairs used to spot repository mentions.
+    Built once, on first use.
+    """
     matchers: list[tuple[str, re.Pattern]] = []
     for entry in GoldStandardRepositories.get_all():
         name = entry["name"]
@@ -413,7 +417,7 @@ def _build_matchers() -> list[tuple[str, re.Pattern]]:
             abbr = name.rsplit("(", 1)[1].rstrip(")")
             if len(abbr) >= 3:
                 matchers.append((name, re.compile(r"\b%s\b" % re.escape(abbr))))
-    return matchers
+    return tuple(matchers)
 
 
 def find_repository_mention(text: str) -> tuple[str, int, int] | None:
@@ -422,11 +426,8 @@ def find_repository_mention(text: str) -> tuple[str, int, int] | None:
     Returns ``(repository name, start, end)`` or None. The name is the
     gold-standard name when one matches, otherwise the bare domain name.
     """
-    global _matcher_cache  # pylint: disable=global-statement
-    if _matcher_cache is None:
-        _matcher_cache = _build_matchers()
     best: tuple[str, int, int] | None = None
-    for name, pattern in _matcher_cache:
+    for name, pattern in _build_matchers():
         match = pattern.search(text)
         if match and (
             best is None
@@ -1072,7 +1073,7 @@ def parse_citation_date(text: str) -> Any:
         from gramps.gen.datehandler import parser as dateparser
 
         date_obj = dateparser.parse(text)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return None
     if date_obj is None or date_obj.get_modifier() == Date.MOD_TEXTONLY:
         return None
