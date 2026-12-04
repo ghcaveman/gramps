@@ -441,6 +441,38 @@ def married_surnames(db: Any, person: Person) -> list[str]:
     return found
 
 
+def spouse_names(db: Any, person: Person) -> list[tuple[str, str]]:
+    """
+    Return the (first given name, surname) of each of the person's spouses,
+    in the order of the person's families; spouses with no given name and
+    no surname are left out.
+    """
+    found: list[tuple[str, str]] = []
+    for family_handle in person.get_family_handle_list():
+        try:
+            family = db.get_family_from_handle(family_handle)
+        except Exception:
+            continue
+        if family is None:
+            continue
+        partner_handle = (
+            family.get_mother_handle()
+            if family.get_father_handle() == person.get_handle()
+            else family.get_father_handle()
+        )
+        if not partner_handle or partner_handle == person.get_handle():
+            continue
+        partner = db.get_person_from_handle(partner_handle)
+        if partner is None:
+            continue
+        name = partner.get_primary_name()
+        given = str(name.get_first_name() or "").split()
+        entry = (given[0] if given else "", surname_text(name).strip())
+        if any(entry) and entry not in found:
+            found.append(entry)
+    return found
+
+
 def _person_places_and_tags(db: Any, person: Person) -> tuple[list[str], set[str]]:
     """Extract place strings and normalized event tags from a Gramps Person."""
     places: list[str] = []
@@ -503,8 +535,8 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
     Return the details a person is matched on: the first given name, the
     other given names as middle names, the birth surname followed by any
     married surnames, the birth and death years, the gender, the parents'
-    given names (main family), and the places and event types (as tags)
-    from the person's events.
+    given names (main family), the spouses' names, and the places and event
+    types (as tags) from the person's events.
     """
     name = person.get_primary_name()
     given_names = str(name.get_first_name() or "").split()
@@ -531,6 +563,7 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
         gender=gender,
         father_first_name=father,
         mother_first_name=mother,
+        spouses=spouse_names(db, person),
         places=places,
         tags=tags,
     )
