@@ -165,7 +165,7 @@ def _uses_gtk(name: str) -> bool:
 _SAVED_MODULES: dict[str, Any] = {}
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """
     Import the window under this module's own GTK stand-ins.
 
@@ -186,7 +186,7 @@ def setUpModule() -> None:  # pylint: disable=invalid-name
     globals().update({name: getattr(module, name) for name in _IMPORTED_NAMES})
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Put back the modules setUpModule set aside."""
     sys.modules.clear()
     sys.modules.update(_SAVED_MODULES)

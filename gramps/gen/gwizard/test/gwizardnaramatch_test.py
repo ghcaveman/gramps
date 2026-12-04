@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program; if not, write to the Free Software
-# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -109,11 +109,14 @@ class TestCandidates(unittest.TestCase):
             _names("MacDonald, Lyman Angus - 1942"), ["MacDonald, Lyman Angus"]
         )
         self.assertEqual(
-            _names("Devault, John - State: Tennessee - Year: 1865"), ["Devault, John"]
+            _names("Pennebaker, John - State: Tennessee - Year: 1865"),
+            ["Pennebaker, John"],
         )
-        self.assertEqual(_names("Records related to Jacob Devault"), ["Devault, Jacob"])
         self.assertEqual(
-            _names("Photograph of Arthur E. Devault"), ["Devault, Arthur E"]
+            _names("Records related to Jacob Pennebaker"), ["Pennebaker, Jacob"]
+        )
+        self.assertEqual(
+            _names("Photograph of Arthur E. Pennebaker"), ["Pennebaker, Arthur E"]
         )
         self.assertEqual(
             _names("[Connecticut] Hine, Lewis - 27th Infantry, Company C"),
@@ -148,7 +151,7 @@ class TestCandidates(unittest.TestCase):
 
     def test_titles_without_people(self) -> None:
         """Verify titles that name no person give no candidates."""
-        self.assertEqual(_names("Tennessee SP DeVault Tavern"), [])
+        self.assertEqual(_names("Tennessee SP Pennebaker Tavern"), [])
         self.assertEqual(_names("Von Steuben (SSBN-632) - December 1978"), [])
 
     def test_draft_register_titles_name_nobody(self) -> None:
@@ -441,7 +444,7 @@ class TestScoring(unittest.TestCase):
         assert result.candidate is not None
         self.assertEqual(result.candidate.display(), "Smith, John A")
         self.assertEqual(match_text(result), "100% (name only)")
-        none = best_match(query, {"title": "Tennessee SP DeVault Tavern"})
+        none = best_match(query, {"title": "Tennessee SP Pennebaker Tavern"})
         self.assertIsNone(none.candidate)
         self.assertEqual(match_text(none), "-")
         self.assertEqual(

@@ -115,7 +115,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     :param person: Gramps Person object.
     The first word of the given name is 'first_name' and any further words
     'middle_name', leaving out nicknames written in quotes or brackets
-    (Howard "King" Kingston gives Howard and Kingston). 'married_name' comes from a Married Name alternate name,
+    (Harold "Hal" Kensington gives Harold and Kensington). 'married_name' comes from a Married Name alternate name,
     or failing that (for women only) from the husband's surname in the most
     recent family.
 
@@ -178,7 +178,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
 def _without_nicknames(given: str) -> str:
     """
     Return given names without nicknames written in quotes or brackets, or
-    stray full stops: 'Howard "King" Kingston' gives 'Howard Kingston',
+    stray full stops: 'Harold "Hal" Kensington' gives 'Harold Kensington',
     'Mary Elizabeth. "Lizzie"' gives 'Mary Elizabeth'.
     """
     given = re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d|\([^)]*\)', " ", given)
@@ -313,8 +313,8 @@ def build_nara_query(terms: dict[str, str], exact: bool = False) -> str:
     loose words match any page that has them anywhere, and it has no OR (a
     probe on Nov 28 found "OR" and "|" both read as AND; brackets fail). So
     with a first and a last name, the name is one exact phrase, surname
-    first as catalog titles have it: ``"White Howard"``, or with a middle
-    name ``"White Howard Kingston"``. With a married name too, the phrase
+    first as catalog titles have it: ``"White Harold"``, or with a middle
+    name ``"White Harold Kensington"``. With a married name too, the phrase
     uses the married surname and the birth surname is a further word
     (``"Smith Mary" Kreizer``). Places and keywords are further words, all
     of which a record must have.
@@ -323,7 +323,7 @@ def build_nara_query(terms: dict[str, str], exact: bool = False) -> str:
         'middle_name', 'last_name', 'married_name', 'birth_place',
         'death_place', 'keywords'); empty or missing terms are skipped. Years
         are not part of the query; they filter by record date.
-    :param exact: Search the name in the order written ("Howard Kingston
+    :param exact: Search the name in the order written ("Harold Kensington
         White") instead of surname first.
     :returns: The query, for example '"Smith Mary" Kreizer pension'.
         Keywords that are a NAID on their own are returned alone, to find
@@ -1098,11 +1098,11 @@ class NaraSearchDialog(Gtk.Dialog):
             "• <b>Keywords:</b> Other words such as pension, naturalization or a "
             "regiment, or a National Archives Identifier (NAID) on its own.\n"
             "• <b>Names:</b> Searched as one exact phrase, surname first as "
-            'catalog titles have it ("White Howard"), so records that only have '
+            'catalog titles have it ("White Harold"), so records that only have '
             "the words somewhere apart are left out. With Married Name checked, "
             "the married surname is used and the birth surname must also appear.\n"
             "• <b>Exact name:</b> Searches the name in the order written "
-            '("Howard White").\n'
+            '("Harold White").\n'
             "• <b>Birth and Death Year:</b> Filter by the records' dates, not the "
             "person's: from the birth year, and up to the chosen number of years after "
             "the death year (ten by default). Checked years also leave out military, "
@@ -1177,7 +1177,7 @@ class NaraSearchDialog(Gtk.Dialog):
                     event = db.get_event_from_handle(ref.ref) if ref else None
                     if event is not None:
                         places.append(place_displayer.display_event(db, event))
-            except Exception as err:  # pylint: disable=broad-except
+            except Exception as err:
                 LOG.debug("Could not read the target's places: %s", err)
         return [place for place in places if place]
 
