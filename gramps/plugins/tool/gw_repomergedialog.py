@@ -91,7 +91,7 @@ def collect_repo_names(db: DbReadBase) -> list[str]:
     for repo in _safe_iter(db, "iter_repositories"):
         try:
             name = str(repo.get_name() or "")
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             name = ""
         names.append(name or str(_("Unnamed repository")))
     return sorted(names)
@@ -111,7 +111,7 @@ def collect_source_rows(db: DbReadBase) -> list[dict[str, str]]:
             name = str(repo.get_name() or "")
             if name:
                 handle_to_name[str(repo.get_handle() or "")] = name
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read repository")
     rows: list[dict[str, str]] = []
     for source in _safe_iter(db, "iter_sources"):
@@ -132,7 +132,7 @@ def collect_source_rows(db: DbReadBase) -> list[dict[str, str]]:
                         "repo_name": name or UNATTACHED_REPO_KEY,
                     }
                 )
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read source")
     return rows
 
