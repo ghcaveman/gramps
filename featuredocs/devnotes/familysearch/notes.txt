@@ -1,0 +1,69 @@
+GWizard FamilySearch Merge developer notes
+==========================================
+
+Overview of the FamilySearch API calls GWizard FamilySearch Merge makes.
+The sign-in and session code is Gramps' own FamilySearch support
+(gramps/gen/fs and gramps/gui/fs, from functionality_base); this branch
+only adds the search window, the merge flow and the record-scan sources.
+
+Sign-in
+-------
+FamilySearch must be switched on in Edit > Preferences > Integrations
+("Enable FamilySearch integration"). Gramps signs in through the
+foundation middleware (default) or directly with a FamilySearch developer
+app key. The settings can also come from GRAMPS_FS_* environment
+variables; featuredocs/devnotes/familysearch/env_check.bash lists the ones
+Gramps will see, without printing secrets, and check_auth.py shows whether
+the current session is signed in. See featuredocs/README_gwizard_familysearch.md.
+
+A reply of HTTP 401 raises FamilySearchAuthenticationError; the search
+window then says to sign in again (Family Trees > FamilySearch Sign in...).
+
+Endpoints
+---------
+Tree person search:
+    GET /platform/tree/search
+    Accept: application/x-gedcomx-atom+json
+Parameters (each term is its own parameter; a single combined q= is
+refused with HTTP 400):
+    q.givenName, q.surname, q.sex
+    q.birthLikeDate, q.birthLikePlace (dates sent as "+YYYY")
+    q.deathLikeDate, q.deathLikePlace
+    q.miscKeyword
+    count=<rows> (25 by default)
+
+Person:
+    GET /platform/tree/persons/{fsid}
+The merge loads the person (and, when asked, parents, children and
+spouses for a number of generations) into an in-memory database through
+Gramps' fs Tree class, then opens the shared merge window.
+
+FamilySearch IDs look like KWCB-QZP (4 characters, a dash, 3 or 4
+characters). Person pages are
+https://www.familysearch.org/tree/person/details/{fsid}.
+
+How GWizard uses this
+---------------------
+gramps/gen/gwizard/gwizardfamilysearch.py
+    FamilySearchInterface (search, get_tree) and FamilySearchGWizard (the
+    load/match/apply steps of the merge).
+gramps/gen/gwizard/gwizardfsmatch.py
+    Turns a search result into a RecordCandidate for the shared scoring in
+    gwizard_base.py. A profile looked up by its FamilySearch ID is a 100%
+    match. Results are listed best match first.
+gramps/gen/gwizard/gwizardfsprovenance.py
+    One shared repository ("FamilySearch") and source ("FamilySearch
+    Family Tree"); one citation per profile ID with the bare ID as its
+    page and the retrieval date as its date; the profile URL as an
+    Internet link; the ID as the _FSFTID person attribute.
+gramps/gui/gwizard/gwizardfslauncher.py
+    The search window (Compare / Merge opens the merge window).
+gramps/plugins/tool/gwizardfssource.py, gwizardfscitesource.py
+    FamilySearch as a source for the Multi-Archive Record Scan and
+    Citation Scan.
+
+Core change
+-----------
+This branch also changes core gramps/gui/dialog.py (ErrorDialog text can
+be copied). It is the only core file outside the tool registration and
+translation lists that the branch changes.

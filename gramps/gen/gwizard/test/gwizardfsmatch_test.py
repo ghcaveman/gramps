@@ -55,7 +55,7 @@ class FamilySearchMatchTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.query = RecordQuery(
-            given="Henry", surnames=["Schmidt"], birth_year=1890, gender="male"
+            given="Walter", surnames=["Schmidt"], birth_year=1890, gender="male"
         )
 
     def test_life_years(self):
@@ -67,22 +67,22 @@ class FamilySearchMatchTest(unittest.TestCase):
     def test_candidate_uses_dates_before_lifespan(self):
         cand = candidate_from_result(
             {
-                "name": "George Henry Schmidt",
+                "name": "George Walter Schmidt",
                 "life": "1889-1960",
                 "birth_date": "25 December 1890",
                 "gender": "Male",
             }
         )
         self.assertEqual(cand.given, "George")
-        self.assertEqual(cand.middle, "Henry")
+        self.assertEqual(cand.middle, "Walter")
         self.assertEqual(cand.surnames, ["Schmidt"])
         self.assertEqual(cand.birth_years, (1890, 1890))
         self.assertEqual(cand.death_years, (1960, 1960))
         self.assertEqual(cand.gender, "male")
 
     def test_candidate_single_name(self):
-        cand = candidate_from_result({"name": "Henry"})
-        self.assertEqual(cand.given, "Henry")
+        cand = candidate_from_result({"name": "Walter"})
+        self.assertEqual(cand.given, "Walter")
         self.assertEqual(cand.surnames, [])
         self.assertIsNone(cand.birth_years)
 
@@ -90,7 +90,7 @@ class FamilySearchMatchTest(unittest.TestCase):
         result = score_result(
             self.query,
             {
-                "name": "Henry Schmidt",
+                "name": "Walter Schmidt",
                 "birth_date": "1 September 1890",
                 "gender": "Male",
             },
@@ -100,24 +100,24 @@ class FamilySearchMatchTest(unittest.TestCase):
 
     def test_differences_lower_the_score(self):
         exact = score_result(
-            self.query, {"name": "Henry Schmidt", "birth_date": "1890"}
+            self.query, {"name": "Walter Schmidt", "birth_date": "1890"}
         ).score
         later = score_result(
-            self.query, {"name": "Henry Schmidt", "birth_date": "about 1895"}
+            self.query, {"name": "Walter Schmidt", "birth_date": "about 1895"}
         ).score
         other_given = score_result(
-            self.query, {"name": "Martin Henry Schmidt", "birth_date": "1890"}
+            self.query, {"name": "Martin Walter Schmidt", "birth_date": "1890"}
         ).score
         female = score_result(
             self.query,
-            {"name": "Henry Schmidt", "birth_date": "1890", "gender": "Female"},
+            {"name": "Walter Schmidt", "birth_date": "1890", "gender": "Female"},
         ).score
         self.assertGreater(exact, later)
         self.assertGreater(exact, other_given)
         self.assertLess(female, exact / 2 + 1)
 
     def test_name_only_match_is_marked(self):
-        result = score_result(self.query, {"name": "Henry Schmidt"})
+        result = score_result(self.query, {"name": "Walter Schmidt"})
         self.assertEqual(match_text(result), "100% (name only)")
 
     def test_id_match_sorts_above_any_score(self):

@@ -312,12 +312,12 @@ class TestFamilySearchLauncher(unittest.TestCase):
     def test_search_by_name_still_runs_with_prefilled_id(self):
         mock_client = MagicMock()
         mock_client.search_person.side_effect = [
-            [{"fsid": "HENR-SCH", "name": "Henry Schmidt", "life": "1900-1980"}],
+            [{"fsid": "WALT-SCH", "name": "Walter Schmidt", "life": "1900-1980"}],
             [{"fsid": "GSVF-SGV", "name": "Abraham Lincoln", "life": "1809-1865"}],
         ]
         dlg = FamilySearchSearchDialog(client=mock_client)
         dlg.fs_id_entry.get_text.return_value = "GSVF-SGV"
-        dlg.given_name_entry.get_text.return_value = "Henry"
+        dlg.given_name_entry.get_text.return_value = "Walter"
         dlg.surname_entry.get_text.return_value = "Schmidt"
         dlg.birth_year_entry.get_text.return_value = "1900"
 
@@ -325,7 +325,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
 
         self.assertEqual(mock_client.search_person.call_count, 2)
         mock_client.search_person.assert_any_call(
-            first_name="Henry",
+            first_name="Walter",
             last_name="Schmidt",
             birth_date="1900",
             death_date="",
@@ -337,15 +337,17 @@ class TestFamilySearchLauncher(unittest.TestCase):
         mock_client.search_person.assert_any_call(query="GSVF-SGV")
         rows = [call.args[0] for call in dlg.store.append.call_args_list]
         # The profile looked up by ID comes first, then the name results.
-        self.assertEqual([row[0] for row in rows], ["GSVF-SGV", "HENR-SCH"])
+        self.assertEqual([row[0] for row in rows], ["GSVF-SGV", "WALT-SCH"])
         self.assertEqual(rows[0][7:], ["100% (FamilySearch ID)", 101.0])
-        self.assertEqual(rows[1][:7], ["HENR-SCH", "Henry Schmidt", "", "", "", "", ""])
+        self.assertEqual(
+            rows[1][:7], ["WALT-SCH", "Walter Schmidt", "", "", "", "", ""]
+        )
 
     def _henry_dialog(self, client: Any) -> Any:
-        """Return a search dialog filled in for a Henry Schmidt born 1890."""
+        """Return a search dialog filled in for a Walter Schmidt born 1890."""
         dlg = FamilySearchSearchDialog(client=client)
         dlg.fs_id_entry.get_text.return_value = "G7LC-JRT"
-        dlg.given_name_entry.get_text.return_value = "Henry"
+        dlg.given_name_entry.get_text.return_value = "Walter"
         dlg.surname_entry.get_text.return_value = "Schmidt"
         dlg.birth_year_entry.get_text.return_value = "1890"
         dlg.term_entries["gender"].get_text.return_value = "Male"
@@ -357,25 +359,25 @@ class TestFamilySearchLauncher(unittest.TestCase):
             [
                 {
                     "fsid": "AAAA-001",
-                    "name": "Henry Schmidt",
+                    "name": "Walter Schmidt",
                     "gender": "Female",
                     "birth_date": "11 March 1890",
                 },
                 {
                     "fsid": "AAAA-002",
-                    "name": "Henry Schmidt",
+                    "name": "Walter Schmidt",
                     "gender": "Male",
                     "birth_date": "1894",
                 },
                 {
                     "fsid": "AAAA-003",
-                    "name": "Henry Schmidt",
+                    "name": "Walter Schmidt",
                     "gender": "Male",
                     "birth_date": "2 May 1890",
                 },
                 {
                     "fsid": "AAAA-004",
-                    "name": "Martin Henry Schmidt",
+                    "name": "Martin Walter Schmidt",
                     "gender": "Male",
                     "birth_date": "1890",
                 },
@@ -383,7 +385,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
             [
                 {
                     "fsid": "G7LC-JRT",
-                    "name": "Henry Schmidt",
+                    "name": "Walter Schmidt",
                     "gender": "Male",
                     "life": "1890-1966",
                 }
@@ -408,7 +410,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         mock_client = MagicMock()
         mock_client.search_person.side_effect = [
             [
-                {"fsid": "AAAA-003", "name": "Henry Schmidt", "birth_date": "1890"},
+                {"fsid": "AAAA-003", "name": "Walter Schmidt", "birth_date": "1890"},
                 {"fsid": "G7LC-JRT", "name": "Hank Smith", "birth_date": "1850"},
             ],
             [{"fsid": "G7LC-JRT", "name": "Hank Smith", "birth_date": "1850"}],
@@ -439,7 +441,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         mock_client = MagicMock()
         dlg = FamilySearchSearchDialog(client=mock_client)
         dlg.fs_id_entry.get_text.return_value = ""
-        dlg.given_name_entry.get_text.return_value = "Henry"
+        dlg.given_name_entry.get_text.return_value = "Walter"
         dlg.middle_name_entry.get_text.return_value = "James"
         dlg.surname_entry.get_text.return_value = "Schmidt"
         dlg.birth_year_entry.get_text.return_value = ""
@@ -447,7 +449,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         dlg.cb_search()
 
         mock_client.search_person.assert_called_once_with(
-            first_name="Henry",
+            first_name="Walter",
             last_name="Schmidt",
             birth_date="",
             death_date="",
@@ -460,7 +462,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         dlg.term_checks["middle_name"].set_active(True)
         dlg.cb_search()
         mock_client.search_person.assert_called_once_with(
-            first_name="Henry James",
+            first_name="Walter James",
             last_name="Schmidt",
             birth_date="",
             death_date="",
