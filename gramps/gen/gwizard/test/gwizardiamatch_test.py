@@ -140,6 +140,74 @@ class TestGwIaMatch(unittest.TestCase):
         self.assertFalse(res.candidate.surname_only)
         self.assertLess(res.score, 50.0)
 
+    def test_snippet_with_dates_and_parents(self) -> None:
+        """A passage's own dates and parents decide the score."""
+        query = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            birth_year=1837,
+            father_first_name="William",
+        )
+        parsed = {
+            "title": "The Smith family record",
+            "snippets": ["{{{John Smith}}}, son of William and Ann, b. Aug. 30, 1837"],
+        }
+        res = best_match(query, parsed)
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.birth_year, 1837)
+        self.assertEqual(res.candidate.father_given, "William")
+        self.assertEqual(res.candidate.mother_given, "Ann")
+        self.assertGreaterEqual(res.score, 95.0)
+        self.assertNotIn("name only", match_text(res))
+
+    def test_snippet_wrong_parents_lower_score(self) -> None:
+        """Different parents in the passage pull the score down."""
+        query = RecordQuery(
+            given="John", surnames=["Smith"], father_first_name="William"
+        )
+        parsed = {"snippets": ["{{{John Smith}}}, son of Robert and Ann"]}
+        self.assertLess(best_match(query, parsed).score, 80.0)
+
+    def test_snippet_longer_name_rejected(self) -> None:
+        """A name inside a longer name is someone else."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1855)
+        for text in (
+            "Henry {{{John Smith}}}; born 1837",
+            "{{{John Smith}}} Jennings Jr.",
+            "1541 Robert {{{Smith John}}} parish",
+        ):
+            res = best_match(query, {"snippets": [text]})
+            self.assertIsNone(res.candidate, text)
+
+    def test_snippet_surname_first_index_entry(self) -> None:
+        """An index entry "Smith, John" is read surname first."""
+        query = RecordQuery(given="John", surnames=["Smith"])
+        res = best_match(query, {"snippets": ["Beam, Ann; {{{Smith, John}}}; Wolf"]})
+        assert res.candidate is not None
+        self.assertEqual(
+            (res.candidate.given, res.candidate.surname), ("John", "Smith")
+        )
+
+    def test_snippet_other_era(self) -> None:
+        """A passage dated long before the birth is a namesake."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1855)
+        res = best_match(
+            query, {"snippets": ["Constable, {{{John Smith}}}. March 26 1676."]}
+        )
+        assert res.candidate is not None
+        self.assertTrue(res.candidate.era_conflict)
+        self.assertLess(res.score, 50.0)
+
+    def test_daughter_abbreviation_not_death(self) -> None:
+        """'d. of' means daughter of, not died."""
+        query = RecordQuery(given="Mary", surnames=["Smith"], birth_year=1840)
+        res = best_match(
+            query, {"snippets": ["{{{Mary Smith}}}, d. of John and Ann, b. 1840"]}
+        )
+        assert res.candidate is not None
+        self.assertIsNone(res.candidate.death_year)
+        self.assertEqual(res.candidate.birth_year, 1840)
+
 
 if __name__ == "__main__":
     unittest.main()

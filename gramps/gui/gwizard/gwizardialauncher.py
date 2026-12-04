@@ -49,11 +49,16 @@ from gi.repository import Pango
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_base import (
+    RecordCandidate,
+    RecordQuery,
+    surname_text,
+)
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardiamatch import (
     best_match,
     match_text,
+    record_candidate,
 )
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardiamerge import (
@@ -65,6 +70,9 @@ from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+# Collections searched unless the Collection box says otherwise.
+DEFAULT_COLLECTIONS = ("allen_county", "genealogy", "americana")
 
 # Search term defaults
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
@@ -286,7 +294,11 @@ class IaSearchDialog(Gtk.Dialog):
         grid_filters.attach(hbox_y, 1, 0, 1, 1)
 
         lbl_coll = Gtk.Label(label=_("Collection:"), xalign=0)
-        self.ent_coll = Gtk.Entry(text="genealogy")
+        self.ent_coll = Gtk.Entry(text=", ".join(DEFAULT_COLLECTIONS))
+        self.ent_coll.set_width_chars(30)
+        self.ent_coll.set_tooltip_text(
+            _("Internet Archive collections to search, separated by commas.")
+        )
         grid_filters.attach(lbl_coll, 2, 0, 1, 1)
         grid_filters.attach(self.ent_coll, 3, 0, 1, 1)
 
@@ -295,6 +307,18 @@ class IaSearchDialog(Gtk.Dialog):
         self.ent_kw = Gtk.Entry(text="")
         grid_filters.attach(self.chk_kw, 4, 0, 1, 1)
         grid_filters.attach(self.ent_kw, 5, 0, 1, 1)
+
+        self.chk_fulltext = Gtk.CheckButton(label=_("Search inside books"))
+        self.chk_fulltext.set_active(True)
+        self.chk_fulltext.set_tooltip_text(
+            _(
+                "Search the text of the books, not just their titles and "
+                "descriptions. Years are not used for this search, as many "
+                "books have no publication year; the passages' own dates "
+                "are scored instead."
+            )
+        )
+        grid_filters.attach(self.chk_fulltext, 6, 0, 1, 1)
 
         vbox_params.pack_start(grid_filters, False, False, 0)
 
@@ -405,9 +429,40 @@ class IaSearchDialog(Gtk.Dialog):
         query_text = " AND ".join(query_parts) if query_parts else "*:*"
         s_yr = self.ent_syear.get_text().strip() if self.chk_years.get_active() else ""
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
-        coll = self.ent_coll.get_text().strip() or "genealogy"
+        coll = " OR ".join(self.collections())
 
         return query_text, s_yr, e_yr, coll
+
+    def collections(self) -> list[str]:
+        """Return the collections typed in the Collection box."""
+        text = self.ent_coll.get_text()
+        found = [c for c in re.split(r"[\s,;]+|\bOR\b", text) if c.strip()]
+        return found or list(DEFAULT_COLLECTIONS)
+
+    def build_fulltext_query(self) -> str:
+        """
+        Return the query for searching inside books: the name either way
+        round ("John Smith" or "Smith, John"), any keywords, and the
+        collections. Returns "" when there is no name or keyword.
+        """
+        fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
+        mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
+        ln = self.ent_ln.get_text().strip() if self.chk_ln.get_active() else ""
+        mnm = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
+        surname = mnm or ln
+        given = " ".join(p for p in (fn, mn) if p)
+        parts: list[str] = []
+        if given and surname:
+            parts.append(f'("{given} {surname}" OR "{surname} {given}")')
+        elif given or surname:
+            parts.append(f'"{given or surname}"')
+        kw = self.ent_kw.get_text().strip() if self.chk_kw.get_active() else ""
+        if kw:
+            parts.append(f"({kw})")
+        if not parts:
+            return ""
+        colls = " OR ".join(f"collection:{c}" for c in self.collections())
+        return " AND ".join(parts + [f"({colls})"])
 
     def cb_search(self, widget: Any) -> None:
         """Execute a background search against Internet Archive."""
@@ -423,31 +478,42 @@ class IaSearchDialog(Gtk.Dialog):
         self.parsed_records.clear()
         self.lbl_status.set_text(_("Searching Internet Archive..."))
 
+        fulltext = self.build_fulltext_query() if self.chk_fulltext.get_active() else ""
+
         def worker() -> None:
-            resp = self.client.search_records(
-                query=q_text,
-                collection=coll,
-                mediatype="texts",
-                start_year=s_yr,
-                end_year=e_yr,
-                rows=25,
-            )
+            hits: list[dict[str, Any]] | None = None
+            how = _("titles and descriptions")
+            if fulltext:
+                hits = self.client.search_fulltext(fulltext, rows=25)
+                how = _("inside books")
+            if hits is None:
+                resp = self.client.search_records(
+                    query=q_text,
+                    collection=coll,
+                    mediatype="texts",
+                    start_year=s_yr,
+                    end_year=e_yr,
+                    rows=25,
+                )
+                if resp is not None:
+                    hits = IaCatalogInterface.extract_hits(resp)
+                    how = _("titles and descriptions")
 
             def on_finish() -> bool:
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
-                if resp is None:
+                if hits is None:
                     self.lbl_status.set_text(
                         _("Search failed or timed out. Please try again.")
                     )
                     return False
 
-                raw_hits = IaCatalogInterface.extract_hits(resp)
-                self._show_hits(raw_hits)
+                self._show_hits(hits)
                 self.lbl_status.set_text(
-                    _("Found %(count)d items. %(usage)s")
+                    _("Found %(count)d items searching %(how)s. %(usage)s")
                     % {
-                        "count": len(raw_hits),
+                        "count": len(hits),
+                        "how": how,
                         "usage": self.client.usage.summary_text(),
                     }
                 )
@@ -523,8 +589,17 @@ class IaSearchDialog(Gtk.Dialog):
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
 
-        desc = "\n\n".join(parsed.get("description") or [])
-        self.txt_preview.get_buffer().set_text(desc or _("(No description available)"))
+        passages = [
+            "\u2022 " + re.sub(r"\{\{\{|\}\}\}", "", text)
+            for text in parsed.get("snippets") or []
+        ]
+        parts = []
+        if passages:
+            parts.append(_("Passages:") + "\n" + "\n".join(passages))
+        parts.extend(parsed.get("description") or [])
+        self.txt_preview.get_buffer().set_text(
+            "\n\n".join(parts) or _("(No description available)")
+        )
 
     def cb_open_browser(self, widget: Any) -> None:
         """Open item details in web browser."""
@@ -556,35 +631,35 @@ class IaSearchDialog(Gtk.Dialog):
             dlg.destroy()
 
     def cb_merge(self, widget: Any) -> None:
-        """Open side-by-side merge dialog with in-memory database."""
+        """Open the side-by-side merge window for the selected item."""
         model, it = self.tree_results.get_selection().get_selected()
         if not it:
             return
         idx = model.get_value(it, COL_INDEX)
         hit = self.hits[idx]
-
-        wizard = IaGWizard(self.dbstate.db)
-        wizard.connect(
-            query=self.ent_fn.get_text() + " " + self.ent_ln.get_text(),
-            hits=[hit],
-            client=self.client,
-        )
+        person: dict[str, Any] = {
+            "given": self.ent_fn.get_text().strip(),
+            "surname": self.ent_ln.get_text().strip(),
+        }
+        if self.person:
+            best = best_match(
+                query_for_person(self.dbstate.db, self.person),
+                self.parsed_records[idx],
+            )
+            if best.candidate is not None and not best.candidate.surname_only:
+                person = candidate_person(record_candidate(best.candidate))
         try:
-            people = wizard.load()
+            open_ia_merge(
+                self.dbstate,
+                self.target_handle,
+                hit,
+                person,
+                parent=self,
+                client=self.client,
+            )
         except Exception as err:
+            LOG.warning("Could not open the IA merge", exc_info=True)
             self.lbl_status.set_text(_("Could not build merge record: %s") % err)
-            return
-
-        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
-
-        dlg = GWizardMergeDialog(
-            self.dbstate,
-            wizard,
-            people[0].handle,
-            self.target_handle,
-            parent=self,
-        )
-        dlg.run()
 
 
 # ------------------------------------------------------------
@@ -592,6 +667,57 @@ class IaSearchDialog(Gtk.Dialog):
 # Module flow functions
 #
 # ------------------------------------------------------------
+def candidate_person(candidate: RecordCandidate) -> dict[str, Any]:
+    """Return the person a record shows, as IaGWizard's ``person`` details."""
+    return {
+        "given": candidate.given,
+        "middle": candidate.middle,
+        "surname": candidate.surnames[0] if candidate.surnames else "",
+        "birth_year": candidate.birth_years[0] if candidate.birth_years else None,
+        "death_year": candidate.death_years[0] if candidate.death_years else None,
+    }
+
+
+def open_ia_merge(
+    dbstate: Any,
+    person_handle: str | None,
+    hit: dict[str, Any],
+    person: dict[str, Any],
+    parent: Any = None,
+    client: IaCatalogInterface | None = None,
+) -> bool:
+    """
+    Open the side-by-side merge window: the person as the Internet Archive
+    record shows them (with the record cited) against person_handle.
+    """
+    from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+    wizard = IaGWizard(dbstate.db)
+    try:
+        name = " ".join(
+            str(person.get(key) or "") for key in ("given", "surname")
+        ).strip()
+        wizard.connect(query=name, hits=[hit], person=person, client=client)
+        people = wizard.load()
+        dlg = GWizardMergeDialog(
+            dbstate,
+            wizard,
+            people[0].handle,
+            person_handle,
+            parent=parent,
+            hidden_sections=("family_relations", "children", "families"),
+            incoming_title=_("Internet Archive: %s")
+            % (hit.get("title") or hit.get("identifier") or ""),
+        )
+        try:
+            dlg.run()
+        finally:
+            dlg.destroy()
+    finally:
+        wizard.close()
+    return True
+
+
 def open_ia_record(
     uistate: Any,
     dbstate: Any,
@@ -599,32 +725,21 @@ def open_ia_record(
     hit: dict[str, Any],
     parent: Any = None,
     client: IaCatalogInterface | None = None,
+    candidate: RecordCandidate | None = None,
 ) -> bool:
     """
-    Open the Internet Archive window with a record preloaded, ready for
-    review and attachment to person_handle.
+    Open the merge window for a record found by the Multi-Archive Record
+    Scan. ``candidate`` is the person the scan read from the record.
     """
-    dialog = IaSearchDialog(
-        uistate=uistate,
-        dbstate=dbstate,
-        target_handle=person_handle,
-        parent=parent,
-        client=client,
+    if candidate is not None:
+        person = candidate_person(candidate)
+    else:
+        db_person = dbstate.db.get_person_from_handle(person_handle)
+        query = query_for_person(dbstate.db, db_person)
+        person = {"given": query.given, "surname": (query.surnames or [""])[0]}
+    return open_ia_merge(
+        dbstate, person_handle, hit, person, parent=parent, client=client
     )
-    parsed = IaCatalogInterface.parse_record(hit)
-    dialog._show_hits([hit], select_id=parsed.get("id", ""))
-
-    def cb_open() -> bool:
-        if dialog.btn_attach.get_sensitive():
-            dialog.cb_attach()
-        return False
-
-    GLib.idle_add(cb_open)
-    try:
-        dialog.run()
-    finally:
-        dialog.destroy()
-    return True
 
 
 def run_gwizard_ia_flow(

@@ -333,6 +333,44 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     return queries
 
 
+# Collections searched inside: Allen County Public Library's Genealogy
+# Center (family histories, county histories, vital records), the
+# community genealogy uploads, and American local histories.
+FULLTEXT_COLLECTIONS = ("allen_county", "genealogy", "americana")
+
+
+def _name_phrase(given: str, surname: str) -> str:
+    """
+    Return a phrase query for a name written either way: "John Smith" or,
+    as indexes and registers print it, "Smith, John" (punctuation is
+    ignored by the search, so "Smith John" finds both forms).
+    """
+    return f'("{given} {surname}" OR "{surname} {given}")'
+
+
+def build_ia_fulltext_queries(ind: dict[str, Any]) -> list[str]:
+    """
+    Return full-text queries for an individual, best first: the first
+    given name with the birth surname, then with each married surname,
+    each also tried with the person's main state first.
+    """
+    given_variants, surnames = _extract_name_parts(
+        ind.get("names") or [], sorted(ind.get("married_surnames") or set())
+    )
+    if not given_variants or not surnames:
+        return []
+    state = _primary_state(list(ind.get("places") or []))
+    collections = " OR ".join(f"collection:{c}" for c in FULLTEXT_COLLECTIONS)
+    first = given_variants[0]
+    queries: list[str] = []
+    for surname in surnames:
+        name = _name_phrase(first, surname)
+        if state:
+            queries.append(f'{name} AND "{state}" AND ({collections})')
+        queries.append(f"{name} AND ({collections})")
+    return queries
+
+
 def build_primary_ia_query(ind: dict[str, Any]) -> dict[str, Any] | None:
     """Return the primary single query dictionary for an individual."""
     queries = build_ia_queries(ind)

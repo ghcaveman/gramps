@@ -96,6 +96,46 @@ class TestGwIaMerge(unittest.TestCase):
         )
         self.assertTrue(len(parsed["digital_objects"]) >= 1)
 
+    def test_extract_fulltext_hits(self) -> None:
+        """Full-text hits become item dicts carrying their passages."""
+        response = {
+            "response": {
+                "body": {
+                    "hits": {
+                        "total": 1,
+                        "returned": 1,
+                        "hits": [
+                            {
+                                "fields": {
+                                    "identifier": "smithfamilyrec00smit",
+                                    "title": "The Smith family record",
+                                    "year": 1916,
+                                    "collection": ["allen_county"],
+                                },
+                                "highlight": {"text": ["{{{John Smith}}}, b. 1837"]},
+                            },
+                            {"fields": {}},
+                        ],
+                    }
+                }
+            }
+        }
+        hits = IaCatalogInterface.extract_fulltext_hits(response)
+        assert hits is not None
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["snippets"], ["{{{John Smith}}}, b. 1837"])
+        parsed = IaCatalogInterface.parse_record(hits[0])
+        self.assertEqual(parsed["year"], 1916)
+        self.assertEqual(parsed["snippets"], ["{{{John Smith}}}, b. 1837"])
+        self.assertIsNone(IaCatalogInterface.extract_fulltext_hits({"error": "x"}))
+
+    def test_search_fulltext_failure_returns_none(self) -> None:
+        """A failed full-text search returns None so callers can fall back."""
+        client = IaCatalogInterface(usage=MagicMock())
+        client.session = MagicMock()
+        client.session.get.return_value = MagicMock(status_code=503, text="busy")
+        self.assertIsNone(client.search_fulltext('"John Smith"'))
+
     def test_ia_gwizard_load(self) -> None:
         """Test IaGWizard loading hits into in-memory Gramps database."""
         raw_doc = {
@@ -111,6 +151,7 @@ class TestGwIaMerge(unittest.TestCase):
 
         people = wizard.load()
         self.assertTrue(len(people) >= 1)
+        self.assertIs(wizard.context["source_db"], wizard.db)
         p = people[0]
         pname = p.get_primary_name()
         self.assertEqual(pname.get_first_name(), "Waldo")
@@ -127,6 +168,37 @@ class TestGwIaMerge(unittest.TestCase):
         assert source is not None
         self.assertEqual(source.get_title(), "Lincoln Genealogy")
 
+        wizard.close()
+
+    def test_ia_gwizard_load_person_from_passage(self) -> None:
+        """The incoming person carries the passage's name and dates only."""
+        raw_doc = {
+            "identifier": "smithfamilyrec00smit",
+            "title": "The Smith family record",
+            "date": "1916",
+            "snippets": ["{{{John Smith}}}, son of William, b. Aug. 30, 1837"],
+        }
+        wizard = IaGWizard(self.db)
+        wizard.connect(
+            query="John Smith",
+            hits=[raw_doc],
+            person={"given": "John", "surname": "Smith", "birth_year": 1837},
+        )
+        person = wizard.load()[0]
+        self.assertEqual(person.get_primary_name().get_first_name(), "John")
+        birth = wizard.db.get_event_from_handle(person.get_birth_ref().ref)
+        self.assertEqual(birth.get_date_object().get_year(), 1837)
+        self.assertIsNone(person.get_death_ref())
+        # The 1916 publication date is not an event of the person.
+        years = [
+            wizard.db.get_event_from_handle(ref.ref).get_date_object().get_year()
+            for ref in person.get_event_ref_list()
+        ]
+        self.assertNotIn(1916, years)
+        citation = next(wizard.db.iter_citations())
+        note = wizard.db.get_note_from_handle(citation.get_note_list()[0])
+        self.assertIn("John Smith, son of William", note.get())
+        self.assertNotIn("{{{", note.get())
         wizard.close()
 
     def test_ia_record_attacher(self) -> None:

@@ -46,6 +46,7 @@ for _path in (
 
 if TYPE_CHECKING:
     from gramps.plugins.tool.gwizardiaquerybuilder import (
+        build_ia_fulltext_queries,
         build_ia_queries,
         build_primary_ia_query,
         is_valid_ia_hit,
@@ -53,12 +54,14 @@ if TYPE_CHECKING:
 else:
     try:
         from gwizardiaquerybuilder import (
+            build_ia_fulltext_queries,
             build_ia_queries,
             build_primary_ia_query,
             is_valid_ia_hit,
         )
     except ImportError:
         from gramps.plugins.tool.gwizardiaquerybuilder import (
+            build_ia_fulltext_queries,
             build_ia_queries,
             build_primary_ia_query,
             is_valid_ia_hit,
@@ -81,6 +84,11 @@ _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
 IA_URL = "https://archive.org/details/%s"
+# Collections the catalog (fallback) search looks in; the full-text search
+# uses gwizardiaquerybuilder.FULLTEXT_COLLECTIONS.
+CATALOG_COLLECTIONS = ("allen_county", "genealogy", "americana")
+# Longest passage shown after the title in the scan's list.
+LABEL_SNIPPET = 110
 TIER_SCORE = getattr(gwizard_base, "TIER_SCORE", "match")
 
 
@@ -211,24 +219,109 @@ class IaSource(RecordSource):
         return self._usage().summary_text()
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search Internet Archive and return scored SourceMatch objects."""
-        from gramps.gen.gwizard.gwizardiamatch import best_match, record_candidate
+        """
+        Search inside Internet Archive books for the person and return the
+        scored mentions, best first. The catalog search (titles and
+        descriptions) is used only when the full-text service fails.
+        """
+        ind = _record_query_to_ind(query)
+        client = self.client()
+        fulltext = build_ia_fulltext_queries(ind)[: self.max_queries_per_person]
+        matches, searched = self._search_fulltext(client, query, fulltext)
+        if not searched:
+            matches, searched = self._search_catalog(client, query, ind)
+        if not searched:
+            raise RuntimeError(_("Internet Archive search failed."))
+        matches.sort(key=lambda pair: -pair[0])
+        return [match for _score, match in matches]
+
+    def _keep(self, query: RecordQuery, parsed: dict[str, Any]) -> Any:
+        """Return the best match in an item if it is good enough, else None."""
+        from gramps.gen.gwizard.gwizardiamatch import best_match
+
+        best = best_match(query, parsed)
+        if best.candidate is None:
+            return None
+        if best.candidate.surname_only and not self.include_surname_only:
+            return None
+        if best.score < self.min_score:
+            return None
+        return best
+
+    @staticmethod
+    def _label(parsed: dict[str, Any], best: Any) -> str:
+        """Return the scan's label: the title, then the passage that matched."""
+        title = str(parsed.get("title") or parsed.get("identifier") or "")
+        if len(title) > 70:
+            title = title[:67] + "..."
+        snippet = getattr(best.candidate, "snippet", "")
+        if not snippet:
+            return title
+        if len(snippet) > LABEL_SNIPPET:
+            snippet = snippet[: LABEL_SNIPPET - 3] + "..."
+        return f"{title} — {snippet}"
+
+    def _match(
+        self, parsed: dict[str, Any], best: Any, hit: dict[str, Any]
+    ) -> tuple[float, SourceMatch]:
+        """Return (score, SourceMatch) for a kept item."""
+        from gramps.gen.gwizard.gwizardiamatch import record_candidate
+
+        rec_id = str(parsed.get("identifier") or "")
+        return best.score, SourceMatch(
+            key=rec_id,
+            label=self._label(parsed, best),
+            candidate=record_candidate(best.candidate),
+            url=parsed.get("web_url") or (IA_URL % rec_id),
+            data={"hit": hit},
+        )
+
+    def _search_fulltext(
+        self, client: Any, query: RecordQuery, queries: list[str]
+    ) -> tuple[list[tuple[float, SourceMatch]], bool]:
+        """
+        Run full-text queries until one finds a match. Return the matches
+        and whether any query got an answer from Internet Archive.
+        """
         from gramps.gen.gwizard.gwizardiamerge import IaCatalogInterface
 
-        ind = _record_query_to_ind(query)
-        queries = self.queries_for(ind)
-        if not queries:
-            return []
+        search = getattr(client, "search_fulltext", None)
+        if search is None:
+            return [], False
+        matches: list[tuple[float, SourceMatch]] = []
+        seen: set[str] = set()
+        searched = False
+        for text in queries:
+            hits = search(text, rows=self.search_limit)
+            if not isinstance(hits, list):
+                continue
+            searched = True
+            for hit in hits:
+                parsed = IaCatalogInterface.parse_record(hit)
+                rec_id = str(parsed.get("identifier") or "")
+                if not rec_id or rec_id in seen:
+                    continue
+                seen.add(rec_id)
+                best = self._keep(query, parsed)
+                if best is not None:
+                    matches.append(self._match(parsed, best, hit))
+            if matches:
+                break
+        return matches, searched
 
-        client = self.client()
-        seen_ids: set[str] = set()
-        matches: list[SourceMatch] = []
-        successful_search = False
+    def _search_catalog(
+        self, client: Any, query: RecordQuery, ind: dict[str, Any]
+    ) -> tuple[list[tuple[float, SourceMatch]], bool]:
+        """Search item titles and descriptions (the fallback search)."""
+        from gramps.gen.gwizard.gwizardiamerge import IaCatalogInterface
 
-        for q_params in queries:
+        matches: list[tuple[float, SourceMatch]] = []
+        seen: set[str] = set()
+        searched = False
+        for q_params in self.queries_for(ind):
             resp = client.search_records(
                 query=q_params["query"],
-                collection=q_params.get("collection", "genealogy"),
+                collection=" OR ".join(CATALOG_COLLECTIONS),
                 mediatype=q_params.get("mediatype", "texts"),
                 start_year=q_params.get("start_year", ""),
                 end_year=q_params.get("end_year", ""),
@@ -236,47 +329,23 @@ class IaSource(RecordSource):
             )
             if resp is None:
                 continue
-            successful_search = True
+            searched = True
             for hit in client.extract_hits(resp):
                 parsed = IaCatalogInterface.parse_record(hit)
                 rec_id = str(parsed.get("identifier") or "")
-                if not rec_id or rec_id in seen_ids:
+                if not rec_id or rec_id in seen:
                     continue
-                seen_ids.add(rec_id)
-
+                seen.add(rec_id)
                 title = str(parsed.get("title") or "")
                 desc = " ".join(parsed.get("description") or [])
                 if not is_valid_ia_hit(title, ind, desc):
                     continue
-
-                best = best_match(query, parsed)
-                if best.candidate is None:
-                    continue
-                if best.candidate.surname_only and not self.include_surname_only:
-                    continue
-                if best.score < self.min_score:
-                    continue
-                candidate = record_candidate(best.candidate)
-
-                display_title = parsed.get("title") or rec_id
-                if len(display_title) > 90:
-                    display_title = display_title[:87] + "..."
-                matches.append(
-                    SourceMatch(
-                        key=rec_id,
-                        label=display_title,
-                        candidate=candidate,
-                        url=parsed.get("web_url") or (IA_URL % rec_id),
-                        data={"hit": hit},
-                    )
-                )
+                best = self._keep(query, parsed)
+                if best is not None:
+                    matches.append(self._match(parsed, best, hit))
             if matches:
                 break
-
-        if not successful_search:
-            raise RuntimeError(_("Internet Archive search failed."))
-
-        return matches
+        return matches, searched
 
     def open_merge(
         self,
@@ -286,7 +355,7 @@ class IaSource(RecordSource):
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
-        """Open the Internet Archive window ready to attach this record."""
+        """Open the side-by-side merge window for this record."""
         hit = match.data.get("hit")
         if not isinstance(hit, dict):
             from gramps.gui.dialog import ErrorDialog
@@ -300,7 +369,13 @@ class IaSource(RecordSource):
         from gramps.gui.gwizard.gwizardialauncher import open_ia_record
 
         return open_ia_record(
-            uistate, dbstate, person_handle, hit, parent=parent, client=self.client()
+            uistate,
+            dbstate,
+            person_handle,
+            hit,
+            parent=parent,
+            client=self.client(),
+            candidate=match.candidate,
         )
 
     def open_search(

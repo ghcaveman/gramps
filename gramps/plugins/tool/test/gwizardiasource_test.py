@@ -127,6 +127,48 @@ class TestGwIaSource(unittest.TestCase):
         src.include_surname_only = True
         self.assertEqual(len(src.search(query)), 1)
 
+    def test_fulltext_search_ranks_mentions(self) -> None:
+        """Book passages naming the person are scored; namesakes drop out."""
+        client = MagicMock()
+        client.search_fulltext.return_value = [
+            {
+                "identifier": "townrecords00town",
+                "title": "Town records",
+                "snippets": ["Constable, {{{John Smith}}}. March 26 1676."],
+            },
+            {
+                "identifier": "smithfamily00smit",
+                "title": "The Smith family",
+                "snippets": ["{{{John Smith}}}, b. Aug. 30, 1837, d. 1901"],
+            },
+            {
+                "identifier": "directory00dire",
+                "title": "City directory",
+                "snippets": ["Henry {{{John Smith}}} Jennings, clerk"],
+            },
+        ]
+        src = IaSource(client=client)
+        query = RecordQuery(
+            given="John", surnames=["Smith"], birth_year=1837, death_year=1901
+        )
+        matches = src.search(query)
+        self.assertEqual([m.key for m in matches], ["smithfamily00smit"])
+        self.assertIn("b. Aug. 30, 1837", matches[0].label)
+        self.assertEqual(matches[0].candidate.birth_years, (1837, 1837))
+        client.search_records.assert_not_called()
+
+    def test_fulltext_failure_falls_back_to_catalog(self) -> None:
+        """When the full-text service fails, the catalog is searched."""
+        client = self._mock_client(
+            [{"identifier": "memoirofjohnsm00smit", "title": "Memoir of John Smith"}]
+        )
+        client.search_fulltext.return_value = None
+        src = IaSource(client=client)
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1837)
+        matches = src.search(query)
+        self.assertEqual([m.key for m in matches], ["memoirofjohnsm00smit"])
+        client.search_records.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main()

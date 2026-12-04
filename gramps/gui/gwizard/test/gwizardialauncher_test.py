@@ -29,8 +29,9 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 # -------------------------------------------------------------------------
@@ -141,6 +142,8 @@ def setUpModule() -> None:
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
     globals()["IaSearchDialog"] = getattr(mod, "IaSearchDialog")
+    globals()["candidate_person"] = getattr(mod, "candidate_person")
+    globals()["open_ia_merge"] = getattr(mod, "open_ia_merge")
 
 
 def tearDownModule() -> None:
@@ -235,6 +238,89 @@ class TestGwIaLauncher(unittest.TestCase):
         person.add_alternate_name(alt)
 
         self.assertEqual(_married_surname(self.db, person), "Washington")
+
+    def test_candidate_person(self) -> None:
+        """A scan match becomes the merge window's incoming person."""
+        from gramps.gen.gwizard.gwizard_base import RecordCandidate
+
+        person = candidate_person(
+            RecordCandidate(
+                given="John",
+                middle="Henry",
+                surnames=["Smith"],
+                birth_years=(1837, 1837),
+            )
+        )
+        self.assertEqual(
+            person,
+            {
+                "given": "John",
+                "middle": "Henry",
+                "surname": "Smith",
+                "birth_year": 1837,
+                "death_year": None,
+            },
+        )
+
+    def test_open_ia_merge_destroys_dialog_and_closes_source_database(self) -> None:
+        """Closing the merge window releases its dialog and source database."""
+        launcher = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        wizard = MagicMock()
+        wizard.load.return_value = [SimpleNamespace(handle="source-handle")]
+        dialog = MagicMock()
+        dialog_module = MagicMock()
+        dialog_module.GWizardMergeDialog.return_value = dialog
+
+        with (
+            patch.object(launcher, "IaGWizard", return_value=wizard),
+            patch.dict(
+                sys.modules,
+                {"gramps.gui.gwizard.gwizardmergedialog": dialog_module},
+            ),
+        ):
+            result = open_ia_merge(
+                MagicMock(db=self.db),
+                "target-handle",
+                {"title": "Family book"},
+                {"given": "John", "surname": "Smith"},
+            )
+
+        self.assertTrue(result)
+        dialog.destroy.assert_called_once_with()
+        wizard.close.assert_called_once_with()
+
+    def test_fulltext_query_and_collections(self) -> None:
+        """The search window searches inside books in the listed collections."""
+        from types import SimpleNamespace
+
+        def entry(text: str) -> Any:
+            return SimpleNamespace(get_text=lambda: text)
+
+        def check(active: bool) -> Any:
+            return SimpleNamespace(get_active=lambda: active)
+
+        form = SimpleNamespace(
+            ent_fn=entry("John"),
+            chk_fn=check(True),
+            ent_mn=entry("Henry"),
+            chk_mn=check(False),
+            ent_ln=entry("Smith"),
+            chk_ln=check(True),
+            ent_mnm=entry(""),
+            chk_mnm=check(False),
+            ent_kw=entry(""),
+            chk_kw=check(False),
+            ent_coll=entry("allen_county, americana"),
+        )
+        form.collections = lambda: IaSearchDialog.collections(form)
+        self.assertEqual(form.collections(), ["allen_county", "americana"])
+        self.assertEqual(
+            IaSearchDialog.build_fulltext_query(form),
+            '("John Smith" OR "Smith John") AND '
+            "(collection:allen_county OR collection:americana)",
+        )
+        form.ent_coll = entry("")
+        self.assertIn("allen_county", IaSearchDialog.collections(form))
 
 
 if __name__ == "__main__":

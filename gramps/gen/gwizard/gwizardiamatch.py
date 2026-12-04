@@ -45,6 +45,7 @@ from gramps.gen.gwizard.gwizard_base import (
     RecordScore,
     jaro_winkler,
     name_similarity,
+    parent_similarity,
     record_match_text,
     score_record,
     sounds_alike,
@@ -82,6 +83,97 @@ MAX_LIFESPAN = 110
 # given name in its title or description) is a lead, not a person match:
 # its best possible score is cut to this share.
 SURNAME_ONLY_FACTOR = 0.6
+# A passage whose dates all fall this long before the person's birth is
+# about someone else of the same name (an ancestor or namesake).
+ERA_MARGIN = 15
+# The score is cut to this share when a passage's dates belong to another era.
+ERA_CONFLICT_FACTOR = 0.4
+# Share of the score that parents named in a passage decide, when the
+# Family Tree has the parents' names too.
+PARENT_SHARE = 0.25
+# Characters after a name searched for birth/death dates and parents.
+_EVIDENCE_SPAN = 90
+
+_HIGHLIGHT = re.compile(r"\{\{\{(.+?)\}\}\}", re.DOTALL)
+_BORN = re.compile(
+    r"\b(?:b\.|born|bapt(?:\.|ized)?|bp\.|chr\.|christened)[\w .,']{0,25}?"
+    r"(1[5-9]\d\d|20\d\d)\b",
+    re.IGNORECASE,
+)
+_DIED = re.compile(
+    r"\b(?:d\.(?!\s*of\b)|died|dec'd|deceased|bur\.|buried|ob\.|obit)[\w .,']{0,25}?"
+    r"(1[5-9]\d\d|20\d\d)\b",
+    re.IGNORECASE,
+)
+_PARENTS = re.compile(
+    r"\b(?:son|dau(?:\.|ghter)?|child|s\.|d\.)\s+of\s+"
+    r"([A-Z][a-z]+)(?:\s+[A-Z][a-z]*\.?)*?(?:\s+[A-Z][a-z'\-]+)?"
+    r"(?:\s+(?:and|&)\s+([A-Z][a-z]+))?"
+)
+# Capitalized words that may stand next to a name without being part of it.
+_NAME_NEIGHBOURS = {
+    "and",
+    "born",
+    "capt",
+    "captain",
+    "col",
+    "deacon",
+    "dea",
+    "died",
+    "doctor",
+    "dr",
+    "elder",
+    "esq",
+    "esquire",
+    "gen",
+    "hon",
+    "jnr",
+    "jr",
+    "judge",
+    "junr",
+    "lieut",
+    "lt",
+    "major",
+    "married",
+    "miss",
+    "mr",
+    "mrs",
+    "rev",
+    "sen",
+    "senr",
+    "sergt",
+    "sgt",
+    "sr",
+    "the",
+    "was",
+    "widow",
+    "wife",
+    # months, so "John Smith June 3, 1850" is not read as a longer name
+    "jan",
+    "january",
+    "feb",
+    "february",
+    "mar",
+    "march",
+    "apr",
+    "april",
+    "may",
+    "jun",
+    "june",
+    "jul",
+    "july",
+    "aug",
+    "august",
+    "sep",
+    "sept",
+    "september",
+    "oct",
+    "october",
+    "nov",
+    "november",
+    "dec",
+    "december",
+}
 
 
 # ------------------------------------------------------------
@@ -102,6 +194,10 @@ class Candidate:
     source: str = ""
     place: str = ""
     surname_only: bool = False
+    snippet: str = ""
+    father_given: str = ""
+    mother_given: str = ""
+    era_conflict: bool = False
 
     def display(self) -> str:
         """Return name formatted as 'Surname, Given Middle'."""
@@ -291,6 +387,137 @@ def candidates_from_record(
     return found
 
 
+def _is_name_word(word: str) -> bool:
+    """Return True for a capitalized word that could be part of a name."""
+    bare = word.strip("\"'()[]")
+    if not bare or not bare[0].isupper() or not bare[0].isalpha():
+        return False
+    return bare.rstrip(".").casefold() not in _NAME_NEIGHBOURS
+
+
+def _name_stands_alone(before: str, after: str) -> bool:
+    """
+    Return False when the highlighted words are only part of a longer name:
+    "Henry {{{Milton White}}}" or "{{{Milton White}}} Jennings".
+    """
+    if before and before[-1].isalpha():
+        return False
+    prev_words = before.split()
+    if prev_words and before[-1:].isspace():
+        prev = prev_words[-1]
+        if prev[-1] not in ".,;:)" and _is_name_word(prev):
+            return False
+    if after and after[0].isalpha():
+        return False
+    next_words = after.split()
+    if next_words and after[:1].isspace() and _is_name_word(next_words[0]):
+        return False
+    return True
+
+
+def _snippet_name(inner: str, query: RecordQuery) -> tuple[str, str] | None:
+    """
+    Return the (given, surname) a highlighted name stands for, or None when
+    it is not a name of the person searched for (a place word, say). A comma
+    or an all-capitals first word marks a surname-first index entry.
+    """
+    words = [w.strip(".,;:\"'()") for w in inner.replace(",", " , ").split()]
+    words = [w for w in words if w]
+    reversed_order = "," in words or (
+        len(words) >= 2 and words[0].isupper() and not words[1].isupper()
+    )
+    words = [w for w in words if w != ","]
+    if len(words) < 2:
+        return None
+    surnames = {s.casefold() for s in query.surnames if s}
+    if reversed_order:
+        surname, given = words[0], " ".join(words[1:])
+    elif words[-1].casefold() in surnames or words[0].casefold() not in surnames:
+        given, surname = " ".join(words[:-1]), words[-1]
+    else:
+        surname, given = words[0], " ".join(words[1:])
+    if surname.casefold() not in surnames:
+        return None
+    return given.title() if given.isupper() else given, surname
+
+
+def _evidence_text(after: str, surname: str) -> str:
+    """
+    Return the text after a name that its dates and parents are read from:
+    up to _EVIDENCE_SPAN characters, stopping at the next highlighted
+    mention of the surname (another person of the family).
+    """
+    for nxt in _HIGHLIGHT.finditer(after):
+        if surname.casefold() in nxt.group(1).casefold():
+            after = after[: nxt.start()]
+            break
+    return _HIGHLIGHT.sub(r"\1", after)[:_EVIDENCE_SPAN]
+
+
+def _snippet_years(text: str) -> list[int]:
+    """Return every plausible calendar year in a passage."""
+    return [int(y) for y in _YEARS.findall(text)]
+
+
+def candidates_from_snippets(
+    parsed: dict[str, Any], query: RecordQuery
+) -> list[Candidate]:
+    """
+    Read the passages a full-text search matched into candidates: the name
+    as printed, birth and death years written right after it ("b. 1837",
+    "died 1902", "(1837-1902)"), the parents ("son of John and Mary"), and
+    whether the passage's dates belong to another era than the person.
+    """
+    found: list[Candidate] = []
+    for snippet in parsed.get("snippets") or []:
+        for match in _HIGHLIGHT.finditer(snippet):
+            name = _snippet_name(match.group(1), query)
+            if name is None:
+                continue
+            before = _HIGHLIGHT.sub(r"\1", snippet[: match.start()])
+            after = _HIGHLIGHT.sub(r"\1", snippet[match.end() :])
+            if not _name_stands_alone(before, after):
+                continue
+            given_words = name[0].split()
+            near = _evidence_text(snippet[match.end() :], name[1])
+            birth = _BORN.search(near)
+            death = _DIED.search(near)
+            b_year = int(birth.group(1)) if birth else None
+            d_year = int(death.group(1)) if death else None
+            if b_year is None and d_year is None:
+                span = _YEAR_RANGE.match(near.lstrip(" ,;:("))
+                if span and 0 < int(span.group(2)) - int(span.group(1)) <= MAX_LIFESPAN:
+                    b_year, d_year = int(span.group(1)), int(span.group(2))
+            parents = _PARENTS.search(near)
+            plain = _HIGHLIGHT.sub(r"\1", snippet)
+            cand = Candidate(
+                given=given_words[0] if given_words else "",
+                middle=" ".join(given_words[1:]),
+                surname=name[1],
+                birth_year=b_year,
+                death_year=d_year,
+                role="mention",
+                source="text",
+                snippet=re.sub(r"\s+", " ", plain).strip(),
+                father_given=parents.group(1) if parents else "",
+                mother_given=(parents.group(2) or "") if parents else "",
+                era_conflict=_other_era(_snippet_years(plain), query),
+            )
+            found.append(cand)
+    return found
+
+
+def _other_era(years: list[int], query: RecordQuery) -> bool:
+    """
+    Return True when every date in a passage falls well before the person
+    was born, so the passage is about an earlier namesake.
+    """
+    born = query.birth_year or getattr(query, "estimated_birth_year", None)
+    if not born or not years:
+        return False
+    return max(years) < born - ERA_MARGIN
+
+
 def record_candidate(candidate: Candidate) -> RecordCandidate:
     """Convert Candidate into the shared GWizard RecordCandidate model."""
     return RecordCandidate(
@@ -300,6 +527,8 @@ def record_candidate(candidate: Candidate) -> RecordCandidate:
         birth_years=year_range(candidate.birth_year),
         death_years=year_range(candidate.death_year),
         maiden_from_middle=True,
+        father_given=candidate.father_given,
+        mother_given=candidate.mother_given,
     )
 
 
@@ -309,7 +538,21 @@ def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bo
         return score_surname_only(query, candidate), False
     rec_cand = record_candidate(candidate)
     res: RecordScore = score_record(query, rec_cand)
-    return res.score, res.compared_years
+    score = res.score
+    pairs = [
+        (wanted, found)
+        for wanted, found in (
+            (query.father_first_name, candidate.father_given),
+            (query.mother_first_name, candidate.mother_given),
+        )
+        if wanted.strip() and found.strip()
+    ]
+    if pairs:
+        parents = sum(parent_similarity(w, f) for w, f in pairs) / len(pairs)
+        score = score * (1 - PARENT_SHARE) + 100.0 * PARENT_SHARE * parents
+    if candidate.era_conflict:
+        score *= ERA_CONFLICT_FACTOR
+    return round(score, 1), res.compared_years or bool(pairs)
 
 
 def score_surname_only(query: RecordQuery, candidate: Candidate) -> float:
@@ -320,7 +563,8 @@ def score_surname_only(query: RecordQuery, candidate: Candidate) -> float:
 
 def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
     """Return the highest scoring match between target query and the record."""
-    candidates = candidates_from_record(parsed, query=query)
+    candidates = candidates_from_snippets(parsed, query)
+    candidates += candidates_from_record(parsed, query=query)
     if not candidates:
         return MatchResult(0.0, None, False, _("No name recognized"))
 

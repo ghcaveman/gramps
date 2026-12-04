@@ -83,7 +83,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
-from .gwizardiapages import page_number, classify_page
+from .gwizardiapages import page_number
 from .gwizardgedcom import GedGWizard
 from .gwizardiausage import (
     KIND_DOWNLOAD,
@@ -160,6 +160,10 @@ class IaCatalogInterface:
 
     DEFAULT_BASE_URL = "https://archive.org"
     SEARCH_ENDPOINT = "/advancedsearch.php"
+    # Full-text search inside the scanned books (the service behind the
+    # site's "Search text contents"). It is marked beta by Internet Archive,
+    # so callers fall back to search_records() when it fails.
+    FULLTEXT_ENDPOINT = "/services/search/beta/page_production/"
     METADATA_ENDPOINT = "/metadata"
 
     def __init__(
@@ -269,6 +273,80 @@ class IaCatalogInterface:
             LOG.warning("Error querying Internet Archive: %s", err)
             return None
 
+    def search_fulltext(
+        self, query: str, rows: int = 25, page: int = 1
+    ) -> list[dict[str, Any]] | None:
+        """
+        Search the text inside Internet Archive books.
+
+        Each returned hit is the item's metadata (identifier, title, year,
+        creator, collection, ...) plus ``snippets``: the passages that
+        matched, with the matched words wrapped in {{{ and }}}. Returns
+        None when the search fails.
+
+        :param query: Lucene-style query, e.g. '"John Smith" AND
+            (collection:allen_county OR collection:americana)'.
+        :param rows: Number of hits per page.
+        :param page: Page number of results.
+        """
+        endpoint = f"{self.base_url}{self.FULLTEXT_ENDPOINT}"
+        params: dict[str, Any] = {
+            "service_backend": "fts",
+            "user_query": query,
+            "hits_per_page": rows,
+            "page": page,
+        }
+        try:
+            resp = self.session.get(
+                endpoint,
+                headers=self.headers,
+                params=params,
+                timeout=self.timeout,
+                verify=self.verify_ssl,
+            )
+            self.usage.record(KIND_SEARCH, resp.status_code, resp.headers)
+            if resp.status_code != 200:
+                LOG.warning(
+                    "IA full-text search failed (HTTP %s): %s",
+                    resp.status_code,
+                    resp.text[:200],
+                )
+                return None
+            return self.extract_fulltext_hits(resp.json())
+        except (requests.RequestException, ValueError) as err:
+            LOG.warning("Error in Internet Archive full-text search: %s", err)
+            return None
+
+    @staticmethod
+    def extract_fulltext_hits(response: Any) -> list[dict[str, Any]] | None:
+        """
+        Return the hits of a full-text search response as item dictionaries
+        with a ``snippets`` list, or None when the response is not a
+        successful search.
+        """
+        if not isinstance(response, dict):
+            return None
+        body = (response.get("response") or {}).get("body")
+        if not isinstance(body, dict):
+            return None
+        hits = (body.get("hits") or {}).get("hits")
+        if not isinstance(hits, list):
+            return None
+        found: list[dict[str, Any]] = []
+        for hit in hits:
+            if not isinstance(hit, dict):
+                continue
+            fields = hit.get("fields")
+            if not isinstance(fields, dict) or not fields.get("identifier"):
+                continue
+            item = dict(fields)
+            text = (hit.get("highlight") or {}).get("text") or []
+            if isinstance(text, str):
+                text = [text]
+            item["snippets"] = [str(t) for t in text if str(t).strip()]
+            found.append(item)
+        return found
+
     def fetch_metadata(self, identifier: str) -> dict[str, Any] | None:
         """Retrieve full metadata for an Internet Archive item."""
         ident = identifier.strip().strip("/")
@@ -349,6 +427,10 @@ class IaCatalogInterface:
             )
 
         publisher = str(hit.get("publisher") or "").strip()
+        raw_snippets = hit.get("snippets") or []
+        if isinstance(raw_snippets, str):
+            raw_snippets = [raw_snippets]
+        snippets = [str(s) for s in raw_snippets if str(s).strip()]
 
         return {
             "id": ident,
@@ -368,6 +450,7 @@ class IaCatalogInterface:
             "description": descriptions,
             "ocr_text": descriptions,
             "digital_objects": digital_objects,
+            "snippets": snippets,
         }
 
 
@@ -402,6 +485,10 @@ class IaGWizard(GedGWizard):
 
         self.context["query"] = query
         self.context["hits"] = hits
+        # The person as the record shows them (given, middle, surname,
+        # birth_year, death_year), e.g. read from a matched passage. When
+        # absent, the name is taken from the query.
+        self.context["person"] = dict(kwargs.get("person") or {})
         self.context["rows"] = kwargs.get("limit", kwargs.get("rows", 20))
         self.context["start_year"] = str(kwargs.get("start_year") or "")
         self.context["end_year"] = str(kwargs.get("end_year") or "")
@@ -455,10 +542,16 @@ class IaGWizard(GedGWizard):
                         continue
                     parsed = IaCatalogInterface.parse_record(hit)
 
-                    # Build candidate from query or author/title
+                    # The person as the record shows them, else the query's
+                    # name, else a name in the title.
+                    shown = self.context.get("person") or {}
                     q_words = _clean_words(self.context.get("query") or "")
-                    cand_given = q_words[0] if q_words else ""
-                    cand_surname = q_words[-1] if len(q_words) > 1 else ""
+                    cand_given = " ".join(
+                        p for p in (shown.get("given"), shown.get("middle")) if p
+                    ) or (q_words[0] if q_words else "")
+                    cand_surname = str(shown.get("surname") or "") or (
+                        q_words[-1] if len(q_words) > 1 else ""
+                    )
 
                     if not cand_given and not cand_surname:
                         t_words = _clean_words(parsed["title"])
@@ -507,7 +600,19 @@ class IaGWizard(GedGWizard):
                     if dt_obj:
                         citation.set_date_object(dt_obj)
 
-                    note_text = "\n\n".join(parsed["description"])
+                    passages = [
+                        re.sub(r"\{\{\{|\}\}\}", "", text)
+                        for text in parsed.get("snippets") or []
+                    ]
+                    note_parts = []
+                    if passages:
+                        note_parts.append(
+                            _("Passages naming the person:")
+                            + "\n"
+                            + "\n".join(f"\u2022 {p}" for p in passages)
+                        )
+                    note_parts.extend(parsed["description"])
+                    note_text = "\n\n".join(note_parts)
                     if note_text:
                         note = Note(note_text[:2000])
                         note.set_type(NoteType(NoteType.CITATION))
@@ -536,43 +641,28 @@ class IaGWizard(GedGWizard):
                     person.set_primary_name(name)
                     person.add_citation(citation.handle)
 
-                    # Event from category
-                    page_cat = classify_page(
-                        f"{parsed['title']} {' '.join(parsed['description'])}"
-                    )
-                    evt_type = EventType.CUSTOM
-                    evt_name = "Historical Document"
-                    if "Vital" in page_cat:
-                        evt_type = EventType.BIRTH
-                        evt_name = ""
-                    elif "Cemetery" in page_cat:
-                        evt_type = EventType.DEATH
-                        evt_name = ""
-                    elif "Census" in page_cat:
-                        evt_type = EventType.CENSUS
-                        evt_name = ""
-                    elif "Military" in page_cat:
-                        evt_type = EventType.MILITARY_SERV
-                        evt_name = ""
-
-                    event = Event()
-                    if evt_name:
-                        event.set_type(EventType((evt_type, evt_name)))
-                    else:
-                        event.set_type(EventType(evt_type))
-                    if dt_obj:
-                        event.set_date_object(dt_obj)
-                    event.set_description(parsed["title"])
-                    event.add_citation(citation.handle)
-                    e_handle = source_db.add_event(event, trans)
-                    eref = EventRef()
-                    eref.ref = e_handle
-                    if evt_type == EventType.DEATH:
-                        person.set_death_ref(eref)
-                    elif evt_type == EventType.BIRTH:
-                        person.set_birth_ref(eref)
-                    else:
-                        person.add_event_ref(eref)
+                    # Birth and death come only from years the record gives
+                    # for the person; the publication date is the citation's
+                    # date, never an event date of the person.
+                    for year, etype in (
+                        (shown.get("birth_year"), EventType.BIRTH),
+                        (shown.get("death_year"), EventType.DEATH),
+                    ):
+                        if not year:
+                            continue
+                        event = Event()
+                        event.set_type(EventType(etype))
+                        date = Date()
+                        date.set_yr_mon_day(int(year), 0, 0)
+                        event.set_date_object(date)
+                        event.add_citation(citation.handle)
+                        e_handle = source_db.add_event(event, trans)
+                        eref = EventRef()
+                        eref.ref = e_handle
+                        if etype == EventType.BIRTH:
+                            person.set_birth_ref(eref)
+                        else:
+                            person.set_death_ref(eref)
 
                     source_db.add_person(person, trans)
                     people.append(person)
@@ -589,6 +679,7 @@ class IaGWizard(GedGWizard):
             )
 
         self.db = source_db
+        self.context["source_db"] = source_db
         return people
 
 

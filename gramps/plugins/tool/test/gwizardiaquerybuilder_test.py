@@ -38,6 +38,7 @@ from gramps.plugins.tool.gwizardiaquerybuilder import (
     _extract_us_states,
     _place_state,
     _primary_state,
+    build_ia_fulltext_queries,
     build_ia_queries,
     build_primary_ia_query,
     is_valid_ia_hit,
@@ -203,6 +204,23 @@ class TestGwIaQueryBuilder(unittest.TestCase):
         )
         assert query is not None
         self.assertEqual(query["start_year"], "1852")
+
+    def test_build_ia_fulltext_queries(self) -> None:
+        """Full-text queries try both name orders, the state, then married names."""
+        queries = build_ia_fulltext_queries(
+            {
+                "names": ["Mary Ann /Jones/"],
+                "married_surnames": {"Brown"},
+                "places": ["Columbus, Ohio"],
+            }
+        )
+        self.assertEqual(len(queries), 4)
+        self.assertTrue(queries[0].startswith('("Mary Jones" OR "Jones Mary")'))
+        self.assertIn('AND "Ohio"', queries[0])
+        self.assertIn("collection:allen_county", queries[0])
+        self.assertNotIn("Ohio", queries[1])
+        self.assertIn('"Mary Brown"', queries[2])
+        self.assertEqual(build_ia_fulltext_queries({"names": []}), [])
 
 
 if __name__ == "__main__":
