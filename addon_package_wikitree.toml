@@ -34,11 +34,11 @@ modules = [
     "gramps/gui/gwizard/gwizardwikitreemergedialog.py",
     "gramps/plugins/tool/gwizardwikitreemerge.py",
     "gramps/plugins/tool/gwizardwikitreeprovenance.py",
-    "gramps/plugins/tool/gwizardaddonutil.py",
     "gramps/plugins/tool/gwizardwikitreesource.py",
     "gramps/plugins/tool/gwizardwikitreecitesource.py",
     "gramps/plugins/tool/gwizard_filemerge_citescan.py",
     "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
 ]
 tests = [
     "gramps/gen/gwizard/test/gwizardwikitree*_test.py",

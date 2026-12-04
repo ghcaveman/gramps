@@ -491,6 +491,8 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         # 3. Status Message
         # -----------------------------------------------------------------
         self.status_label = Gtk.Label()
+        # Status and error messages can be selected and copied.
+        self.status_label.set_selectable(True)
         self.status_label.set_xalign(0.0)
         self.status_label.set_line_wrap(True)
         self.status_label.set_text(
