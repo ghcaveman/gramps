@@ -475,10 +475,10 @@ class LauncherTest(unittest.TestCase):
         alt.return_value.show.assert_called_once_with()
         standard.assert_not_called()
 
-    def test_default_opens_the_standard_window(self) -> None:
+    def test_default_opens_the_alternate_window(self) -> None:
         alt, standard = self._open(False)
-        standard.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
-        alt.assert_not_called()
+        alt.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
+        standard.assert_not_called()
 
 
 if __name__ == "__main__":

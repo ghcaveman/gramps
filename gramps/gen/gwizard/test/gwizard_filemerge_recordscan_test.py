@@ -43,6 +43,7 @@ from typing import Any
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
+    ChildRef,
     Date,
     Event,
     EventRef,
@@ -86,9 +87,11 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
     build_scan_items,
     discover_sources,
+    estimated_birth_year,
     matches_for_tier,
     needs_request,
     query_for_person,
+    spouse_names,
     scan_item,
     score_matches,
     source_tiers,
@@ -566,6 +569,58 @@ class QueryForPersonTest(DatabaseTestBase):
             self.db.commit_person(wife, trans)
         query = query_for_person(self.db, wife)
         self.assertEqual(query.surnames, ["Kreizer", "Jones", "Smith"])
+        self.assertEqual(query.spouses, [("John", "Smith")])
+
+    def test_spouse_names_both_ways(self) -> None:
+        """Each partner's query names the other; a lone person has none."""
+        wife = self.add_person("Mary Ann", "Jones", Person.FEMALE)
+        husband = self.add_person("John Robert", "Brown")
+        family = Family()
+        family.set_father_handle(husband.get_handle())
+        family.set_mother_handle(wife.get_handle())
+        with DbTxn("family", self.db) as trans:
+            self.db.add_family(family, trans)
+            for partner in (wife, husband):
+                partner.add_family_handle(family.get_handle())
+                self.db.commit_person(partner, trans)
+        self.assertEqual(spouse_names(self.db, wife), [("John", "Brown")])
+        self.assertEqual(
+            query_for_person(self.db, husband).spouses, [("Mary", "Jones")]
+        )
+        alone = self.add_person("William", "Gray")
+        self.assertEqual(query_for_person(self.db, alone).spouses, [])
+
+    def test_birth_estimated_from_child(self) -> None:
+        """An undated parent gets a birth year estimated from a dated child."""
+        father = self.add_person("John", "Smith")
+        child = self.add_person("Peter", "Smith", birth=1880)
+        family = Family()
+        family.set_father_handle(father.get_handle())
+        child_ref = ChildRef()
+        child_ref.set_reference_handle(child.get_handle())
+        family.add_child_ref(child_ref)
+        with DbTxn("family", self.db) as trans:
+            self.db.add_family(family, trans)
+            father.add_family_handle(family.get_handle())
+            self.db.commit_person(father, trans)
+            child.add_parent_family_handle(family.get_handle())
+            self.db.commit_person(child, trans)
+        query = query_for_person(self.db, father)
+        self.assertIsNone(query.birth_year)
+        self.assertIsNotNone(query.estimated_birth_year)
+        assert query.estimated_birth_year is not None
+        self.assertLess(query.estimated_birth_year, 1880)
+        self.assertGreater(query.estimated_birth_year, 1780)
+        self.assertEqual(
+            estimated_birth_year(self.db, father), query.estimated_birth_year
+        )
+
+    def test_no_estimate_when_dated_or_alone(self) -> None:
+        """A dated person, or one with no dated relatives, gets no estimate."""
+        dated = self.add_person("Mary", "Jones", Person.FEMALE, birth=1850)
+        self.assertIsNone(query_for_person(self.db, dated).estimated_birth_year)
+        alone = self.add_person("William", "Brown")
+        self.assertIsNone(query_for_person(self.db, alone).estimated_birth_year)
 
 
 # ------------------------------------------------------------

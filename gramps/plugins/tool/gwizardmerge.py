@@ -26,8 +26,9 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
-import importlib
 import logging
+import os
+import sys
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -40,6 +41,16 @@ from gramps.gui.plug import tool
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+# As an addon, the shared GWizard start-up module is bundled beside this file,
+# and Gramps removes the addon folder from sys.path after loading it.
+_ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ADDON_DIR not in sys.path:
+    sys.path.insert(0, _ADDON_DIR)
+try:
+    from gwizard_filemerge_toolutil import run_flow  # type: ignore[import-not-found]
+except ImportError:
+    from gramps.plugins.tool.gwizard_filemerge_toolutil import run_flow
 
 
 # ------------------------------------------------------------
@@ -70,9 +81,6 @@ class GWizardFileMerge(tool.Tool):
     load it, and open the side-by-side compare window.
     """
 
-    # Open the alternate compare window (see GWizardFileMergeAlt).
-    alternate = False
-
     def __init__(
         self,
         dbstate: Any,
@@ -82,45 +90,12 @@ class GWizardFileMerge(tool.Tool):
         callback: Any = None,
     ) -> None:
         """Initialize the tool and run the shared merge flow."""
-        uistate = user.uistate
         tool.Tool.__init__(self, dbstate, options_class, name)
-        # When installed as a standalone addon, sibling modules live in the
-        # addon directory, which Gramps removes from sys.path after import.
-        # Re-add it so standalone addon modules remain importable.
-        import os as _os
-        import sys as _sys
-
-        _addon_dir = _os.path.dirname(_os.path.abspath(__file__))
-        if _addon_dir not in _sys.path:
-            _sys.path.insert(0, _addon_dir)
-        try:
-            launcher_module = importlib.import_module("gwizard_filemerge_launcher")
-        except ModuleNotFoundError as err:
-            if err.name != "gwizard_filemerge_launcher":
-                raise
-            launcher_module = importlib.import_module(
-                "gramps.gui.gwizard.gwizard_filemerge_launcher"
-            )
-
-        run_gwizard_merge_flow = getattr(launcher_module, "run_gwizard_merge_flow")
-        run_gwizard_merge_flow(
-            uistate, dbstate, parent=uistate.window, alternate=self.alternate
+        run_flow(
+            getattr(user, "uistate", None),
+            dbstate,
+            addon_module="gwizard_filemerge_launcher",
+            core_module="gramps.gui.gwizard.gwizard_filemerge_launcher",
+            func_name="run_gwizard_merge_flow",
+            title=_("GWizard File Merge"),
         )
-
-
-# ------------------------------------------------------------
-#
-# GWizardFileMergeAlt
-#
-# ------------------------------------------------------------
-class GWizardFileMergeAlt(GWizardFileMerge):
-    """
-    Launch the GWizard Data Merge flow with the alternate compare window.
-
-    The alternate window has match settings at the top, lists every
-    incoming person on the left, and on the right lists only the tree
-    people similar to the selected one, closest first and preselected.
-    It opens the same merge dialog.
-    """
-
-    alternate = True
