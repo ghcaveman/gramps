@@ -348,11 +348,29 @@ def _name_phrase(given: str, surname: str) -> str:
     return f'("{given} {surname}" OR "{surname} {given}")'
 
 
+def _wife_phrase(ind: dict[str, Any]) -> str:
+    """
+    Return a query for a married woman named by her husbands ("Mrs. John
+    Brown", "wife of John Brown", "widow of John Brown"), or "".
+    """
+    if str(ind.get("sex") or "").upper() != "F":
+        return ""
+    forms: list[str] = []
+    for given, surname in ind.get("spouses") or []:
+        given, surname = str(given or "").strip(), str(surname or "").strip()
+        if given and surname:
+            for lead in ("Mrs", "wife of", "widow of"):
+                forms.append(f'"{lead} {given} {surname}"')
+    return f"({' OR '.join(forms)})" if forms else ""
+
+
 def build_ia_fulltext_queries(ind: dict[str, Any]) -> list[str]:
     """
     Return full-text queries for an individual, best first: the first
-    given name with the birth surname, then with each married surname,
-    each also tried with the person's main state first.
+    given name with the birth surname; for a married woman, her husbands'
+    names as she was printed by them ("Mrs. John Brown"); then her given
+    name with each married surname. Every name form is tried in the
+    person's main state before anywhere.
     """
     given_variants, surnames = _extract_name_parts(
         ind.get("names") or [], sorted(ind.get("married_surnames") or set())
@@ -363,11 +381,14 @@ def build_ia_fulltext_queries(ind: dict[str, Any]) -> list[str]:
     collections = " OR ".join(f"collection:{c}" for c in FULLTEXT_COLLECTIONS)
     first = given_variants[0]
     queries: list[str] = []
-    for surname in surnames:
-        name = _name_phrase(first, surname)
-        if state:
-            queries.append(f'{name} AND "{state}" AND ({collections})')
-        queries.append(f"{name} AND ({collections})")
+    names = [_name_phrase(first, surnames[0])]
+    wife = _wife_phrase(ind)
+    if wife:
+        names.append(wife)
+    names += [_name_phrase(first, surname) for surname in surnames[1:]]
+    if state:
+        queries += [f'{name} AND "{state}" AND ({collections})' for name in names]
+    queries += [f"{name} AND ({collections})" for name in names]
     return queries
 
 

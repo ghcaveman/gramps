@@ -169,6 +169,24 @@ class TestGwIaSource(unittest.TestCase):
         self.assertEqual([m.key for m in matches], ["memoirofjohnsm00smit"])
         client.search_records.assert_called()
 
+    def test_fulltext_search_passes_spouses(self) -> None:
+        """A wife's scan searches by her husband's name after her own."""
+        client = MagicMock()
+        client.search_fulltext.return_value = []
+        src = IaSource(client=client)
+        query = RecordQuery(
+            given="Mary",
+            surnames=["Jones", "Brown"],
+            birth_year=1850,
+            gender="female",
+            places=["Erie, Pennsylvania"],
+        )
+        query.spouses = [("John", "Brown")]
+        src.search(query)
+        sent = [call.args[0] for call in client.search_fulltext.call_args_list]
+        self.assertEqual(len(sent), 3)
+        self.assertIn('"Mrs John Brown"', sent[1])
+
 
 if __name__ == "__main__":
     unittest.main()

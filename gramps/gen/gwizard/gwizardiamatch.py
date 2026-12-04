@@ -105,6 +105,28 @@ _DIED = re.compile(
     r"(1[5-9]\d\d|20\d\d)\b",
     re.IGNORECASE,
 )
+# A spouse printed after a person: "m. John Brown", "married Mary Jones",
+# "wife of Dr. John Brown", "widow of the late John Brown".
+_SPOUSE = re.compile(
+    r"\b(?:m\.|mar\.|married|wife\s+of|w\.\s+of|husband\s+of|"
+    r"(?:widow|wid\.|relict)\s+of)\s+(?:the\s+late\s+)?"
+    r"(?:(?:mr|mrs|miss|dr|rev|capt|col|deacon)\.?\s+)?"
+    r"([A-Z][a-z]+)(?:\s+[A-Z][a-z]*\.?)*?\s+([A-Z][a-z'\-]+)"
+)
+# Words that name a woman by her husband, inside or just before a match.
+_WIFE_PREFIX = re.compile(
+    r"^(?:Mrs\.?|(?:wife|widow|relict)\s+of)\s+(?:the\s+late\s+)?"
+    r"(?:(?:mr|dr|rev|capt|col)\.?\s+)?",
+    re.IGNORECASE,
+)
+_WIFE_BEFORE = re.compile(
+    r"(?:\bMrs\.?|\b(?:wife|widow|relict)\s+of(?:\s+the\s+late)?"
+    r"(?:\s+(?:mr|dr|rev|capt|col)\.?)?)\s*$",
+    re.IGNORECASE,
+)
+# A woman named only by her husband ("Mrs. John Brown") scores this share:
+# her own given name is not in the passage.
+SPOUSE_FACTOR = 0.9
 _PARENTS = re.compile(
     r"\b(?:son|dau(?:\.|ghter)?|child|s\.|d\.)\s+of\s+"
     r"([A-Z][a-z]+)(?:\s+[A-Z][a-z]*\.?)*?(?:\s+[A-Z][a-z'\-]+)?"
@@ -198,6 +220,11 @@ class Candidate:
     father_given: str = ""
     mother_given: str = ""
     era_conflict: bool = False
+    # A spouse printed next to the person ("m. John Brown").
+    spouse_given: str = ""
+    spouse_surname: str = ""
+    # The husband's name when the passage names her by it ("Mrs. John Brown").
+    spouse_name: str = ""
 
     def display(self) -> str:
         """Return name formatted as 'Surname, Given Middle'."""
@@ -470,41 +497,108 @@ def candidates_from_snippets(
     """
     found: list[Candidate] = []
     for snippet in parsed.get("snippets") or []:
+        plain = _HIGHLIGHT.sub(r"\1", snippet)
+        era = _other_era(_snippet_years(plain), query)
         for match in _HIGHLIGHT.finditer(snippet):
+            before = _HIGHLIGHT.sub(r"\1", snippet[: match.start()])
+            after = _HIGHLIGHT.sub(r"\1", snippet[match.end() :])
+            husband = _wife_mention(match.group(1), before, query)
+            if husband is not None:
+                nxt = after.split()[0] if after.split() else ""
+                if nxt and after[:1].isspace() and _is_name_word(nxt):
+                    continue
+                b_year, d_year = _evidence_years(
+                    _evidence_text(snippet[match.end() :], husband[1])
+                )
+                found.append(
+                    Candidate(
+                        given=query.given,
+                        middle=query.middle,
+                        surname=husband[1],
+                        birth_year=b_year,
+                        death_year=d_year,
+                        role="wife",
+                        source="text",
+                        snippet=re.sub(r"\s+", " ", plain).strip(),
+                        era_conflict=era,
+                        spouse_name=f"{husband[0]} {husband[1]}",
+                    )
+                )
+                continue
             name = _snippet_name(match.group(1), query)
             if name is None:
                 continue
-            before = _HIGHLIGHT.sub(r"\1", snippet[: match.start()])
-            after = _HIGHLIGHT.sub(r"\1", snippet[match.end() :])
             if not _name_stands_alone(before, after):
                 continue
             given_words = name[0].split()
             near = _evidence_text(snippet[match.end() :], name[1])
-            birth = _BORN.search(near)
-            death = _DIED.search(near)
-            b_year = int(birth.group(1)) if birth else None
-            d_year = int(death.group(1)) if death else None
-            if b_year is None and d_year is None:
-                span = _YEAR_RANGE.match(near.lstrip(" ,;:("))
-                if span and 0 < int(span.group(2)) - int(span.group(1)) <= MAX_LIFESPAN:
-                    b_year, d_year = int(span.group(1)), int(span.group(2))
+            b_year, d_year = _evidence_years(near)
             parents = _PARENTS.search(near)
-            plain = _HIGHLIGHT.sub(r"\1", snippet)
-            cand = Candidate(
-                given=given_words[0] if given_words else "",
-                middle=" ".join(given_words[1:]),
-                surname=name[1],
-                birth_year=b_year,
-                death_year=d_year,
-                role="mention",
-                source="text",
-                snippet=re.sub(r"\s+", " ", plain).strip(),
-                father_given=parents.group(1) if parents else "",
-                mother_given=(parents.group(2) or "") if parents else "",
-                era_conflict=_other_era(_snippet_years(plain), query),
+            spouse = _SPOUSE.search(near)
+            found.append(
+                Candidate(
+                    given=given_words[0] if given_words else "",
+                    middle=" ".join(given_words[1:]),
+                    surname=name[1],
+                    birth_year=b_year,
+                    death_year=d_year,
+                    role="mention",
+                    source="text",
+                    snippet=re.sub(r"\s+", " ", plain).strip(),
+                    father_given=parents.group(1) if parents else "",
+                    mother_given=(parents.group(2) or "") if parents else "",
+                    era_conflict=era,
+                    spouse_given=spouse.group(1) if spouse else "",
+                    spouse_surname=spouse.group(2) if spouse else "",
+                )
             )
-            found.append(cand)
     return found
+
+
+def _wife_mention(
+    inner: str, before: str, query: RecordQuery
+) -> tuple[str, str] | None:
+    """
+    Return the husband (given, surname) when a highlighted name names the
+    woman searched for by him: "Mrs. John Brown", "wife of John Brown",
+    "widow of the late John R. Brown". None otherwise.
+    """
+    if (query.gender or "").casefold() != "female":
+        return None
+    spouses = [(g, s) for g, s in getattr(query, "spouses", []) or [] if g and s]
+    if not spouses:
+        return None
+    prefix = _WIFE_PREFIX.match(inner.strip())
+    if prefix:
+        rest = inner.strip()[prefix.end() :]
+    elif _WIFE_BEFORE.search(before):
+        rest = inner
+    else:
+        return None
+    words = [w.strip(".,;:\"'()") for w in rest.split()]
+    words = [w for w in words if w]
+    if len(words) < 2:
+        return None
+    for given, surname in spouses:
+        if (
+            words[0].casefold() == given.casefold()
+            and words[-1].casefold() == surname.casefold()
+        ):
+            return given, surname
+    return None
+
+
+def _evidence_years(near: str) -> tuple[int | None, int | None]:
+    """Return birth and death years written right after a name."""
+    birth = _BORN.search(near)
+    death = _DIED.search(near)
+    b_year = int(birth.group(1)) if birth else None
+    d_year = int(death.group(1)) if death else None
+    if b_year is None and d_year is None:
+        span = _YEAR_RANGE.match(near.lstrip(" ,;:("))
+        if span and 0 < int(span.group(2)) - int(span.group(1)) <= MAX_LIFESPAN:
+            b_year, d_year = int(span.group(1)), int(span.group(2))
+    return b_year, d_year
 
 
 def _other_era(years: list[int], query: RecordQuery) -> bool:
@@ -547,12 +641,36 @@ def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bo
         )
         if wanted.strip() and found.strip()
     ]
-    if pairs:
-        parents = sum(parent_similarity(w, f) for w, f in pairs) / len(pairs)
-        score = score * (1 - PARENT_SHARE) + 100.0 * PARENT_SHARE * parents
+    evidence = [parent_similarity(w, f) for w, f in pairs]
+    spouse = _spouse_similarity(query, candidate)
+    if spouse is not None:
+        evidence.append(spouse)
+    if evidence:
+        relatives = sum(evidence) / len(evidence)
+        score = score * (1 - PARENT_SHARE) + 100.0 * PARENT_SHARE * relatives
+    if candidate.spouse_name:
+        score *= SPOUSE_FACTOR
     if candidate.era_conflict:
         score *= ERA_CONFLICT_FACTOR
-    return round(score, 1), res.compared_years or bool(pairs)
+    return round(score, 1), res.compared_years or bool(evidence)
+
+
+def _spouse_similarity(query: RecordQuery, candidate: Candidate) -> float | None:
+    """
+    Return how well a spouse printed next to the person matches one of the
+    person's spouses (0.0 to 1.0), or None when either side has none.
+    """
+    spouses = [(g, s) for g, s in getattr(query, "spouses", []) or [] if g or s]
+    if not spouses or not (candidate.spouse_given or candidate.spouse_surname):
+        return None
+    best = 0.0
+    for given, surname in spouses:
+        if surname and candidate.spouse_surname:
+            same = surname.casefold() == candidate.spouse_surname.casefold()
+            if not same and not sounds_alike(surname, candidate.spouse_surname):
+                continue
+        best = max(best, parent_similarity(given, candidate.spouse_given))
+    return best
 
 
 def score_surname_only(query: RecordQuery, candidate: Candidate) -> float:
@@ -592,6 +710,8 @@ def match_text(result: MatchResult) -> str:
     pct = f"{int(round(result.score))}%"
     if result.candidate.surname_only:
         return f"{pct} ({_('surname only')})"
+    if result.candidate.spouse_name:
+        return f"{pct} ({_('as Mrs. %s') % result.candidate.spouse_name})"
     if not result.compared_years:
         return f"{pct} ({_('name only')})"
     return pct

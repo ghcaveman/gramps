@@ -218,9 +218,34 @@ class TestGwIaQueryBuilder(unittest.TestCase):
         self.assertTrue(queries[0].startswith('("Mary Jones" OR "Jones Mary")'))
         self.assertIn('AND "Ohio"', queries[0])
         self.assertIn("collection:allen_county", queries[0])
-        self.assertNotIn("Ohio", queries[1])
-        self.assertIn('"Mary Brown"', queries[2])
+        self.assertIn('"Mary Brown"', queries[1])
+        self.assertIn('AND "Ohio"', queries[1])
+        self.assertNotIn("Ohio", queries[2])
         self.assertEqual(build_ia_fulltext_queries({"names": []}), [])
+
+    def test_fulltext_wife_named_by_husband(self) -> None:
+        """A married woman is also searched by her husband's name."""
+        queries = build_ia_fulltext_queries(
+            {
+                "names": ["Mary /Jones/"],
+                "sex": "F",
+                "married_surnames": {"Brown"},
+                "spouses": [("John", "Brown"), ("", "Gray")],
+                "places": ["Erie, Pennsylvania"],
+            }
+        )
+        self.assertTrue(queries[0].startswith('("Mary Jones"'))
+        self.assertTrue(
+            queries[1].startswith(
+                '("Mrs John Brown" OR "wife of John Brown" OR "widow of John Brown")'
+            )
+        )
+        self.assertIn('"Mary Brown"', queries[2])
+        self.assertNotIn("Gray", " ".join(queries))
+        men = build_ia_fulltext_queries(
+            {"names": ["John /Brown/"], "sex": "M", "spouses": [("Mary", "Jones")]}
+        )
+        self.assertNotIn("Mrs", " ".join(men))
 
 
 if __name__ == "__main__":

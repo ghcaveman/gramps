@@ -107,6 +107,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "birth_year": query.birth_year,
         "death_year": query.death_year,
         "estimated_birth_year": getattr(query, "estimated_birth_year", None),
+        "spouses": list(getattr(query, "spouses", []) or []),
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
     }

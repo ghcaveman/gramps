@@ -208,6 +208,53 @@ class TestGwIaMatch(unittest.TestCase):
         self.assertIsNone(res.candidate.death_year)
         self.assertEqual(res.candidate.birth_year, 1840)
 
+    @staticmethod
+    def _wife() -> RecordQuery:
+        """Return a married woman's query with her husband's name."""
+        query = RecordQuery(
+            given="Mary", surnames=["Jones", "Brown"], birth_year=1850, gender="female"
+        )
+        query.spouses = [("John", "Brown")]
+        return query
+
+    def test_spouse_next_to_name_confirms(self) -> None:
+        """The right spouse in the passage scores above a different one."""
+        right = best_match(
+            self._wife(), {"snippets": ["{{{Mary Jones}}}, b. 1850; m. John Brown"]}
+        )
+        wrong = best_match(
+            self._wife(), {"snippets": ["{{{Mary Jones}}}, b. 1850; m. Peter Gray"]}
+        )
+        assert right.candidate is not None
+        self.assertEqual(right.candidate.spouse_surname, "Brown")
+        self.assertGreater(right.score, wrong.score)
+        man = RecordQuery(given="John", surnames=["Brown"], birth_year=1848)
+        man.spouses = [("Mary", "Jones")]
+        res = best_match(
+            man, {"snippets": ["{{{John Brown}}}, b. 1848, married Mary Jones"]}
+        )
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.spouse_given, "Mary")
+
+    def test_wife_named_by_husband(self) -> None:
+        """ "Mrs. John Brown" and "widow of John Brown" are the wife."""
+        for text in (
+            "Present were {{{Mrs. John Brown}}}, b. 1850, and others",
+            "the widow of {{{John Brown}}} was present",
+        ):
+            res = best_match(self._wife(), {"snippets": [text]})
+            assert res.candidate is not None, text
+            self.assertEqual(res.candidate.spouse_name, "John Brown")
+            self.assertIn("as Mrs. John Brown", match_text(res))
+        alone = best_match(
+            self._wife(), {"snippets": ["{{{John Brown}}} sold his farm"]}
+        )
+        self.assertLess(alone.score, 50.0)
+        longer = best_match(
+            self._wife(), {"snippets": ["{{{Mrs. John Brown}}} Smith visited"]}
+        )
+        self.assertIsNone(longer.candidate)
+
 
 if __name__ == "__main__":
     unittest.main()
