@@ -67,6 +67,7 @@ from gramps.gen.gwizard.gwizardlocmerge import (
     LocRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardlocattachdialog import LocAttachDialog
+from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -390,7 +391,11 @@ class LocSearchDialog(Gtk.Dialog):
         vpaned.pack2(vbox_preview, False, False)
 
         # Status & usage footer
-        self.lbl_status = Gtk.Label(label=self.client.usage.summary_text(), xalign=0)
+        self.lbl_status = SelectableLabel(
+            label=self.client.usage.summary_text(),
+            can_focus=True,
+            max_width_chars=80,
+        )
         content.pack_start(self.lbl_status, False, False, 0)
 
         # Dialog Buttons
@@ -680,7 +685,10 @@ def open_loc_merge(
             p for p in (parsed.get("newspaper_title"), parsed.get("date_str")) if p
         ),
     )
-    dlg.run()
+    try:
+        dlg.run()
+    finally:
+        dlg.destroy()
     return True
 
 

@@ -40,6 +40,7 @@ modules = [
     "gramps/gui/gwizard/gwizardloclauncher.py",
     "gramps/plugins/tool/gwizard_filemerge_citescan.py",
     "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
     "gramps/plugins/tool/gwizardloc.py",
     "gramps/plugins/tool/gwizardloccitesource.py",
     "gramps/plugins/tool/gwizardlocquerybuilder.py",

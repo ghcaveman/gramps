@@ -172,13 +172,16 @@ CSS_FONT = """
 # alphabetically; every other tool still sorts by name around the group.
 _GWIZARD_TOOL_ORDER = (
     "gwizardmerge",  # GWizard File Merge
-    "gwizardmergealt",  # GWizard File Merge (Alt)
     "gwizardmediafix",  # GWizard Media Fix
     "gwizardcitationfix",  # GWizard Citation Fix
     "gwizardwikitree",  # GWizard WikiTree Merge
     "gwizardnara",  # GWizard NARA Merge
     "gwizardfsmerge",  # GWizard FamilySearch Merge
+    "gwizardia",  # GWizard Internet Archive Merge
     "gwizardloc",  # GWizard Library of Congress Merge
+    "gwizarddpla",  # GWizard DPLA Merge
+    "gwizardeuropeana",  # GWizard Europeana Merge
+    "gwizardgeni",  # GWizard Geni Merge
     "gwizardrecordscan",  # Multi-Archive Record Scan
     "gwizardcitescan",  # Multi-Archive Citation Scan
 )
