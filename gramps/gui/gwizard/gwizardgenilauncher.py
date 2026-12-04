@@ -355,7 +355,7 @@ class GeniSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
-        self.btn_merge = Gtk.Button(label=_("Side-by-Side Merge"))
+        self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_merge, False, False, 0)
@@ -568,7 +568,10 @@ class GeniSearchDialog(Gtk.Dialog):
             self.target_handle,
             parent=self,
         )
-        dlg.run()
+        try:
+            dlg.run()
+        finally:
+            dlg.destroy()
 
 
 # ------------------------------------------------------------

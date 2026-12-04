@@ -42,27 +42,15 @@ from gramps.gui.plug import tool
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
-
-def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None:
-    """Offer to configure base media path if none is set."""
-    media_fix_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "MediaFix"
-    )
-    if os.path.isdir(media_fix_dir) and media_fix_dir not in sys.path:
-        sys.path.insert(0, media_fix_dir)
-    try:
-        from gramps.plugins.tool.gwizard_mediafix_basepath import (
-            ensure_base_media_path_for,
-        )
-    except ImportError:
-        try:
-            from gwizard_mediafix_basepath import (  # type: ignore[import-not-found, no-redef]
-                ensure_base_media_path_for,
-            )
-        except ImportError:
-            LOG.info("GWizard Media Fix not found; base media path check skipped")
-            return
-    ensure_base_media_path_for(uistate, dbstate, tool_name)
+# As an addon, the shared GWizard start-up module is bundled beside this file,
+# and Gramps removes the addon folder from sys.path after loading it.
+_ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ADDON_DIR not in sys.path:
+    sys.path.insert(0, _ADDON_DIR)
+try:
+    from gwizard_filemerge_toolutil import run_flow  # type: ignore[import-not-found]
+except ImportError:
+    from gramps.plugins.tool.gwizard_filemerge_toolutil import run_flow
 
 
 # ------------------------------------------------------------
@@ -103,20 +91,13 @@ class GWizardGeniMerge(tool.Tool):
         callback: Any = None,
     ) -> None:
         """Initialize the tool and launch the merge flow."""
-        uistate = user.uistate
         tool.Tool.__init__(self, dbstate, options_class, name)
-
-        addon_dir = os.path.dirname(os.path.abspath(__file__))
-        if addon_dir not in sys.path:
-            sys.path.insert(0, addon_dir)
-        try:
-            from gwizardgenilauncher import (  # type: ignore[import-not-found]
-                run_gwizard_geni_flow,
-            )
-        except ImportError:
-            from gramps.gui.gwizard.gwizardgenilauncher import (
-                run_gwizard_geni_flow,
-            )
-
-        _ask_for_base_media_path(uistate, dbstate, _("GWizard Geni Merge"))
-        run_gwizard_geni_flow(uistate, dbstate, parent=uistate.window)
+        run_flow(
+            getattr(user, "uistate", None),
+            dbstate,
+            addon_module="gwizardgenilauncher",
+            core_module="gramps.gui.gwizard.gwizardgenilauncher",
+            func_name="run_gwizard_geni_flow",
+            title=_("GWizard Geni Merge"),
+            check_media_path=True,
+        )

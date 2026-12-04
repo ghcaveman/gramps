@@ -40,6 +40,7 @@ modules = [
     "gramps/gui/gwizard/gwizardgenilauncher.py",
     "gramps/plugins/tool/gwizard_filemerge_citescan.py",
     "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
     "gramps/plugins/tool/gwizardgeni.py",
     "gramps/plugins/tool/gwizardgenicitesource.py",
     "gramps/plugins/tool/gwizardgeniquerybuilder.py",
