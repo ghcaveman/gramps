@@ -305,7 +305,7 @@ class AltCompareWindowTest(unittest.TestCase):
         os.unlink(self._path)
         try:
             self.source_db.close()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             pass
         self.db.close()
 

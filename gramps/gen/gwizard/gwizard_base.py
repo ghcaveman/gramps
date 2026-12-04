@@ -597,7 +597,7 @@ class CandidateMatcher:
         surnames = self.get_surnames(name).strip().lower()
         try:
             sx: str | None = soundex(surnames) if surnames else None
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             sx = None
         first_surname = ""
         if name.surname_list:
@@ -610,7 +610,7 @@ class CandidateMatcher:
                 if event is not None:
                     date = event.get_date_object()
                     birth = (date.get_year(), date.get_month(), date.get_day())
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             birth = None
         return PersonProfile(
             gender=person.get_gender(),
@@ -722,7 +722,7 @@ def person_birth_date(db: Any, person: Any) -> Any:
         event = get_birth_or_fallback(db, person)
         if event is not None:
             return event.get_date_object()
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         pass
     return None
 
@@ -776,7 +776,7 @@ def surnames_agree(source: Any, target: Any) -> bool:
                 s_code = soundex(s_name)
                 if s_code and s_code != "Z000" and s_code == soundex(t_name):
                     return True
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 continue
     return False
 
@@ -973,19 +973,21 @@ class RecordQuery:
     surnames: list[str] = field(default_factory=list)
     birth_year: int | None = None
     death_year: int | None = None
+    gender: str = ""  # "male", "female" or "" (any case)
+    father_first_name: str = ""
+    mother_first_name: str = ""
+    places: list[str] = field(default_factory=list)
+    tags: set[str] = field(default_factory=set)
+    # Fields added later go last, so callers that pass the fields above by
+    # position keep working.
     # A birth year estimated from relatives, set only when the person has no
     # dated birth or death. Sources may use it to decide whether and where
     # to search; it is never scored.
     estimated_birth_year: int | None = None
-    gender: str = ""  # "male", "female" or "" (any case)
-    father_first_name: str = ""
-    mother_first_name: str = ""
     # (first given name, surname) of each spouse, in family order. Sources
     # may search on them, e.g. newspapers naming a wife "Mrs. John Smith";
     # they are not scored.
     spouses: list[tuple[str, str]] = field(default_factory=list)
-    places: list[str] = field(default_factory=list)
-    tags: set[str] = field(default_factory=set)
 
     def has_name(self) -> bool:
         """Return True when there is a name to match against."""
