@@ -50,7 +50,12 @@ from gi.repository import Pango
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_base import (
+    RecordCandidate,
+    RecordQuery,
+    surname_text,
+)
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardlocmatch import (
     best_match,
     match_text,
@@ -485,42 +490,35 @@ class LocSearchDialog(Gtk.Dialog):
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
         """Populate the tree view with normalized search results."""
         self.store_results.clear()
-        self.hits = raw_hits
         self.parsed_records = []
 
         rec_query: RecordQuery | None = None
         if self.person:
-            pname = self.person.get_primary_name()
-            fn = str(pname.get_first_name() or "") if pname else ""
-            ln = str(surname_text(pname) or "") if pname else ""
-            rec_query = RecordQuery(
-                given=fn.split()[0] if fn else "",
-                middle=" ".join(fn.split()[1:]) if len(fn.split()) > 1 else "",
-                surnames=[ln] if ln else [],
-                birth_year=(
-                    int(self.defaults["birth_year"])
-                    if self.defaults["birth_year"]
-                    else None
-                ),
-                death_year=(
-                    int(self.defaults["death_year"])
-                    if self.defaults["death_year"]
-                    else None
-                ),
-            )
+            rec_query = query_for_person(self.dbstate.db, self.person)
 
-        selected_iter = None
+        rows: list[tuple[float, int, dict[str, Any], str]] = []
         for idx, hit in enumerate(raw_hits):
             parsed = LocCatalogInterface.parse_record(hit)
+            score = -1.0
+            m_score_str = "-"
+            if rec_query:
+                m_res = best_match(rec_query, parsed)
+                score = m_res.score if m_res.candidate is not None else -1.0
+                m_score_str = match_text(m_res)
+                parsed["match_snippet"] = (
+                    m_res.candidate.snippet if m_res.candidate is not None else ""
+                )
+            rows.append((score, idx, parsed, m_score_str))
+        # Best matches first; loc.gov's own order breaks ties.
+        rows.sort(key=lambda row: (-row[0], row[1]))
+        self.hits = [raw_hits[row[1]] for row in rows]
+
+        selected_iter = None
+        for idx, (_score, _orig, parsed, m_score_str) in enumerate(rows):
             self.parsed_records.append(parsed)
 
             loc_str = ", ".join(parsed["city"] + parsed["state"])
             img_avail = _("Yes") if parsed["image_url"] else _("No")
-
-            m_score_str = "-"
-            if rec_query:
-                m_res = best_match(rec_query, parsed)
-                m_score_str = match_text(m_res)
 
             it = self.store_results.append(
                 [
@@ -558,8 +556,13 @@ class LocSearchDialog(Gtk.Dialog):
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
 
-        ocr = "\n\n".join(parsed.get("ocr_text") or [])
-        self.txt_preview.get_buffer().set_text(ocr or _("(No OCR excerpt available)"))
+        parts = []
+        if parsed.get("match_snippet"):
+            parts.append(_("Text around the name:") + "\n" + parsed["match_snippet"])
+        parts.extend(parsed.get("ocr_text") or [])
+        self.txt_preview.get_buffer().set_text(
+            "\n\n".join(parts) or _("(No OCR excerpt available)")
+        )
 
     def cb_open_browser(self, widget: Any) -> None:
         """Open the persistent article URL in default web browser."""
@@ -591,35 +594,42 @@ class LocSearchDialog(Gtk.Dialog):
             dlg.destroy()
 
     def cb_merge(self, widget: Any) -> None:
-        """Open the side-by-side merge window with the in-memory database."""
+        """Open the side-by-side merge window for the selected page."""
         model, it = self.tree_results.get_selection().get_selected()
         if not it:
             return
         idx = model.get_value(it, COL_INDEX)
         hit = self.hits[idx]
-
-        wizard = LocGWizard(self.dbstate.db)
-        wizard.connect(
-            query=self.ent_fn.get_text() + " " + self.ent_ln.get_text(),
-            hits=[hit],
-            client=self.client,
-        )
+        person: dict[str, Any] = {
+            "given": self.ent_fn.get_text().strip(),
+            "surname": self.ent_ln.get_text().strip(),
+        }
+        if self.person:
+            best = best_match(
+                query_for_person(self.dbstate.db, self.person),
+                self.parsed_records[idx],
+            )
+            if best.candidate is not None:
+                person = {
+                    "given": best.candidate.given,
+                    "middle": best.candidate.middle,
+                    "surname": best.candidate.surname,
+                    "birth_year": best.candidate.birth_year,
+                    "death_year": best.candidate.death_year,
+                    "snippet": best.candidate.snippet,
+                }
         try:
-            people = wizard.load()
+            open_loc_merge(
+                self.dbstate,
+                self.target_handle,
+                hit,
+                person,
+                parent=self,
+                client=self.client,
+            )
         except Exception as err:
+            LOG.warning("Could not open the LOC merge", exc_info=True)
             self.lbl_status.set_text(_("Could not build merge record: %s") % err)
-            return
-
-        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
-
-        dlg = GWizardMergeDialog(
-            self.dbstate,
-            wizard,
-            people[0].handle,
-            self.target_handle,
-            parent=self,
-        )
-        dlg.run()
 
 
 # ------------------------------------------------------------
@@ -627,6 +637,53 @@ class LocSearchDialog(Gtk.Dialog):
 # Module flow functions
 #
 # ------------------------------------------------------------
+def candidate_person(candidate: RecordCandidate, snippet: str = "") -> dict[str, Any]:
+    """Return the person a page shows, as LocGWizard's ``person`` details."""
+    return {
+        "given": candidate.given,
+        "middle": candidate.middle,
+        "surname": candidate.surnames[0] if candidate.surnames else "",
+        "birth_year": candidate.birth_years[0] if candidate.birth_years else None,
+        "death_year": candidate.death_years[0] if candidate.death_years else None,
+        "snippet": snippet,
+    }
+
+
+def open_loc_merge(
+    dbstate: Any,
+    person_handle: str | None,
+    hit: dict[str, Any],
+    person: dict[str, Any],
+    parent: Any = None,
+    client: LocCatalogInterface | None = None,
+) -> bool:
+    """
+    Open the side-by-side merge window: the person as the newspaper page
+    shows them (with the page cited) against person_handle.
+    """
+    from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+    wizard = LocGWizard(dbstate.db)
+    name = " ".join(str(person.get(key) or "") for key in ("given", "surname")).strip()
+    wizard.connect(query=name, hits=[hit], person=person, client=client)
+    people = wizard.load()
+    parsed = LocCatalogInterface.parse_record(hit)
+    dlg = GWizardMergeDialog(
+        dbstate,
+        wizard,
+        people[0].handle,
+        person_handle,
+        parent=parent,
+        hidden_sections=("family_relations", "children", "families"),
+        incoming_title=_("Library of Congress: %s")
+        % ", ".join(
+            p for p in (parsed.get("newspaper_title"), parsed.get("date_str")) if p
+        ),
+    )
+    dlg.run()
+    return True
+
+
 def open_loc_record(
     uistate: Any,
     dbstate: Any,
@@ -634,32 +691,22 @@ def open_loc_record(
     hit: dict[str, Any],
     parent: Any = None,
     client: LocCatalogInterface | None = None,
+    candidate: RecordCandidate | None = None,
+    snippet: str = "",
 ) -> bool:
     """
-    Open the Chronicling America window with a specific hit preloaded,
-    ready for review and attachment to person_handle.
+    Open the merge window for a page found by the Multi-Archive Record
+    Scan. ``candidate`` is the person the scan read from the page.
     """
-    dialog = LocSearchDialog(
-        uistate=uistate,
-        dbstate=dbstate,
-        target_handle=person_handle,
-        parent=parent,
-        client=client,
+    if candidate is not None:
+        person = candidate_person(candidate, snippet)
+    else:
+        db_person = dbstate.db.get_person_from_handle(person_handle)
+        query = query_for_person(dbstate.db, db_person)
+        person = {"given": query.given, "surname": (query.surnames or [""])[0]}
+    return open_loc_merge(
+        dbstate, person_handle, hit, person, parent=parent, client=client
     )
-    parsed = LocCatalogInterface.parse_record(hit)
-    dialog._show_hits([hit], select_id=parsed.get("id", ""))
-
-    def cb_open() -> bool:
-        if dialog.btn_attach.get_sensitive():
-            dialog.cb_attach()
-        return False
-
-    GLib.idle_add(cb_open)
-    try:
-        dialog.run()
-    finally:
-        dialog.destroy()
-    return True
 
 
 def run_gwizard_loc_flow(

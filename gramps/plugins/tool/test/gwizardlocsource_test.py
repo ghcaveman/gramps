@@ -114,6 +114,89 @@ class TestGwLocSource(unittest.TestCase):
         self.assertEqual(match.key, "sn12345678/1865-04-15/p1")
         self.assertIn("The Star", match.label)
 
+    @staticmethod
+    def _page(lccn: str, date: str, text: str, state: str = "pennsylvania") -> dict:
+        """Return a loc.gov page result."""
+        return {
+            "title": f"Image 1 of The Gazette, {date}",
+            "partof_title": ["The Gazette"],
+            "date": date,
+            "shelf_id": 1,
+            "number_lccn": [lccn],
+            "url": f"https://www.loc.gov/resource/{lccn}/{date}/ed-1/?sp=1",
+            "description": [text],
+            "location_state": [state],
+        }
+
+    def test_search_ranks_and_filters_pages(self) -> None:
+        """Pages naming the person rank first; impossible pages drop out."""
+        client = MagicMock()
+        client.search_pages.return_value = {
+            "results": [
+                self._page("sn10000001", "1890-03-01", "LOCAL BRIEFS AND NOTES"),
+                self._page(
+                    "sn10000002",
+                    "1912-06-05",
+                    "The funeral of John Smith, aged 72, will be held Friday.",
+                ),
+                self._page("sn10000003", "1835-01-01", "John Smith, merchant."),
+                self._page("sn10000004", "1890-03-01", "Henry John Smith was elected."),
+            ]
+        }
+        client.extract_hits = lambda resp: resp.get("results", [])
+        src = LocSource(client=client)
+        query = RecordQuery(
+            given="John", surnames=["Smith"], birth_year=1840, death_year=1912
+        )
+        matches = src.search(query)
+        self.assertEqual(
+            [m.key for m in matches],
+            ["sn10000002/1912-06-05/p1", "sn10000001/1890-03-01/p1"],
+        )
+        self.assertIn("funeral of John Smith", matches[0].label)
+        self.assertEqual(matches[0].candidate.birth_years, (1840, 1840))
+        # The first query found pages, so no further queries were sent.
+        self.assertEqual(client.search_pages.call_count, 1)
+
+    def test_search_tries_next_query_when_empty(self) -> None:
+        """Later queries run only when earlier ones find nothing."""
+        client = MagicMock()
+        client.search_pages.side_effect = [
+            {"results": []},
+            {"results": [self._page("sn10000005", "1880-01-01", "John Smith, clerk.")]},
+        ]
+        client.extract_hits = lambda resp: resp.get("results", [])
+        src = LocSource(client=client)
+        query = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            birth_year=1840,
+            places=["Erie, Pennsylvania"],
+        )
+        matches = src.search(query)
+        self.assertEqual(len(matches), 1)
+        first, second = client.search_pages.call_args_list
+        self.assertEqual(first.kwargs["state"], "pennsylvania")
+        self.assertEqual(second.kwargs["state"], "")
+
+    def test_search_passes_spouses(self) -> None:
+        """A wife's scan searches "Mrs" with her husband's name."""
+        client = MagicMock()
+        client.search_pages.return_value = {"results": []}
+        client.extract_hits = lambda resp: resp.get("results", [])
+        src = LocSource(client=client)
+        query = RecordQuery(
+            given="Mary",
+            surnames=["Jones", "Brown"],
+            birth_year=1850,
+            gender="female",
+            places=["Erie, Pennsylvania"],
+        )
+        query.spouses = [("John", "Brown")]
+        src.search(query)
+        sent = [call.kwargs["query"] for call in client.search_pages.call_args_list]
+        self.assertEqual(sent, ["Mary Jones", "Mrs John Brown", "Mary Brown"])
+
 
 if __name__ == "__main__":
     unittest.main()

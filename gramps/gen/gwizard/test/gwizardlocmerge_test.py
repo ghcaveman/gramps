@@ -107,6 +107,28 @@ class TestGwLocMerge(unittest.TestCase):
         self.assertEqual(parsed["city"], ["el centro"])
         self.assertTrue(len(parsed["digital_objects"]) >= 1)
 
+    def test_captcha_page_counts_as_rate_limit(self) -> None:
+        """An HTML page in place of JSON is loc.gov's rate-limit block."""
+        usage = MagicMock()
+        usage.blocked.return_value = False
+        client = LocCatalogInterface(usage=usage)
+        client.MIN_GAP_SECONDS = 0.0
+        client.session = MagicMock()
+        client.session.get.return_value = MagicMock(
+            status_code=200, headers={"Content-Type": "text/html"}, text="captcha"
+        )
+        self.assertIsNone(client.search_pages("John Smith"))
+        self.assertEqual(usage.record.call_args.args[1], 429)
+
+    def test_no_request_while_blocked(self) -> None:
+        """While blocked, no request is sent (it would extend the block)."""
+        usage = MagicMock()
+        usage.blocked.return_value = True
+        client = LocCatalogInterface(usage=usage)
+        client.session = MagicMock()
+        self.assertIsNone(client.search_pages("John Smith"))
+        client.session.get.assert_not_called()
+
     def test_loc_gwizard_load(self) -> None:
         """Test LocGWizard loading hits into in-memory Gramps database."""
         raw_hit = {
@@ -126,29 +148,86 @@ class TestGwLocMerge(unittest.TestCase):
 
         people = wizard.load()
         self.assertTrue(len(people) >= 1)
-        self.assertIs(wizard.context["source_db"], wizard.db)
+        # The pages load into their own database; the tree is untouched.
+        self.assertIs(wizard.db, self.db)
+        self.assertIsNot(wizard.context["source_db"], self.db)
         p = people[0]
         pname = p.get_primary_name()
         self.assertEqual(pname.get_first_name(), "Abraham")
         self.assertEqual(pname.get_surname_list()[0].get_surname(), "Lincoln")
 
         # Verify in-memory repository and source
-        repo = next(wizard.db.iter_repositories(), None)
+        repo = next(wizard.context["source_db"].iter_repositories(), None)
         self.assertIsNotNone(repo)
         assert repo is not None
         self.assertEqual(repo.get_name(), LOC_REPOSITORY_NAME)
 
-        source = next(wizard.db.iter_sources(), None)
+        source = next(wizard.context["source_db"].iter_sources(), None)
         self.assertIsNotNone(source)
         assert source is not None
         self.assertEqual(source.get_title(), "The Evening Star")
 
         # Verify citation
-        cit = next(wizard.db.iter_citations(), None)
+        cit = next(wizard.context["source_db"].iter_citations(), None)
         self.assertIsNotNone(cit)
         assert cit is not None
         self.assertIn("1865-04-15", cit.get_page())
 
+        wizard.close()
+
+    def test_loc_gwizard_load_person_from_page(self) -> None:
+        """The incoming person carries the page's name and dates only."""
+        raw_hit = {
+            "title": "Image 3 of The Gazette (Erie, Pa.), June 5, 1912",
+            "date": "1912-06-05",
+            "number_lccn": ["sn12345678"],
+            "shelf_id": 3,
+            "partof_title": ["The Gazette"],
+            "url": "https://www.loc.gov/resource/sn12345678/1912-06-05/ed-1/?sp=3",
+            "description": ["The funeral of John Smith, aged 72, will be held."],
+        }
+        wizard = LocGWizard(self.db)
+        wizard.connect(
+            query="John Smith",
+            hits=[raw_hit],
+            person={
+                "given": "John",
+                "surname": "Smith",
+                "birth_year": 1840,
+                "death_year": 1912,
+                "snippet": "The funeral of John Smith, aged 72",
+            },
+        )
+        person = wizard.load()[0]
+        source_db = wizard.context["source_db"]
+        birth = source_db.get_event_from_handle(person.get_birth_ref().ref)
+        self.assertEqual(birth.get_date_object().get_year(), 1840)
+        death = source_db.get_event_from_handle(person.get_death_ref().ref)
+        self.assertEqual(death.get_date_object().get_year(), 1912)
+        # The page's date is not turned into an event of its own.
+        self.assertEqual(len(person.get_event_ref_list()), 2)
+        citation = next(source_db.iter_citations())
+        note = source_db.get_note_from_handle(citation.get_note_list()[0])
+        self.assertIn("The funeral of John Smith, aged 72", note.get())
+        wizard.close()
+
+    def test_loc_gwizard_load_headline_stranger_not_used(self) -> None:
+        """With a person to merge, other names on the page are not loaded."""
+        raw_hit = {
+            "title": "The Gazette, June 5, 1912",
+            "date": "1912-06-05",
+            "number_lccn": ["sn12345678"],
+            "description": ["Death of Thomas Miller. John Smith attended."],
+        }
+        wizard = LocGWizard(self.db)
+        wizard.connect(
+            query="John Smith",
+            hits=[raw_hit],
+            person={"given": "John", "surname": "Smith"},
+        )
+        people = wizard.load()
+        self.assertEqual(len(people), 1)
+        self.assertEqual(people[0].get_primary_name().get_first_name(), "John")
         wizard.close()
 
     def test_loc_record_attacher(self) -> None:

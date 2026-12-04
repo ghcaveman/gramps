@@ -71,7 +71,7 @@ else:
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
-from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -82,6 +82,8 @@ LOG = logging.getLogger(__name__)
 
 LOC_URL = "https://www.loc.gov/collections/chronicling-america/"
 RECORD_YEARS_AFTER_DEATH = 10
+# Longest text shown after the newspaper and date in the scan's list.
+LABEL_SNIPPET = 100
 TIER_SCORE = getattr(gwizard_base, "TIER_SCORE", "match")
 
 
@@ -99,6 +101,8 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "sex": sex,
         "birth_year": query.birth_year,
         "death_year": query.death_year,
+        "estimated_birth_year": getattr(query, "estimated_birth_year", None),
+        "spouses": list(getattr(query, "spouses", []) or []),
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
     }
@@ -114,12 +118,16 @@ class LocSource(RecordSource):
 
     source_id = "loc"
     title = "Library of Congress"
-    min_interval = 1.0
+    # loc.gov allows 20 requests a minute (the client also paces every
+    # request, as one person can take several).
+    min_interval = 3.1
     has_links = False
     search_limit = 20
     min_score = 50.0
     tiers = (TIER_SCORE,)
-    max_queries_per_person = 1
+    # Later queries (no state, married surname, full given names, initials)
+    # only run when the earlier ones find nothing.
+    max_queries_per_person = 3
     skip_cited = False
     max_searches_per_scan = 50
     reserve_requests = 200
@@ -175,12 +183,11 @@ class LocSource(RecordSource):
         return lccns
 
     def wants_search(self, query: RecordQuery) -> bool:
-        """Check if person has sufficient vital data for a newspaper search."""
-        if not (query.birth_year or query.death_year):
-            return False
-        last_year = query.death_year or (query.birth_year or 0) + self.lifespan_years
-        if last_year < self.first_record_year:
-            return False
+        """
+        Check that the person has a name and lived while Chronicling America
+        papers were printed (their years, or a birth year estimated from
+        relatives).
+        """
         return bool(self.queries_for(_record_query_to_ind(query)))
 
     def _usage(self) -> Any:
@@ -204,7 +211,10 @@ class LocSource(RecordSource):
         return self._usage().summary_text()
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search Chronicling America and return scored SourceMatch objects."""
+        """
+        Search Chronicling America for the person and return the pages
+        that name them, best first.
+        """
         from gramps.gen.gwizard.gwizardlocmatch import best_match, record_candidate
         from gramps.gen.gwizard.gwizardlocmerge import LocCatalogInterface
 
@@ -215,7 +225,7 @@ class LocSource(RecordSource):
 
         client = self.client()
         seen_ids: set[str] = set()
-        matches: list[SourceMatch] = []
+        scored: list[tuple[float, SourceMatch]] = []
         successful_search = False
 
         for q_params in queries:
@@ -236,40 +246,53 @@ class LocSource(RecordSource):
                 if not rec_id or rec_id in seen_ids:
                     continue
                 seen_ids.add(rec_id)
-
-                title = str(parsed.get("title") or "")
-                snippet = " ".join(parsed.get("ocr_text") or [])
                 if not is_valid_loc_hit(
-                    title, ind, snippet, max_years_after_death=RECORD_YEARS_AFTER_DEATH
+                    "",
+                    ind,
+                    max_years_after_death=RECORD_YEARS_AFTER_DEATH,
+                    page_year=parsed.get("year"),
                 ):
                     continue
-
                 best = best_match(query, parsed)
-                if best.candidate is None:
+                if best.candidate is None or best.score < self.min_score:
                     continue
-                candidate = record_candidate(best.candidate)
-                if score_record(query, candidate).score < self.min_score:
-                    continue
-
-                display_title = parsed.get("title") or rec_id
-                if len(display_title) > 90:
-                    display_title = display_title[:87] + "..."
-                matches.append(
-                    SourceMatch(
-                        key=rec_id,
-                        label=display_title,
-                        candidate=candidate,
-                        url=parsed.get("web_url") or LOC_URL,
-                        data={"hit": hit},
+                scored.append(
+                    (
+                        best.score,
+                        SourceMatch(
+                            key=rec_id,
+                            label=self._label(parsed, best.candidate),
+                            candidate=record_candidate(best.candidate),
+                            url=parsed.get("web_url") or LOC_URL,
+                            data={"hit": hit, "snippet": best.candidate.snippet},
+                        ),
                     )
                 )
-            if matches:
+            if scored:
                 break
 
         if not successful_search:
             raise RuntimeError(_("Chronicling America search failed."))
 
-        return matches
+        scored.sort(key=lambda pair: -pair[0])
+        return [match for _score, match in scored]
+
+    @staticmethod
+    def _label(parsed: dict[str, Any], candidate: Any) -> str:
+        """Return the scan's label: newspaper, date, place, then the text."""
+        paper = str(parsed.get("newspaper_title") or parsed.get("title") or "")
+        if len(paper) > 45:
+            paper = paper[:42] + "..."
+        place = ", ".join(str(p).title() for p in parsed.get("state") or [])
+        head = ", ".join(
+            p for p in (paper, str(parsed.get("date_str") or ""), place) if p
+        )
+        snippet = str(getattr(candidate, "snippet", "") or "")
+        if not snippet:
+            return head
+        if len(snippet) > LABEL_SNIPPET:
+            snippet = snippet[: LABEL_SNIPPET - 3] + "..."
+        return f"{head} \u2014 {snippet}"
 
     def open_merge(
         self,
@@ -279,7 +302,7 @@ class LocSource(RecordSource):
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
-        """Open the Chronicling America window ready to attach this record."""
+        """Open the side-by-side merge window for this record."""
         hit = match.data.get("hit")
         if not isinstance(hit, dict):
             from gramps.gui.dialog import ErrorDialog
@@ -293,7 +316,14 @@ class LocSource(RecordSource):
         from gramps.gui.gwizard.gwizardloclauncher import open_loc_record
 
         return open_loc_record(
-            uistate, dbstate, person_handle, hit, parent=parent, client=self.client()
+            uistate,
+            dbstate,
+            person_handle,
+            hit,
+            parent=parent,
+            client=self.client(),
+            candidate=match.candidate,
+            snippet=str(match.data.get("snippet") or ""),
         )
 
     def open_search(

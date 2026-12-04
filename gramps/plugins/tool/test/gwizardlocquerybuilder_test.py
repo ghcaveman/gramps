@@ -36,6 +36,8 @@ import unittest
 from gramps.plugins.tool.gwizardlocquerybuilder import (
     _extract_name_parts,
     _extract_us_states,
+    _place_state,
+    loc_year_window,
     build_loc_queries,
     build_primary_loc_query,
     is_valid_loc_hit,
@@ -116,11 +118,89 @@ class TestGwLocQueryBuilder(unittest.TestCase):
         )
         self.assertFalse(outdated)
 
-        # Hit without matching name
-        mismatch = is_valid_loc_hit(
+        # The name need not be in the excerpt: loc.gov's phrase search
+        # already found it on the page, and the excerpt is the top of the
+        # page, not the words around the name.
+        unseen = is_valid_loc_hit(
             "The Daily Star (1910)", ind, snippet="John Anderson won."
         )
-        self.assertFalse(mismatch)
+        self.assertTrue(unseen)
+        self.assertFalse(is_valid_loc_hit("", ind, page_year=1849))
+        self.assertTrue(is_valid_loc_hit("", ind, page_year=1925))
+
+    def test_formal_name_first_then_married_and_initials(self) -> None:
+        """Formal first name leads; married name and initials come later."""
+        queries = [
+            (q["qs"], q.get("state", ""))
+            for q in build_loc_queries(
+                {
+                    "names": ['Mary "Polly" Ann /Jones/'],
+                    "married_surnames": {"Brown"},
+                    "birth_year": 1850,
+                    "death_year": 1920,
+                    "places": ["Bangor Maine"],
+                }
+            )
+        ]
+        self.assertEqual(queries[0], ("Mary Jones", "maine"))
+        self.assertEqual(queries[1], ("Mary Brown", "maine"))
+        self.assertEqual(queries[2], ("Mary Jones", ""))
+        self.assertIn(("M A Jones", "maine"), queries)
+        self.assertLess(
+            queries.index(("Mary Brown", "maine")),
+            queries.index(("Polly Jones", "maine")),
+        )
+
+    def test_place_state(self) -> None:
+        """States written without commas or misspelled are still found."""
+        self.assertEqual(_place_state("Bangor Maine"), "Maine")
+        self.assertEqual(_place_state("Reading, Pennslyvania"), "Pennsylvania")
+        self.assertEqual(_place_state("Maine, Cook, Illinois"), "Illinois")
+        self.assertEqual(_place_state("Ovada, AL, Italy"), "")
+
+    def test_year_window(self) -> None:
+        """Pages are searched from birth to ten years after death, 1770-1963."""
+        self.assertEqual(
+            loc_year_window({"birth_year": 1850, "death_year": 1920}), (1850, 1930)
+        )
+        self.assertEqual(loc_year_window({"birth_year": 1950}), (1950, 1963))
+        self.assertEqual(loc_year_window({"estimated_birth_year": 1850}), (1830, 1960))
+        self.assertIsNone(loc_year_window({"birth_year": 1600, "death_year": 1650}))
+        self.assertIsNone(loc_year_window({}))
+
+    def test_wife_named_by_husband(self) -> None:
+        """A married woman is also searched as "Mrs" with her husband's name."""
+        queries = [
+            (q["qs"], q.get("state", ""))
+            for q in build_loc_queries(
+                {
+                    "names": ["Mary /Jones/"],
+                    "sex": "F",
+                    "married_surnames": {"Brown"},
+                    "spouses": [("John", "Brown"), ("", "Gray")],
+                    "birth_year": 1850,
+                    "places": ["Erie, Pennsylvania"],
+                }
+            )
+        ]
+        self.assertEqual(
+            queries[:3],
+            [
+                ("Mary Jones", "pennsylvania"),
+                ("Mrs John Brown", "pennsylvania"),
+                ("Mary Brown", "pennsylvania"),
+            ],
+        )
+        self.assertNotIn("Mrs  Gray", [q for q, _st in queries])
+        men = build_loc_queries(
+            {
+                "names": ["John /Brown/"],
+                "sex": "M",
+                "spouses": [("Mary", "Jones")],
+                "birth_year": 1850,
+            }
+        )
+        self.assertEqual([q["qs"] for q in men], ["John Brown"])
 
 
 if __name__ == "__main__":

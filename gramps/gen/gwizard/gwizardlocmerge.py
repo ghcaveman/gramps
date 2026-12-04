@@ -35,6 +35,8 @@ import mimetypes
 import os
 import re
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -83,13 +85,14 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
-from .gwizardlocpages import page_number, classify_page
+from .gwizardlocpages import page_number
 from .gwizardlocmatch import Candidate, candidates_from_record, extract_year_from_text
 from .gwizardgedcom import GedGWizard
 from .gwizardlocusage import (
     KIND_IMAGE,
     KIND_PAGE,
     KIND_SEARCH,
+    LOC_REQUESTS_PER_MINUTE,
     LocUsage,
     shared_usage,
 )
@@ -161,6 +164,11 @@ class LocCatalogInterface:
 
     DEFAULT_BASE_URL = "https://www.loc.gov"
     COLLECTION_ENDPOINT = "/collections/chronicling-america/"
+    # loc.gov allows 20 JSON requests a minute; going over blocks the client
+    # for an hour. Every client in Gramps shares this pace.
+    MIN_GAP_SECONDS = 60.0 / LOC_REQUESTS_PER_MINUTE + 0.1
+    _pace_lock = threading.Lock()
+    _last_request = 0.0
 
     def __init__(
         self,
@@ -186,6 +194,47 @@ class LocCatalogInterface:
             "User-Agent": "Gramps-GWizard-LOC/1.0 (https://gramps-project.org)",
         }
         self.session = requests.Session()
+
+    def _pace(self) -> bool:
+        """
+        Wait until a request is allowed. Returns False, without waiting,
+        while loc.gov's block for going over its rate limit is on: a request
+        then would only extend the block.
+        """
+        if self.usage.blocked():
+            LOG.warning("Library of Congress rate limit block is on; not requesting")
+            return False
+        cls = LocCatalogInterface
+        with cls._pace_lock:
+            wait = cls._last_request + self.MIN_GAP_SECONDS - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            cls._last_request = time.monotonic()
+        return True
+
+    def _get_json(self, url: str, params: dict[str, Any], kind: str) -> Any:
+        """
+        Send one paced GET to loc.gov and return its JSON, or None. A 429 or
+        a CAPTCHA page in place of JSON is recorded as a rate-limit block.
+        """
+        if not self._pace():
+            return None
+        resp = self.session.get(
+            url,
+            headers=self.headers,
+            params=params,
+            timeout=self.timeout,
+            verify=self.verify_ssl,
+        )
+        status = resp.status_code
+        ctype = str(resp.headers.get("Content-Type") or "")
+        if status == 200 and "html" in ctype.lower():
+            status = 429
+        self.usage.record(kind, status, resp.headers)
+        if status != 200:
+            LOG.warning("LOC request failed (HTTP %s): %s", status, resp.text[:200])
+            return None
+        return resp.json()
 
     def search_pages(
         self,
@@ -239,20 +288,7 @@ class LocCatalogInterface:
             params["partof_title"] = newspaper_title.strip().lower()
 
         try:
-            resp = self.session.get(
-                endpoint,
-                headers=self.headers,
-                params=params,
-                timeout=self.timeout,
-                verify=self.verify_ssl,
-            )
-            self.usage.record(KIND_SEARCH, resp.status_code, resp.headers)
-            if resp.status_code == 200:
-                return resp.json()
-            LOG.warning(
-                "LOC search failed (HTTP %s): %s", resp.status_code, resp.text[:200]
-            )
-            return None
+            return self._get_json(endpoint, params, KIND_SEARCH)
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error querying Chronicling America: %s", err)
             return None
@@ -269,17 +305,7 @@ class LocCatalogInterface:
             url = f"{self.base_url}/{url.lstrip('/')}"
         params = {"fo": "json"}
         try:
-            resp = self.session.get(
-                url,
-                headers=self.headers,
-                params=params,
-                timeout=self.timeout,
-                verify=self.verify_ssl,
-            )
-            self.usage.record(KIND_PAGE, resp.status_code, resp.headers)
-            if resp.status_code == 200:
-                return resp.json()
-            return None
+            return self._get_json(url, params, KIND_PAGE)
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error fetching LOC page resource %s: %s", url, err)
             return None
@@ -373,6 +399,11 @@ class LocCatalogInterface:
         descriptions = [
             str(d).strip() for d in (hit.get("description") or []) if str(d).strip()
         ]
+        # The page's OCR text, when loc.gov includes it with the result.
+        raw_full = hit.get("full_text") or []
+        if isinstance(raw_full, str):
+            raw_full = [raw_full]
+        full_text = [str(t) for t in raw_full if str(t).strip()]
 
         digital_objects: list[dict[str, Any]] = []
         if best_image:
@@ -406,6 +437,7 @@ class LocCatalogInterface:
             "thumbnail_url": thumb_image,
             "ocr_text": descriptions,
             "description": descriptions,
+            "full_text": full_text,
             "digital_objects": digital_objects,
         }
 
@@ -427,9 +459,10 @@ class LocGWizard(GedGWizard):
         return self.run_step("load", **kwargs)
 
     def close(self) -> None:
-        """Close the in-memory database if open."""
-        if self.db is not None:
-            self.db.close()
+        """Close the in-memory database of loaded pages (never the tree)."""
+        source_db = self.context.pop("source_db", None)
+        if source_db is not None:
+            source_db.close()
 
     def _connect(self, **kwargs: Any) -> bool:
         """Configure search parameters or selected hits for loading."""
@@ -449,6 +482,9 @@ class LocGWizard(GedGWizard):
         self.context["newspaper_title"] = str(kwargs.get("newspaper_title") or "")
         self.context["ops"] = str(kwargs.get("ops") or "PHRASE")
         self.context["client"] = kwargs.get("client") or LocCatalogInterface()
+        # The person as the page shows them (given, middle, surname,
+        # birth_year, death_year); when absent, the query's name is used.
+        self.context["person"] = dict(kwargs.get("person") or {})
         return True
 
     def _load(self, **kwargs: Any) -> list[Person]:
@@ -497,18 +533,24 @@ class LocGWizard(GedGWizard):
                     if not isinstance(hit, dict):
                         continue
                     parsed = LocCatalogInterface.parse_record(hit)
-                    candidates = candidates_from_record(parsed)
-                    if not candidates and self.context.get("query"):
-                        # Build candidate from search query name
-                        q_words = _clean_words(self.context["query"])
-                        if q_words:
-                            cand = Candidate(
-                                given=q_words[0],
-                                surname=q_words[-1] if len(q_words) > 1 else "",
+                    shown = self.context.get("person") or {}
+                    q_words = _clean_words(self.context.get("query") or "")
+                    if shown.get("surname") or len(q_words) > 1:
+                        # The person searched for, as the page shows them.
+                        candidates = [
+                            Candidate(
+                                given=str(shown.get("given") or "")
+                                or (q_words[0] if q_words else ""),
+                                middle=str(shown.get("middle") or ""),
+                                surname=str(shown.get("surname") or "") or q_words[-1],
+                                birth_year=shown.get("birth_year"),
+                                death_year=shown.get("death_year"),
                                 role="subject",
                                 source="query",
                             )
-                            candidates.append(cand)
+                        ]
+                    else:
+                        candidates = candidates_from_record(parsed)[:1]
 
                     if not candidates:
                         continue
@@ -552,7 +594,13 @@ class LocGWizard(GedGWizard):
                     if dt_obj:
                         citation.set_date_object(dt_obj)
 
-                    note_text = "\n\n".join(parsed["ocr_text"])
+                    note_parts = []
+                    if shown.get("snippet"):
+                        note_parts.append(
+                            _("Text around the name:") + "\n" + str(shown["snippet"])
+                        )
+                    note_parts.extend(parsed["ocr_text"])
+                    note_text = "\n\n".join(note_parts)
                     if note_text:
                         note = Note(note_text[:2000])
                         note.set_type(NoteType(NoteType.CITATION))
@@ -582,41 +630,29 @@ class LocGWizard(GedGWizard):
                         person.set_primary_name(name)
                         person.add_citation(citation.handle)
 
-                        # Event from page classification
-                        page_label = classify_page(
-                            "\n".join(parsed["ocr_text"]), page_num=parsed["page"]
-                        )
-                        evt_type = EventType.CUSTOM
-                        evt_name = "Newspaper Notice"
-                        if "Obituary" in page_label:
-                            evt_type = EventType.DEATH
-                            evt_name = ""
-                        elif "Marriage" in page_label:
-                            evt_type = EventType.MARRIAGE
-                            evt_name = ""
-                        elif "Birth" in page_label:
-                            evt_type = EventType.BIRTH
-                            evt_name = ""
-
-                        event = Event()
-                        if evt_name:
-                            event.set_type(EventType((evt_type, evt_name)))
-                        else:
-                            event.set_type(EventType(evt_type))
-
-                        if dt_obj:
-                            event.set_date_object(dt_obj)
-                        event.set_description(parsed["title"])
-                        event.add_citation(citation.handle)
-                        e_handle = source_db.add_event(event, trans)
-                        eref = EventRef()
-                        eref.ref = e_handle
-                        if evt_type == EventType.DEATH:
-                            person.set_death_ref(eref)
-                        elif evt_type == EventType.BIRTH:
-                            person.set_birth_ref(eref)
-                        else:
-                            person.add_event_ref(eref)
+                        # Birth and death come only from years printed for
+                        # the person; the page's date is the citation's date,
+                        # never an event date of the person.
+                        for year, etype in (
+                            (cand.birth_year, EventType.BIRTH),
+                            (cand.death_year, EventType.DEATH),
+                        ):
+                            if not year:
+                                continue
+                            event = Event()
+                            event.set_type(EventType(etype))
+                            date = Date()
+                            date.set_yr_mon_day(int(year), 0, 0)
+                            event.set_date_object(date)
+                            event.set_description(parsed["title"])
+                            event.add_citation(citation.handle)
+                            e_handle = source_db.add_event(event, trans)
+                            eref = EventRef()
+                            eref.ref = e_handle
+                            if etype == EventType.BIRTH:
+                                person.set_birth_ref(eref)
+                            else:
+                                person.set_death_ref(eref)
 
                         source_db.add_person(person, trans)
                         people.append(person)
@@ -632,8 +668,16 @@ class LocGWizard(GedGWizard):
                 )
             )
 
-        self.db = source_db
+        # Like GedGWizard: the loaded pages are the merge's source, and
+        # self.db stays the Family Tree they are merged into.
+        old = self.context.get("source_db")
+        if old is not None and old is not source_db:
+            old.close()
         self.context["source_db"] = source_db
+        self.context["handle_map"] = {}
+        self.context["person_map"] = {}
+        self.context.pop("place_index", None)
+        self.context.pop("media_index", None)
         return people
 
 

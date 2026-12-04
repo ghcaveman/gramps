@@ -124,7 +124,19 @@ class TestGwLocUsage(unittest.TestCase):
         self.assertFalse(usage.blocked())
         usage.record(KIND_SEARCH, status=429)
         self.assertTrue(usage.blocked())
-        self.assertIn("rate limit 429", usage.summary_text())
+        self.assertIn("rate limit reached", usage.summary_text())
+
+    def test_block_lasts_one_hour(self) -> None:
+        """loc.gov's block lasts an hour, not the rest of the month."""
+        now = [datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)]
+        usage = LocUsage(path=None, limit=1000, clock=lambda: now[0])
+        usage.record(KIND_SEARCH, status=429)
+        now[0] += datetime.timedelta(minutes=59)
+        self.assertTrue(usage.blocked())
+        now[0] += datetime.timedelta(minutes=2)
+        self.assertFalse(usage.blocked())
+        self.assertIsNone(usage.blocked_until())
+        self.assertNotIn("rate limit", usage.summary_text())
 
 
 if __name__ == "__main__":

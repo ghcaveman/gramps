@@ -132,6 +132,134 @@ class TestGwLocMatch(unittest.TestCase):
         self.assertTrue(res.score > 85.0)
         self.assertIn("%", match_text(res))
 
+    def test_evidence_read_next_to_name_only(self) -> None:
+        """Dates elsewhere on the page are not the person's."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1840)
+        parsed = {
+            "year": 1890,
+            "description": [
+                "Mrs. Brown died yesterday, aged 81. John Smith was elected "
+                "to the school board."
+            ],
+        }
+        res = best_match(query, parsed)
+        assert res.candidate is not None
+        self.assertIsNone(res.candidate.death_year)
+        self.assertIsNone(res.candidate.birth_year)
+
+    def test_age_and_parents_next_to_name(self) -> None:
+        """An age and parents printed with the name are scored."""
+        query = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            birth_year=1840,
+            death_year=1912,
+            father_first_name="William",
+        )
+        parsed = {
+            "year": 1912,
+            "description": [
+                "The funeral of John Smith, aged 72, son of William and Ann "
+                "Smith, will be held Friday."
+            ],
+        }
+        res = best_match(query, parsed)
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.birth_year, 1840)
+        self.assertEqual(res.candidate.death_year, 1912)
+        self.assertEqual(res.candidate.father_given, "William")
+        self.assertGreaterEqual(res.score, 95.0)
+
+    def test_longer_name_is_someone_else(self) -> None:
+        """A name printed inside a longer name gives no match."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1840)
+        for text in ("Henry John Smith was elected.", "John Smith Jennings, merchant."):
+            res = best_match(query, {"year": 1890, "description": [text]})
+            self.assertIsNone(res.candidate, text)
+
+    def test_title_before_name_allowed(self) -> None:
+        """A title such as Mayor or Dr. may stand before the name."""
+        query = RecordQuery(given="John", surnames=["Smith"])
+        res = best_match(
+            query, {"year": 1890, "description": ["Mayor John Smith spoke."]}
+        )
+        assert res.candidate is not None
+        self.assertFalse(res.candidate.unseen)
+
+    def test_name_not_in_excerpt(self) -> None:
+        """A page whose excerpt lacks the name scores below a seen mention."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1840)
+        res = best_match(
+            query, {"year": 1890, "description": ["6 PURPORTED LOVE AFFAIRS"]}
+        )
+        assert res.candidate is not None
+        self.assertTrue(res.candidate.unseen)
+        self.assertLessEqual(res.score, 80.0)
+        self.assertIn("name not shown", match_text(res))
+
+    def test_page_before_birth(self) -> None:
+        """A page printed before the person was born is no match."""
+        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1840)
+        res = best_match(
+            query, {"year": 1830, "description": ["John Smith, merchant."]}
+        )
+        self.assertEqual(res.score, 0.0)
+
+    def _wife_query(self) -> RecordQuery:
+        """Return a married woman's query with her husband's name."""
+        query = RecordQuery(
+            given="Mary",
+            surnames=["Jones", "Brown"],
+            birth_year=1850,
+            death_year=1920,
+            gender="female",
+        )
+        query.spouses = [("John", "Brown")]
+        return query
+
+    def test_wife_named_by_husband(self) -> None:
+        """ "Mrs. John Brown" is the wife, with her dates read next to it."""
+        res = best_match(
+            self._wife_query(),
+            {
+                "year": 1920,
+                "description": [
+                    "The funeral of Mrs. John Brown, aged 70, was held Monday."
+                ],
+            },
+        )
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.spouse_name, "John Brown")
+        self.assertEqual(res.candidate.birth_year, 1850)
+        self.assertEqual(res.candidate.death_year, 1920)
+        self.assertEqual(res.score, 90.0)
+        self.assertIn("as Mrs. John Brown", match_text(res))
+
+    def test_widow_and_middle_initial(self) -> None:
+        """ "widow of the late John Brown" and "Mrs. John R. Brown" count."""
+        for text in (
+            "Mrs. John R. Brown entertained the club.",
+            "the widow of the late John Brown was present.",
+        ):
+            res = best_match(self._wife_query(), {"year": 1900, "description": [text]})
+            assert res.candidate is not None, text
+            self.assertEqual(res.candidate.spouse_name, "John Brown")
+
+    def test_wife_pattern_not_for_longer_name_or_men(self) -> None:
+        """ "Mrs. John Brown Smith" is someone else; men are not matched as wives."""
+        res = best_match(
+            self._wife_query(),
+            {"year": 1900, "description": ["Mrs. John Brown Smith visited."]},
+        )
+        self.assertIsNone(res.candidate)
+        man = RecordQuery(given="John", surnames=["Brown"], gender="male")
+        man.spouses = [("Mary", "Jones")]
+        res = best_match(
+            man, {"year": 1900, "description": ["Mrs. Mary Jones called."]}
+        )
+        assert res.candidate is not None
+        self.assertEqual(res.candidate.spouse_name, "")
+
 
 if __name__ == "__main__":
     unittest.main()

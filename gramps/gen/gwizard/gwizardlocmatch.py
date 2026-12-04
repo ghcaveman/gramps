@@ -51,6 +51,7 @@ from gramps.gen.gwizard.gwizard_base import (
     RecordScore,
     jaro_winkler,
     name_similarity,
+    parent_similarity,
     record_match_text,
     score_record,
     sounds_alike,
@@ -71,6 +72,7 @@ __all__ = [
     "jaro_winkler",
     "match_text",
     "name_similarity",
+    "page_text",
     "record_candidate",
     "score_candidate",
     "sounds_alike",
@@ -79,17 +81,6 @@ __all__ = [
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "esq", "md"}
 _TITLES = {"mr", "mrs", "miss", "ms", "dr", "rev", "hon", "col", "gen", "capt", "judge"}
 _YEARS = re.compile(r"\b(1[6-9]\d\d|20\d\d)\b")
-_AGE_PATTERN = re.compile(
-    r"\b(?:aged?|age of)\s+(\d{1,3})(?:\s*years?)?\b", re.IGNORECASE
-)
-_BORN_PATTERN = re.compile(
-    r"\bborn\b(?:\s+in)?\s+(?:about\s+|around\s+|ca\.?\s*)?(1[6-9]\d\d|20\d\d)\b",
-    re.IGNORECASE,
-)
-_DIED_PATTERN = re.compile(
-    r"\bdied\b(?:\s+in)?\s+(?:about\s+|around\s+|ca\.?\s*)?(1[6-9]\d\d|20\d\d)\b",
-    re.IGNORECASE,
-)
 
 
 # ------------------------------------------------------------
@@ -97,6 +88,155 @@ _DIED_PATTERN = re.compile(
 # Candidate
 #
 # ------------------------------------------------------------
+# How far around a name, in characters, its dates and relatives are read.
+_BEFORE_SPAN = 60
+_AFTER_SPAN = 140
+# A page that found the name by search but whose text loc.gov did not
+# return (so the name could not be checked in context) scores at most this
+# share.
+UNSEEN_FACTOR = 0.8
+# A page printed long after the person's death scores this share.
+LATE_FACTOR = 0.5
+# Share of the score decided by parents named next to the person.
+PARENT_SHARE = 0.25
+# Years after a death that a page may still be about the person.
+YEARS_AFTER_DEATH = 10
+# A woman named only by her husband ("Mrs. John Brown", "widow of John
+# Brown") scores this share: her own given name is not on the page.
+SPOUSE_FACTOR = 0.9
+
+_DEATH_BEFORE = re.compile(
+    r"\b(?:death|funeral|obituary|burial|died)\s+(?:of\s+)?(?:the\s+late\s+)?"
+    r"(?:(?:mr|mrs|miss|dr|rev|capt|col)\.?\s+)?$",
+    re.IGNORECASE,
+)
+_DEATH_AFTER = re.compile(
+    r"^[\s,;:.\-]{0,4}(?:(?:who|has|had)\s+)?(?:died|passed\s+away|is\s+dead|"
+    r"was\s+buried|deceased|departed\s+this\s+life)\b",
+    re.IGNORECASE,
+)
+_BORN_NEAR = re.compile(
+    r"\b(?:b\.|born|bapt(?:\.|ized)?|bp\.)[\w .,']{0,25}?(1[6-9]\d\d|20\d\d)\b",
+    re.IGNORECASE,
+)
+_DIED_NEAR = re.compile(
+    r"\b(?:d\.(?!\s*of\b)|died|deceased|bur\.|buried)[\w .,']{0,25}?"
+    r"(1[6-9]\d\d|20\d\d)\b",
+    re.IGNORECASE,
+)
+_AGE_NEAR = re.compile(
+    r"\b(?:aged?|age\s+of)\s+(\d{1,3})\b|\bin\s+(?:his|her)\s+(\d{1,3})"
+    r"(?:st|nd|rd|th)\s+year\b",
+    re.IGNORECASE,
+)
+_PARENTS_NEAR = re.compile(
+    r"\b(?:son|dau(?:\.|ghter)?|child)\s+of\s+(?:mr\.?\s+and\s+mrs\.?\s+)?"
+    r"([A-Z][a-z]+)(?:\s+(?:and|&)\s+(?:mrs\.?\s+)?([A-Z][a-z]+))?",
+)
+# Title-case words that may stand next to a name without being part of it.
+_NEIGHBOURS = {
+    "and",
+    "born",
+    "capt",
+    "captain",
+    "col",
+    "deacon",
+    "died",
+    "dr",
+    "elder",
+    "esq",
+    "gen",
+    "hon",
+    "jr",
+    "judge",
+    "lieut",
+    "major",
+    "married",
+    "miss",
+    "mr",
+    "mrs",
+    "rev",
+    "sr",
+    "the",
+    "was",
+    "widow",
+    "wife",
+    "his",
+    "her",
+    "jan",
+    "january",
+    "feb",
+    "february",
+    "mar",
+    "march",
+    "apr",
+    "april",
+    "may",
+    "june",
+    "july",
+    "aug",
+    "august",
+    "sept",
+    "september",
+    "oct",
+    "october",
+    "nov",
+    "november",
+    "dec",
+    "december",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "funeral",
+    "death",
+    "obituary",
+    "late",
+    # titles and kinship words printed before names
+    "president",
+    "governor",
+    "senator",
+    "congressman",
+    "mayor",
+    "sheriff",
+    "squire",
+    "professor",
+    "prof",
+    "reverend",
+    "bishop",
+    "doctor",
+    "attorney",
+    "colonel",
+    "general",
+    "lieutenant",
+    "sergeant",
+    "corporal",
+    "private",
+    "father",
+    "mother",
+    "brother",
+    "sister",
+    "uncle",
+    "aunt",
+    "grandfather",
+    "grandmother",
+    "son",
+    "daughter",
+    "sir",
+    "master",
+    "madam",
+    "of",
+    "in",
+    "at",
+    "on",
+    "to",
+    "for",
+}
+
+
 @dataclass
 class Candidate:
     """A person mentioned in a newspaper page or article."""
@@ -109,6 +249,16 @@ class Candidate:
     role: str = ""
     source: str = ""
     place: str = ""
+    # The words around the name on the page.
+    snippet: str = ""
+    father_given: str = ""
+    mother_given: str = ""
+    # The search found the name on the page, but its text was not returned.
+    unseen: bool = False
+    # Year the page was printed.
+    page_year: int | None = None
+    # The husband's name when the page names her by it ("John Brown").
+    spouse_name: str = ""
 
     def display(self) -> str:
         """Return the name formatted as 'Surname, Given Middle'."""
@@ -118,11 +268,6 @@ class Candidate:
         return self.surname or given
 
 
-# ------------------------------------------------------------
-#
-# MatchResult
-#
-# ------------------------------------------------------------
 @dataclass
 class MatchResult:
     """Confidence and details of a candidate match."""
@@ -172,118 +317,250 @@ def _parse_candidate_from_words(
     )
 
 
+def page_text(parsed: dict[str, Any]) -> str:
+    """Return all the page text loc.gov returned: full text, then excerpts."""
+    parts: list[str] = []
+    for key in ("full_text", "ocr_text", "description"):
+        value = parsed.get(key) or []
+        if isinstance(value, str):
+            value = [value]
+        for item in value:
+            item = str(item).strip()
+            if item and item not in parts:
+                parts.append(item)
+    return " ".join(parts)
+
+
+def _page_year(parsed: dict[str, Any]) -> int | None:
+    """Return the year the page was printed."""
+    year = parsed.get("year")
+    if year:
+        return int(year)
+    return extract_year_from_text(
+        str(parsed.get("date_str") or parsed.get("date") or "")
+    )
+
+
+def _is_name_word(word: str) -> bool:
+    """Return True for a Title-case word that could be part of a name."""
+    bare = word.strip("\"'()[],;:")
+    if len(bare) < 2 or not bare[0].isupper() or not bare[1:].rstrip(".").islower():
+        return False
+    return bare.rstrip(".").casefold() not in _NEIGHBOURS
+
+
+def _stands_alone(before: str, after: str) -> bool:
+    """
+    Return False when the name found is only part of a longer name:
+    "Henry John Smith" or "John Smith Jennings".
+    """
+    if before[-1:].isalpha() or after[:1].isalpha():
+        return False
+    prev = before.split()[-1] if before.split() else ""
+    if (
+        prev
+        and before[-1:].isspace()
+        and prev[-1] not in ".,;:)"
+        and _is_name_word(prev)
+    ):
+        return False
+    nxt = after.split()[0] if after.split() else ""
+    if nxt and after[:1].isspace() and _is_name_word(nxt):
+        return False
+    return True
+
+
+def _name_pattern(given: str, middle: str, surname: str) -> re.Pattern[str]:
+    """
+    Return a pattern for the name as newspapers print it: "John Smith",
+    "John R. Smith", "John Robert Smith", or "Smith, John".
+    """
+    g = re.escape(given)
+    s = re.escape(surname)
+    mid_parts = [r"[A-Z]\.?"]
+    if middle:
+        mid_parts.insert(0, re.escape(middle))
+    mid = "|".join(mid_parts)
+    return re.compile(
+        rf"(?P<fwd>\b{g}(?:\s+(?:{mid}))*\s+{s}\b)|(?P<rev>\b{s},\s+{g}\b)",
+        re.IGNORECASE,
+    )
+
+
+def _wife_pattern(given: str, surname: str) -> re.Pattern[str]:
+    """
+    Return a pattern for a married woman named by her husband: "Mrs. John
+    Brown", "Mrs. John R. Brown", or "widow of (the late) John Brown".
+    """
+    g = re.escape(given)
+    s = re.escape(surname)
+    mid = r"(?:\s+(?:[A-Z]\.?|[A-Z][a-z]+))?"
+    return re.compile(
+        rf"\b(?:Mrs\.?\s+|(?:widow|wife|relict)\s+of\s+(?:the\s+late\s+)?"
+        rf"(?:(?:mr|dr|capt|col|rev|judge)\.?\s+)?){g}{mid}\s+{s}\b",
+        re.IGNORECASE,
+    )
+
+
+def _evidence(
+    before: str, after: str, page_year: int | None
+) -> tuple[int | None, int | None, str, str]:
+    """
+    Read the person's birth and death years and parents from the words
+    right around their name: "death of John Smith", "John Smith, aged 72",
+    "John Smith, son of William and Ann", "John Smith, born 1837".
+    """
+    birth: int | None = None
+    death: int | None = None
+    near = after[:_AFTER_SPAN]
+    born = _BORN_NEAR.search(near)
+    if born:
+        birth = int(born.group(1))
+    died = _DIED_NEAR.search(near)
+    if died:
+        death = int(died.group(1))
+    if page_year and death is None:
+        if _DEATH_BEFORE.search(before[-_BEFORE_SPAN:]) or _DEATH_AFTER.search(
+            near[:60]
+        ):
+            death = page_year
+    age = _AGE_NEAR.search(near[:100])
+    if age and page_year and birth is None:
+        years = int(age.group(1) or 0) or int(age.group(2) or 1) - 1
+        if 0 < years < 115:
+            birth = (death or page_year) - years
+    parents = _PARENTS_NEAR.search(near)
+    father = parents.group(1) if parents else ""
+    mother = (parents.group(2) or "") if parents else ""
+    return birth, death, father, mother
+
+
 def candidates_from_record(
     parsed: dict[str, Any], query: RecordQuery | None = None
 ) -> list[Candidate]:
     """
-    Extract candidate persons named in the Chronicling America record.
+    Return the people a Chronicling America page shows.
 
-    Looks into OCR text snippets, headlines, and parsed title fields. If a
-    target query is supplied, names matching query components are prioritized.
+    With a query, these are the mentions of the person searched for, each
+    with the dates and parents printed right around it; when loc.gov
+    returned none of the page's text around the name, one ``unseen``
+    candidate stands for the mention its search found. Without a query,
+    the names in obituary, funeral and marriage headlines are returned.
     """
-    found: list[Candidate] = []
-    seen: set[tuple[str, str, str]] = set()
-
-    def add_candidate(cand: Candidate | None) -> None:
-        if cand is None:
-            return
-        key = (cand.given.casefold(), cand.middle.casefold(), cand.surname.casefold())
-        if not any(key):
-            return
-        if key not in seen:
-            seen.add(key)
-            found.append(cand)
-
-    article_year = parsed.get("year")
-    if not article_year:
-        date_str = str(parsed.get("date_str") or parsed.get("date") or "")
-        article_year = extract_year_from_text(date_str)
-
-    places = [
+    text = re.sub(r"\s+", " ", page_text(parsed))
+    year = _page_year(parsed)
+    place_str = ", ".join(
         str(p).strip()
         for p in (parsed.get("city") or []) + (parsed.get("state") or [])
         if str(p).strip()
-    ]
-    place_str = ", ".join(places)
+    )
+    found: list[Candidate] = []
 
-    text_blobs: list[str] = []
-    for snippet_item in parsed.get("ocr_text") or []:
-        if isinstance(snippet_item, str):
-            text_blobs.append(snippet_item)
-    for desc_item in parsed.get("description") or []:
-        if isinstance(desc_item, str):
-            text_blobs.append(desc_item)
-
-    combined_text = " ".join(text_blobs)
-
-    # If a query is provided, check for direct occurrences of the query name in text
     if query is not None:
         given = (query.given or "").strip()
         middle = (query.middle or "").strip()
-        for surname in query.surnames:
-            surname = (surname or "").strip()
-            if not surname:
-                continue
-            name_pattern = rf"\b{re.escape(given)}(?:\s+{re.escape(middle)})?\s+{re.escape(surname)}\b"
-            if given and re.search(name_pattern, combined_text, re.IGNORECASE):
-                cand = Candidate(
-                    given=given,
-                    middle=middle,
-                    surname=surname,
-                    role="subject",
-                    source="ocr",
-                    place=place_str,
+        surnames = [s.strip() for s in query.surnames if s and s.strip()]
+        name_in_text = False
+        if given:
+            for surname in surnames:
+                for match in _name_pattern(given, middle, surname).finditer(text):
+                    before = text[max(0, match.start() - _BEFORE_SPAN) : match.start()]
+                    after = text[match.end() : match.end() + _AFTER_SPAN]
+                    name_in_text = True
+                    if not _stands_alone(before, after):
+                        continue
+                    words = _clean_words(match.group(0).replace(",", " "))
+                    if match.group("rev"):
+                        words = words[1:] + words[:1]
+                    birth, death, father, mother = _evidence(before, after, year)
+                    found.append(
+                        Candidate(
+                            given=words[0] if words else given,
+                            middle=" ".join(words[1:-1]),
+                            surname=surname,
+                            birth_year=birth,
+                            death_year=death,
+                            role="mention",
+                            source="text",
+                            place=place_str,
+                            snippet=(
+                                before[-50:] + match.group(0) + after[:110]
+                            ).strip(),
+                            father_given=father,
+                            mother_given=mother,
+                            page_year=year,
+                        )
+                    )
+            if (query.gender or "").casefold() == "female":
+                for sp_given, sp_surname in getattr(query, "spouses", []) or []:
+                    if not (sp_given and sp_surname):
+                        continue
+                    for match in _wife_pattern(sp_given, sp_surname).finditer(text):
+                        before = text[
+                            max(0, match.start() - _BEFORE_SPAN) : match.start()
+                        ]
+                        after = text[match.end() : match.end() + _AFTER_SPAN]
+                        name_in_text = True
+                        nxt = after.split()[0] if after.split() else ""
+                        if nxt and after[:1].isspace() and _is_name_word(nxt):
+                            continue
+                        birth, death, father, mother = _evidence(before, after, year)
+                        found.append(
+                            Candidate(
+                                given=given,
+                                middle=middle,
+                                surname=sp_surname,
+                                birth_year=birth,
+                                death_year=death,
+                                role="wife",
+                                source="text",
+                                place=place_str,
+                                snippet=(
+                                    before[-50:] + match.group(0) + after[:110]
+                                ).strip(),
+                                father_given=father,
+                                mother_given=mother,
+                                page_year=year,
+                                spouse_name=f"{sp_given} {sp_surname}",
+                            )
+                        )
+            # Only when the text loc.gov returned does not contain the name at
+            # all; a name seen only inside longer names is someone else.
+            if not found and not name_in_text and surnames:
+                found.append(
+                    Candidate(
+                        given=given,
+                        middle=middle,
+                        surname=surnames[0],
+                        role="search",
+                        source="search",
+                        place=place_str,
+                        unseen=True,
+                        page_year=year,
+                    )
                 )
-                if article_year:
-                    age_m = _AGE_PATTERN.search(combined_text)
-                    if age_m:
-                        cand.birth_year = article_year - int(age_m.group(1))
-                        cand.death_year = article_year
-                    born_m = _BORN_PATTERN.search(combined_text)
-                    if born_m:
-                        cand.birth_year = int(born_m.group(1))
-                    died_m = _DIED_PATTERN.search(combined_text)
-                    if died_m:
-                        cand.death_year = int(died_m.group(1))
-                    elif re.search(
-                        r"\b(?:death|died|funeral|assassinated|passed away)\b",
-                        combined_text,
-                        re.IGNORECASE,
-                    ):
-                        cand.death_year = article_year
-                add_candidate(cand)
+        return found
 
-    # Search for common obituary and marriage headline phrases:
-    # "Death of John Smith", "Obituary of Mary White", "Marriage of William Jones"
+    seen: set[tuple[str, str]] = set()
     for m in re.finditer(
-        r"(?i:\b(?:death|obituary|funeral|marriage|wedding)\s+(?:of\s+)?)([A-Z][a-z'\-]+(?:\s+[A-Z][a-z'\-]+){1,2})",
-        combined_text,
+        r"(?i:\b(?:death|obituary|funeral|marriage|wedding)\s+(?:of\s+)?)"
+        r"([A-Z][a-z'\-]+(?:\s+[A-Z][a-z'\-]+){1,2})",
+        text,
     ):
-        name_str = m.group(1)
-        words = _clean_words(name_str)
-        headline_cand = _parse_candidate_from_words(
-            words, role="subject", source="headline"
+        cand = _parse_candidate_from_words(
+            _clean_words(m.group(1)), role="subject", source="headline"
         )
-        if headline_cand:
-            headline_cand.place = place_str
-            if article_year and "death" in m.group(0).lower():
-                headline_cand.death_year = article_year
-            add_candidate(headline_cand)
-
-    # If no candidate was found from text, but query name is present in article title/text
-    if not found and query is not None:
-        query_cand = Candidate(
-            given=query.given,
-            middle=query.middle,
-            surname=query.surnames[0] if query.surnames else "",
-            role="query",
-            source="newspaper",
-            place=place_str,
-        )
-        if article_year:
-            query_cand.death_year = article_year
-        add_candidate(query_cand)
-
+        if cand is None:
+            continue
+        key = (cand.given.casefold(), cand.surname.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        cand.place = place_str
+        cand.page_year = year
+        if year and "death" in m.group(0).lower():
+            cand.death_year = year
+        found.append(cand)
     return found
 
 
@@ -296,14 +573,44 @@ def record_candidate(candidate: Candidate) -> RecordCandidate:
         birth_years=year_range(candidate.birth_year),
         death_years=year_range(candidate.death_year),
         maiden_from_middle=True,
+        father_given=candidate.father_given,
+        mother_given=candidate.mother_given,
     )
 
 
 def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bool]:
-    """Score one candidate against the query (0.0 to 100.0)."""
-    rec_cand = record_candidate(candidate)
-    res: RecordScore = score_record(query, rec_cand)
-    return res.score, res.compared_years
+    """
+    Score one candidate against the query (0.0 to 100.0): the shared name and
+    year score, moved by parents named next to the person, cut when the page
+    text could not be checked, and zero for a page printed before the birth.
+    """
+    born = query.birth_year or getattr(query, "estimated_birth_year", None)
+    if candidate.page_year and born and candidate.page_year < born:
+        return 0.0, True
+    res: RecordScore = score_record(query, record_candidate(candidate))
+    score = res.score
+    pairs = [
+        (wanted, found)
+        for wanted, found in (
+            (query.father_first_name, candidate.father_given),
+            (query.mother_first_name, candidate.mother_given),
+        )
+        if wanted.strip() and found.strip()
+    ]
+    if pairs:
+        parents = sum(parent_similarity(w, f) for w, f in pairs) / len(pairs)
+        score = score * (1 - PARENT_SHARE) + 100.0 * PARENT_SHARE * parents
+    if candidate.unseen:
+        score *= UNSEEN_FACTOR
+    if candidate.spouse_name:
+        score *= SPOUSE_FACTOR
+    if (
+        candidate.page_year
+        and query.death_year
+        and candidate.page_year > query.death_year + YEARS_AFTER_DEATH
+    ):
+        score *= LATE_FACTOR
+    return round(score, 1), res.compared_years or bool(pairs)
 
 
 def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
@@ -328,6 +635,10 @@ def match_text(result: MatchResult) -> str:
     if result.score <= 0:
         return _("No match")
     pct = f"{int(round(result.score))}%"
+    if result.candidate.unseen:
+        return f"{pct} ({_('name not shown')})"
+    if result.candidate.spouse_name:
+        return f"{pct} ({_('as Mrs. %s') % result.candidate.spouse_name})"
     if not result.compared_years:
         return f"{pct} ({_('name only')})"
     return pct

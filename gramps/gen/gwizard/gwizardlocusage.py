@@ -55,6 +55,10 @@ LOG = logging.getLogger(__name__)
 
 # Recommended polite limit of requests per month.
 LOC_MONTHLY_LIMIT = 10000
+# loc.gov allows 20 JSON requests a minute and blocks a client that goes
+# over for an hour (https://www.loc.gov/apis/json-and-yaml/working-within-limits/).
+LOC_REQUESTS_PER_MINUTE = 20
+LOC_BLOCK_SECONDS = 3600
 
 # Request types.
 KIND_SEARCH = "search"  # catalog / newspaper search
@@ -211,10 +215,28 @@ class LocUsage:
         return max(0, self.limit - self.used())
 
     def blocked(self) -> bool:
-        """Return True if an HTTP 429 rate limit was encountered this month."""
+        """
+        Return True while loc.gov's block for going over its rate limit is
+        likely still on: within LOC_BLOCK_SECONDS of the last HTTP 429.
+        """
+        return self.blocked_until() is not None
+
+    def blocked_until(self) -> datetime.datetime | None:
+        """Return when the current loc.gov block ends, or None if not blocked."""
+        now = self._clock()
         with self._lock:
-            month = self._read().get("months", {}).get(month_key(self._clock()), {})
-        return bool(month.get("blocked_at"))
+            month = self._read().get("months", {}).get(month_key(now), {})
+        stamp = month.get("blocked_at")
+        if not stamp:
+            return None
+        try:
+            when = datetime.datetime.fromisoformat(str(stamp))
+        except ValueError:
+            return None
+        if when.tzinfo is None and now.tzinfo is not None:
+            when = when.replace(tzinfo=now.tzinfo)
+        until = when + datetime.timedelta(seconds=LOC_BLOCK_SECONDS)
+        return until if until > now else None
 
     def month_detail(self) -> dict[str, Any]:
         """Return this month's breakdown dict."""
@@ -234,8 +256,11 @@ class LocUsage:
             "limit": f"{self.limit:,}",
             "reset": reset.strftime("%b %d").replace(" 0", " "),
         }
-        if self.blocked():
-            text += " " + _("(Library of Congress reported rate limit 429)")
+        until = self.blocked_until()
+        if until is not None:
+            text += " " + _(
+                "(Library of Congress rate limit reached; paused until %s)"
+            ) % until.astimezone().strftime("%H:%M")
         return text
 
 

@@ -138,6 +138,7 @@ def setUpModule() -> None:
     globals()["_extract_person_search_defaults"] = getattr(
         mod, "_extract_person_search_defaults"
     )
+    globals()["candidate_person"] = getattr(mod, "candidate_person")
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
     globals()["LocSearchDialog"] = getattr(mod, "LocSearchDialog")
@@ -246,6 +247,24 @@ class TestGwLocLauncher(unittest.TestCase):
         person.add_alternate_name(alt)
 
         self.assertEqual(_married_surname(self.db, person), "Smith")
+
+    def test_candidate_person(self) -> None:
+        """A scan match becomes the merge window's incoming person."""
+        from gramps.gen.gwizard.gwizard_base import RecordCandidate
+
+        person = candidate_person(
+            RecordCandidate(
+                given="John",
+                surnames=["Smith"],
+                birth_years=(1840, 1840),
+                death_years=(1912, 1912),
+            ),
+            "The funeral of John Smith, aged 72",
+        )
+        self.assertEqual(person["surname"], "Smith")
+        self.assertEqual(person["birth_year"], 1840)
+        self.assertEqual(person["death_year"], 1912)
+        self.assertEqual(person["snippet"], "The funeral of John Smith, aged 72")
 
 
 if __name__ == "__main__":
