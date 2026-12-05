@@ -42,7 +42,8 @@ ROOT_DIR = os.path.abspath(
 )
 
 
-def _ensure_test_resources():
+def _ensure_test_resources() -> str:
+    """Return a GRAMPS_RESOURCES folder, making a minimal one when needed."""
     resource_path = os.environ.get("GRAMPS_RESOURCES")
     if resource_path and os.path.exists(
         os.path.join(resource_path, "gramps", "authors.xml")
@@ -105,7 +106,8 @@ from gramps.gen.lib import (
 class TestDateAndPlaceSpecificity(unittest.TestCase):
     """Test date and place specificity scoring and comparison."""
 
-    def test_date_specificity_scoring(self):
+    def test_date_specificity_scoring(self) -> None:
+        """Date specificity scoring."""
         d_empty = Date()
         self.assertEqual(date_specificity_score(d_empty), 0.0)
 
@@ -129,7 +131,8 @@ class TestDateAndPlaceSpecificity(unittest.TestCase):
         d_abt.set(value=(0, 0, 1877, 0), modifier=Date.MOD_ABOUT)
         self.assertEqual(date_specificity_score(d_abt), 1.5)
 
-    def test_compare_date_specificity(self):
+    def test_compare_date_specificity(self) -> None:
+        """Compare date specificity."""
         d_full = Date()
         d_full.set(value=(25, 1, 1877, 0))
 
@@ -149,7 +152,8 @@ class TestDateAndPlaceSpecificity(unittest.TestCase):
         # Equal
         self.assertEqual(compare_date_specificity(d_year, d_year), 0)
 
-    def test_place_specificity_scoring_and_comparison(self):
+    def test_place_specificity_scoring_and_comparison(self) -> None:
+        """Place specificity scoring and comparison."""
         p_empty = ""
         p_country = "Italy"
         p_detailed = "Belsito, Cosenza, Calabria, Italy"
@@ -171,17 +175,19 @@ class TestDateAndPlaceSpecificity(unittest.TestCase):
 class TestSmartEventMerging(unittest.TestCase):
     """Test non-destructive merging and alternate event creation in GedGWizard._apply."""
 
-    def setUp(self):
+    def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.target_db = make_database("sqlite")
         self.target_db.load(":memory:")
         self.source_db = make_database("sqlite")
         self.source_db.load(":memory:")
 
-    def tearDown(self):
+    def tearDown(self) -> None:
+        """Close the databases."""
         self.target_db.close()
         self.source_db.close()
 
-    def test_smart_merge_preserves_more_specific_target_date(self):
+    def test_smart_merge_preserves_more_specific_target_date(self) -> None:
         """Target with 25 JAN 1877 must not be overwritten by incoming 1877."""
         with DbTxn("Setup target", self.target_db) as trans:
             t_person = Person()
@@ -255,7 +261,7 @@ class TestSmartEventMerging(unittest.TestCase):
         # Citation from source must be copied to target event!
         self.assertEqual(len(birth_evt.get_citation_list()), 1)
 
-    def test_smart_merge_upgrades_less_specific_target_date(self):
+    def test_smart_merge_upgrades_less_specific_target_date(self) -> None:
         """Target with 1877 is upgraded when incoming has 25 JAN 1877."""
         with DbTxn("Setup target", self.target_db) as trans:
             t_person = Person()
@@ -315,7 +321,7 @@ class TestSmartEventMerging(unittest.TestCase):
         self.assertEqual(birth_evt.get_date_object().get_month(), 1)
         self.assertEqual(birth_evt.get_date_object().get_year(), 1877)
 
-    def test_alternate_event_resolution(self):
+    def test_alternate_event_resolution(self) -> None:
         """Resolution 'alternate' preserves target primary event and adds source as secondary."""
         with DbTxn("Setup target", self.target_db) as trans:
             t_person = Person()
@@ -386,7 +392,7 @@ class TestSmartEventMerging(unittest.TestCase):
         alt_birth = self.target_db.get_event_from_handle(alt_refs[0].ref)
         self.assertEqual(alt_birth.get_date_object().get_year(), 1882)
 
-    def test_given_name_truncation_protection(self):
+    def test_given_name_truncation_protection(self) -> None:
         """Target 'John Fitzgerald' is not truncated to 'John' by incoming data."""
         with DbTxn("Setup target", self.target_db) as trans:
             t_person = Person()

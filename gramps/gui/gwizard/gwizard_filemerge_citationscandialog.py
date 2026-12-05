@@ -59,6 +59,7 @@ from gi.repository import Pango
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import CitationHandle, PersonHandle
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     DEFAULT_THRESHOLD,
@@ -264,13 +265,13 @@ class CitationScanDialog(Gtk.Dialog):
             cache if cache is not None else ScanCache(default_cache_path(self.db))
         )
         self.scanner = RecordScanner(self.cache)
-        self.items: dict[str, CitationItem] = {}
-        self.rows: dict[str, Gtk.TreeIter] = {}
-        self.people: dict[str, ScanItem] = {}
+        self.items: dict[CitationHandle, CitationItem] = {}
+        self.rows: dict[CitationHandle, Gtk.TreeIter] = {}
+        self.people: dict[PersonHandle, ScanItem] = {}
         # person handle -> citation handles about that person (first person)
-        self.by_person: dict[str, list[str]] = {}
+        self.by_person: dict[PersonHandle, list[CitationHandle]] = {}
         self.scans: dict[tuple[str, str], PersonScan] = {}
-        self.judged: dict[tuple[str, str], list[CitationMatch]] = {}
+        self.judged: dict[tuple[str, CitationHandle], list[CitationMatch]] = {}
         self.columns: list[SourceColumns] = []
         self.column_map: dict[Gtk.TreeViewColumn, SourceColumns] = {}
         self.scan_buttons: dict[str, Gtk.Button] = {}
@@ -727,7 +728,7 @@ class CitationScanDialog(Gtk.Dialog):
             )
         return True
 
-    def _selected(self) -> tuple[str | None, Gtk.TreeViewColumn | None]:
+    def _selected(self) -> tuple[CitationHandle | None, Gtk.TreeViewColumn | None]:
         """Return the selected citation's handle and the focused column."""
         model, tree_iter = self.tree_view.get_selection().get_selected()
         if tree_iter is None:
@@ -850,7 +851,7 @@ class CitationScanDialog(Gtk.Dialog):
                 item, scan, person.query, group.adapter, person.cited.get(sid, [])
             )
 
-    def _refresh_row(self, handle: str) -> None:
+    def _refresh_row(self, handle: CitationHandle) -> None:
         """Redraw a citation's source cells for the current threshold."""
         tree_iter = self.rows.get(handle)
         item = self.items.get(handle)
@@ -914,7 +915,7 @@ class CitationScanDialog(Gtk.Dialog):
             )
         self.summary_label.set_text("\n".join(lines))
 
-    def refresh_citation(self, handle: str) -> None:
+    def refresh_citation(self, handle: CitationHandle) -> None:
         """Read one citation again (after an edit) and redraw its row."""
         item = read_citation(self.db, handle, self.adapters)
         tree_iter = self.rows.get(handle)
@@ -948,7 +949,7 @@ class CitationScanDialog(Gtk.Dialog):
         self.filter_model.refilter()
         self._refresh_summary()
 
-    def refresh_person(self, person_handle: str) -> None:
+    def refresh_person(self, person_handle: PersonHandle) -> None:
         """
         Read a person and their citations again (after a merge, which may
         add citations) and redraw them.
@@ -984,12 +985,12 @@ class CitationScanDialog(Gtk.Dialog):
         except Exception:
             LOG.debug("Could not watch citation-delete", exc_info=True)
 
-    def cb_citations_changed(self, handles: list[str]) -> None:
+    def cb_citations_changed(self, handles: list[CitationHandle]) -> None:
         """Redraw citations the database says changed."""
         for handle in handles:
             self.refresh_citation(handle)
 
-    def cb_citations_gone(self, handles: list[str]) -> None:
+    def cb_citations_gone(self, handles: list[CitationHandle]) -> None:
         """Drop deleted citations from the list."""
         for handle in handles:
             tree_iter = self.rows.pop(handle, None)
@@ -1020,7 +1021,10 @@ class CitationScanDialog(Gtk.Dialog):
         """
         use_cache = self.cache_check.get_active()
 
-        def is_cached(handle: str) -> bool:
+        def is_cached(handle: PersonHandle) -> bool:
+            """
+            Return True when every chosen archive has a cached result for the person.
+            """
             person = self.people.get(handle)
             return (
                 use_cache
@@ -1073,9 +1077,11 @@ class CitationScanDialog(Gtk.Dialog):
         finished = threading.Event()
 
         def cb_result(person: ScanItem, scan: PersonScan, cached: bool) -> None:
+            """Queue one person's result for the GUI thread."""
             results.put((person, scan, cached))
 
         def work() -> None:
+            """Run the scan in the worker thread and signal when it ends."""
             try:
                 self.scanner.run(sources, people, cb_result, use_cache, cancel)
             except Exception:
@@ -1154,7 +1160,7 @@ class CitationScanDialog(Gtk.Dialog):
     # -----------------------------------------------------------------
     # Opening records and citations
     # -----------------------------------------------------------------
-    def edit_citation(self, handle: str) -> None:
+    def edit_citation(self, handle: CitationHandle) -> None:
         """Open a citation in the Gramps citation editor."""
         if self.uistate is None:
             return
@@ -1177,7 +1183,7 @@ class CitationScanDialog(Gtk.Dialog):
 
     def offer_records(
         self,
-        handle: str,
+        handle: CitationHandle,
         group: SourceColumns | None,
         event: Any = None,
         widget: Gtk.Widget | None = None,
@@ -1248,7 +1254,7 @@ class CitationScanDialog(Gtk.Dialog):
             )
 
     def open_merge(
-        self, handle: str, group: SourceColumns, match: CitationMatch
+        self, handle: CitationHandle, group: SourceColumns, match: CitationMatch
     ) -> None:
         """Open the source's merge window for a record and the person."""
         item = self.items.get(handle)
@@ -1279,7 +1285,9 @@ class CitationScanDialog(Gtk.Dialog):
             return
         self._after_open(item.person_handle, changed, source.title)
 
-    def open_cited(self, handle: str, group: SourceColumns, key: str) -> None:
+    def open_cited(
+        self, handle: CitationHandle, group: SourceColumns, key: str
+    ) -> None:
         """Open a record the citation already cites (to add its images)."""
         item = self.items.get(handle)
         if item is None:
@@ -1300,7 +1308,9 @@ class CitationScanDialog(Gtk.Dialog):
         self._refresh_usage()
         self._after_open(item.person_handle, changed, group.source.title)
 
-    def _after_open(self, person_handle: str, changed: bool, title: str) -> None:
+    def _after_open(
+        self, person_handle: PersonHandle, changed: bool, title: str
+    ) -> None:
         """Refresh a person's citations after a merge window closed."""
         if changed and person_handle:
             self.refresh_person(person_handle)
@@ -1310,7 +1320,7 @@ class CitationScanDialog(Gtk.Dialog):
             else _("Nothing was changed.")
         )
 
-    def open_search(self, handle: str, source: RecordSource) -> None:
+    def open_search(self, handle: CitationHandle, source: RecordSource) -> None:
         """Open a source's own search window for a citation's person."""
         item = self.items.get(handle)
         if item is None or not item.person_handle:
@@ -1440,7 +1450,7 @@ class CitationScanDialog(Gtk.Dialog):
         menu.show_all()
         self._popup(menu, None, button)
 
-    def tooltip_text(self, handle: str, group: SourceColumns | None) -> str:
+    def tooltip_text(self, handle: CitationHandle, group: SourceColumns | None) -> str:
         """Return the tooltip for a citation's cell."""
         item = self.items.get(handle)
         if item is None:

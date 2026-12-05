@@ -39,14 +39,21 @@ from unittest.mock import Mock
 from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
 
+# ------------------------------------------------------------
+#
+# MergeChoiceTest
+#
+# ------------------------------------------------------------
 class MergeChoiceTest(unittest.TestCase):
     """A choice made by mistake can be taken back with another click."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self.dialog = SimpleNamespace(_resolutions={})
         self.button = Mock()
 
     def click(self, key: str, alternate: bool = False) -> None:
+        """Click a field's arrow, or its alternate arrow."""
         GWizardMergeDialog.cb_field_clicked(
             self.dialog, self.button, key, alternate  # type: ignore[arg-type]
         )

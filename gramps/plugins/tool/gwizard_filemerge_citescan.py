@@ -44,6 +44,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.types import PersonGrampsID
 from gramps.gui.plug import tool
 from gramps.plugins.tool.gwizard_filemerge_toolutil import ask_for_base_media_path
 
@@ -59,7 +60,7 @@ LOG = logging.getLogger(__name__)
 class GWizardCitationScanOptions(tool.ToolOptions):
     """Defines options and provides handling interface."""
 
-    def __init__(self, name: str, person_id: str | None = None) -> None:
+    def __init__(self, name: str, person_id: PersonGrampsID | None = None) -> None:
         """Initialize the options."""
         tool.ToolOptions.__init__(self, name, person_id)
         self.options_dict = {}
