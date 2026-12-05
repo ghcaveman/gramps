@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program; if not, write to the Free Software
-# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -74,10 +74,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     discover_sources,
 )
 from gramps.gen.utils.string import conf_strings
-from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
-    deferred_text,
-    skip_text,
-)
+from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import deferred_text
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     DEFAULT_MAX_PEOPLE,
     DEFAULT_MIN_WORK,
@@ -180,7 +177,7 @@ def confidence_cell(
 
     * "cited": the citation already cites a record of this source
     * empty: the person has not been searched on this source
-    * "no person", "error", "skip": nothing could be searched
+    * "no person", "error", "n/a": nothing could be searched
     * "–": searched, nothing worth offering
     * "0 · 55%": nothing reaches the threshold; the best confidence
     * "2 · 88%": how many reach the threshold, and the best confidence
@@ -194,7 +191,7 @@ def confidence_cell(
     if scan.status == STATUS_ERROR:
         return _("error"), -3.0, None
     if scan.status == STATUS_SKIPPED:
-        return _("skip"), -2.0, None
+        return _("n/a"), -2.0, None
     if not judged:
         return "–", -1.0, None
     best = judged[0].confidence
@@ -1475,8 +1472,6 @@ class CitationScanDialog(Gtk.Dialog):
             lines.append(_("%s has not been searched for this person yet.") % title)
         elif scan.status == STATUS_ERROR:
             lines.append(_("The search failed: %s") % scan.error)
-        elif scan.status == STATUS_SKIPPED:
-            lines.append(skip_text(self.people.get(item.person_handle), title))
         else:
             judged = [m for m in self.judged.get((sid, item.handle), []) if not m.cited]
             if not judged:

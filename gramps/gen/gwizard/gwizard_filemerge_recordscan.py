@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with this program; if not, write to the Free Software
-# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License along
+# with this program; if not, write to the Free Software Foundation, Inc.,
+# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -102,7 +102,7 @@ ESTIMATED_LIFESPAN = 70
 # Scan outcomes for one person and source.
 STATUS_OK = "ok"  # searched (or looked up), results stored
 STATUS_LINKED = "linked"  # already linked; the linked record was looked up
-STATUS_SKIPPED = "skipped"  # not searched: no surname, or the source declined
+STATUS_SKIPPED = "skipped"  # nothing to search with (no name)
 STATUS_ERROR = "error"  # the search failed
 STATUS_CITED = "cited"  # not searched: the person already cites the source
 
@@ -194,10 +194,6 @@ class RecordSource(abc.ABC):
     # (gwizard_base). A source whose records rarely have middle names or
     # birth years can show just TIER_SCORE.
     tiers: tuple[str, ...] = RECORD_TIERS
-    # Extra text columns the scan shows for this source after its scores, as
-    # (key, heading) pairs, such as (("state", "State"),). Each cell is
-    # extra_text(key, match) for the person's best match.
-    extra_columns: tuple[tuple[str, str], ...] = ()
     # Most online searches (or linked-record lookups) one scan may make on
     # this source; 0 means no limit. People left over are searched by the
     # next scan, as the ones already searched are then saved results.
@@ -206,13 +202,6 @@ class RecordSource(abc.ABC):
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
         return True, ""
-
-    def extra_text(self, key: str, match: SourceMatch) -> str:
-        """
-        Return the text of one of the source's extra_columns for a match.
-        Uses only the match (its data is cached), not the network.
-        """
-        return ""
 
     def wants_search(self, query: RecordQuery) -> bool:
         """
@@ -722,30 +711,12 @@ def _wants_search(source: RecordSource, query: RecordQuery) -> bool:
         return True
 
 
-def has_surname(query: RecordQuery) -> bool:
-    """
-    Return whether the person has a surname. People without one are
-    skipped by every record source: a given name alone finds too many
-    strangers to be worth a request.
-    """
-    return any(str(surname).strip() for surname in query.surnames)
-
-
-def skipped_scan(source_id: str, item: ScanItem) -> PersonScan:
-    """Return a skipped scan of a person on a source."""
-    return PersonScan(
-        source_id, item.handle, STATUS_SKIPPED, item.change, scanned_at=time.time()
-    )
-
-
 def needs_request(source: RecordSource, item: ScanItem) -> bool:
     """
     Return whether scanning this person on this source would send a request
     to the site (a search or a linked-record lookup). Safe in a worker
     thread.
     """
-    if not has_surname(item.query):
-        return False
     if item.links.get(source.source_id, ""):
         return True
     if getattr(source, "skip_cited", False) and item.cited.get(source.source_id):
@@ -760,8 +731,6 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
     Search one source for one person. Safe to run in a worker thread: it
     only uses what build_scan_items read. Errors are returned, not raised.
     """
-    if not has_surname(item.query):
-        return skipped_scan(source.source_id, item)
     now = time.time()
     linked = item.links.get(source.source_id, "")
     try:
@@ -1050,12 +1019,7 @@ class RecordScanner:
         return ""
 
     def cached(self, source: RecordSource, item: ScanItem) -> PersonScan | None:
-        """
-        Return the cached scan of a person, if still valid. A person with
-        no surname is always skipped, whatever was saved for them.
-        """
-        if not has_surname(item.query):
-            return skipped_scan(source.source_id, item)
+        """Return the cached scan of a person, if still valid."""
         with self._lock:
             return self.cache.get(source.source_id, item)
 
