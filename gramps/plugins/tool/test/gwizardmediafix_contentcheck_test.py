@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """The report's optional "content changed since checksum" check.
@@ -74,17 +74,29 @@ def md5(text: str) -> str:
     return hashlib.md5(text.encode("utf-8")).hexdigest()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# ContentCheckTest
+#
+# ------------------------------------------------------------
 class ContentCheckTest(unittest.TestCase):
     """Edited or replaced files are listed when the check is on."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         gc._CHECKSUM_CACHE.clear()
         self.db = make_database("sqlite")
         self.db.load(":memory:")
@@ -97,6 +109,7 @@ class ContentCheckTest(unittest.TestCase):
         self.addCleanup(config.set, mf.CONFIG_CHECK_CONTENT_KEY, saved)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
         gc._CHECKSUM_CACHE.clear()
@@ -178,6 +191,7 @@ class ContentCheckTest(unittest.TestCase):
         shown: dict[str, Any] = {}
 
         def run() -> Any:
+            """Note the check box's state, set it as asked and press OK."""
             box = chooser.set_extra_widget.call_args[0][0]
             shown["was_ticked"] = box.get_active()
             box.set_active(tick)

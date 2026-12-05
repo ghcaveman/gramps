@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -76,15 +76,22 @@ def ged(note: str = NOTE, page: str = "Record Smith-1") -> str:
     return "\n".join(lines) + "\n"
 
 
+# ------------------------------------------------------------
+#
+# CitationReuseTest
+#
+# ------------------------------------------------------------
 class CitationReuseTest(unittest.TestCase):
     """John Smith merged again from the same record."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         self._paths: list[str] = []
         self._wizards: list[GedGWizard] = []
         self.db: Any = import_as_dict(self._write(ged()), User())
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         for gwizard in self._wizards:
             source_db = gwizard.context.get("source_db")
             if source_db is not None:
@@ -95,6 +102,7 @@ class CitationReuseTest(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -103,6 +111,7 @@ class CitationReuseTest(unittest.TestCase):
         return handle.name
 
     def _merge(self, incoming: str, resolutions: dict[str, str]) -> None:
+        """Merge an incoming file's person into the tree with these choices."""
         gwizard = GedGWizard(self.db)
         self._wizards.append(gwizard)
         gwizard.run_step("connect", gedcom_path=self._write(incoming))
@@ -120,9 +129,11 @@ class CitationReuseTest(unittest.TestCase):
         )
 
     def _counts(self) -> tuple[int, int]:
+        """Return the tree's numbers of citations and notes."""
         return self.db.get_number_of_citations(), self.db.get_number_of_notes()
 
     def _birth_citations(self) -> list[str]:
+        """Return the citations on the only person's birth."""
         (person,) = list(self.db.iter_people())
         birth = self.db.get_event_from_handle(person.get_birth_ref().ref)
         return birth.get_citation_list()
@@ -143,6 +154,7 @@ class CitationReuseTest(unittest.TestCase):
         self.assertEqual(self._counts(), (citations + 1, notes + 1))
 
     def test_another_page_is_a_new_citation(self) -> None:
+        """Another page is a new citation."""
         citations, notes = self._counts()
         self._merge(ged(page="Record Smith-2"), {"person_sources": "source"})
         self.assertEqual(self._counts(), (citations + 1, notes))
