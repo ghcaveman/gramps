@@ -383,7 +383,7 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
             "Fixed or removed {number_of} notes.",
             count,
         ).format(number_of=count)
-    raise ValueError("Unknown step: %s" % layer)
+    raise ValueError(_("Unknown step: %s") % layer)
 
 
 def _remediation_snapshot(db: DbReadBase) -> dict[str, int]:
@@ -469,10 +469,12 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
     items: list[str] = []
 
     def add(label: str, count: int, why: str) -> None:
+        """Add a bulleted line for a check that found something."""
         if count:
             items.append("  • %s (%d): %s" % (label, count, why))
 
     def failed(label: str, error: Exception) -> None:
+        """Log a check that failed and add a line saying it could not be checked."""
         LOG.exception("Review check failed for %s", label)
         items.append(
             "  • %s: %s"
@@ -741,6 +743,7 @@ class GWizardCitationFixProgressMeter(ProgressMeter):
     """Wait/hourglass progress dialog for the citation fix report flow."""
 
     def __init__(self, parent: Any = None) -> None:
+        """Open the progress meter shown while Citation Fix loads."""
         ProgressMeter.__init__(
             self,
             str(_("Loading Citation Fix")),
@@ -837,8 +840,16 @@ def get_fix_description(layer: str) -> str:
     return layer
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationFixOptions
+#
+# ------------------------------------------------------------
 class GWizardCitationFixOptions(tool.ToolOptions):
+    """Options for the Citation Fix tool (it has none)."""
+
     def __init__(self, name: str, person_id: str | None = None) -> None:
+        """Set up the tool's (empty) options."""
         tool.ToolOptions.__init__(self, name, person_id)
         self.options_dict = {}
         self.options_help = {}
@@ -860,6 +871,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         name: str,
         callback: Any = None,
     ) -> None:
+        """Open the Citation Fix window from the Tools menu."""
         uistate = user.uistate
         tool.Tool.__init__(self, dbstate, options_class, name)
         ManagedWindow.__init__(self, uistate, [], self.__class__, modal=True)
@@ -871,6 +883,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         self.show()
 
     def _build_window(self, uistate: Any) -> None:
+        """Build and show the Citation Fix window."""
         dialog = Gtk.Dialog(
             title=str(_("GWizard Citation Fix")),
             transient_for=uistate.window,
@@ -906,6 +919,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         dialog.show_all()
 
     def build_menu_names(self, obj: Any) -> tuple[str, str]:
+        """Return the window's name for the Windows menu."""
         return (_("GWizard Citation Fix"), " ")
 
     def cb_close(self, dialog: Gtk.Dialog, response: int) -> None:
@@ -1024,7 +1038,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 transient_for=self.window,
             ).show_dialog()
             return
-        raise ValueError("Unknown step: %s" % layer)
+        raise ValueError(_("Unknown step: %s") % layer)
 
     def cb_auto_all(self) -> None:
         """Run best-guess auto fixes across all cleanup layers in order."""

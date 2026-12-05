@@ -25,8 +25,18 @@ tree, set ``GWIZARD_PLUGIN_DIR`` to the folder that holds the add-on's
 ``.py`` files. Its modules are then found first as ``gramps.plugins.tool.*``.
 """
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import os
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 import gramps.plugins.tool as _tool_package
 
 _PLUGIN_DIR = os.environ.get("GWIZARD_PLUGIN_DIR", "")

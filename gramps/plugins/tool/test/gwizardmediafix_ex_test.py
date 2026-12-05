@@ -35,8 +35,8 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported, so the
-# dialog classes subclass the fakes.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported, so the dialog classes subclass the fakes.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -66,104 +66,180 @@ def tearDownModule() -> None:
 # Mock / Lightweight Data Model Helpers for Deterministic Tests
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _Date
+#
+# ------------------------------------------------------------
 class _Date:
+    """Stand-in for a Gramps date with only a year."""
+
     def __init__(self, y: int = 0) -> None:
+        """Keep the year."""
         self.y = y
 
     def get_year(self) -> int:
+        """Return the year."""
         return self.y
 
     def is_empty(self) -> bool:
+        """Return whether it is empty."""
         return self.y == 0
 
 
+# ------------------------------------------------------------
+#
+# _Name
+#
+# ------------------------------------------------------------
 class _Name:
+    """Stand-in for a Gramps name."""
+
     def __init__(self, sur: str, giv: str) -> None:
+        """Keep the surname and given name."""
         self.s = sur
         self.g = giv
 
     def get_surname(self) -> str:
+        """Return the surname."""
         return self.s
 
     def get_first_name(self) -> str:
+        """Return the first name."""
         return self.g
 
 
+# ------------------------------------------------------------
+#
+# _Person
+#
+# ------------------------------------------------------------
 class _Person:
+    """Stand-in for a Gramps person with a primary name and alternate names."""
+
     def __init__(
         self, h: str, gid: str, sur: str, giv: str, alt: list[Any] | None = None
     ) -> None:
+        """Keep the handle, ID and names."""
         self.h = h
         self.gid = gid
         self.n = _Name(sur, giv)
         self.alt = list(alt or [])
 
     def get_handle(self) -> str:
+        """Return the handle."""
         return self.h
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return self.gid
 
     def get_primary_name(self) -> _Name:
+        """Return the primary name."""
         return self.n
 
     def get_alternate_names(self) -> list[_Name]:
+        """Return the alternate names."""
         return self.alt
 
     def get_event_ref_list(self) -> list[Any]:
+        """Return the event ref list."""
         return []
 
     def get_birth_ref(self) -> Any:
+        """Return the birth ref."""
         return None
 
 
+# ------------------------------------------------------------
+#
+# _Event
+#
+# ------------------------------------------------------------
 class _Event:
+    """Stand-in for a Gramps event with a type and a year."""
+
     def __init__(self, h: str, gid: str, typ: str, y: int) -> None:
+        """Keep the handle, ID, type and year."""
         self.h = h
         self.gid = gid
         self.t = typ
         self.d = _Date(y)
 
     def get_handle(self) -> str:
+        """Return the handle."""
         return self.h
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return self.gid
 
     def get_type(self) -> str:
+        """Return the type."""
         return self.t
 
     def get_date_object(self) -> _Date:
+        """Return the date object."""
         return self.d
 
 
+# ------------------------------------------------------------
+#
+# _Source
+#
+# ------------------------------------------------------------
 class _Source:
+    """Stand-in for a Gramps source."""
+
     def get_title(self) -> str:
+        """Return the title."""
         return "familysearch.org"
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return "S1"
 
 
+# ------------------------------------------------------------
+#
+# _Citation
+#
+# ------------------------------------------------------------
 class _Citation:
+    """Stand-in for a Gramps citation."""
+
     def __init__(self, h: str, gid: str) -> None:
+        """Keep the handle and ID."""
         self.h = h
         self.gid = gid
 
     def get_handle(self) -> str:
+        """Return the handle."""
         return self.h
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return self.gid
 
     def get_reference_handle(self) -> str:
+        """Return the reference handle."""
         return "src"
 
     def get_page(self) -> str:
+        """Return the page."""
         return ""
 
 
+# ------------------------------------------------------------
+#
+# _Media
+#
+# ------------------------------------------------------------
 class _Media:
+    """Stand-in for a Gramps media object."""
+
     def __init__(
         self,
         h: str,
@@ -172,6 +248,7 @@ class _Media:
         path: str,
         notes: tuple[str, ...] = (),
     ) -> None:
+        """Keep the handle, ID, description, path and other fields."""
         self.h = h
         self.gid = gid
         self.desc = desc
@@ -179,53 +256,81 @@ class _Media:
         self.notes = list(notes)
 
     def get_handle(self) -> str:
+        """Return the handle."""
         return self.h
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return self.gid
 
     def get_description(self) -> str:
+        """Return the description."""
         return self.desc
 
     def get_path(self) -> str:
+        """Return the path."""
         return self.path
 
     def set_path(self, p: str) -> None:
+        """Remember the path."""
         self.path = p
 
     def get_date_object(self) -> _Date:
+        """Return the date object."""
         return _Date()
 
     def get_note_list(self) -> list[str]:
+        """Return the note list."""
         return self.notes
 
     def remove_note(self, h: str) -> None:
+        """Remove a note handle."""
         self.notes.remove(h)
 
     def get_attribute_list(self) -> list[Any]:
+        """Return the attribute list."""
         return []
 
     def get_tag_list(self) -> list[Any]:
+        """Return the tag list."""
         return []
 
     def get_citation_list(self) -> list[Any]:
+        """Return the citation list."""
         return []
 
 
+# ------------------------------------------------------------
+#
+# _Note
+#
+# ------------------------------------------------------------
 class _Note:
+    """Stand-in for a Gramps note."""
+
     def __init__(self, h: str, gid: str, text: str) -> None:
+        """Keep the handle, ID and text."""
         self.h = h
         self.gid = gid
         self.t = text
 
     def get(self) -> str:
+        """Return the text."""
         return self.t
 
     def get_gramps_id(self) -> str:
+        """Return the gramps id."""
         return self.gid
 
 
+# ------------------------------------------------------------
+#
+# _MockDB
+#
+# ------------------------------------------------------------
 class _MockDB:
+    """Stand-in database holding media, back-references and other objects."""
+
     def __init__(
         self,
         mp: str,
@@ -233,6 +338,7 @@ class _MockDB:
         back: dict[str, list[tuple[str, str]]],
         **objs: Any,
     ) -> None:
+        """Keep the media path, media objects, back-references and other objects."""
         self.mp = mp
         self.medias = {x.h: x for x in medias}
         self.back = back
@@ -240,57 +346,74 @@ class _MockDB:
         self.commits = 0
 
     def get_mediapath(self) -> str:
+        """Return the mediapath."""
         return self.mp
 
     def get_undodb(self) -> Any:
+        """Return the undodb."""
         return []
 
     def transaction_begin(self, _txn: Any) -> None:
+        """Accept the call and do nothing."""
         pass
 
     def transaction_commit(self, _txn: Any) -> None:
+        """Accept the call and do nothing."""
         pass
 
     def transaction_abort(self, _txn: Any) -> None:
+        """Accept the call and do nothing."""
         pass
 
     def iter_media(self) -> Any:
+        """Return an iterator over a copy of the media objects."""
         return iter(list(self.medias.values()))
 
     def get_media_from_handle(self, h: str) -> _Media | None:
+        """Return the media from handle."""
         return self.medias.get(h)
 
     def commit_media(self, _mm: Any, _t: Any) -> None:
+        """Count a commit."""
         self.commits += 1
 
     def remove_media(self, h: str, _t: Any) -> None:
+        """Remove a media object."""
         del self.medias[h]
 
     def find_backlink_handles(
         self, h: str, include_classes: tuple[str, ...] | None = None
     ) -> list[tuple[str, str]]:
+        """Return the references to an object, limited to some classes if asked."""
         r = list(self.back.get(h, []))
         return [b for b in r if not include_classes or b[0] in include_classes]
 
     def get_person_from_handle(self, h: str) -> Any:
+        """Return the person from handle."""
         return self.o.get("P", {}).get(h)
 
     def get_event_from_handle(self, h: str) -> Any:
+        """Return the event from handle."""
         return self.o.get("E", {}).get(h)
 
     def get_citation_from_handle(self, h: str) -> Any:
+        """Return the citation from handle."""
         return self.o.get("C", {}).get(h)
 
     def get_source_from_handle(self, _h: str) -> Any:
+        """Return the source from handle."""
         return _Source()
 
     def get_family_from_handle(self, _h: str) -> Any:
+        """Return the family from handle."""
         return None
 
     def get_note_from_handle(self, h: str) -> Any:
+        """Return the note from handle."""
         return self.o.get("N", {}).get(h)
 
     def remove_note(self, h: str, _t: Any) -> None:
+        """Remove a note if it is there."""
         self.o["N"].pop(h, None)
 
 
@@ -303,6 +426,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
     """Extended test suite verifying edge cases, deterministic resolution, and planning."""
 
     def setUp(self) -> None:
+        """Make a temporary folder for each test."""
         self.temp_dir = tempfile.mkdtemp()
         self.p_map = {
             "p450": _Person("p450", "I00450", "Barton", "Walter James"),
@@ -329,6 +453,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
         }
 
     def tearDown(self) -> None:
+        """Delete the temporary files."""
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_deterministic_ref_id_backlink_order(self) -> None:
@@ -577,6 +702,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
         orig = m._resolve_media_reference_context_uncached
 
         def mock_uncached(d: Any, x: Any) -> dict[str, str]:
+            """Count the call and run the real function."""
             calls.append(1)
             return orig(d, x)
 

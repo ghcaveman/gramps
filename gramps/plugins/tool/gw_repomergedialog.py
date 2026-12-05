@@ -619,10 +619,10 @@ class RepoMergeDialog(Gtk.Dialog):
         # always reads the current value, regardless of GTK timing issues
         # with get_active().
         combo._user_target = row["name"]
-        combo.connect("changed", self._on_combo_changed)
+        combo.connect("changed", self.cb_combo_changed)
         return combo
 
-    def _on_combo_changed(self, combo: Gtk.ComboBox) -> None:
+    def cb_combo_changed(self, combo: Gtk.ComboBox) -> None:
         """Record the user's current selection on the combo object itself."""
         iter_ = combo.get_active_iter()
         if iter_ is not None:

@@ -66,45 +66,73 @@ try:
 except (ImportError, ValueError):
     import html
     import types
+    from typing import Any
     from unittest.mock import MagicMock
 
+    # ------------------------------------------------------------
+    #
+    # _DummyBase
+    #
+    # ------------------------------------------------------------
     class _DummyBase:
-        pass
+        """Stand-in base class for GTK classes."""
 
+    # ------------------------------------------------------------
+    #
+    # _DummyClass
+    #
+    # ------------------------------------------------------------
     class _DummyClass:
+        """Stand-in for any GTK class, constant or instance."""
+
         FILL = 0
         START = 0
         END = 0
         CENTER = 0
 
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            """Accept any arguments."""
             self._name = ""
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            """Return the stand-in itself."""
             return self
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in, or a getter of None for ``get_default``."""
             if name == "get_default":
                 return lambda: None
             return self
 
-        def __int__(self):
+        def __int__(self) -> int:
+            """Return 0."""
             return 0
 
-        def __mro_entries__(self, bases):
+        def __mro_entries__(self, bases: tuple[Any, ...]) -> tuple[type, ...]:
+            """Let the stand-in be used as a base class."""
             return (type(f"_DummyBase_{id(self)}", (), {}),)
 
-        def set_name(self, name):
+        def set_name(self, name: str) -> None:
+            """Remember a widget name."""
             self._name = name
 
-        def get_name(self):
+        def get_name(self) -> str:
+            """Return the widget name."""
             return self._name
 
-        def add_pattern(self, pattern):
-            pass
+        def add_pattern(self, pattern: str) -> None:
+            """Ignore a file-filter pattern."""
 
+    # ------------------------------------------------------------
+    #
+    # _GtkModule
+    #
+    # ------------------------------------------------------------
     class _GtkModule(types.ModuleType):
-        def __getattr__(self, name):
+        """Stand-in for the Gtk module."""
+
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in for any Gtk name."""
             return _DummyClass()
 
     _gtk = _GtkModule("gi.repository.Gtk")
@@ -144,10 +172,16 @@ except (ImportError, ValueError):
     sys.modules["gi.repository.GdkPixbuf"] = _repo_attrs["GdkPixbuf"]
 
 
+# ------------------------------------------------------------
+#
+# TestTreeHeaderNameFormatting
+#
+# ------------------------------------------------------------
 class TestTreeHeaderNameFormatting(unittest.TestCase):
     """Tests for shortening compare and merge dialog header names."""
 
-    def test_filename_is_shortened_without_losing_extension(self):
+    def test_filename_is_shortened_without_losing_extension(self) -> None:
+        """Filename is shortened without losing extension."""
         from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
 
         filename = "ancestor_export_with_a_long_name.gramps"
@@ -156,7 +190,8 @@ class TestTreeHeaderNameFormatting(unittest.TestCase):
         self.assertEqual(len(result), 20)
         self.assertTrue(result.endswith(".gramps"))
 
-    def test_extension_is_kept_when_it_exceeds_the_limit(self):
+    def test_extension_is_kept_when_it_exceeds_the_limit(self) -> None:
+        """Extension is kept when it exceeds the limit."""
         from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
 
         result = truncate_display_name(
@@ -165,7 +200,8 @@ class TestTreeHeaderNameFormatting(unittest.TestCase):
 
         self.assertTrue(result.endswith(".verylongextension"))
 
-    def test_tree_name_is_shortened(self):
+    def test_tree_name_is_shortened(self) -> None:
+        """Tree name is shortened."""
         from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
 
         result = truncate_display_name("A very long family tree name", max_length=12)
@@ -173,10 +209,15 @@ class TestTreeHeaderNameFormatting(unittest.TestCase):
         self.assertEqual(result, "A very lo...")
 
 
+# ------------------------------------------------------------
+#
+# TestGWizardStyling
+#
+# ------------------------------------------------------------
 class TestGWizardStyling(unittest.TestCase):
     """Test cases for Pango markup rendering in gwizard compare/merge dialogs."""
 
-    def test_equal_merge_value_escapes_markup(self):
+    def test_equal_merge_value_escapes_markup(self) -> None:
         """Escape labels and values when an unchanged row is rendered as markup."""
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
@@ -190,7 +231,7 @@ class TestGWizardStyling(unittest.TestCase):
 
         self.assertEqual(result, "Place &lt;name&gt;: A &amp; B &lt;Town&gt;")
 
-    def test_compare_bold_only_content_not_punct(self):
+    def test_compare_bold_only_content_not_punct(self) -> None:
         """Test that in compare window, only word content is bold, not punct."""
         from gramps.gui.gwizard.gwizardcompare import (
             GWizardCompareWindow,
@@ -210,7 +251,7 @@ class TestGWizardStyling(unittest.TestCase):
         bold_content = re.findall(r"<b>(.*?)</b>", result)
         self.assertNotIn(",", bold_content)
 
-    def test_compare_matching_words_not_bold(self):
+    def test_compare_matching_words_not_bold(self) -> None:
         """Test that matching words are not bold."""
         from gramps.gui.gwizard.gwizardcompare import (
             GWizardCompareWindow,
@@ -226,7 +267,7 @@ class TestGWizardStyling(unittest.TestCase):
         # "Smith" should be bold
         self.assertIn("<b>Smith</b>", result)
 
-    def test_compare_punctuation_not_bold(self):
+    def test_compare_punctuation_not_bold(self) -> None:
         """Test various punctuation types are handled correctly."""
         from gramps.gui.gwizard.gwizardcompare import (
             GWizardCompareWindow,
@@ -250,7 +291,7 @@ class TestGWizardStyling(unittest.TestCase):
         self.assertIn("test", bold_content)
         self.assertNotIn(".", bold_content)  # period should NOT be in bold
 
-    def test_merge_bold_only_content_not_punct(self):
+    def test_merge_bold_only_content_not_punct(self) -> None:
         """Test that in merge dialog, only word content is bold, not punct."""
         from gramps.gui.gwizard.gwizardmergedialog import (
             GWizardMergeDialog,
@@ -268,7 +309,7 @@ class TestGWizardStyling(unittest.TestCase):
         bold_content = re.findall(r"<b>(.*?)</b>", result)
         self.assertNotIn(",", bold_content)
 
-    def test_merge_location_comma_not_bold(self):
+    def test_merge_location_comma_not_bold(self) -> None:
         """Test that comma in location is not bold."""
         from gramps.gui.gwizard.gwizardmergedialog import (
             GWizardMergeDialog,
@@ -289,10 +330,16 @@ class TestGWizardStyling(unittest.TestCase):
         self.assertNotIn(",", bold_content)
 
 
+# ------------------------------------------------------------
+#
+# TestGWizardCompareDiffStatus
+#
+# ------------------------------------------------------------
 class TestGWizardCompareDiffStatus(unittest.TestCase):
     """Test matched-pair and Add as New button behavior."""
 
     def test_dict_diff_entry_does_not_break_matched_pair_buttons(self) -> None:
+        """Dict diff entry does not break matched pair buttons."""
         from types import SimpleNamespace
 
         from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
@@ -316,6 +363,7 @@ class TestGWizardCompareDiffStatus(unittest.TestCase):
         window.btn_add_new.set_sensitive.assert_called_once_with(True)
 
     def test_unmatched_pair_shows_add_as_new(self) -> None:
+        """Unmatched pair shows add as new."""
         from types import SimpleNamespace
 
         from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
@@ -339,8 +387,10 @@ class TestGWizardCompareDiffStatus(unittest.TestCase):
         window.btn_add_new.set_sensitive.assert_called_once_with(True)
 
     def test_reject_pair_updates_maps_and_keeps_diff_dict(self) -> None:
+        """Reject pair updates maps and keeps diff dict."""
         from types import SimpleNamespace
 
+        from gramps.gen.types import PersonHandle
         from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
 
         window = SimpleNamespace(
@@ -358,7 +408,9 @@ class TestGWizardCompareDiffStatus(unittest.TestCase):
         )
 
         GWizardCompareWindow._reject_pair(
-            cast(GWizardCompareWindow, window), "source", "target"
+            cast(GWizardCompareWindow, window),
+            PersonHandle("source"),
+            PersonHandle("target"),
         )
 
         self.assertEqual(window._rejected, {"source": {"target"}})
@@ -379,6 +431,11 @@ class TestGWizardCompareDiffStatus(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# TestGWizardDiffHighlight
+#
+# ------------------------------------------------------------
 class TestGWizardDiffHighlight(unittest.TestCase):
     """Test cases for the diff-line row highlight used by the merge dialog."""
 

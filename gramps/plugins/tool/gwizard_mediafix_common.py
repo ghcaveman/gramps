@@ -52,6 +52,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
+from gramps.gen.types import MediaHandle, NoteHandle
 from gramps.gen.utils.file import create_checksum, media_path_full
 
 # SelectableLabel moved to gwizard_filemerge so the merge window can use it;
@@ -93,6 +94,7 @@ def reports_apply_errors(method: _Method) -> _Method:
 
     @functools.wraps(method)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run the method, showing any error in a dialog instead of raising it."""
         try:
             return method(self, *args, **kwargs)
         except Exception as error:
@@ -297,7 +299,7 @@ def gramps_id_key(gid: str) -> tuple[str, int, str]:
     return (found.group(1), int(found.group(2)), found.group(3))
 
 
-def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
+def import_note_handles(db: DbReadBase | None, media: Any) -> list[NoteHandle]:
     """Return the handles of a media record's GEDCOM-import debris notes.
 
     :param db: The database (``None`` means no notes can be read).
@@ -306,7 +308,7 @@ def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
     """
     if db is None:
         return []
-    handles: list[str] = []
+    handles: list[NoteHandle] = []
     for handle in list(media.get_note_list() or []):
         try:
             note = db.get_note_from_handle(handle)
@@ -317,7 +319,9 @@ def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
     return handles
 
 
-def remove_media_with_import_notes(db: DbWriteBase, handle: str, trans: DbTxn) -> None:
+def remove_media_with_import_notes(
+    db: DbWriteBase, handle: MediaHandle, trans: DbTxn
+) -> None:
     """Remove a media record and the import-debris notes only it used.
 
     :param db: The database.
@@ -852,7 +856,7 @@ def commit_object(db: DbWriteBase, obj: Any, txn: Any) -> None:
     """
     commit = getattr(db, "commit_%s" % type(obj).__name__.lower(), None)
     if commit is None:
-        raise TypeError("cannot commit object of type %s" % type(obj).__name__)
+        raise TypeError(_("Cannot commit an object of type %s") % type(obj).__name__)
     commit(obj, txn)
 
 

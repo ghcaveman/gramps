@@ -63,21 +63,34 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: Any, is_open: bool = True) -> None:
+        """Keep the database and whether it counts as open."""
         self.db = db
         self._open = is_open
 
     def is_open(self) -> bool:
+        """Return whether it is open."""
         return self._open
 
 
+# ------------------------------------------------------------
+#
+# EnsureBaseMediaPathTest
+#
+# ------------------------------------------------------------
 class EnsureBaseMediaPathTest(unittest.TestCase):
     """ensure_base_media_path asks only when no base media path is set."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.tmp = tempfile.mkdtemp()
@@ -85,6 +98,7 @@ class EnsureBaseMediaPathTest(unittest.TestCase):
         os.makedirs(self.folder)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -109,15 +123,18 @@ class EnsureBaseMediaPathTest(unittest.TestCase):
         return result
 
     def test_set_path_asks_nothing(self) -> None:
+        """Set path asks nothing."""
         self.db.set_mediapath(self.folder)
         self.assertTrue(self.ensure(choose=True, folder=self.folder))
         self.question.assert_not_called()
 
     def test_no_tree_open_asks_nothing(self) -> None:
+        """No tree open asks nothing."""
         self.assertFalse(self.ensure(choose=True, folder=self.folder, is_open=False))
         self.question.assert_not_called()
 
     def test_declined_leaves_it_unset(self) -> None:
+        """Declined leaves it unset."""
         self.assertFalse(self.ensure(choose=False))
         self.question.assert_called_once()
         message = self.question.call_args[0][1]
@@ -126,10 +143,12 @@ class EnsureBaseMediaPathTest(unittest.TestCase):
         self.assertFalse((self.db.get_mediapath() or "").strip())
 
     def test_cancelled_chooser_leaves_it_unset(self) -> None:
+        """Cancelled chooser leaves it unset."""
         self.assertFalse(self.ensure(choose=True, folder=""))
         self.assertFalse((self.db.get_mediapath() or "").strip())
 
     def test_chosen_folder_is_saved(self) -> None:
+        """Chosen folder is saved."""
         self.assertTrue(self.ensure(choose=True, folder=self.folder))
         self.assertEqual(os.path.normpath(self.db.get_mediapath()), self.folder)
 
@@ -168,10 +187,16 @@ class EnsureBaseMediaPathTest(unittest.TestCase):
         )
 
     def test_for_tool_never_raises(self) -> None:
+        """For tool never raises."""
         with patch.object(bp, "ensure_base_media_path", side_effect=RuntimeError):
             self.assertFalse(bp.ensure_base_media_path_for(None, None, "GWizard X"))
 
 
+# ------------------------------------------------------------
+#
+# MediaFixOpensAfterAskingTest
+#
+# ------------------------------------------------------------
 class MediaFixOpensAfterAskingTest(unittest.TestCase):
     """GWizard Media Fix asks before it builds its window."""
 
@@ -194,6 +219,7 @@ class MediaFixOpensAfterAskingTest(unittest.TestCase):
         self.assertTrue(callable(basepath.ensure_base_media_path_for))
 
     def test_init_asks_then_builds(self) -> None:
+        """Init asks then builds."""
         calls: list[str] = []
         with (
             patch.object(mf.tool.Tool, "__init__", return_value=None),

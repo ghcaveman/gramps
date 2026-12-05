@@ -20,11 +20,21 @@
 
 """Unittests for the shared GWizard tool start-up (gwizard_filemerge_toolutil)."""
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import sys
 import types
 import unittest
 from unittest.mock import MagicMock, patch
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.plugins.tool import gwizard_filemerge_toolutil as toolutil
 
 
@@ -35,6 +45,11 @@ def _module(name: str, **attrs: object) -> types.ModuleType:
     return module
 
 
+# ------------------------------------------------------------
+#
+# ResolveLauncherTest
+#
+# ------------------------------------------------------------
 class ResolveLauncherTest(unittest.TestCase):
     """Finding the launcher in the addon folder or the Gramps tree."""
 
@@ -63,10 +78,16 @@ class ResolveLauncherTest(unittest.TestCase):
                 toolutil.resolve_launcher("gw_addon", "gw_core", "run")
 
 
+# ------------------------------------------------------------
+#
+# RunFlowTest
+#
+# ------------------------------------------------------------
 class RunFlowTest(unittest.TestCase):
     """Preconditions and error handling around a tool's launcher."""
 
     def _run(self, dbstate: MagicMock, check_media_path: bool = False) -> None:
+        """Run the flow with mocked GUI state."""
         toolutil.run_flow(
             MagicMock(window="WINDOW"),
             dbstate,

@@ -32,6 +32,7 @@ import os
 import sys
 import tempfile
 import unittest
+from typing import Any
 
 # -------------------------------------------------------------------------
 #
@@ -41,6 +42,7 @@ import unittest
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.errors import HandleError
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.lib import Event, EventRef, EventType, Name, Person, Surname
 
@@ -176,8 +178,16 @@ class GWizardDialogTest(unittest.TestCase):
             people = gwizard.run_step("load")
             source_person = people[0]
 
+            # ------------------------------------------------------------
+            #
+            # MockDbState
+            #
+            # ------------------------------------------------------------
             class MockDbState:
-                def __init__(self, db):
+                """Stand-in database state."""
+
+                def __init__(self, db: Any) -> None:
+                    """Keep the database."""
                     self.db = db
 
             dbstate = MockDbState(self.db)
@@ -219,8 +229,16 @@ class GWizardDialogTest(unittest.TestCase):
         """
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
+        # ------------------------------------------------------------
+        #
+        # MockDbState
+        #
+        # ------------------------------------------------------------
         class MockDbState:
-            def __init__(self, db):
+            """Stand-in database state."""
+
+            def __init__(self, db: Any) -> None:
+                """Keep the database."""
                 self.db = db
 
         gedcom_data = """0 HEAD
@@ -243,7 +261,7 @@ class GWizardDialogTest(unittest.TestCase):
                 GWizardMergeDialog(
                     dbstate=MockDbState(self.db),
                     gwizard=gwizard,
-                    source_handle="0000006e0000006e",
+                    source_handle=PersonHandle("0000006e0000006e"),
                     target_handle=None,
                 )
         finally:
@@ -278,8 +296,16 @@ class GWizardDialogTest(unittest.TestCase):
             people = gwizard.run_step("load")
             source_person = people[0]
 
+            # ------------------------------------------------------------
+            #
+            # MockDbState
+            #
+            # ------------------------------------------------------------
             class MockDbState:
-                def __init__(self, db):
+                """Stand-in database state."""
+
+                def __init__(self, db: Any) -> None:
+                    """Keep the database."""
                     self.db = db
 
             dialog = GWizardMergeDialog(

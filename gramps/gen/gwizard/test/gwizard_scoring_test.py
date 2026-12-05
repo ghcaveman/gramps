@@ -63,6 +63,11 @@ def _score(
     return score_record(query, candidate).score
 
 
+# ------------------------------------------------------------
+#
+# SharpenedTest
+#
+# ------------------------------------------------------------
 class SharpenedTest(unittest.TestCase):
     """Name similarity credit."""
 
@@ -76,10 +81,16 @@ class SharpenedTest(unittest.TestCase):
         self.assertEqual(sharpened(0.3), 0.0)
 
 
+# ------------------------------------------------------------
+#
+# ScoreTest
+#
+# ------------------------------------------------------------
 class ScoreTest(unittest.TestCase):
     """Whole-record scores."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self.query = RecordQuery(
             given="Mary", surnames=["Smith"], birth_year=1845, death_year=1927
         )

@@ -33,7 +33,7 @@ from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -73,20 +73,35 @@ from gramps.plugins.tool import gwizardcitationfix as fix
 _ = glocale.translation.sgettext
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# RepoMergeDialogTest
+#
+# ------------------------------------------------------------
 class RepoMergeDialogTest(unittest.TestCase):
     """Test suite for RepoMergeDialog (Fix Repositories)."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_dialog_buttons_and_footer(self) -> None:
@@ -134,6 +149,11 @@ class RepoMergeDialogTest(unittest.TestCase):
             self.assertTrue(footer_found)
 
 
+# ------------------------------------------------------------
+#
+# RepoMergeApplyTest
+#
+# ------------------------------------------------------------
 class RepoMergeApplyTest(unittest.TestCase):
     """Fix Repositories' Apply is one undoable transaction."""
 
@@ -160,22 +180,31 @@ class RepoMergeApplyTest(unittest.TestCase):
             db.close()
 
 
+# ------------------------------------------------------------
+#
+# RepoFixSharedRowsTest
+#
+# ------------------------------------------------------------
 class RepoFixSharedRowsTest(unittest.TestCase):
     """The dialog and Accept all hints use the same rows and hints."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(tempfile.mkdtemp(), None)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def _repo(self, name: str, trans: DbTxn) -> str:
+        """Add a repository with this name and return its handle."""
         repo = Repository()
         repo.set_name(name)
         return self.db.add_repository(repo, trans)
 
     def _source(self, title: str, repo_handle: str, trans: DbTxn) -> str:
+        """Add a source, optionally in a repository, and return its handle."""
         source = Source()
         source.set_title(title)
         if repo_handle:

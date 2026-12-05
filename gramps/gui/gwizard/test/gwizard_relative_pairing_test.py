@@ -50,43 +50,70 @@ except (ImportError, ValueError):
     import types
     from unittest.mock import MagicMock
 
+    # ------------------------------------------------------------
+    #
+    # _DummyBase
+    #
+    # ------------------------------------------------------------
     class _DummyBase:
-        pass
+        """Stand-in base class for GTK classes."""
 
+    # ------------------------------------------------------------
+    #
+    # _DummyClass
+    #
+    # ------------------------------------------------------------
     class _DummyClass:
+        """Stand-in for any GTK class, constant or instance."""
+
         FILL = 0
         START = 0
         END = 0
         CENTER = 0
 
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            """Accept any arguments."""
             self._name = ""
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            """Return the stand-in itself."""
             return self
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in, or a getter of None for ``get_default``."""
             if name == "get_default":
                 return lambda: None
             return self
 
-        def __int__(self):
+        def __int__(self) -> int:
+            """Return 0."""
             return 0
 
-        def __mro_entries__(self, bases):
+        def __mro_entries__(self, bases: tuple[Any, ...]) -> tuple[type, ...]:
+            """Let the stand-in be used as a base class."""
             return (type(f"_DummyBase_{id(self)}", (), {}),)
 
-        def set_name(self, name):
+        def set_name(self, name: str) -> None:
+            """Remember a widget name."""
             self._name = name
 
-        def get_name(self):
+        def get_name(self) -> str:
+            """Return the widget name."""
             return self._name
 
-        def add_pattern(self, pattern):
-            pass
+        def add_pattern(self, pattern: str) -> None:
+            """Ignore a file-filter pattern."""
 
+    # ------------------------------------------------------------
+    #
+    # _GtkModule
+    #
+    # ------------------------------------------------------------
     class _GtkModule(types.ModuleType):
-        def __getattr__(self, name):
+        """Stand-in for the Gtk module."""
+
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in for any Gtk name."""
             return _DummyClass()
 
     _gtk = _GtkModule("gi.repository.Gtk")
@@ -131,6 +158,7 @@ except (ImportError, ValueError):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import import_as_dict
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.user import User
 from gramps.gui.gwizard import gwizardmergedialog
@@ -140,10 +168,12 @@ HEADER = "0 HEAD\n1 CHAR UTF-8\n"
 
 
 def person(xref: str, name: str, sex: str, links: str) -> str:
+    """Return a GEDCOM INDI record."""
     return "0 @%s@ INDI\n1 NAME %s\n1 SEX %s\n%s" % (xref, name, sex, links)
 
 
 def family(xref: str, husb: str, wife: str, children: list[str]) -> str:
+    """Return a GEDCOM FAM record."""
     text = "0 @%s@ FAM\n" % xref
     if husb:
         text += "1 HUSB @%s@\n" % husb
@@ -182,7 +212,8 @@ TARGET_GED = (
 )
 
 
-def rel(handle: str) -> Any:
+def rel(handle: PersonHandle) -> Any:
+    """Return a stand-in relative with this handle."""
     return SimpleNamespace(handle=handle)
 
 
@@ -191,41 +222,63 @@ def rel(handle: str) -> Any:
 # pair_relatives
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# PairRelativesTest
+#
+# ------------------------------------------------------------
 class PairRelativesTest(unittest.TestCase):
     """The pure pairing of two lists of relatives."""
 
     def _names(self, pairs: list[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
+        """Return the pairs as (source handle, target handle)."""
         return [(s.handle if s else None, t.handle if t else None) for s, t in pairs]
 
     def test_pairs_come_first_whatever_the_order(self) -> None:
         """The same people in another order are still paired."""
         resolve = {"s1": "t1", "s2": "t2"}.get
-        pairs = pair_relatives([rel("s1"), rel("s2")], [rel("t2"), rel("t1")], resolve)
+        pairs = pair_relatives(
+            [rel(PersonHandle("s1")), rel(PersonHandle("s2"))],
+            [rel(PersonHandle("t2")), rel(PersonHandle("t1"))],
+            resolve,
+        )
         self.assertEqual(self._names(pairs), [("s1", "t1"), ("s2", "t2")])
 
     def test_unpaired_sides_follow_the_pairs(self) -> None:
         """Then incoming-only relatives, then tree-only ones."""
         resolve = {"s2": "t2"}.get
-        pairs = pair_relatives([rel("s1"), rel("s2")], [rel("t9"), rel("t2")], resolve)
+        pairs = pair_relatives(
+            [rel(PersonHandle("s1")), rel(PersonHandle("s2"))],
+            [rel(PersonHandle("t9")), rel(PersonHandle("t2"))],
+            resolve,
+        )
         self.assertEqual(self._names(pairs), [("s2", "t2"), ("s1", None), (None, "t9")])
 
     def test_nothing_in_the_tree_means_no_lookup(self) -> None:
         """A person with no relatives of this role needs no matching."""
         calls = []
-        pairs = pair_relatives([rel("s1")], [], lambda handle: calls.append(handle))
+        pairs = pair_relatives(
+            [rel(PersonHandle("s1"))], [], lambda handle: calls.append(handle)
+        )
         self.assertEqual(self._names(pairs), [("s1", None)])
         self.assertEqual(calls, [])
 
     def test_a_tree_relative_is_paired_only_once(self) -> None:
         """Two incoming people standing for one tree person: first one wins."""
         pairs = pair_relatives(
-            [rel("s1"), rel("s2")], [rel("t1")], {"s1": "t1", "s2": "t1"}.get
+            [rel(PersonHandle("s1")), rel(PersonHandle("s2"))],
+            [rel(PersonHandle("t1"))],
+            {"s1": "t1", "s2": "t1"}.get,
         )
         self.assertEqual(self._names(pairs), [("s1", "t1"), ("s2", None)])
 
     def test_unmatched_relative_does_not_pair_with_none(self) -> None:
         """An incoming person with no counterpart pairs with nobody."""
-        pairs = pair_relatives([rel("s1")], [rel("t1")], lambda handle: None)
+        pairs = pair_relatives(
+            [rel(PersonHandle("s1"))], [rel(PersonHandle("t1"))], lambda handle: None
+        )
         self.assertEqual(self._names(pairs), [("s1", None), (None, "t1")])
 
 
@@ -234,10 +287,18 @@ class PairRelativesTest(unittest.TestCase):
 # The dialog rows
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DialogRelativeRowsTest
+#
+# ------------------------------------------------------------
 class DialogRelativeRowsTest(unittest.TestCase):
     """Father/Mother/Spouse/Children rows of a Dad that differs only in order."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         self._paths: list[str] = []
         db = import_as_dict(self._write(TARGET_GED), User())
         assert db is not None
@@ -251,6 +312,7 @@ class DialogRelativeRowsTest(unittest.TestCase):
         assert self.source_db is not None
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.source_db.close()
         self.db.close()
         for path in self._paths:
@@ -258,6 +320,7 @@ class DialogRelativeRowsTest(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -266,6 +329,7 @@ class DialogRelativeRowsTest(unittest.TestCase):
         return handle.name
 
     def _find(self, db: Any, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for found in db.iter_people():
             if found.get_primary_name().first_name == first:
                 return found
@@ -292,12 +356,14 @@ class DialogRelativeRowsTest(unittest.TestCase):
         keys: list[str] = []
 
         def make_arrow(key: str, _label: str) -> Any:
+            """Record the key of each arrow button."""
             keys.append(key)
             return MagicMock()
 
         cells: list[tuple[str, bool]] = []
 
         def record(markup: str, differs: bool, xalign: float) -> Any:
+            """Record each cell's markup and whether it differs."""
             cells.append((markup, differs))
             return MagicMock()
 
@@ -312,6 +378,7 @@ class DialogRelativeRowsTest(unittest.TestCase):
         return keys, cells
 
     def _handles(self, db: Any, *names: str) -> list[str]:
+        """Return the handles of these people."""
         return [self._find(db, name).handle for name in names]
 
     def test_same_children_in_another_order_get_no_arrows(self) -> None:

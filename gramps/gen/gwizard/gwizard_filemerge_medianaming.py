@@ -49,6 +49,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
+from gramps.gen.types import MediaGrampsID
 from gramps.gen.utils.db import get_birth_or_fallback, get_death_or_fallback
 from gramps.gen.utils.file import create_checksum
 
@@ -239,7 +240,7 @@ def person_media_filename(
     description: str,
     ext: str,
     year: int | str = "",
-    media_id: str = "",
+    media_id: MediaGrampsID = MediaGrampsID(""),
     orig: str = "",
     file_path: str = "",
     template: str | None = None,

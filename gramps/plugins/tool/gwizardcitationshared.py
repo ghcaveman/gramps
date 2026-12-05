@@ -145,6 +145,7 @@ def years_compatible(text_a: str, text_b: str, tolerance: int = YEAR_TOLERANCE) 
         return True
 
     def covered(years: list[int], others: list[int]) -> bool:
+        """Return whether every year is within the tolerance of one of the others."""
         return all(any(abs(y - o) <= tolerance for o in others) for y in years)
 
     return covered(years_a, years_b) and covered(years_b, years_a)
@@ -387,6 +388,7 @@ _DOMAIN_RE = re.compile(
 
 
 def _flex(text: str) -> str:
+    """Return a regular expression for the text that allows any spacing."""
     return re.escape(text).replace(r"\ ", r"\s+")
 
 
@@ -485,6 +487,7 @@ _DANGLING_WORD_RE = re.compile(
 
 
 def _clean_fragment(text: str) -> str:
+    """Return a text fragment with brackets balanced and stray punctuation removed."""
     text = _balance_brackets(text)
     text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
     text = re.sub(r"\s+", " ", text)
@@ -818,6 +821,9 @@ def suggest_repository(
     current_key = normalize_repo_name(current_repo or "")
 
     def result(name: str | None, reason: str) -> tuple[str, str] | None:
+        """
+        Return (name, reason), or None when there is no name or it is the current one.
+        """
         if not name or normalize_repo_name(name) == current_key:
             return None
         return (name, reason)
@@ -913,6 +919,7 @@ def same_collection_titles(title_a: str, title_b: str) -> bool:
         return False
 
     def words(key: str) -> set[str]:
+        """Return the significant words of a title key, without years."""
         return {
             word
             for word in key.split()

@@ -43,7 +43,8 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -83,17 +84,29 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# _DbTestCase
+#
+# ------------------------------------------------------------
 class _DbTestCase(unittest.TestCase):
     """In-memory database plus a temporary media folder."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = _DbState(self.db)
@@ -103,6 +116,7 @@ class _DbTestCase(unittest.TestCase):
         self.db.set_mediapath(self.base)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -153,6 +167,13 @@ class _DbTestCase(unittest.TestCase):
 # Gramps IDs sort by number
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# GrampsIdSortTest
+#
+# ------------------------------------------------------------
 class GrampsIdSortTest(_DbTestCase):
     """M7 comes before M17 wherever records are ranked."""
 
@@ -191,6 +212,13 @@ class GrampsIdSortTest(_DbTestCase):
 # ------------------------------------------------------------
 #
 # Import-debris notes don't make a record worth keeping
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ImportNoteBareTest
 #
 # ------------------------------------------------------------
 class ImportNoteBareTest(_DbTestCase):
