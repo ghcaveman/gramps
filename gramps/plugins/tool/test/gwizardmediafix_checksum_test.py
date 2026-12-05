@@ -52,6 +52,7 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
 Gtk = fakes.install()
 
 from gramps.gen.db import DbTxn
+from gramps.gen.types import MediaHandle
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Media, MediaRef, Person
 from gramps.plugins.tool import gwizard_mediafix_common as gc
@@ -82,10 +83,16 @@ def md5_of(path: str) -> str:
         return hashlib.md5(handle.read()).hexdigest()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -98,6 +105,7 @@ class _ChecksumDbTest(unittest.TestCase):
     """In-memory database, a media base folder and an outside folder."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         gc._CHECKSUM_CACHE.clear()
         self.db = make_database("sqlite")
         self.db.load(":memory:")
@@ -108,6 +116,7 @@ class _ChecksumDbTest(unittest.TestCase):
         self.db.set_mediapath(self.base)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
         gc._CHECKSUM_CACHE.clear()
@@ -120,7 +129,7 @@ class _ChecksumDbTest(unittest.TestCase):
             handle.write(content)
         return path
 
-    def add_media(self, path: str, checksum: str = "", desc: str = "") -> str:
+    def add_media(self, path: str, checksum: str = "", desc: str = "") -> MediaHandle:
         """Add a media record (optionally with a checksum); return its handle."""
         with DbTxn("add media", self.db) as trans:
             media = Media()
@@ -129,11 +138,11 @@ class _ChecksumDbTest(unittest.TestCase):
             media.set_checksum(checksum)
             return self.db.add_media(media, trans)
 
-    def media(self, handle: str) -> Media:
+    def media(self, handle: MediaHandle) -> Media:
         """Return the media record for a handle."""
         return self.db.get_media_from_handle(handle)
 
-    def link_to_person(self, *handles: str) -> None:
+    def link_to_person(self, *handles: MediaHandle) -> None:
         """Reference media records from a new person (so they are not orphans)."""
         with DbTxn("add person", self.db) as trans:
             person = Person()
@@ -149,14 +158,18 @@ class _ChecksumDbTest(unittest.TestCase):
         tool.dbstate = self.dbstate
         return tool
 
-    def row(self, dlg: mf.FindMissingMediaDialog, handle: str) -> dict[str, Any]:
+    def row(
+        self, dlg: mf.FindMissingMediaDialog, handle: MediaHandle
+    ) -> dict[str, Any]:
         """Return the Find-missing row for a media handle."""
         for row in dlg.rows:
             if row["handle"] == handle:
                 return row
         raise AssertionError("no row for %s" % handle)
 
-    def target(self, dlg: mf.FindMissingMediaDialog, handle: str) -> dict[str, Any]:
+    def target(
+        self, dlg: mf.FindMissingMediaDialog, handle: MediaHandle
+    ) -> dict[str, Any]:
         """Return the Find-missing table row (widgets) for a media handle."""
         for target in dlg.row_targets:
             if target["entry"]["handle"] == handle:

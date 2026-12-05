@@ -67,8 +67,8 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported, so the
-# dialog classes subclass the fakes.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported, so the dialog classes subclass the fakes.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -123,10 +123,16 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -139,6 +145,7 @@ class _DbTestCase(unittest.TestCase):
     """In-memory database plus a temporary media folder."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = _DbState(self.db)
@@ -147,10 +154,11 @@ class _DbTestCase(unittest.TestCase):
         os.makedirs(self.base)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def add_media(self, path: str, desc: str = "", attr: bool = False) -> str:
+    def add_media(self, path: str, desc: str = "", attr: bool = False) -> MediaHandle:
         """Add a media record and return its handle."""
         with DbTxn("add media", self.db) as trans:
             media = Media()
@@ -175,6 +183,13 @@ class _DbTestCase(unittest.TestCase):
 # ------------------------------------------------------------
 #
 # Fix 1: Accept hints never deletes a record with data
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# AcceptHintsDeletionTest
 #
 # ------------------------------------------------------------
 class AcceptHintsDeletionTest(_DbTestCase):
@@ -222,10 +237,18 @@ class AcceptHintsDeletionTest(_DbTestCase):
 # Fix 2: a file found by name is never given to two different records
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# AmbiguousFindTest
+#
+# ------------------------------------------------------------
 class AmbiguousFindTest(_DbTestCase):
     """Find missing media holds back matches shared by different records."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         self.db.set_mediapath(self.base)
         with open(os.path.join(self.base, "scan1.jpg"), "w", encoding="utf-8") as f:
@@ -318,6 +341,13 @@ class AmbiguousFindTest(_DbTestCase):
 # Fix 6: Consolidate lists only unconsolidated records
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ConsolidateListingTest
+#
+# ------------------------------------------------------------
 class ConsolidateListingTest(_DbTestCase):
     """Records already stored relative under their standard name are not listed."""
 
@@ -357,6 +387,13 @@ class ConsolidateListingTest(_DbTestCase):
 # Fix 7: duplicate scan survives media_path_full raising
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DuplicateScanRobustnessTest
+#
+# ------------------------------------------------------------
 class DuplicateScanRobustnessTest(_DbTestCase):
     """find_duplicate_media_groups no longer raises UnboundLocalError."""
 
@@ -387,6 +424,13 @@ class DuplicateScanRobustnessTest(_DbTestCase):
 # ------------------------------------------------------------
 #
 # Fix 8: Windows paths on every platform
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# WindowsPathTest
 #
 # ------------------------------------------------------------
 class WindowsPathTest(unittest.TestCase):
@@ -431,6 +475,13 @@ class WindowsPathTest(unittest.TestCase):
 # ------------------------------------------------------------
 #
 # Fix 9: shared census events name the described person
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# SharedCensusNamingTest
 #
 # ------------------------------------------------------------
 class SharedCensusNamingTest(_DbTestCase):
@@ -529,10 +580,18 @@ class SharedCensusNamingTest(_DbTestCase):
 # Fix 3: shared files move as a group
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# SharedFileConsolidationTest
+#
+# ------------------------------------------------------------
 class SharedFileConsolidationTest(_DbTestCase):
     """Consolidation moves a shared file once and repoints all its records."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         self.db.set_mediapath(self.base)
         self.tool = mf.GWizardMediaFix.__new__(mf.GWizardMediaFix)
@@ -596,15 +655,23 @@ class SharedFileConsolidationTest(_DbTestCase):
 # Fix media references: misspelled names in descriptions
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# NameMismatchFixTest
+#
+# ------------------------------------------------------------
 class NameMismatchFixTest(_DbTestCase):
     """Step 3 corrects a description that misspells the linked person."""
 
     def add_person(
-        self, surname: str, given: str, media_handle: str, alt: str = ""
+        self, surname: str, given: str, media_handle: MediaHandle, alt: str = ""
     ) -> str:
         """Add a person linked to a media record and return its handle."""
 
         def make_name(sur_text: str) -> Name:
+            """Return a name with the given name and this surname."""
             name = Name()
             name.set_first_name(given)
             sur = Surname()
@@ -688,6 +755,13 @@ class NameMismatchFixTest(_DbTestCase):
 # Fix media references: leftover import notes (was 'Clean import notes')
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _NotedMediaTestCase
+#
+# ------------------------------------------------------------
 class _NotedMediaTestCase(_DbTestCase):
     """Shared helper for tests that need media records with import notes."""
 
@@ -716,6 +790,11 @@ class _NotedMediaTestCase(_DbTestCase):
         return m_h, n_h
 
 
+# ------------------------------------------------------------
+#
+# ImportNoteRowsTest
+#
+# ------------------------------------------------------------
 class ImportNoteRowsTest(_NotedMediaTestCase):
     """Step 3 lists and deletes out-of-date import notes."""
 
@@ -787,10 +866,15 @@ class ImportNoteRowsTest(_NotedMediaTestCase):
         self.assertEqual(self.db.get_media_from_handle(m_h).get_note_list(), [n_h])
 
 
+# ------------------------------------------------------------
+#
+# AcceptAllMatchesStepThreeTest
+#
+# ------------------------------------------------------------
 class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
     """'Accept all hints' does what Fix media references does."""
 
-    def link(self, media_handle: str, surname: str, given: str) -> None:
+    def link(self, media_handle: MediaHandle, surname: str, given: str) -> None:
         """Link a named person to a media record."""
         with DbTxn("person", self.db) as trans:
             person = Person()
@@ -965,10 +1049,18 @@ class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
 # Consolidate reuses an identical file already at the standard name
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# IdenticalDestinationTest
+#
+# ------------------------------------------------------------
 class IdenticalDestinationTest(_DbTestCase):
     """No _2, _3 ... copies when the same file is already in the media folder."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         gc._CHECKSUM_CACHE.clear()
         self.db.set_mediapath(self.base)
@@ -1070,10 +1162,18 @@ class IdenticalDestinationTest(_DbTestCase):
 # Checksums stored automatically (was 'Store checksums')
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# AutoChecksumTest
+#
+# ------------------------------------------------------------
 class AutoChecksumTest(_DbTestCase):
     """Each step's Apply fills in missing checksums, and only missing ones."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         gc._CHECKSUM_CACHE.clear()
         self.db.set_mediapath(self.base)
@@ -1093,7 +1193,7 @@ class AutoChecksumTest(_DbTestCase):
                 person.add_media_reference(ref)
             self.db.add_person(person, trans)
 
-    def checksum(self, handle: str) -> str:
+    def checksum(self, handle: MediaHandle) -> str:
         """A record's stored checksum."""
         return self.db.get_media_from_handle(handle).get_checksum()
 
@@ -1152,10 +1252,18 @@ class AutoChecksumTest(_DbTestCase):
 # Fix 4: base path changes keep other records valid
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# BasePathChangeTest
+#
+# ------------------------------------------------------------
 class BasePathChangeTest(_DbTestCase):
     """Changing the base media path never silently breaks other records."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         self.db.set_mediapath(self.base)
         with open(os.path.join(self.base, "a.jpg"), "w", encoding="utf-8") as f:
@@ -1223,6 +1331,13 @@ class BasePathChangeTest(_DbTestCase):
 # Batch 3: generic tags shared with Citation Fix
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# GenericTagTest
+#
+# ------------------------------------------------------------
 class GenericTagTest(_DbTestCase):
     """The tag helpers work on every tagged object type."""
 
@@ -1281,6 +1396,13 @@ class GenericTagTest(_DbTestCase):
 # ------------------------------------------------------------
 #
 # Batch 3: small correctness fixes
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# SmallFixesTest
 #
 # ------------------------------------------------------------
 class SmallFixesTest(_DbTestCase):
@@ -1363,6 +1485,13 @@ class SmallFixesTest(_DbTestCase):
 # Batch 4, fix 10: base path resolved as Gramps does
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# BasePathResolutionTest
+#
+# ------------------------------------------------------------
 class BasePathResolutionTest(_DbTestCase):
     """The tool's base folder is the folder Gramps opens relative paths from."""
 
@@ -1396,15 +1525,23 @@ class BasePathResolutionTest(_DbTestCase):
 # Batch 4, fix 5: file-move log and undo
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# MoveLogUndoTest
+#
+# ------------------------------------------------------------
 class MoveLogUndoTest(_DbTestCase):
     """Logged runs can be reversed: files back, records repointed."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         self.db.set_mediapath(self.base)
         self.log = os.path.join(self.base, gc.MOVE_LOG_NAME)
 
-    def consolidate(self, *paths: str) -> list[str]:
+    def consolidate(self, *paths: str) -> list[MediaHandle]:
         """Add one record per path and run automatic consolidation."""
         handles = [self.add_media(p, "Photo %d" % i) for i, p in enumerate(paths)]
         tool = mf.GWizardMediaFix.__new__(mf.GWizardMediaFix)
@@ -1547,6 +1684,13 @@ class MoveLogUndoTest(_DbTestCase):
 # Batch 4: performance
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DuplicateScanPerformanceTest
+#
+# ------------------------------------------------------------
 class DuplicateScanPerformanceTest(_DbTestCase):
     """The permission walk runs only for files that cannot be read."""
 
@@ -1571,6 +1715,13 @@ class DuplicateScanPerformanceTest(_DbTestCase):
 # ------------------------------------------------------------
 #
 # Accept all hints: the main window stays open, the preview is clear
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# AcceptAllWindowTest
 #
 # ------------------------------------------------------------
 class AcceptAllWindowTest(_DbTestCase):

@@ -49,6 +49,7 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
 Gtk = fakes.install()
 
 from gramps.gen.db import DbTxn
+from gramps.gen.types import MediaHandle
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Media, MediaRef, Person
 from gramps.plugins.tool import gwizard_mediafix_common as gc
@@ -74,10 +75,16 @@ def md5(content: str) -> str:
     return hashlib.md5(content.encode("utf-8")).hexdigest()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -90,6 +97,7 @@ class _FolderTest(unittest.TestCase):
     """A tree, a media base folder and a folder to look in."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         gc._CHECKSUM_CACHE.clear()
         self.db = make_database("sqlite")
         self.db.load(":memory:")
@@ -102,6 +110,7 @@ class _FolderTest(unittest.TestCase):
         os.makedirs(self.look)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
         gc._CHECKSUM_CACHE.clear()
@@ -114,7 +123,7 @@ class _FolderTest(unittest.TestCase):
             handle.write(content or rel)
         return path
 
-    def add_media(self, path: str, checksum: str = "") -> str:
+    def add_media(self, path: str, checksum: str = "") -> MediaHandle:
         """Add a referenced media record and return its handle."""
         with DbTxn("add media", self.db) as trans:
             media = Media()
@@ -265,7 +274,7 @@ class LookInFolderDialogTest(_FolderTest):
         """Open Find missing media on the test tree."""
         return mf.FindMissingMediaDialog(dbstate=self.dbstate)
 
-    def target(self, dlg: Any, handle: str) -> dict[str, Any]:
+    def target(self, dlg: Any, handle: MediaHandle) -> dict[str, Any]:
         """Return the dialog row for a media handle."""
         return next(t for t in dlg.row_targets if t["entry"]["handle"] == handle)
 

@@ -51,7 +51,16 @@ from gramps.gen.mime import get_type, is_valid_type
 from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME, USER_PICTURES
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
-from gramps.gen.types import EventHandle, MediaHandle, PersonHandle
+from gramps.gen.types import (
+    AnyHandle,
+    CitationHandle,
+    EventHandle,
+    MediaGrampsID,
+    MediaHandle,
+    NoteGrampsID,
+    NoteHandle,
+    PersonHandle,
+)
 from gramps.gen.utils.file import expand_path, media_path, media_path_full
 from gramps.gui.dialog import OkDialog, QuestionDialog2
 from gramps.gui.display import display_url
@@ -189,6 +198,9 @@ except ValueError:
 _ = _trans.sgettext
 ngettext = _trans.ngettext
 LOG = logging.getLogger(__name__)
+
+# A stale import note: media handle, media ID, note handle, note ID.
+StaleNote = tuple[MediaHandle, MediaGrampsID, NoteHandle, NoteGrampsID]
 
 # The filename template setting (registered by the shared naming module).
 CONFIG_TEMPLATE_KEY = FILENAME_TEMPLATE_KEY
@@ -1083,7 +1095,7 @@ def checksums_added_note(added: int) -> str:
 
 
 def update_changed_checksums(
-    db: DbWriteBase, handles: list[str], parent: Any = None
+    db: DbWriteBase, handles: list[MediaHandle], parent: Any = None
 ) -> int:
     """
     Store the current checksum for records whose file content has changed.
@@ -1157,11 +1169,13 @@ def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
     seen: set[tuple[str, str]] = set()
 
     def add(label: str, value: Any) -> None:
+        """Add a "label: value" line when the value is not empty."""
         text = str(value or "").strip()
         if text:
             details.append(f"{label}: {text}")
 
-    def note_text(handle: str) -> list[str]:
+    def note_text(handle: NoteHandle) -> list[str]:
+        """Return the text lines of a note, or an empty list when it is missing."""
         note = db.get_note_from_handle(handle)
         if note is None:
             return []
@@ -1172,6 +1186,7 @@ def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
         return [text] if text else []
 
     def person_label(person: Any) -> str:
+        """Return "first surname [ID]" for a person."""
         name = person.get_primary_name()
         return "%s %s [%s]" % (
             str(name.get_first_name() or "").strip(),
@@ -1179,7 +1194,8 @@ def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
             str(person.get_gramps_id() or "").strip(),
         )
 
-    def add_citation(handle: str) -> None:
+    def add_citation(handle: CitationHandle) -> None:
+        """Add the details of a citation once, with its source and notes."""
         key = ("Citation", handle)
         if key in seen:
             return
@@ -1278,7 +1294,7 @@ def _norm_name(text: Any) -> str:
     return re.sub(r"\W+", "", str(text or "")).casefold()
 
 
-def _db_get(db: DbReadBase, cname: str, handle: str) -> Any:
+def _db_get(db: DbReadBase, cname: str, handle: AnyHandle) -> Any:
     """
     Fetch a primary object by class name and handle, or ``None``.
 
@@ -1294,7 +1310,9 @@ def _db_get(db: DbReadBase, cname: str, handle: str) -> Any:
         return None
 
 
-def _persons_of(db: DbReadBase, cname: str, handle: str, _depth: int = 0) -> list[Any]:
+def _persons_of(
+    db: DbReadBase, cname: str, handle: AnyHandle, _depth: int = 0
+) -> list[Any]:
     """People reachable from a backlink: the person itself, the participants of
     an event or family, or whoever a citation is attached to."""
     obj = _db_get(db, cname, handle)
@@ -1455,13 +1473,13 @@ def _event_person_handles(
 
 
 def _order_backlinks(
-    db: DbReadBase, backlinks: list[tuple[str, str]], text: str
-) -> list[tuple[str, str]]:
+    db: DbReadBase, backlinks: list[tuple[str, AnyHandle]], text: str
+) -> list[tuple[str, AnyHandle]]:
     """Return backlinks in a stable order.  When the description names a person
     ("Surname, Given - ..."), only backlinks leading to that person are kept, so
     a file shared by several people is named after the one it is *of*."""
 
-    def gid(b: tuple[str, str]) -> str:
+    def gid(b: tuple[str, AnyHandle]) -> str:
         """Return the Gramps ID of a backlinked object, for sorting."""
         obj = _db_get(db, b[0], b[1])
         return str(obj.get_gramps_id() or "") if obj is not None else ""
@@ -1995,7 +2013,16 @@ def sanitize_standard_filename(
 # Progress meter (no-op if Gramps' ProgressMeter is unavailable)
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _Progress
+#
+# ------------------------------------------------------------
 class _Progress:
+    """A Gramps progress meter that does nothing when one cannot be opened."""
+
     def __init__(self, title: str, total: int, parent: Any = None) -> None:
         """
         Open a Gramps progress meter, if one can be created.
@@ -2041,13 +2068,13 @@ class _Progress:
 
 def find_stale_import_notes(
     db: DbReadBase, only_resolved: bool = True
-) -> list[tuple[str, str, str, str]]:
+) -> list[StaleNote]:
     """Import-failure notes attached to media.  With only_resolved, only those
     whose file is now readable (so the note's complaint is out of date).
 
     Returns (media_handle, media_id, note_handle, note_id).
     """
-    items: list[tuple[str, str, str, str]] = []
+    items: list[StaleNote] = []
     for media in list(db.iter_media()):
         notes = list(media.get_note_list() or [])
         if not notes:
@@ -2068,16 +2095,16 @@ def find_stale_import_notes(
             if text.lstrip().startswith(IMPORT_NOTE_PREFIX):
                 items.append(
                     (
-                        str(media.get_handle() or ""),
-                        str(media.get_gramps_id() or ""),
+                        MediaHandle(str(media.get_handle() or "")),
+                        MediaGrampsID(str(media.get_gramps_id() or "")),
                         nh,
-                        str(note.get_gramps_id() or ""),
+                        NoteGrampsID(str(note.get_gramps_id() or "")),
                     )
                 )
     return items
 
 
-def remove_import_notes(db: DbWriteBase, items: list[tuple[str, str, str, str]]) -> int:
+def remove_import_notes(db: DbWriteBase, items: list[StaleNote]) -> int:
     """
     Detach the notes from their media and delete notes nothing else uses.
 
@@ -2093,7 +2120,7 @@ def remove_import_notes(db: DbWriteBase, items: list[tuple[str, str, str, str]])
         counted, since the user asked for it to be removed from the media.
     """
 
-    def get(getter: Any, handle: str) -> Any:
+    def get(getter: Any, handle: AnyHandle) -> Any:
         """Look an object up; ``None`` when it no longer exists."""
         try:
             return getter(handle)
@@ -5128,6 +5155,13 @@ def generate_media_fix_report(
 # GWizardMediaFix Window Controller
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# GWizardMediaFixOptions
+#
+# ------------------------------------------------------------
 class GWizardMediaFixOptions(tool.ToolOptions):
     """Tool options for GWizard Media Fix."""
 
@@ -5165,6 +5199,11 @@ def _basepath_module() -> Any:
     return gwizard_mediafix_basepath
 
 
+# ------------------------------------------------------------
+#
+# GWizardMediaFix
+#
+# ------------------------------------------------------------
 class GWizardMediaFix(tool.Tool, ManagedWindow):
     """Top-level GWizard Media Fix tool window."""
 
@@ -5362,7 +5401,7 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         else:
             self.offer_checksum_update(stats.get("changed_handles") or [])
 
-    def offer_checksum_update(self, handles: list[str]) -> int:
+    def offer_checksum_update(self, handles: list[MediaHandle]) -> int:
         """
         Offer to store the new checksums of files whose content changed.
 

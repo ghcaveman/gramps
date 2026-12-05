@@ -83,10 +83,16 @@ def load_copy(path: str, name: str) -> ModuleType:
     return module
 
 
+# ------------------------------------------------------------
+#
+# AddonTranslatorTest
+#
+# ------------------------------------------------------------
 class AddonTranslatorTest(unittest.TestCase):
     """Every GWizard Media Fix module translates through the addon translator."""
 
     def setUp(self) -> None:
+        """Make a temporary folder for each test."""
         self.tmp = tempfile.mkdtemp()
         # An addon package folder with a copy of the shared module in it.
         self.copy = os.path.join(self.tmp, "MediaFix", "gwizard_mediafix_common.py")
@@ -94,6 +100,7 @@ class AddonTranslatorTest(unittest.TestCase):
         shutil.copy(common.__file__, self.copy)
 
     def tearDown(self) -> None:
+        """Delete the temporary files."""
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_modules_bind_their_translator(self) -> None:
