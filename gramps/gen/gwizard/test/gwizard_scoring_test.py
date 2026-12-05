@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -63,6 +63,11 @@ def _score(
     return score_record(query, candidate).score
 
 
+# ------------------------------------------------------------
+#
+# SharpenedTest
+#
+# ------------------------------------------------------------
 class SharpenedTest(unittest.TestCase):
     """Name similarity credit."""
 
@@ -76,10 +81,16 @@ class SharpenedTest(unittest.TestCase):
         self.assertEqual(sharpened(0.3), 0.0)
 
 
+# ------------------------------------------------------------
+#
+# ScoreTest
+#
+# ------------------------------------------------------------
 class ScoreTest(unittest.TestCase):
     """Whole-record scores."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self.query = RecordQuery(
             given="Mary", surnames=["Smith"], birth_year=1845, death_year=1927
         )

@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """GWizard tool tests.
@@ -25,8 +25,18 @@ tree, set ``GWIZARD_PLUGIN_DIR`` to the folder that holds the add-on's
 ``.py`` files. Its modules are then found first as ``gramps.plugins.tool.*``.
 """
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import os
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 import gramps.plugins.tool as _tool_package
 
 _PLUGIN_DIR = os.environ.get("GWIZARD_PLUGIN_DIR", "")

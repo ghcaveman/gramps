@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -88,15 +88,22 @@ def person_ged(xref: str, given: str, surname: str, sex: str, year: str) -> str:
     )
 
 
+# ------------------------------------------------------------
+#
+# _MergeFixture
+#
+# ------------------------------------------------------------
 class _MergeFixture(unittest.TestCase):
     """A tree and an incoming file for one merge (no tests of its own)."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard | None = None
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         if self.gwizard is not None:
             source_db = self.gwizard.context.get("source_db")
             if source_db is not None:
@@ -108,6 +115,7 @@ class _MergeFixture(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -116,6 +124,7 @@ class _MergeFixture(unittest.TestCase):
         return handle.name
 
     def _first(self, db: Any, first: str, surname: str = "") -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in db.iter_people():
             name = person.get_primary_name()
             if name.first_name == first and (
@@ -125,6 +134,11 @@ class _MergeFixture(unittest.TestCase):
         raise AssertionError("no person named %s %s" % (first, surname))
 
 
+# ------------------------------------------------------------
+#
+# RelativePlausibilityMergeTest
+#
+# ------------------------------------------------------------
 class RelativePlausibilityMergeTest(_MergeFixture):
     """Merging Thomas links his parents only to people who fit."""
 
@@ -151,6 +165,7 @@ class RelativePlausibilityMergeTest(_MergeFixture):
         return self.db.get_person_from_handle(target.handle)
 
     def _statuses(self) -> list[str]:
+        """Return the status of each link the merge reported."""
         assert self.gwizard is not None
         return [entry["status"] for entry in self.gwizard.context["link_summary"]]
 
@@ -232,10 +247,18 @@ def spouse_source_ged(wife_birth: str) -> str:
     )
 
 
+# ------------------------------------------------------------
+#
+# SpouseBirthYearTest
+#
+# ------------------------------------------------------------
 class SpouseBirthYearTest(_MergeFixture):
     """A wife whose birth years differ: estimated dates get more room."""
 
     def _merge_with_wife(self, wife_birth: str) -> Any:
+        """
+        Merge Thomas, whose incoming wife was born in this year; return his family.
+        """
         tree = (
             THOMAS
             + person_ged("I2", "Ann", "Smith", "F", "1753")
@@ -285,6 +308,7 @@ class SpouseBirthYearTest(_MergeFixture):
         self.assertIn("12 years apart", details[0])
 
     def test_close_birth_is_linked_without_a_report(self) -> None:
+        """Close birth is linked without a report."""
         family = self._merge_with_wife("1760")
         ann = self._first(self.db, "Ann", "Smith")
         self.assertEqual(family.get_mother_handle(), ann.handle)
@@ -295,11 +319,17 @@ class SpouseBirthYearTest(_MergeFixture):
         )
 
 
+# ------------------------------------------------------------
+#
+# RelativePlausibilityHelperTest
+#
+# ------------------------------------------------------------
 class RelativePlausibilityHelperTest(unittest.TestCase):
     """The helpers behind the merge checks."""
 
     @staticmethod
     def _person(given: str, *surnames: str) -> Person:
+        """Return an unsaved person with this given name and surnames."""
         person = Person()
         name = Name()
         name.set_first_name(given)
@@ -319,6 +349,7 @@ class RelativePlausibilityHelperTest(unittest.TestCase):
         return person
 
     def test_surname_must_agree(self) -> None:
+        """Surname must agree."""
         self.assertFalse(
             relative_match_plausible(
                 self._person("Joseph", "Baker"),
@@ -329,6 +360,7 @@ class RelativePlausibilityHelperTest(unittest.TestCase):
         )
 
     def test_sound_alike_surname_agrees(self) -> None:
+        """Sound alike surname agrees."""
         self.assertTrue(
             relative_match_plausible(
                 self._person("Joseph", "Baker"),
@@ -350,6 +382,7 @@ class RelativePlausibilityHelperTest(unittest.TestCase):
         )
 
     def test_problem_names_the_reason(self) -> None:
+        """Problem names the reason."""
         self.assertEqual(
             relative_match_problem(
                 self._person("Joseph", "Baker"),
@@ -370,6 +403,7 @@ class RelativePlausibilityHelperTest(unittest.TestCase):
         )
 
     def test_parent_age_problem(self) -> None:
+        """Parent age problem."""
         self.assertEqual(parent_age_problem(1728, 1753), "")
         self.assertEqual(parent_age_problem(1905, 1753), "too_young")
         self.assertEqual(parent_age_problem(1745, 1753), "too_young")

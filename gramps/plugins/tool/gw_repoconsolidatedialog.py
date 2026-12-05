@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Repository consolidate dialog for the GWizard Citation Fix tool."""
@@ -46,6 +46,7 @@ from gi.repository import Gdk, Gtk, Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Note, NoteType
+from gramps.gen.types import RepositoryHandle
 from gramps.gui.dialog import ErrorDialog, OkDialog
 from gramps.plugins.tool.gwizard_mediafix_common import (
     HeaderLabel,
@@ -112,7 +113,7 @@ def _find_or_create_golden(
     golden_name: str,
     engine: GWizardCitationRepairEngine | None,
     trans: Any,
-) -> tuple[str | None, bool]:
+) -> tuple[RepositoryHandle | None, bool]:
     """Return ``(handle, created)`` for a golden repository.
 
     The repository is created inside ``trans`` when it does not exist, so
@@ -120,7 +121,7 @@ def _find_or_create_golden(
     """
     for repo in db.iter_repositories():
         if repo and repo.get_name() == golden_name:
-            return str(repo.get_handle()), False
+            return RepositoryHandle(str(repo.get_handle())), False
     repair_engine = engine or GWizardCitationRepairEngine()
     return repair_engine._create_repository(db, golden_name, trans), True
 
@@ -184,7 +185,9 @@ def _tidy_keeper_address(
     return removed, moved
 
 
-def _resolve_chain(handle: str, targets: dict[str, str]) -> str:
+def _resolve_chain(
+    handle: RepositoryHandle, targets: dict[RepositoryHandle, RepositoryHandle]
+) -> RepositoryHandle:
     """Follow merge targets to the final keeper, stopping at any cycle."""
     seen = {handle}
     current = handle
@@ -198,10 +201,10 @@ def _resolve_chain(handle: str, targets: dict[str, str]) -> str:
 
 def apply_repo_consolidations(
     db: DbWriteBase,
-    changes: list[tuple[str, str]],
+    changes: list[tuple[RepositoryHandle, str]],
     engine: GWizardCitationRepairEngine | None = None,
     trans: Any = None,
-    tidy_handles: list[str] | None = None,
+    tidy_handles: list[RepositoryHandle] | None = None,
 ) -> dict[str, Any]:
     """Merge repositories and tidy their addresses in one transaction.
 
@@ -228,8 +231,8 @@ def apply_repo_consolidations(
         "moved": 0,
         "errors": [],
     }
-    golden_cache: dict[str, str] = {}
-    targets: dict[str, str] = {}
+    golden_cache: dict[str, RepositoryHandle] = {}
+    targets: dict[RepositoryHandle, RepositoryHandle] = {}
     for discard_handle, target_val in changes:
         if not target_val:
             continue
@@ -251,11 +254,11 @@ def apply_repo_consolidations(
                 if created:
                     result["created"] += 1
         else:
-            keeper_handle = target_val
+            keeper_handle = RepositoryHandle(target_val)
         if keeper_handle != discard_handle:
             targets[discard_handle] = keeper_handle
 
-    keepers: list[str] = []
+    keepers: list[RepositoryHandle] = []
     for discard_handle in targets:
         keeper_handle = _resolve_chain(discard_handle, targets)
         if keeper_handle == discard_handle:
@@ -339,8 +342,8 @@ def auto_consolidate_repositories(
 
 
 def plan_repo_consolidations(
-    rows: list[dict[str, Any]], choices: dict[str, str]
-) -> tuple[list[tuple[str, str]], list[str]]:
+    rows: list[dict[str, Any]], choices: dict[RepositoryHandle, str]
+) -> tuple[list[tuple[RepositoryHandle, str]], list[RepositoryHandle]]:
     """Turn rows and chosen targets into ``(changes, tidy_handles)``.
 
     ``choices`` maps a row's repository handle to the target picked for it
@@ -348,8 +351,8 @@ def plan_repo_consolidations(
     is left alone and only has an address problem gets its address tidied.
     The dialog's Apply and Accept all hints both plan through here.
     """
-    changes: list[tuple[str, str]] = []
-    tidy: list[str] = []
+    changes: list[tuple[RepositoryHandle, str]] = []
+    tidy: list[RepositoryHandle] = []
     for row in rows:
         handle = row["handle"]
         chosen = choices.get(handle, "")
@@ -811,10 +814,10 @@ class RepoConsolidateDialog(Gtk.Dialog):
         combo.add_attribute(renderer, "text", 0)
         combo.set_active(0)
         combo._user_target = row["handle"]
-        combo.connect("changed", self._on_combo_changed)
+        combo.connect("changed", self.cb_combo_changed)
         return combo
 
-    def _on_combo_changed(self, combo: Gtk.ComboBox) -> None:
+    def cb_combo_changed(self, combo: Gtk.ComboBox) -> None:
         """Record the user's current selection on the combo object itself."""
         iter_ = combo.get_active_iter()
         if iter_ is not None:

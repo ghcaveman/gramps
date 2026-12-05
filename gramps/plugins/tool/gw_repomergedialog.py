@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Separate merge-repositories dialog for the GWizard Citation Fix tool."""
@@ -619,10 +619,10 @@ class RepoMergeDialog(Gtk.Dialog):
         # always reads the current value, regardless of GTK timing issues
         # with get_active().
         combo._user_target = row["name"]
-        combo.connect("changed", self._on_combo_changed)
+        combo.connect("changed", self.cb_combo_changed)
         return combo
 
-    def _on_combo_changed(self, combo: Gtk.ComboBox) -> None:
+    def cb_combo_changed(self, combo: Gtk.ComboBox) -> None:
         """Record the user's current selection on the combo object itself."""
         iter_ = combo.get_active_iter()
         if iter_ is not None:
