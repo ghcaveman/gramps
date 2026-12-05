@@ -309,7 +309,9 @@ class GeniSearchDialog(Gtk.Dialog):
         # Results TreeView
         self.store_results = Gtk.ListStore(str, str, str, str, str, str, str, str, int)
         self.tree_results = Gtk.TreeView(model=self.store_results)
-        self.tree_results.connect("cursor-changed", self.cb_result_selected)
+        # The selection, not the cursor: selecting the first result from code
+        # does not move the cursor, which left the buttons disabled.
+        self.tree_results.get_selection().connect("changed", self.cb_result_selected)
 
         r_text = Gtk.CellRendererText()
         col_name = Gtk.TreeViewColumn(_("Profile Name"), r_text, text=COL_NAME)
@@ -495,7 +497,7 @@ class GeniSearchDialog(Gtk.Dialog):
         elif len(self.store_results) > 0:
             self.tree_results.get_selection().select_path(Gtk.TreePath.new_first())
 
-    def cb_result_selected(self, treeview: Any) -> None:
+    def cb_result_selected(self, _selection: Any) -> None:
         """Update buttons when a profile is selected."""
         model, it = self.tree_results.get_selection().get_selected()
         if not it:

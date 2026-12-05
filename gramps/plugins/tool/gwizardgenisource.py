@@ -120,7 +120,6 @@ class GeniSource(RecordSource):
     max_queries_per_person = 1
     skip_cited = False
     max_searches_per_scan = 50
-    reserve_requests = 200
     first_record_year = 1000
     lifespan_years = 90
 
@@ -197,13 +196,11 @@ class GeniSource(RecordSource):
         return usage
 
     def requests_left(self) -> int | None:
-        """Return remaining polite requests for this month (0 once refused)."""
-        if self._blocked():
-            return 0
-        usage = self._usage()
-        if usage.blocked():
-            return 0
-        return max(0, usage.remaining() - self.reserve_requests)
+        """
+        Return 0 while Geni has asked GWizard to slow down or refused this token,
+        else None: Geni sets no monthly allowance.
+        """
+        return 0 if self._blocked() or self._usage().blocked() else None
 
     def usage_text(self) -> str:
         """Return usage summary string, or why Geni refused the searches."""

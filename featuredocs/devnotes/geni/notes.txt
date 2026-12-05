@@ -51,3 +51,27 @@ How GWizard Uses This:
 4. Review & Attach Dialog (gwizardgeniattachdialog.py):
    Reviews profile vital events, downloads portraits into the base media
    path, and links/creates Repository, Source, Citation, and Events.
+
+
+Request limits and usage counter
+--------------------------------
+Geni limits requests per short rate window, with no daily or monthly cap
+(https://www.geni.com/platform/developer/help/rate_limits). It publishes
+no numbers; each answer carries them instead:
+    X-API-Rate-Limit      requests allowed in the window
+    X-API-Rate-Remaining  requests left in the current window
+    X-API-Rate-Window     the window's length in seconds
+At zero remaining, requests are refused until the window ends. Checked Dec 5, 2026.
+
+What GWizard does (gwizardgeniusage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/geni/usage.json, for information only;
+  there is no monthly limit, and the windows show "Geni queries this
+  month: N".
+- When X-API-Rate-Remaining reaches 0, or Geni answers HTTP 429, pauses
+  Geni requests for as long as Retry-After asks, else until the window
+  (X-API-Rate-Window) ends, else GENI_PAUSE_SECONDS (a minute); an hour
+  (GENI_MAX_PAUSE_SECONDS) at most. While paused, the client sends nothing
+  and the Multi-Archive Record Scan skips Geni (requests_left() returns
+  0, as it does when Geni refused the token; otherwise None).
+- Saves the X-API-Rate headers with the count.

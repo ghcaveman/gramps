@@ -210,6 +210,16 @@ class GeniCatalogInterface:
         self.access_refused = ""
         self.search_refused = ""
 
+    def _paused(self) -> bool:
+        """
+        Return True, and log it, while Geni has asked GWizard to slow
+        down: a request then would only be refused again.
+        """
+        if not self.usage.blocked():
+            return False
+        LOG.warning("Geni asked GWizard to slow down; not requesting")
+        return True
+
     @staticmethod
     def _error_message(resp: Any) -> str:
         """Return Geni's error message from a failed response."""
@@ -321,6 +331,8 @@ class GeniCatalogInterface:
         params["count"] = rows
         params["page"] = page
 
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
@@ -353,6 +365,8 @@ class GeniCatalogInterface:
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}"
         params: dict[str, Any] = {}
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
@@ -386,6 +400,8 @@ class GeniCatalogInterface:
             pid = f"profile-{pid}"
         endpoint = f"{self.base_url}/{pid}/immediate-family"
         params: dict[str, Any] = {}
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
