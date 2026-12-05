@@ -22,22 +22,16 @@
 Unit test verifying repository compliance with .gitattributes rules.
 """
 
-# ------------------------
-# Python modules
-# ------------------------
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 from __future__ import annotations
 
 import os
 import subprocess
 import unittest
-
-# ------------------------
-# Gramps modules
-# ------------------------
-
-# ------------------------
-# Gramps specific
-# ------------------------
 
 
 # ------------------------------------------------------------

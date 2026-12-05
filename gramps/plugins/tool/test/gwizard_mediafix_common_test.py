@@ -33,8 +33,8 @@ from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported, so the
-# dialog classes subclass the fakes.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported, so the dialog classes subclass the fakes.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -170,6 +170,7 @@ class GWizardCommonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
 
             def write(name: str, text: str) -> str:
+                """Write a text file in the temporary folder and return its path."""
                 path = os.path.join(tmp, name)
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(text)
@@ -333,19 +334,33 @@ class GWizardCommonTest(unittest.TestCase):
             db.close()
 
 
+# ------------------------------------------------------------
+#
+# ReportsApplyErrorsTest
+#
+# ------------------------------------------------------------
 class ReportsApplyErrorsTest(unittest.TestCase):
     """A failed Apply is shown to the user instead of being lost."""
 
     def test_error_is_shown_and_not_raised(self) -> None:
         """The decorator logs the error and shows an error dialog."""
 
+        # ------------------------------------------------------------
+        #
+        # _Dialog
+        #
+        # ------------------------------------------------------------
         class _Dialog:
+            """A dialog whose apply handlers use reports_apply_errors."""
+
             @reports_apply_errors
             def cb_apply(self, _button: object) -> str:
+                """Fail as a full disk would."""
                 raise RuntimeError("disk full")
 
             @reports_apply_errors
             def cb_ok(self, _button: object) -> str:
+                """Succeed."""
                 return "done"
 
         dialog = _Dialog()
@@ -365,6 +380,11 @@ class ReportsApplyErrorsTest(unittest.TestCase):
 # tests need the real widgets.  setUpModule puts them back for this module.
 
 
+# ------------------------------------------------------------
+#
+# SharedLabelsTest
+#
+# ------------------------------------------------------------
 class SharedLabelsTest(unittest.TestCase):
     """Media Fix dialog text uses the shared labels, so it can be copied."""
 
