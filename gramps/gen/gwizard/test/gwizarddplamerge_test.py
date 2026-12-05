@@ -140,7 +140,9 @@ class TestGwDplaMerge(unittest.TestCase):
         session = MagicMock()
         session.get.return_value = MagicMock(status_code=200, headers={})
         session.get.return_value.json.return_value = {"count": 0, "docs": []}
-        client = DplaCatalogInterface(api_key="k", usage=MagicMock())
+        client = DplaCatalogInterface(
+            api_key="k", usage=MagicMock(**{"blocked.return_value": False})
+        )
         client.session = session
         client.search_items(query=long_query, start_year="950", end_year="soon")
         params = session.get.call_args.kwargs["params"]

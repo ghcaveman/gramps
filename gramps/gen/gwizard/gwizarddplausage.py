@@ -21,8 +21,12 @@
 """
 Count Digital Public Library of America (DPLA) API requests made by this computer.
 
-DPLA enforces rate limits and tracks quota per API key. Requests are recorded
-per calendar month in UTC in a shared JSON file in the Gramps user folder.
+DPLA needs an API key but publishes no request quota or rate limit. When it
+answers HTTP 429 (sometimes with a Retry-After header), GWizard pauses its
+requests to DPLA for that long (a minute when no Retry-After is given).
+
+Requests are counted per calendar month in UTC in a shared JSON file in the
+Gramps user folder, for information only.
 """
 
 # -------------------------------------------------------------------------
@@ -32,6 +36,7 @@ per calendar month in UTC in a shared JSON file in the Gramps user folder.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import datetime
+import email.utils
 import json
 import logging
 import os
@@ -49,7 +54,10 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
-DPLA_MONTHLY_LIMIT = 10000
+# Pause after an HTTP 429 that gives no Retry-After, and the longest
+# pause GWizard accepts from one.
+DPLA_PAUSE_SECONDS = 60
+DPLA_MAX_PAUSE_SECONDS = 3600
 
 KIND_SEARCH = "search"
 KIND_ITEM = "item"
@@ -94,6 +102,53 @@ def limit_headers(headers: Mapping[str, Any] | None) -> dict[str, str]:
     return found
 
 
+def retry_after_seconds(
+    headers: Mapping[str, Any] | None, now: datetime.datetime
+) -> float | None:
+    """
+    Return the wait a Retry-After header asks for, in seconds, or None.
+
+    :param headers: Response headers.
+    :param now: Current UTC time, for a Retry-After given as a date.
+    """
+    for name, value in dict(headers or {}).items():
+        if str(name).casefold() != "retry-after":
+            continue
+        text = str(value).strip()
+        try:
+            return max(0.0, float(text))
+        except ValueError:
+            pass
+        try:
+            when = email.utils.parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=datetime.timezone.utc)
+        return max(0.0, (when - now).total_seconds())
+    return None
+
+
+def pause_seconds(
+    status: int | None, headers: Mapping[str, Any] | None, now: datetime.datetime
+) -> float:
+    """
+    Return how long to pause DPLA requests after this answer (0 for
+    none): after an HTTP 429, as long as Retry-After asks, else
+    DPLA_PAUSE_SECONDS.
+
+    :param status: HTTP status code of the answer.
+    :param headers: Response headers.
+    :param now: Current UTC time.
+    """
+    if status != 429:
+        return 0.0
+    wait = retry_after_seconds(headers, now)
+    if wait is None:
+        wait = DPLA_PAUSE_SECONDS
+    return float(min(DPLA_MAX_PAUSE_SECONDS, max(1.0, wait)))
+
+
 # ------------------------------------------------------------
 #
 # DplaUsage
@@ -105,16 +160,13 @@ class DplaUsage:
     def __init__(
         self,
         path: str | None = None,
-        limit: int = DPLA_MONTHLY_LIMIT,
         clock: Callable[[], datetime.datetime] = _utc_now,
     ) -> None:
         """
         :param path: Usage file path; None keeps count in memory only.
-        :param limit: Monthly target limit for display.
         :param clock: Callable returning current UTC time.
         """
         self.path = path
-        self.limit = int(limit)
         self._clock = clock
         self._lock = threading.Lock()
         self._memory: dict[str, Any] = {}
@@ -181,6 +233,10 @@ class DplaUsage:
                 failed[str(status)] = int(failed.get(str(status)) or 0) + 1
             if status == 429:
                 month["blocked_at"] = now.isoformat(timespec="seconds")
+            pause = pause_seconds(status, headers, now)
+            if pause:
+                until = now + datetime.timedelta(seconds=pause)
+                data["paused_until"] = until.isoformat(timespec="seconds")
             month["last_request"] = now.isoformat(timespec="seconds")
             kept = limit_headers(headers)
             if kept:
@@ -196,15 +252,27 @@ class DplaUsage:
             month = self._read().get("months", {}).get(month_key(self._clock()), {})
         return int(month.get("total") or 0)
 
-    def remaining(self) -> int:
-        """Return the estimated remaining requests under the target limit."""
-        return max(0, self.limit - self.used())
-
     def blocked(self) -> bool:
-        """Return True if an HTTP 429 rate limit was recorded this month."""
+        """
+        Return True while DPLA has asked GWizard to slow down: until
+        the pause set by its last rate-limit answer ends.
+        """
+        return self.blocked_until() is not None
+
+    def blocked_until(self) -> datetime.datetime | None:
+        """Return when the current pause ends, or None if not paused."""
+        now = self._clock()
         with self._lock:
-            month = self._read().get("months", {}).get(month_key(self._clock()), {})
-        return bool(month.get("blocked_at"))
+            stamp = self._read().get("paused_until")
+        if not stamp:
+            return None
+        try:
+            until = datetime.datetime.fromisoformat(str(stamp))
+        except ValueError:
+            return None
+        if until.tzinfo is None and now.tzinfo is not None:
+            until = until.replace(tzinfo=now.tzinfo)
+        return until if until > now else None
 
     def month_detail(self) -> dict[str, Any]:
         """Return this month's breakdown dict."""
@@ -214,18 +282,12 @@ class DplaUsage:
 
     def summary_text(self) -> str:
         """Return formatted summary string."""
-        now = self._clock()
-        used = self.used()
-        reset = next_reset(now)
-        text = _(
-            "DPLA: %(used)s of %(limit)s queries used this month; resets %(reset)s"
-        ) % {
-            "used": f"{used:,}",
-            "limit": f"{self.limit:,}",
-            "reset": reset.strftime("%b %d").replace(" 0", " "),
-        }
-        if self.blocked():
-            text += " " + _("(DPLA reported rate limit 429)")
+        text = _("DPLA queries this month: %s") % f"{self.used():,}"
+        until = self.blocked_until()
+        if until is not None:
+            text += " " + _(
+                "(DPLA asked GWizard to slow down; paused until %s)"
+            ) % until.astimezone().strftime("%H:%M")
         return text
 
 
