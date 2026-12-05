@@ -80,20 +80,27 @@ class TestGwLocUsage(unittest.TestCase):
         self.assertIn("Retry-After", extracted)
         self.assertNotIn("Content-Type", extracted)
 
+    def test_summary_has_no_monthly_limit(self) -> None:
+        """loc.gov sets no monthly quota, so the summary shows only the count."""
+        fixed_time = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
+        usage = LocUsage(path=None, clock=lambda: fixed_time)
+        usage.record(KIND_SEARCH, status=200)
+        self.assertEqual(
+            usage.summary_text(), "Library of Congress queries this month: 1"
+        )
+
     def test_in_memory_usage(self) -> None:
         """Test usage tracking with in-memory storage."""
         fixed_time = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
-        usage = LocUsage(path=None, limit=1000, clock=lambda: fixed_time)
+        usage = LocUsage(path=None, clock=lambda: fixed_time)
 
         self.assertEqual(usage.used(), 0)
-        self.assertEqual(usage.remaining(), 1000)
 
         usage.record(KIND_SEARCH, status=200)
         usage.record(KIND_PAGE, status=200)
         usage.record(KIND_IMAGE, status=200)
 
         self.assertEqual(usage.used(), 3)
-        self.assertEqual(usage.remaining(), 997)
         self.assertFalse(usage.blocked())
 
         detail = usage.month_detail()
@@ -104,14 +111,14 @@ class TestGwLocUsage(unittest.TestCase):
     def test_file_persistence_and_retry(self) -> None:
         """Test writing and reloading counts from file."""
         fixed_time = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
-        usage1 = LocUsage(path=self.usage_file, limit=5000, clock=lambda: fixed_time)
+        usage1 = LocUsage(path=self.usage_file, clock=lambda: fixed_time)
 
         usage1.record(KIND_SEARCH, status=200)
         usage1.record(KIND_SEARCH, status=200)
         self.assertEqual(usage1.used(), 2)
 
         # Reload with new instance pointing to same file
-        usage2 = LocUsage(path=self.usage_file, limit=5000, clock=lambda: fixed_time)
+        usage2 = LocUsage(path=self.usage_file, clock=lambda: fixed_time)
         self.assertEqual(usage2.used(), 2)
         usage2.record(KIND_PAGE, status=200)
         self.assertEqual(usage2.used(), 3)
@@ -119,24 +126,24 @@ class TestGwLocUsage(unittest.TestCase):
     def test_blocked_on_429(self) -> None:
         """Test detection of HTTP 429 rate limit."""
         fixed_time = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
-        usage = LocUsage(path=None, limit=1000, clock=lambda: fixed_time)
+        usage = LocUsage(path=None, clock=lambda: fixed_time)
 
         self.assertFalse(usage.blocked())
         usage.record(KIND_SEARCH, status=429)
         self.assertTrue(usage.blocked())
-        self.assertIn("rate limit reached", usage.summary_text())
+        self.assertIn("paused until", usage.summary_text())
 
     def test_block_lasts_one_hour(self) -> None:
         """loc.gov's block lasts an hour, not the rest of the month."""
         now = [datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)]
-        usage = LocUsage(path=None, limit=1000, clock=lambda: now[0])
+        usage = LocUsage(path=None, clock=lambda: now[0])
         usage.record(KIND_SEARCH, status=429)
         now[0] += datetime.timedelta(minutes=59)
         self.assertTrue(usage.blocked())
         now[0] += datetime.timedelta(minutes=2)
         self.assertFalse(usage.blocked())
         self.assertIsNone(usage.blocked_until())
-        self.assertNotIn("rate limit", usage.summary_text())
+        self.assertNotIn("paused", usage.summary_text())
 
 
 if __name__ == "__main__":

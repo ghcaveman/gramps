@@ -41,6 +41,8 @@ from gramps.plugins.tool.gwizardlocquerybuilder import (
     build_loc_queries,
     build_primary_loc_query,
     is_valid_loc_hit,
+    normalize_state,
+    primary_state,
 )
 
 
@@ -53,6 +55,17 @@ class TestGwLocQueryBuilder(unittest.TestCase):
         given, surnames = _extract_name_parts(names, married_surnames=set())
         self.assertIn("Harold Kensington", given)
         self.assertIn("White", surnames)
+
+    def test_normalize_and_primary_state(self) -> None:
+        """States are sent in full; the most named state is the primary one."""
+        for text in ("PA", "pa", "Pa.", "pennsylvania", "Pensylvania"):
+            self.assertEqual(normalize_state(text), "Pennsylvania")
+        self.assertEqual(normalize_state(" Lower Saxony "), "Lower Saxony")
+        self.assertEqual(
+            primary_state(["Erie, PA", "Erie, Pennsylvania", "Salem, Oregon"]),
+            "Pennsylvania",
+        )
+        self.assertEqual(primary_state(["Genova"]), "")
 
     def test_extract_us_states(self) -> None:
         """Test recognition and normalization of US states from place strings."""

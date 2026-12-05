@@ -21,12 +21,14 @@
 """
 Count Library of Congress (Chronicling America) API requests made by this computer.
 
-While the Library of Congress API is open to the public without requiring an
-API key, automated clients are expected to query politely and respect rate
-limits to prevent service degradation.
+The loc.gov API needs no key and sets no monthly quota. It allows 20 JSON
+requests a minute; a client that goes over is blocked for an hour, and is
+answered with HTTP 429 or a CAPTCHA page. GWizard spaces its requests to
+stay under that rate and, after a 429 or CAPTCHA, makes no requests until
+the hour is up (https://www.loc.gov/apis/json-and-yaml/working-within-limits/).
 
-Requests and their response statuses are tracked in a shared JSON file in the
-Gramps user folder, recording usage per calendar month in UTC.
+Requests and their response statuses are counted per calendar month in UTC
+in a shared JSON file in the Gramps user folder, for information only.
 """
 
 # -------------------------------------------------------------------------
@@ -53,8 +55,6 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
-# Recommended polite limit of requests per month.
-LOC_MONTHLY_LIMIT = 10000
 # loc.gov allows 20 JSON requests a minute and blocks a client that goes
 # over for an hour (https://www.loc.gov/apis/json-and-yaml/working-within-limits/).
 LOC_REQUESTS_PER_MINUTE = 20
@@ -119,16 +119,13 @@ class LocUsage:
     def __init__(
         self,
         path: str | None = None,
-        limit: int = LOC_MONTHLY_LIMIT,
         clock: Callable[[], datetime.datetime] = _utc_now,
     ) -> None:
         """
         :param path: The usage file path; None keeps the count in memory only.
-        :param limit: Monthly target limit for display.
         :param clock: Callable returning the current time (customizable in tests).
         """
         self.path = path
-        self.limit = int(limit)
         self._clock = clock
         self._lock = threading.Lock()
         self._memory: dict[str, Any] = {}
@@ -210,10 +207,6 @@ class LocUsage:
             month = self._read().get("months", {}).get(month_key(self._clock()), {})
         return int(month.get("total") or 0)
 
-    def remaining(self) -> int:
-        """Return the estimated requests remaining under the limit."""
-        return max(0, self.limit - self.used())
-
     def blocked(self) -> bool:
         """
         Return True while loc.gov's block for going over its rate limit is
@@ -246,16 +239,7 @@ class LocUsage:
 
     def summary_text(self) -> str:
         """Return a formatted summary string."""
-        now = self._clock()
-        used = self.used()
-        reset = next_reset(now)
-        text = _(
-            "Library of Congress: %(used)s of %(limit)s queries used this month; resets %(reset)s"
-        ) % {
-            "used": f"{used:,}",
-            "limit": f"{self.limit:,}",
-            "reset": reset.strftime("%b %d").replace(" 0", " "),
-        }
+        text = _("Library of Congress queries this month: %s") % f"{self.used():,}"
         until = self.blocked_until()
         if until is not None:
             text += " " + _(

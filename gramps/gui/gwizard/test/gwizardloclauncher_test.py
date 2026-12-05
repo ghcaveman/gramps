@@ -29,6 +29,7 @@ from __future__ import annotations
 import importlib
 import sys
 import unittest
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -133,6 +134,7 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+_city_name: Callable[[Any, Any], str]
 
 
 def setUpModule() -> None:
@@ -149,6 +151,7 @@ def setUpModule() -> None:
     globals()["candidate_person"] = getattr(mod, "candidate_person")
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
+    globals()["_city_name"] = getattr(mod, "_city_name")
     globals()["LocSearchDialog"] = getattr(mod, "LocSearchDialog")
 
 
@@ -175,6 +178,8 @@ from gramps.gen.lib import (
     EventType,
     Date,
     Place,
+    PlaceRef,
+    PlaceType,
     NameType,
 )
 
@@ -235,6 +240,65 @@ class TestGwLocLauncher(unittest.TestCase):
         self.assertEqual(defaults["last_name"], "Miller")
         self.assertEqual(defaults["birth_year"], "1840")
         self.assertEqual(defaults["city"], "Springfield")
+
+    def _place(self, name: str, ptype: int, parent: str = "") -> str:
+        """Add a place, inside ``parent`` when given; return its handle."""
+        place = Place()
+        place.get_name().set_value(name)
+        place.set_type(PlaceType(ptype))
+        if parent:
+            ref = PlaceRef()
+            ref.ref = parent
+            place.add_placeref(ref)
+        with DbTxn("Add Place", self.db) as trans:
+            return self.db.add_place(place, trans)
+
+    def test_city_name(self) -> None:
+        """Only a city, town or village (or a place inside one) fills City."""
+        county = self._place("Erie County", PlaceType.COUNTY)
+        city = self._place("Erie", PlaceType.CITY, county)
+        street = self._place("State Street", PlaceType.STREET, city)
+        get = self.db.get_place_from_handle
+        self.assertEqual(_city_name(self.db, get(city)), "Erie")
+        self.assertEqual(_city_name(self.db, get(street)), "Erie")
+        self.assertEqual(_city_name(self.db, get(county)), "")
+        for name, expected in (
+            ("Springfield", "Springfield"),
+            ("Erie, Pennsylvania", ""),
+            ("Erie County", ""),
+            ("Pennsylvania", ""),
+            ("Bangor Maine", ""),
+        ):
+            handle = self._place(name, PlaceType.UNKNOWN)
+            self.assertEqual(_city_name(self.db, get(handle)), expected, name)
+
+    def test_state_default(self) -> None:
+        """The state the person's places name most often fills the box."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Walter")
+        surname = Surname()
+        surname.set_surname("Green")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        with DbTxn("Setup Person", self.db) as trans:
+            for title in ("Erie, PA", "Erie, Pennsylvania", "Salem, Oregon"):
+                place = Place()
+                place.set_title(title)
+                place.get_name().set_value(title)
+                event = Event()
+                event.set_type(EventType(EventType.RESIDENCE))
+                event.set_place_handle(self.db.add_place(place, trans))
+                ref = EventRef()
+                ref.ref = self.db.add_event(event, trans)
+                person.add_event_ref(ref)
+            handle = self.db.add_person(person, trans)
+        defaults = _extract_person_search_defaults(
+            self.db, self.db.get_person_from_handle(handle)
+        )
+        self.assertEqual(defaults["state"], "Pennsylvania")
+        # A county-and-state place name is not put in City.
+        self.assertEqual(defaults["city"], "")
 
     def test_married_surname_detection(self) -> None:
         """Test finding married surname for females."""

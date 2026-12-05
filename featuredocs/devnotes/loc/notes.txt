@@ -62,6 +62,16 @@ GWizard spaces its requests 60/20 + 0.1 seconds apart
 (LOC_REQUESTS_PER_MINUTE in gwizardlocusage.py) and, after a 429, does not
 ask again until LOC_BLOCK_SECONDS (an hour) have passed.
 
+Usage counter:
+--------------
+loc.gov sets no monthly quota and needs no key. Checked Dec 5, 2026.
+GWizard counts every answered request per calendar month (UTC) in
+<Gramps user folder>/gwizard/loc/usage.json, for information only; the
+windows show "Library of Congress queries this month: N". During the
+hour-long block the client sends nothing and the Multi-Archive Record
+Scan skips the Library of Congress (requests_left() returns 0; otherwise
+None, meaning no allowance).
+
 How GWizard Uses This:
 ----------------------
 1. Multi-Archive Record Scan (gwizardlocsource.py):

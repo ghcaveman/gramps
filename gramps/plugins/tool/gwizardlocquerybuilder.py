@@ -275,6 +275,19 @@ def _primary_state(places: list[str]) -> str:
     return counts.most_common(1)[0][0]
 
 
+def primary_state(places: list[str]) -> str:
+    """Return the state the person's places name most often, or ""."""
+    return _primary_state(places)
+
+
+def normalize_state(text: str) -> str:
+    """
+    Return a U.S. state in full ("PA", "pa" and "Pensylvania" become
+    "Pennsylvania"), as the search sends it; other text is returned as is.
+    """
+    return _match_state(text) or text.strip()
+
+
 def parse_gedcom_individuals(ged_path: str) -> dict[str, dict[str, Any]]:
     """Lightweight GEDCOM parser extracting names, events, places, and family links."""
     individuals: dict[str, dict[str, Any]] = {}

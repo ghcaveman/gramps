@@ -60,7 +60,7 @@ from gramps.gen.gwizard.gwizardlocmatch import (
     best_match,
     match_text,
 )
-from gramps.gen.lib import NameType, Person
+from gramps.gen.lib import NameType, Person, PlaceType
 from gramps.gen.gwizard.gwizardlocmerge import (
     LocCatalogInterface,
     LocGWizard,
@@ -68,6 +68,7 @@ from gramps.gen.gwizard.gwizardlocmerge import (
 )
 from gramps.gui.gwizard.gwizardlocattachdialog import LocAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
+from gramps.plugins.tool.gwizardlocquerybuilder import normalize_state, primary_state
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -123,6 +124,63 @@ def _married_surname(db: Any, person: Any) -> str:
     return ""
 
 
+# Place types whose name is a city to search on.
+CITY_PLACE_TYPES = (
+    PlaceType.CITY,
+    PlaceType.TOWN,
+    PlaceType.VILLAGE,
+    PlaceType.HAMLET,
+    PlaceType.BOROUGH,
+    PlaceType.MUNICIPALITY,
+)
+# Place types inside a city: the city is looked for further up.
+INSIDE_CITY_TYPES = (
+    PlaceType.STREET,
+    PlaceType.NUMBER,
+    PlaceType.BUILDING,
+    PlaceType.NEIGHBORHOOD,
+    PlaceType.FARM,
+)
+# Places of no type whose name ends in one of these are not cities.
+_NOT_CITY_WORDS = ("county", "township", "parish", "district", "ward", "co.")
+
+
+def _untyped_city(name: str) -> str:
+    """
+    Return a place name of no type when it reads as a city: one name, not
+    a state or a county ("Springfield", not "Montgomery, Pennsylvania").
+    """
+    low = name.casefold()
+    # A state, or a name ending in one ("Bangor Maine"), is not one name.
+    if not name or "," in name or primary_state([name]):
+        return ""
+    if any(low.endswith(word) for word in _NOT_CITY_WORDS):
+        return ""
+    return name
+
+
+def _city_name(db: Any, place: Any) -> str:
+    """
+    Return the city, town or village a place is (or is in, for a street or
+    building), by its own name only; "" when the place is not one, such
+    as a county or a place written as one name ("Montgomery, Pennsylvania").
+    """
+    seen: set[str] = set()
+    while place is not None and place.get_handle() not in seen:
+        seen.add(place.get_handle())
+        ptype = int(place.get_type())
+        name = str(place.get_name().get_value() or "").strip()
+        if ptype in CITY_PLACE_TYPES:
+            return name
+        if ptype in (PlaceType.UNKNOWN, PlaceType.CUSTOM, PlaceType.LOCALITY):
+            return _untyped_city(name)
+        if ptype not in INSIDE_CITY_TYPES:
+            return ""
+        refs = place.get_placeref_list()
+        place = db.get_place_from_handle(refs[0].ref) if refs else None
+    return ""
+
+
 def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """Extract default search values from a Person object."""
     defaults = {
@@ -161,7 +219,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             if p_handle:
                 place = db.get_place_from_handle(p_handle)
                 if place:
-                    defaults["city"] = str(place.get_name().get_value() or "").strip()
+                    defaults["city"] = _city_name(db, place)
 
     dref = person.get_death_ref()
     if dref and db:
@@ -170,6 +228,10 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             ddate = devt.get_date_object()
             if ddate and ddate.get_year() > 0:
                 defaults["death_year"] = str(ddate.get_year())
+
+    if db:
+        # The state the person's places name most often fills the box.
+        defaults["state"] = primary_state(list(query_for_person(db, person).places))
 
     return defaults
 
@@ -304,7 +366,7 @@ class LocSearchDialog(Gtk.Dialog):
 
         self.chk_state = Gtk.CheckButton(label=_("State:"))
         self.chk_state.set_active(False)
-        self.ent_state = Gtk.Entry(text="")
+        self.ent_state = Gtk.Entry(text=self.defaults["state"])
         grid_filters.attach(self.chk_state, 2, 0, 1, 1)
         grid_filters.attach(self.ent_state, 3, 0, 1, 1)
 
@@ -345,7 +407,9 @@ class LocSearchDialog(Gtk.Dialog):
         # Results TreeView
         self.store_results = Gtk.ListStore(str, str, str, str, str, str, str, int)
         self.tree_results = Gtk.TreeView(model=self.store_results)
-        self.tree_results.connect("cursor-changed", self.cb_result_selected)
+        # The selection, not the cursor: selecting the first result from code
+        # does not move the cursor, which left the buttons disabled.
+        self.tree_results.get_selection().connect("changed", self.cb_result_selected)
 
         r_text = Gtk.CellRendererText()
         col_date = Gtk.TreeViewColumn(_("Date"), r_text, text=COL_DATE)
@@ -431,6 +495,7 @@ class LocSearchDialog(Gtk.Dialog):
         s_yr = self.ent_syear.get_text().strip() if self.chk_years.get_active() else ""
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
         st = self.ent_state.get_text().strip() if self.chk_state.get_active() else ""
+        st = normalize_state(st)
         ct = self.ent_city.get_text().strip() if self.chk_city.get_active() else ""
         tp = self.ent_title.get_text().strip() if self.chk_title.get_active() else ""
         ops = "PHRASE" if self.chk_phrase.get_active() else "AND"
@@ -545,7 +610,7 @@ class LocSearchDialog(Gtk.Dialog):
         elif len(self.store_results) > 0:
             self.tree_results.get_selection().select_path(Gtk.TreePath.new_first())
 
-    def cb_result_selected(self, treeview: Any) -> None:
+    def cb_result_selected(self, _selection: Any) -> None:
         """Update excerpt preview when a record is selected."""
         model, it = self.tree_results.get_selection().get_selected()
         if not it:
