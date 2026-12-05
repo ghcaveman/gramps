@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -49,6 +49,7 @@ from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_ERROR,
     STATUS_OK,
+    STATUS_SKIPPED,
     PersonScan,
     RecordSource,
     ScanCache,
@@ -201,6 +202,8 @@ class ConfidenceCellTest(unittest.TestCase):
         self.assertEqual(confidence_cell(item, "fake", ok, [weak], 70)[0], "0 · 50%")
         error = PersonScan("fake", "p", STATUS_ERROR)
         self.assertEqual(confidence_cell(item, "fake", error, [], 70)[0], "error")
+        skipped = PersonScan("fake", "p", STATUS_SKIPPED)
+        self.assertEqual(confidence_cell(item, "fake", skipped, [], 70)[0], "skip")
         item.record_keys = {"fake": ["S9"]}
         self.assertEqual(confidence_cell(item, "fake", ok, [], 70)[0], "cited")
         self.assertEqual(
