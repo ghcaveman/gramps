@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """GWizard Media Fix uses the addon's own translations.
@@ -83,10 +83,16 @@ def load_copy(path: str, name: str) -> ModuleType:
     return module
 
 
+# ------------------------------------------------------------
+#
+# AddonTranslatorTest
+#
+# ------------------------------------------------------------
 class AddonTranslatorTest(unittest.TestCase):
     """Every GWizard Media Fix module translates through the addon translator."""
 
     def setUp(self) -> None:
+        """Make a temporary folder for each test."""
         self.tmp = tempfile.mkdtemp()
         # An addon package folder with a copy of the shared module in it.
         self.copy = os.path.join(self.tmp, "MediaFix", "gwizard_mediafix_common.py")
@@ -94,6 +100,7 @@ class AddonTranslatorTest(unittest.TestCase):
         shutil.copy(common.__file__, self.copy)
 
     def tearDown(self) -> None:
+        """Delete the temporary files."""
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_modules_bind_their_translator(self) -> None:

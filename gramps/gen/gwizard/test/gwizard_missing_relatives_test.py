@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -79,15 +79,22 @@ THOMAS = "0 @I1@ INDI\n1 NAME Thomas /Baker/\n1 SEX M\n1 BIRT\n2 DATE 10 MAR 175
 MARY = "0 @I4@ INDI\n1 NAME Mary /Cole/\n1 SEX F\n1 BIRT\n2 DATE 1755\n"
 
 
+# ------------------------------------------------------------
+#
+# _MergeTreeTestCase
+#
+# ------------------------------------------------------------
 class _MergeTreeTestCase(unittest.TestCase):
     """Temporary GEDCOM files and an open tree, shared by the tests below."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self._wizards: list[GedGWizard] = []
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         for gwizard in self._wizards:
             source_db = gwizard.context.get("source_db")
             if source_db is not None:
@@ -99,6 +106,7 @@ class _MergeTreeTestCase(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -107,6 +115,7 @@ class _MergeTreeTestCase(unittest.TestCase):
         return handle.name
 
     def _people(self, db: Any, first: str, surname: str) -> list[Any]:
+        """Return the people in ``db`` with this name."""
         return [
             person
             for person in db.iter_people()
@@ -115,18 +124,26 @@ class _MergeTreeTestCase(unittest.TestCase):
         ]
 
     def _one(self, db: Any, first: str, surname: str) -> Any:
+        """Return the one person in ``db`` with this name."""
         found = self._people(db, first, surname)
         self.assertEqual(len(found), 1, "%s %s" % (first, surname))
         return found[0]
 
     def _open_tree(self, tree_records: str) -> None:
+        """Load a tree made of these records."""
         self.db = import_as_dict(self._write(HEADER + tree_records + TRLR), User())
 
 
+# ------------------------------------------------------------
+#
+# MissingRelativesTest
+#
+# ------------------------------------------------------------
 class MissingRelativesTest(_MergeTreeTestCase):
     """Adding the relatives the tree has nobody for."""
 
     def _wizard(self, father_birth: str = "1728") -> GedGWizard:
+        """Return a wizard loaded with the incoming family."""
         gwizard = GedGWizard(self.db)
         self._wizards.append(gwizard)
         self.assertTrue(
@@ -160,6 +177,7 @@ class MissingRelativesTest(_MergeTreeTestCase):
         return gwizard
 
     def _source_handle(self, gwizard: GedGWizard, first: str, surname: str) -> str:
+        """Return the handle of the incoming person with this name."""
         return self._one(gwizard.context["source_db"], first, surname).handle
 
     def _parents(self, person: Any) -> tuple[Any, Any, Any]:
@@ -174,6 +192,7 @@ class MissingRelativesTest(_MergeTreeTestCase):
         )
 
     def _marriage_years(self, family: Any) -> list[int]:
+        """Return the years of a family's marriages."""
         years = []
         for ref in family.get_event_ref_list():
             event = self.db.get_event_from_handle(ref.ref)
@@ -182,6 +201,7 @@ class MissingRelativesTest(_MergeTreeTestCase):
         return years
 
     def _added(self, gwizard: GedGWizard) -> list[str]:
+        """Return the details of the people the merge added."""
         return [
             entry["detail"]
             for entry in gwizard.context["link_summary"]
@@ -374,6 +394,11 @@ class MissingRelativesTest(_MergeTreeTestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# ChildOrderTest
+#
+# ------------------------------------------------------------
 class ChildOrderTest(_MergeTreeTestCase):
     """Children added by a merge go in birth order among the tree's children."""
 
@@ -404,6 +429,7 @@ class ChildOrderTest(_MergeTreeTestCase):
     )
 
     def _children(self) -> list[str]:
+        """Return Thomas Baker's children in family order."""
         thomas = self._one(self.db, "Thomas", "Baker")
         (handle,) = thomas.get_family_handle_list()
         family = self.db.get_family_from_handle(handle)
@@ -413,6 +439,7 @@ class ChildOrderTest(_MergeTreeTestCase):
         ]
 
     def _apply(self, rows: list[str]) -> None:
+        """Merge the incoming Thomas with these rows chosen."""
         gwizard = GedGWizard(self.db)
         self._wizards.append(gwizard)
         gwizard.run_step("connect", gedcom_path=self._write(self.SOURCE))
@@ -435,11 +462,13 @@ class ChildOrderTest(_MergeTreeTestCase):
         )
 
     def test_children_chosen_one_by_one_go_in_birth_order(self) -> None:
+        """Children chosen one by one go in birth order."""
         self._open_tree(self.TREE)
         self._apply(["child:Peter", "child:John"])
         self.assertEqual(self._children(), ["John", "Henry", "Peter"])
 
     def test_whole_family_goes_in_birth_order(self) -> None:
+        """Whole family goes in birth order."""
         self._open_tree(self.TREE)
         gwizard = GedGWizard(self.db)
         self._wizards.append(gwizard)

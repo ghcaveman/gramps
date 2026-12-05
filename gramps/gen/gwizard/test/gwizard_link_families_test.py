@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -116,15 +116,22 @@ def tree(*parts: str) -> str:
     return HEADER + "".join(parts) + TRLR
 
 
+# ------------------------------------------------------------
+#
+# GWizardLinkFamiliesTest
+#
+# ------------------------------------------------------------
 class GWizardLinkFamiliesTest(unittest.TestCase):
     """Adding a person as new links their families into the tree."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -140,6 +147,7 @@ class GWizardLinkFamiliesTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -148,6 +156,7 @@ class GWizardLinkFamiliesTest(unittest.TestCase):
         return handle.name
 
     def _open(self, target_ged: str) -> None:
+        """Load the target tree and the incoming file into a fresh wizard."""
         self.db = import_as_dict(self._write(target_ged), User())
         self.gwizard = GedGWizard(self.db)
         self.assertTrue(
@@ -156,6 +165,7 @@ class GWizardLinkFamiliesTest(unittest.TestCase):
         self.gwizard.run_step("load")
 
     def _first(self, db: Any, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in db.iter_people():
             if person.get_primary_name().first_name == first:
                 return person
@@ -179,18 +189,21 @@ class GWizardLinkFamiliesTest(unittest.TestCase):
         return self.db.get_person_from_handle(handle)
 
     def _families_of(self, first: str) -> list[Any]:
+        """Return the families a tree person heads."""
         person = self._first(self.db, first)
         return [
             self.db.get_family_from_handle(h) for h in person.get_family_handle_list()
         ]
 
     def _children(self, family: Any) -> list[str]:
+        """Return the first names of a family's children."""
         return [
             self.db.get_person_from_handle(ref.ref).get_primary_name().first_name
             for ref in family.get_child_ref_list()
         ]
 
     def _statuses(self) -> list[str]:
+        """Return the status of each link the merge reported."""
         return [entry["status"] for entry in self.gwizard.context["link_summary"]]
 
     # ------------------------------------------------------------------
@@ -264,6 +277,7 @@ class GWizardLinkFamiliesTest(unittest.TestCase):
     # order independence
     # ------------------------------------------------------------------
     def _assert_one_complete_family(self) -> None:
+        """Check that the tree has one family with Dad, Mom and both children."""
         self.assertEqual(self.db.get_number_of_families(), 1)
         (family,) = self._families_of("Dad")
         self.assertEqual(
