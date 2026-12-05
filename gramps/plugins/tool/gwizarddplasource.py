@@ -72,6 +72,7 @@ else:
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizarddplamatch import extract_us_states
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -108,7 +109,7 @@ class DplaSource(RecordSource):
     reserve_requests = 200
     first_record_year = 1600
     lifespan_years = 90
-    # The state(s) of the best record found, to judge it at a glance.
+    # The person's main state, and whether the search is narrowed to it.
     extra_columns = (("state", _("State")),)
 
     def __init__(self, client: Any = None) -> None:
@@ -127,19 +128,23 @@ class DplaSource(RecordSource):
         """Check availability."""
         return True, ""
 
-    def extra_text(self, key: str, match: SourceMatch) -> str:
-        """Return the state(s) of a record for the State column."""
+    def extra_text(
+        self, key: str, query: RecordQuery, match: SourceMatch | None
+    ) -> str:
+        """
+        Return the person's main U.S. state for the State column, marked
+        "(used)" when the DPLA search is narrowed to it. A state without the
+        mark is one a narrower search could still use.
+        """
         if key != "state":
             return ""
-        states = match.data.get("states")
-        if states is None:
-            # Saved by an earlier scan, before states were kept.
-            from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
-
-            hit = match.data.get("hit")
-            parsed = DplaCatalogInterface.parse_record(hit) if hit else {}
-            states = parsed.get("state") or []
-        return ", ".join(str(s) for s in states if str(s).strip())
+        states = extract_us_states(list(query.places or []))
+        if not states:
+            return ""
+        queries = queries_for_record_query(query)
+        if queries and queries[0].get("state"):
+            return _("%s (used)") % states[0]
+        return states[0]
 
     def queries_for(self, ind: dict[str, Any]) -> list[dict[str, Any]]:
         """Return search queries for an individual."""
@@ -254,11 +259,7 @@ class DplaSource(RecordSource):
                             label=display_title,
                             candidate=record_candidate(best.candidate),
                             url=parsed.get("web_url") or (DPLA_URL % rec_id),
-                            data={
-                                "hit": hit,
-                                "confidence": confidence,
-                                "states": list(parsed.get("state") or []),
-                            },
+                            data={"hit": hit, "confidence": confidence},
                         ),
                     )
                 )

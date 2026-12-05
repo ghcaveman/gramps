@@ -170,39 +170,25 @@ class TestGwDplaSource(unittest.TestCase):
         self.assertEqual([m.key for m in src.search(query)], ["y", "x"])
 
     def test_state_column(self) -> None:
-        """The State column shows the record's states, also for old results."""
-        from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
-        from gramps.gen.gwizard.gwizard_base import RecordCandidate
-
-        client = self._client(
-            [
-                {
-                    "id": "s1",
-                    "sourceResource": {
-                        "title": "Oswin Thackeray",
-                        "spatial": [{"state": "Ohio"}, {"name": "Erie (Pa.)"}],
-                    },
-                }
-            ]
-        )
-        src = DplaSource(client=client)
+        """The State column shows the person's state, marked when searched by it."""
+        src = DplaSource()
         self.assertEqual(src.extra_columns[0][0], "state")
-        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1851)
-        match = src.search(query)[0]
-        self.assertEqual(src.extra_text("state", match), "Ohio, Pennsylvania")
-        self.assertEqual(src.extra_text("other", match), "")
-        old = SourceMatch(
-            "s2",
-            "Old",
-            RecordCandidate(),
-            data={
-                "hit": {"id": "s2", "sourceResource": {"spatial": [{"state": "Iowa"}]}}
-            },
+        places = ["Erie, Pennsylvania", "Erie, PA", "Salem, Oregon"]
+        common = RecordQuery(
+            given="Walter", surnames=["Green"], birth_year=1880, places=places
         )
-        self.assertEqual(src.extra_text("state", old), "Iowa")
+        rare = RecordQuery(
+            given="Oswin", surnames=["Thackeray"], birth_year=1880, places=places
+        )
+        self.assertEqual(src.extra_text("state", common, None), "Pennsylvania (used)")
+        self.assertEqual(src.extra_text("state", rare, None), "Pennsylvania")
         self.assertEqual(
-            src.extra_text("state", SourceMatch("x", "x", RecordCandidate())), ""
+            src.extra_text(
+                "state", RecordQuery(given="Oswin", places=["Genova"]), None
+            ),
+            "",
         )
+        self.assertEqual(src.extra_text("other", common, None), "")
 
     def test_wants_search_skips(self) -> None:
         """No dates, recent births and foreign-only people are skipped."""
