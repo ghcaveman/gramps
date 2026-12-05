@@ -235,6 +235,7 @@ class AltCandidateFinder:
     """
 
     def __init__(self, matcher: CandidateMatcher, settings: MatchSettings) -> None:
+        """Set up the finder; the lookup tables are filled by indexing."""
         self.matcher = matcher
         self.settings = settings
         self.profiles: dict[Any, PersonProfile] = {}

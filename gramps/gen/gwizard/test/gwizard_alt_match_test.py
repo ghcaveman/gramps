@@ -92,19 +92,27 @@ def memory_db() -> Any:
     return db
 
 
+# ------------------------------------------------------------
+#
+# _Base
+#
+# ------------------------------------------------------------
 class _Base(unittest.TestCase):
     """A source and a target database with a finder over the target."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.source_db = memory_db()
         self.target_db = memory_db()
         self.matcher = CandidateMatcher(self.target_db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.source_db.close()
         self.target_db.close()
 
     def finder(self, **settings: Any) -> AltCandidateFinder:
+        """Return a finder over the target tree with these match settings."""
         finder = AltCandidateFinder(self.matcher, MatchSettings(**settings))
         for handle in self.target_db.iter_person_handles():
             person = self.target_db.get_person_from_handle(handle)
@@ -112,10 +120,12 @@ class _Base(unittest.TestCase):
         return finder
 
     def rank(self, finder: AltCandidateFinder, person: Person, **kw: Any) -> list:
+        """Return the finder's ranked candidates for an incoming person."""
         profile = self.matcher.profile(person, self.source_db)
         return finder.rank(profile, match_key(person), **kw)
 
     def handles(self, ranked: list) -> list:
+        """Return just the handles of ranked candidates."""
         return [handle for _score, handle in ranked]
 
 
@@ -124,19 +134,29 @@ class _Base(unittest.TestCase):
 # Settings and helpers
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# SettingsTest
+#
+# ------------------------------------------------------------
 class SettingsTest(unittest.TestCase):
     """MatchSettings and the percentage helpers."""
 
     def test_min_score_is_a_share_of_the_maximum(self) -> None:
+        """Min score is a share of the maximum."""
         self.assertAlmostEqual(MatchSettings(min_percent=50).min_score, 1.5)
         self.assertEqual(MatchSettings(min_percent=0).min_score, 0.0)
         self.assertAlmostEqual(MatchSettings(min_percent=100).min_score, MAX_SCORE)
 
     def test_min_score_clamps_out_of_range_percentages(self) -> None:
+        """Min score clamps out of range percentages."""
         self.assertEqual(MatchSettings(min_percent=-10).min_score, 0.0)
         self.assertAlmostEqual(MatchSettings(min_percent=250).min_score, MAX_SCORE)
 
     def test_score_percent(self) -> None:
+        """Score percent."""
         self.assertEqual(score_percent(MAX_SCORE), 100)
         self.assertEqual(score_percent(1.5), 50)
         self.assertEqual(score_percent(0.0), 0)
@@ -149,10 +169,18 @@ class SettingsTest(unittest.TestCase):
 # Ranking
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# RankTest
+#
+# ------------------------------------------------------------
 class RankTest(_Base):
     """Candidates are listed closest first, within the tolerances."""
 
     def test_closest_first(self) -> None:
+        """Closest first."""
         exact = make_person(self.target_db, "John", "Smith", Person.MALE, 1900)
         near = make_person(self.target_db, "John", "Smith", Person.MALE, 1903)
         other = make_person(self.target_db, "Jim", "Smith", Person.MALE, 1950)
@@ -165,6 +193,7 @@ class RankTest(_Base):
         self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_minimum_match_leaves_out_weak_candidates(self) -> None:
+        """Minimum match leaves out weak candidates."""
         exact = make_person(self.target_db, "John", "Smith", Person.MALE, 1900)
         make_person(self.target_db, "Zachary", "Smith", Person.MALE)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
@@ -172,6 +201,7 @@ class RankTest(_Base):
         self.assertEqual(self.handles(ranked), [exact.handle])
 
     def test_birth_window_leaves_out_people_born_too_far_apart(self) -> None:
+        """Birth window leaves out people born too far apart."""
         close = make_person(self.target_db, "John", "Smith", Person.MALE, 1905)
         make_person(self.target_db, "John", "Smith", Person.MALE, 1930)
         unknown = make_person(self.target_db, "John", "Smith", Person.MALE)
@@ -180,6 +210,7 @@ class RankTest(_Base):
         self.assertEqual(set(self.handles(ranked)), {close.handle, unknown.handle})
 
     def test_birth_window_off_keeps_everyone(self) -> None:
+        """Birth window off keeps everyone."""
         make_person(self.target_db, "John", "Smith", Person.MALE, 1930)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
         on = self.rank(self.finder(min_percent=0, birth_window=5), source)
@@ -191,17 +222,20 @@ class RankTest(_Base):
         self.assertEqual(len(off), 1)
 
     def test_source_without_birth_is_not_limited_by_the_window(self) -> None:
+        """Source without birth is not limited by the window."""
         make_person(self.target_db, "John", "Smith", Person.MALE, 1930)
         source = make_person(self.source_db, "John", "Smith", Person.MALE)
         ranked = self.rank(self.finder(min_percent=0, birth_window=0), source)
         self.assertEqual(len(ranked), 1)
 
     def test_other_gender_is_never_a_candidate(self) -> None:
+        """Other gender is never a candidate."""
         make_person(self.target_db, "John", "Smith", Person.FEMALE, 1900)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
         self.assertEqual(self.rank(self.finder(min_percent=0), source), [])
 
     def test_rejected_people_are_left_out(self) -> None:
+        """Rejected people are left out."""
         first = make_person(self.target_db, "John", "Smith", Person.MALE, 1900)
         second = make_person(self.target_db, "John", "Smith", Person.MALE, 1901)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
@@ -209,12 +243,14 @@ class RankTest(_Base):
         self.assertEqual(self.handles(ranked), [second.handle])
 
     def test_show_up_to_limits_the_list(self) -> None:
+        """Show up to limits the list."""
         for year in range(1900, 1906):
             make_person(self.target_db, "John", "Smith", Person.MALE, year)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
         self.assertEqual(len(self.rank(self.finder(max_shown=3), source)), 3)
 
     def test_duplicate_pool_entries_are_listed_once(self) -> None:
+        """Duplicate pool entries are listed once."""
         person = make_person(self.target_db, "John", "Smith", Person.MALE, 1900)
         source = make_person(self.source_db, "John", "Smith", Person.MALE, 1900)
         finder = self.finder()
@@ -232,10 +268,18 @@ class RankTest(_Base):
 # Where candidates are looked for
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ScopeTest
+#
+# ------------------------------------------------------------
 class ScopeTest(_Base):
     """The Look in setting decides which tree people are considered."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         super().setUp()
         self.same = make_person(self.target_db, "Mary", "Smith", Person.FEMALE, 1900)
         self.sounds = make_person(self.target_db, "Molly", "Smyth", Person.FEMALE, 1900)
@@ -243,12 +287,14 @@ class ScopeTest(_Base):
         self.source = make_person(self.source_db, "Mary", "Smith", Person.FEMALE, 1900)
 
     def test_similar_sounding_surname_ignores_the_initial(self) -> None:
+        """Similar sounding surname ignores the initial."""
         ranked = self.rank(self.finder(scope=SCOPE_SURNAME, min_percent=0), self.source)
         self.assertEqual(
             set(self.handles(ranked)), {self.same.handle, self.sounds.handle}
         )
 
     def test_surname_and_initial_needs_both(self) -> None:
+        """Surname and initial needs both."""
         make_person(self.target_db, "Anne", "Smith", Person.FEMALE, 1900)
         ranked = self.rank(
             self.finder(scope=SCOPE_SURNAME_INITIAL, min_percent=0), self.source
@@ -258,6 +304,7 @@ class ScopeTest(_Base):
         )
 
     def test_everyone_finds_a_changed_surname(self) -> None:
+        """Everyone finds a changed surname."""
         ranked = self.rank(self.finder(scope=SCOPE_ALL, min_percent=0), self.source)
         self.assertIn(self.married.handle, self.handles(ranked))
         self.assertEqual(self.handles(ranked)[0], self.same.handle)
@@ -268,10 +315,18 @@ class ScopeTest(_Base):
 # Automatic pairing
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# PairGreedyTest
+#
+# ------------------------------------------------------------
 class PairGreedyTest(unittest.TestCase):
     """The automatic match of every incoming person."""
 
     def test_best_scores_are_paired_first(self) -> None:
+        """Best scores are paired first."""
         ranked = {
             "s1": [(2.0, "t1"), (1.0, "t2")],
             "s2": [(2.5, "t1")],
@@ -281,23 +336,27 @@ class PairGreedyTest(unittest.TestCase):
         self.assertEqual(rev, {"t1": "s2", "t2": "s1"})
 
     def test_falls_back_to_the_next_candidate(self) -> None:
+        """Falls back to the next candidate."""
         ranked = {"s1": [(3.0, "t1")], "s2": [(2.0, "t1"), (1.5, "t2")]}
         pairs, _rev = pair_greedy(ranked, ["s1", "s2"])
         self.assertEqual(pairs["s2"], "t2")
 
     def test_unmatched_when_every_candidate_is_taken(self) -> None:
+        """Unmatched when every candidate is taken."""
         ranked = {"s1": [(3.0, "t1")], "s2": [(2.0, "t1")], "s3": []}
         pairs, _rev = pair_greedy(ranked, ["s1", "s2", "s3"])
         self.assertIsNone(pairs["s2"])
         self.assertIsNone(pairs["s3"])
 
     def test_without_one_to_one_a_tree_person_can_be_shared(self) -> None:
+        """Without one to one a tree person can be shared."""
         ranked = {"s1": [(3.0, "t1")], "s2": [(2.0, "t1")]}
         pairs, rev = pair_greedy(ranked, ["s1", "s2"], one_to_one=False)
         self.assertEqual(pairs, {"s1": "t1", "s2": "t1"})
         self.assertEqual(rev, {"t1": "s1"})
 
     def test_ties_go_to_the_earlier_person(self) -> None:
+        """Ties go to the earlier person."""
         ranked = {"s2": [(2.0, "t1")], "s1": [(2.0, "t1")]}
         pairs, _rev = pair_greedy(ranked, ["s1", "s2"])
         self.assertEqual(pairs["s1"], "t1")

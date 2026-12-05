@@ -77,6 +77,7 @@ from typing import Any, Callable, Iterable
 # -------------------------------------------------------------------------
 from gramps.gen.const import USER_DATA
 from gramps.gen.lib import NameType, Person
+from gramps.gen.types import PersonGrampsID, PersonHandle
 from gramps.gen.gwizard.gwizard_base import (
     ALL_TIERS,
     RECORD_TIERS,
@@ -272,7 +273,7 @@ class RecordSource(abc.ABC):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -283,7 +284,11 @@ class RecordSource(abc.ABC):
         raise NotImplementedError
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """
         Open the source's own search window for this person. Return True
@@ -339,12 +344,19 @@ def discover_sources(plugin_manager: Any = None) -> list[RecordSource]:
 # Reading the Family Tree
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ScanItem
+#
+# ------------------------------------------------------------
 @dataclass
 class ScanItem:
     """What the scan needs to know about one person, read up front."""
 
-    handle: str
-    gramps_id: str
+    handle: PersonHandle
+    gramps_id: PersonGrampsID
     surname: str
     given: str
     birth_year: int | None
@@ -586,7 +598,7 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
 
 def build_scan_items(
     db: Any,
-    handles: Iterable[str] | None = None,
+    handles: Iterable[PersonHandle] | None = None,
     sources: Iterable[RecordSource] = (),
 ) -> list[ScanItem]:
     """
@@ -621,8 +633,8 @@ def build_scan_items(
                 cited[source.source_id] = keys
         items.append(
             ScanItem(
-                handle=str(handle),
-                gramps_id=person.get_gramps_id(),
+                handle=PersonHandle(str(handle)),
+                gramps_id=PersonGrampsID(str(person.get_gramps_id())),
                 surname=surname_text(name).strip(),
                 given=str(name.get_first_name() or "").strip(),
                 birth_year=query.birth_year,
@@ -642,12 +654,19 @@ def build_scan_items(
 # Scanning
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# PersonScan
+#
+# ------------------------------------------------------------
 @dataclass
 class PersonScan:
     """The outcome of scanning one person on one source."""
 
     source_id: str
-    handle: str
+    handle: PersonHandle
     status: str
     change: int = 0
     matches: list[SourceMatch] = field(default_factory=list)
@@ -667,7 +686,9 @@ class PersonScan:
         }
 
     @classmethod
-    def from_dict(cls, source_id: str, handle: str, raw: dict[str, Any]) -> PersonScan:
+    def from_dict(
+        cls, source_id: str, handle: PersonHandle, raw: dict[str, Any]
+    ) -> PersonScan:
         """Return a scan from its to_dict() form."""
         return cls(
             source_id=source_id,
@@ -838,6 +859,13 @@ def split_cited(
 # Scores
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ScoredMatch
+#
+# ------------------------------------------------------------
 @dataclass
 class ScoredMatch:
     """A match with its full score and its score at each tier."""
@@ -847,6 +875,11 @@ class ScoredMatch:
     tiers: dict[str, RecordScore | None]
 
 
+# ------------------------------------------------------------
+#
+# TierCell
+#
+# ------------------------------------------------------------
 @dataclass
 class TierCell:
     """
@@ -912,6 +945,7 @@ def matches_for_tier(
     scored = list(scored)
 
     def score_of(item: ScoredMatch) -> float:
+        """Return the item's score for the tier, or -1.0 when it has none."""
         if tier is None:
             return item.full.score
         result = item.tiers.get(tier)
@@ -937,6 +971,11 @@ def default_cache_path(db: Any) -> str:
     return os.path.join(USER_DATA, "gwizard", "recordscan", f"{safe}.json")
 
 
+# ------------------------------------------------------------
+#
+# ScanCache
+#
+# ------------------------------------------------------------
 class ScanCache:
     """
     Scan results kept between sessions, one JSON file per Family Tree.
@@ -979,7 +1018,7 @@ class ScanCache:
         self._data.setdefault(scan.source_id, {})[scan.handle] = scan.to_dict()
         self.dirty = True
 
-    def forget(self, source_id: str, handle: str) -> None:
+    def forget(self, source_id: str, handle: PersonHandle) -> None:
         """Drop the stored scan of one person."""
         if self._data.get(source_id, {}).pop(handle, None) is not None:
             self.dirty = True

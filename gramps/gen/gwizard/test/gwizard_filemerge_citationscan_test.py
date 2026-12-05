@@ -37,6 +37,7 @@ from typing import Any
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import CitationGrampsID, CitationHandle, PersonHandle
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
@@ -93,6 +94,11 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
 )
 
 
+# ------------------------------------------------------------
+#
+# RecordIdSource
+#
+# ------------------------------------------------------------
 class RecordIdSource(CitationSource):
     """
     A citation adapter for tests: a citation cites record ``X`` of source
@@ -184,6 +190,11 @@ def _match(key: str, label: str, given: str, surname: str, birth: int) -> Source
     )
 
 
+# ------------------------------------------------------------
+#
+# _Source
+#
+# ------------------------------------------------------------
 class _Source(RecordSource):
     """A record source stand-in."""
 
@@ -198,6 +209,13 @@ class _Source(RecordSource):
 # ------------------------------------------------------------
 #
 # Reading citations
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# CitationChecksTest
 #
 # ------------------------------------------------------------
 class CitationChecksTest(unittest.TestCase):
@@ -216,7 +234,7 @@ class CitationChecksTest(unittest.TestCase):
         """
         self.db = make_database("sqlite")
         self.db.load(":memory:")
-        self.c: dict[str, str] = {}
+        self.c: dict[str, CitationHandle] = {}
         with DbTxn("tree", self.db) as trans:
             repo = Repository()
             repo.set_name("National Archives")
@@ -373,18 +391,25 @@ class CitationChecksTest(unittest.TestCase):
 # Confidence and planning
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ConfidenceTest
+#
+# ------------------------------------------------------------
 class ConfidenceTest(unittest.TestCase):
     """Relevance, confidence and match_citation, without a tree."""
 
     def setUp(self) -> None:
         """A census citation for John Smith, 1900."""
         self.item = CitationItem(
-            handle="c1",
-            gramps_id="C0001",
+            handle=CitationHandle("c1"),
+            gramps_id=CitationGrampsID("C0001"),
             source_title="1900 United States Census",
             page="Sheet 4A, Kent County",
             year=1900,
-            people=[("p1", "Smith, John")],
+            people=[(PersonHandle("p1"), "Smith, John")],
         )
         self.query = RecordQuery(given="John", surnames=["Smith"], birth_year=1870)
 
@@ -410,7 +435,7 @@ class ConfidenceTest(unittest.TestCase):
         self.item.record_keys = {"test": ["N1"]}
         scan = PersonScan(
             "test",
-            "p1",
+            PersonHandle("p1"),
             STATUS_OK,
             matches=[
                 _match("N2", "Kent County census 1900", "John", "Smith", 1870),
@@ -434,12 +459,32 @@ class ConfidenceTest(unittest.TestCase):
         skipped; saved people are free; new people stop at the limit.
         """
         items = [
-            CitationItem("a", "C1", people=[("p1", "A")]),
-            CitationItem("b", "C2", people=[("p2", "B")]),
-            CitationItem("c", "C3", people=[("p1", "A")]),
-            CitationItem("d", "C4", people=[("p3", "C")]),
-            CitationItem("e", "C5", people=[("p4", "D")]),
-            CitationItem("f", "C6"),
+            CitationItem(
+                CitationHandle("a"),
+                CitationGrampsID("C1"),
+                people=[(PersonHandle("p1"), "A")],
+            ),
+            CitationItem(
+                CitationHandle("b"),
+                CitationGrampsID("C2"),
+                people=[(PersonHandle("p2"), "B")],
+            ),
+            CitationItem(
+                CitationHandle("c"),
+                CitationGrampsID("C3"),
+                people=[(PersonHandle("p1"), "A")],
+            ),
+            CitationItem(
+                CitationHandle("d"),
+                CitationGrampsID("C4"),
+                people=[(PersonHandle("p3"), "C")],
+            ),
+            CitationItem(
+                CitationHandle("e"),
+                CitationGrampsID("C5"),
+                people=[(PersonHandle("p4"), "D")],
+            ),
+            CitationItem(CitationHandle("f"), CitationGrampsID("C6")),
         ]
         from gramps.gen.gwizard.gwizard_filemerge_citationscan import Issue
 
@@ -455,15 +500,38 @@ class ConfidenceTest(unittest.TestCase):
     def test_discover_falls_back_to_generic(self) -> None:
         """A record source with no registered adapter gets a generic one."""
 
+        # ------------------------------------------------------------
+        #
+        # Manager
+        #
+        # ------------------------------------------------------------
         class Manager:
+            """Stand-in plugin manager with one record source."""
+
             def get_reg_general(self, category: str) -> list[Any]:
+                """Return one plugin that provides a record source."""
+
+                # ------------------------------------------------------------
+                #
+                # PData
+                #
+                # ------------------------------------------------------------
                 class PData:
+                    """Stand-in plugin registration."""
+
                     id = "x"
                     data = [RecordIdSource()]
 
                 return [PData()]
 
+        # ------------------------------------------------------------
+        #
+        # Other
+        #
+        # ------------------------------------------------------------
         class Other(_Source):
+            """A record source with no citation adapter of its own."""
+
             source_id = "other"
 
         found = discover_citation_sources([_Source(), Other()], Manager())

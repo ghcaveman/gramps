@@ -71,6 +71,7 @@ SOURCE_GED = (
 
 
 def tree(*parts: str) -> str:
+    """Return a GEDCOM file made of these records."""
     return HEADER + "".join(parts) + TRLR
 
 
@@ -84,15 +85,22 @@ def linked(events: str = "", children: str = "1 CHIL @I3@\n") -> str:
     )
 
 
+# ------------------------------------------------------------
+#
+# GWizardFamilyCompareTest
+#
+# ------------------------------------------------------------
 class GWizardFamilyCompareTest(unittest.TestCase):
     """Families of paired people are compared and merged."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -108,6 +116,7 @@ class GWizardFamilyCompareTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -116,6 +125,7 @@ class GWizardFamilyCompareTest(unittest.TestCase):
         return handle.name
 
     def _open(self, target_ged: str, source_ged: str = SOURCE_GED) -> None:
+        """Load the target tree and the incoming file into a fresh wizard."""
         self.db = import_as_dict(self._write(target_ged), User())
         self.gwizard = GedGWizard(self.db)
         self.assertTrue(
@@ -124,18 +134,21 @@ class GWizardFamilyCompareTest(unittest.TestCase):
         self.gwizard.run_step("load")
 
     def _first(self, db: Any, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in db.iter_people():
             if person.get_primary_name().first_name == first:
                 return person
         raise AssertionError("no person named %s" % first)
 
     def _entries(self) -> list[dict[str, Any]]:
+        """Return the family comparison for the two Dads."""
         return self.gwizard.family_compare(
             self._first(self.gwizard.context["source_db"], "Dad").handle,
             self._first(self.db, "Dad").handle,
         )
 
     def _rows(self) -> list[Any]:
+        """Return the compare rows for the incoming Dad."""
         rows = self.gwizard.run_step(
             "compare",
             source_person_handle=self._first(
@@ -146,6 +159,7 @@ class GWizardFamilyCompareTest(unittest.TestCase):
         return [row for row in rows if row.field_type == "family"]
 
     def _merge_family(self, link_all: bool = False) -> None:
+        """Merge Dad's family, one by one or with "link all families"."""
         (entry,) = self._entries()
         key = "link_families" if link_all else "family:" + entry["sf_handle"]
         self.assertTrue(
@@ -160,10 +174,12 @@ class GWizardFamilyCompareTest(unittest.TestCase):
         )
 
     def _tree_family(self) -> Any:
+        """Return the tree's only family."""
         (family,) = list(self.db.iter_families())
         return family
 
     def _event_types(self, family: Any) -> list[str]:
+        """Return the sorted event types of a family."""
         return sorted(
             str(self.db.get_event_from_handle(ref.ref).get_type())
             for ref in family.get_event_ref_list()

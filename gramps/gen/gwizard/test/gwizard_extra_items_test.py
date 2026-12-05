@@ -96,15 +96,22 @@ TARGET_GED = HEADER + """0 @I1@ INDI
 """
 
 
+# ------------------------------------------------------------
+#
+# GWizardExtraItemsTest
+#
+# ------------------------------------------------------------
 class GWizardExtraItemsTest(unittest.TestCase):
     """Alternate names, attributes, addresses and notes are compared."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -120,6 +127,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -128,6 +136,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
         return handle.name
 
     def _open(self, target_ged: str = TARGET_GED, source_ged: str = SOURCE_GED) -> None:
+        """Load the target tree and the incoming file into a fresh wizard."""
         self.db = import_as_dict(self._write(target_ged), User())
         self.gwizard = GedGWizard(self.db)
         self.assertTrue(
@@ -137,13 +146,16 @@ class GWizardExtraItemsTest(unittest.TestCase):
 
     @property
     def source_db(self) -> Any:
+        """Return the incoming database."""
         return self.gwizard.context["source_db"]
 
     def _kid(self, db: Any) -> Any:
+        """Return the only person in ``db``."""
         (person,) = [p for p in db.iter_people()]
         return person
 
     def _add_address(self, db: Any, person: Any, street: str) -> None:
+        """Give a person an address on this street."""
         address = Address()
         address.set_street(street)
         address.set_city("Reno")
@@ -152,6 +164,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
             db.commit_person(person, trans)
 
     def _add_url(self, db: Any, person: Any, path: str) -> None:
+        """Give a person a web address."""
         url = Url()
         url.set_path(path)
         url.set_type(UrlType.WEB_HOME)
@@ -163,6 +176,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
     def _add_media(
         self, db: Any, person: Any, path: str, description: str = ""
     ) -> None:
+        """Give a person a media object with this path."""
         media = Media()
         media.set_path(path)
         media.set_description(description)
@@ -175,6 +189,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
             db.commit_person(person, trans)
 
     def _add_lds(self, db: Any, person: Any, temple: str = "SLAKE") -> LdsOrd:
+        """Give a person an LDS baptism and return it."""
         ordinance = LdsOrd()
         ordinance.set_type(LdsOrd.BAPTISM)
         ordinance.set_temple(temple)
@@ -186,6 +201,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
         return ordinance
 
     def _rows(self) -> list[Any]:
+        """Return the compare rows for the incoming person."""
         rows = self.gwizard.run_step(
             "compare",
             source_person_handle=self._kid(self.source_db).handle,
@@ -194,6 +210,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
         return [row for row in rows if row.field_type in EXTRA_KINDS]
 
     def _merge(self, keys: list[str]) -> None:
+        """Apply the merge with these rows taken from the incoming file."""
         self.assertTrue(
             self.gwizard.run_step(
                 "apply",
@@ -327,6 +344,7 @@ class GWizardExtraItemsTest(unittest.TestCase):
     # merging
     # ------------------------------------------------------------------
     def _keys(self) -> list[str]:
+        """Return the resolution keys of the extra-item rows."""
         return [
             "%s:%d" % (row.field_type, row.extra_data["source_index"])
             for row in self._rows()

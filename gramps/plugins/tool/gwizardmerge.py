@@ -37,6 +37,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.types import PersonGrampsID
 from gramps.gui.plug import tool
 
 _ = glocale.translation.sgettext
@@ -61,7 +62,7 @@ except ImportError:
 class GWizardFileMergeOptions(tool.ToolOptions):
     """Defines options and provides handling interface."""
 
-    def __init__(self, name: str, person_id: str | None = None) -> None:
+    def __init__(self, name: str, person_id: PersonGrampsID | None = None) -> None:
         """Initialize the options."""
         tool.ToolOptions.__init__(self, name, person_id)
         self.options_dict = {}

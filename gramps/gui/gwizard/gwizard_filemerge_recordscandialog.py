@@ -55,6 +55,7 @@ from gi.repository import Pango
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import PersonHandle
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import (
     PARENT_TIERS,
@@ -343,12 +344,12 @@ class RecordScanDialog(Gtk.Dialog):
             cache if cache is not None else ScanCache(default_cache_path(self.db))
         )
         self.scanner = RecordScanner(self.cache)
-        self.items: dict[str, ScanItem] = {}
-        self.rows: dict[str, Gtk.TreeIter] = {}
+        self.items: dict[PersonHandle, ScanItem] = {}
+        self.rows: dict[PersonHandle, Gtk.TreeIter] = {}
         self.scans: dict[tuple[str, str], PersonScan] = {}
-        self.scored: dict[tuple[str, str], list[ScoredMatch]] = {}
+        self.scored: dict[tuple[str, PersonHandle], list[ScoredMatch]] = {}
         # (source id, handle) -> records found that the person already cites
-        self.cited_found: dict[tuple[str, str], int] = {}
+        self.cited_found: dict[tuple[str, PersonHandle], int] = {}
         self.columns: list[SourceColumns] = []
         self.column_map: dict[Gtk.TreeViewColumn, tuple[RecordSource, str | None]] = {}
         self.scan_buttons: dict[str, Gtk.Button] = {}
@@ -782,7 +783,7 @@ class RecordScanDialog(Gtk.Dialog):
         """Return the match threshold."""
         return float(self.threshold_spin.get_value())
 
-    def _scope_handles(self) -> list[str]:
+    def _scope_handles(self) -> list[PersonHandle]:
         """Return the handles of the people in scope, in list order."""
         scope = self.scope_combo.get_active_id() or SCOPE_ALL
         ordered = sorted(self.items.values(), key=ScanItem.sort_key)
@@ -820,7 +821,7 @@ class RecordScanDialog(Gtk.Dialog):
                     return True
         return False
 
-    def _selected(self) -> tuple[str | None, Gtk.TreeViewColumn | None]:
+    def _selected(self) -> tuple[PersonHandle | None, Gtk.TreeViewColumn | None]:
         """Return the selected person's handle and the focused column."""
         model, tree_iter = self.tree_view.get_selection().get_selected()
         if tree_iter is None:
@@ -828,7 +829,7 @@ class RecordScanDialog(Gtk.Dialog):
         _path, column = self.tree_view.get_cursor()
         return model.get_value(tree_iter, COL_HANDLE), column
 
-    def _sources_with_results(self, handle: str) -> list[RecordSource]:
+    def _sources_with_results(self, handle: PersonHandle) -> list[RecordSource]:
         """Return the sources that found something for a person."""
         return [
             group.source
@@ -923,7 +924,7 @@ class RecordScanDialog(Gtk.Dialog):
         self._score_scan(item, scan)
         self._refresh_row(item.handle)
 
-    def _refresh_row(self, handle: str) -> None:
+    def _refresh_row(self, handle: PersonHandle) -> None:
         """Redraw a person's source cells for the current threshold."""
         tree_iter = self.rows.get(handle)
         item = self.items.get(handle)
@@ -984,7 +985,7 @@ class RecordScanDialog(Gtk.Dialog):
             )
         self.summary_label.set_text("\n".join(lines))
 
-    def refresh_person(self, handle: str) -> None:
+    def refresh_person(self, handle: PersonHandle) -> None:
         """Read a person again (after a merge) and redraw the row."""
         fresh = build_scan_items(self.db, [handle], sources=self.sources)
         tree_iter = self.rows.get(handle)
@@ -1054,9 +1055,11 @@ class RecordScanDialog(Gtk.Dialog):
         finished = threading.Event()
 
         def cb_result(item: ScanItem, scan: PersonScan, cached: bool) -> None:
+            """Queue one person's result for the GUI thread."""
             results.put((item, scan, cached))
 
         def work() -> None:
+            """Run the scan in the worker thread and signal when it ends."""
             try:
                 self.scanner.run(sources, items, cb_result, use_cache, cancel)
             except Exception:
@@ -1129,7 +1132,7 @@ class RecordScanDialog(Gtk.Dialog):
     # Opening a merge
     # -----------------------------------------------------------------
     def _target(
-        self, handle: str, column: Gtk.TreeViewColumn | None
+        self, handle: PersonHandle, column: Gtk.TreeViewColumn | None
     ) -> tuple[RecordSource | None, str | None]:
         """Return the source (and tier) a click or the selection points at."""
         if column in self.column_map:
@@ -1141,7 +1144,7 @@ class RecordScanDialog(Gtk.Dialog):
 
     def offer_matches(
         self,
-        handle: str,
+        handle: PersonHandle,
         source: RecordSource,
         tier: str | None,
         event: Any = None,
@@ -1168,7 +1171,7 @@ class RecordScanDialog(Gtk.Dialog):
         self._popup(menu, event, widget)
 
     def _match_menu(
-        self, handle: str, source: RecordSource, candidates: list[ScoredMatch]
+        self, handle: PersonHandle, source: RecordSource, candidates: list[ScoredMatch]
     ) -> Gtk.Menu:
         """A menu with one item per match."""
         menu = Gtk.Menu()
@@ -1200,7 +1203,7 @@ class RecordScanDialog(Gtk.Dialog):
     def cb_menu_merge(
         self,
         _item: Gtk.MenuItem,
-        handle: str,
+        handle: PersonHandle,
         source: RecordSource,
         scored: ScoredMatch,
     ) -> None:
@@ -1208,7 +1211,7 @@ class RecordScanDialog(Gtk.Dialog):
         self.open_merge(handle, source, scored)
 
     def open_merge(
-        self, handle: str, source: RecordSource, scored: ScoredMatch
+        self, handle: PersonHandle, source: RecordSource, scored: ScoredMatch
     ) -> None:
         """Open a source's merge window for a match, then refresh the row."""
         self.status_label.set_text(
@@ -1241,7 +1244,7 @@ class RecordScanDialog(Gtk.Dialog):
             else _("Nothing was changed.")
         )
 
-    def open_search(self, handle: str, source: RecordSource) -> None:
+    def open_search(self, handle: PersonHandle, source: RecordSource) -> None:
         """Open a source's own search window for a person."""
         try:
             changed = source.open_search(
@@ -1328,13 +1331,13 @@ class RecordScanDialog(Gtk.Dialog):
         return True
 
     def cb_menu_search(
-        self, _item: Gtk.MenuItem, handle: str, source: RecordSource
+        self, _item: Gtk.MenuItem, handle: PersonHandle, source: RecordSource
     ) -> None:
         """Open a source's search window from the menu."""
         self.open_search(handle, source)
 
     def cb_menu_forget(
-        self, _item: Gtk.MenuItem, handle: str, source: RecordSource
+        self, _item: Gtk.MenuItem, handle: PersonHandle, source: RecordSource
     ) -> None:
         """Drop a person's saved results for a source."""
         key = (source.source_id, handle)
