@@ -79,6 +79,7 @@ class UnpackSourcesDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Unpack Conflated Source"))
         super().__init__(
             title=dialog_title,

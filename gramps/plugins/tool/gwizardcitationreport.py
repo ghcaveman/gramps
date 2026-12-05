@@ -242,6 +242,9 @@ def _page_looks_like_source_text(page: str) -> bool:
 
 
 def _strip_the(text: str) -> str:
+    """
+    Return the text in lower case with spaces collapsed and a leading "the " removed.
+    """
     low = " ".join((text or "").lower().split())
     return low[4:] if low.startswith("the ") else low
 
@@ -297,6 +300,11 @@ def kind_of_non_title(title: str) -> str:
 _kind_of_non_title = kind_of_non_title  # backward-compatible private name
 
 
+# ------------------------------------------------------------
+#
+# _ScanErrors
+#
+# ------------------------------------------------------------
 class _ScanErrors:
     """Collects exceptions raised by Gramps methods during a scan.
 
@@ -306,9 +314,11 @@ class _ScanErrors:
     """
 
     def __init__(self) -> None:
+        """Start with no errors."""
         self._groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
 
     def record(self, where: str, exc: BaseException, obj: Any = None) -> None:
+        """Count an error, grouped by where, function, type and message."""
         try:
             frames = traceback.extract_tb(exc.__traceback__)
             func = frames[-1].name if frames else "?"
@@ -352,17 +362,25 @@ class _ScanErrors:
         return ""
 
     def as_list(self) -> list[dict[str, Any]]:
+        """Return the error groups, most frequent first."""
         return sorted(self._groups.values(), key=lambda g: -g["count"])
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationReport
+#
+# ------------------------------------------------------------
 class GWizardCitationReport:
     """Handles the algorithmic parsing, database scanning, and text generation."""
 
     def __init__(self) -> None:
+        """Start with no scan errors."""
         self._errors = _ScanErrors()
 
     @staticmethod
     def normalize_source_title(title: str) -> str:
+        """Return the normalized form of a source title."""
         return normalize_source_title(title)
 
     @staticmethod
@@ -390,6 +408,7 @@ class GWizardCitationReport:
 
     @staticmethod
     def _note_text(note: Any) -> str:
+        """Return the plain text of a note."""
         return note_text(note)
 
     def collect_placement_stats(
@@ -409,6 +428,7 @@ class GWizardCitationReport:
         src_by_handle = {str(s.get_handle()): s for s in sources}
 
         def _label(src: Any) -> str:
+            """Return "ID 'title'" for a source."""
             return "%s '%s'" % (src.get_gramps_id(), str(src.get_title() or ""))
 
         # --- Source field hygiene ---------------------------------------
@@ -518,6 +538,9 @@ class GWizardCitationReport:
             )
 
         def _groups(strip: bool) -> list[list[dict[str, Any]]]:
+            """
+            Return the groups of two or more sources with the same loose title key.
+            """
             buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for row in rows:
                 key = _loose_key(row["title"], strip)
@@ -600,6 +623,7 @@ class GWizardCitationReport:
         self._errors = _ScanErrors()
 
         def _safe_list(method_name: str) -> list[Any]:
+            """Return all objects from a database iterator, recording any error."""
             try:
                 return list(getattr(db, method_name)())
             except Exception as exc:
@@ -1425,11 +1449,13 @@ class GWizardCitationReport:
         out: list[str] = []
 
         def on_source(number: int, label: str) -> str:
+            """Return an indented "N on source" line."""
             return "  ↳ " + _("{number_of} on {source}").format(
                 number_of=number, source=label
             )
 
         def id_title(row: dict[str, Any], width: int) -> str:
+            """Return "ID 'title'" with the title cut to ``width``."""
             return "%s '%s'" % (row["gramps_id"], row["title"][:width])
 
         # Citation text in the wrong place
@@ -2114,6 +2140,7 @@ class GWizardCitationReport:
         suspect = len(get("suspect_citation_media", []))
 
         def _pct(num: int, denom: int) -> float:
+            """Return ``num`` as a percentage of ``denom`` (0 when ``denom`` is 0)."""
             return (num / denom * 100.0) if denom > 0 else 0.0
 
         # --- Citation Health Highlights ---
@@ -2442,6 +2469,7 @@ class GWizardCitationReport:
         lines.append(_("Where it falls short:"))
 
         def of_total(text: str, number: int, total: int) -> str:
+            """Return a bulleted line with the number and total filled in."""
             return "- " + text.format(number_of=number, total=total)
 
         if total_cits > 0 and without_media > 0:

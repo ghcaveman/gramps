@@ -330,6 +330,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Unpack Conflated Citation"))
         super().__init__(
             title=dialog_title,

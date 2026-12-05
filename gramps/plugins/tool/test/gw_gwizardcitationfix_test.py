@@ -32,7 +32,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -70,20 +70,35 @@ REPORT_TITLE = "Citation analysis file"
 REPORT_LINE_WIDTH = 78
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationFixTest
+#
+# ------------------------------------------------------------
 class GWizardCitationFixTest(unittest.TestCase):
     """Test suite for GWizardCitationFix tool."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_get_button_specs(self) -> None:

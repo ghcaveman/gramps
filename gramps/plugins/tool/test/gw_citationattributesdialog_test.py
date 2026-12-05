@@ -30,7 +30,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -66,20 +66,35 @@ from gramps.plugins.tool.gw_citationattributesdialog import (
 )
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# CitationAttributesDialogTest
+#
+# ------------------------------------------------------------
 class CitationAttributesDialogTest(unittest.TestCase):
     """Test CitationAttributesDialog suggestion engine, UI grid, hints, and apply logic."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_suggest_citation_attributes_gps_matrix(self) -> None:
@@ -190,6 +205,7 @@ class CitationAttributesDialogTest(unittest.TestCase):
         auto_citation_attributes(self.db)
 
         def conf(title: str) -> int:
+            """Return the confidence of the citation made for this title."""
             return self.db.get_citation_from_handle(
                 handles[title]
             ).get_confidence_level()

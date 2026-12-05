@@ -20,19 +20,18 @@
 
 """Unit tests for GWizard Citation Media Engine (gwizardcitationmediaengine.py)."""
 
-from __future__ import annotations
-
 # -------------------------------------------------------------------------
 #
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+from __future__ import annotations
 import unittest
 from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -93,20 +92,28 @@ from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
 )
 
-
 # ------------------------------------------------------------
 #
 # Test cases
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# GWizardCitationMediaEngineTest
 #
 # ------------------------------------------------------------
 class GWizardCitationMediaEngineTest(unittest.TestCase):
     """Test suite for media-citation analysis, heuristics, and scanners."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_extract_year_and_category(self) -> None:
@@ -223,6 +230,7 @@ class GWizardCitationMediaEngineTest(unittest.TestCase):
         self.assertEqual(detect_category("Ohio, Deaths, 1908-1953"), "death")
 
     def _citation(self, title: str, page: str, event_type: Any = None) -> Any:
+        """Add a citation of a new source with this title and return it."""
         with DbTxn("Create citation", self.db) as trans:
             src = Source()
             src.set_title(title)

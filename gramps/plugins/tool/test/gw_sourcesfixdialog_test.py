@@ -33,7 +33,7 @@ from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -237,8 +237,16 @@ class SourceFixDialogTest(unittest.TestCase):
             cit.set_reference_handle(s2_h)
             c_h = self.db.add_citation(cit, trans)
 
+        # ------------------------------------------------------------
+        #
+        # DummyDbState
+        #
+        # ------------------------------------------------------------
         class DummyDbState:
+            """Stand-in for DbState holding only a database."""
+
             def __init__(self, db: DbWriteBase) -> None:
+                """Keep the database."""
                 self.db = db
 
         plan = {
@@ -351,8 +359,16 @@ class SourceFixDialogTest(unittest.TestCase):
             s.set_author("  Selective Service System  ")
             s_h = self.db.add_source(s, trans)
 
+        # ------------------------------------------------------------
+        #
+        # DummyDbState
+        #
+        # ------------------------------------------------------------
         class DummyDbState:
+            """Stand-in for DbState holding only a database."""
+
             def __init__(self, db: DbWriteBase) -> None:
+                """Keep the database."""
                 self.db = db
 
         plan = {
@@ -456,8 +472,16 @@ class SourceFixDialogTest(unittest.TestCase):
         ]
         plan = plan_source_fixes(rows)
 
+        # ------------------------------------------------------------
+        #
+        # DummyDbState
+        #
+        # ------------------------------------------------------------
         class DummyDbState:
+            """Stand-in for DbState holding only a database."""
+
             def __init__(self, db: DbWriteBase) -> None:
+                """Keep the database."""
                 self.db = db
 
         # Should merge s2 and s3 into s1, skip nonexistent_h gracefully without HandleError
@@ -488,8 +512,16 @@ class SourceFixDialogTest(unittest.TestCase):
             s2.set_title("1900 US Census")
             self.db.add_source(s2, trans)
 
+        # ------------------------------------------------------------
+        #
+        # DummyDbState
+        #
+        # ------------------------------------------------------------
         class DummyDbState:
+            """Stand-in for DbState holding only a database."""
+
             def __init__(self, db: DbWriteBase) -> None:
+                """Keep the database."""
                 self.db = db
 
         with (
@@ -518,14 +550,21 @@ class SourceFixDialogTest(unittest.TestCase):
             self.assertTrue(footer_found)
 
 
+# ------------------------------------------------------------
+#
+# SourceYearRuleTest
+#
+# ------------------------------------------------------------
 class SourceYearRuleTest(unittest.TestCase):
     """Years in titles keep different collections apart."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_extract_years(self) -> None:
@@ -568,6 +607,7 @@ class SourceYearRuleTest(unittest.TestCase):
         )
 
     def _sources(self, repo_name: str, *titles: str) -> list[str]:
+        """Add sources with these titles in one repository and return their handles."""
         handles = []
         with DbTxn("Setup", self.db) as trans:
             repo = Repository()
@@ -613,6 +653,11 @@ class SourceYearRuleTest(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# SourceFixTransactionTest
+#
+# ------------------------------------------------------------
 class SourceFixTransactionTest(unittest.TestCase):
     """Source fixes are one transaction: one undo restores everything."""
 

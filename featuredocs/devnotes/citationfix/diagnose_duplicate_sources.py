@@ -52,6 +52,9 @@ from gramps.gen.db.utils import make_database
 
 
 def main() -> int:
+    """
+    Report source Gramps IDs used more than once in a database; return the exit code.
+    """
     parser = argparse.ArgumentParser(
         description="Check for duplicate source Gramps IDs in a database."
     )
