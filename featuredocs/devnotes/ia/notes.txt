@@ -78,3 +78,23 @@ How GWizard Uses This:
    Previews book descriptions, selects genealogical event type, downloads
    cover thumbnails / PDF files, and attaches Repository, Source, Citation,
    and Media objects to the person in the open Family Tree.
+
+
+Request limits and usage counter
+--------------------------------
+The Internet Archive publishes no request quota for its search and
+metadata APIs: they need no key, and it asks automated clients to query
+politely. When it is overloaded it answers HTTP 429, sometimes with a
+Retry-After header. Checked Dec 5, 2026.
+
+What GWizard does (gwizardiausage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/ia/usage.json, for information only; there
+  is no monthly limit, and the windows show "Internet Archive queries this
+  month: N".
+- After a 429, pauses Internet Archive requests for as long as Retry-After
+  asks (IA_MAX_PAUSE_SECONDS, an hour, at most), or IA_PAUSE_SECONDS (a
+  minute) when it gives none. While paused, the client sends nothing and
+  the Multi-Archive Record Scan skips the Internet Archive
+  (requests_left() returns 0; otherwise None, meaning no allowance).
+- Saves any rate-limit or Retry-After headers with the count.

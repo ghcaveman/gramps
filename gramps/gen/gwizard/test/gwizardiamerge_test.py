@@ -131,7 +131,7 @@ class TestGwIaMerge(unittest.TestCase):
 
     def test_search_fulltext_failure_returns_none(self) -> None:
         """A failed full-text search returns None so callers can fall back."""
-        client = IaCatalogInterface(usage=MagicMock())
+        client = IaCatalogInterface(usage=MagicMock(**{"blocked.return_value": False}))
         client.session = MagicMock()
         client.session.get.return_value = MagicMock(status_code=503, text="busy")
         self.assertIsNone(client.search_fulltext('"John Smith"'))

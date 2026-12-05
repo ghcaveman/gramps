@@ -136,7 +136,6 @@ class IaSource(RecordSource):
     include_surname_only = False
     skip_cited = False
     max_searches_per_scan = 50
-    reserve_requests = 200
     first_record_year = 1600
     lifespan_years = 90
 
@@ -209,11 +208,11 @@ class IaSource(RecordSource):
         return usage
 
     def requests_left(self) -> int | None:
-        """Return remaining polite requests for this month."""
-        usage = self._usage()
-        if usage.blocked():
-            return 0
-        return max(0, usage.remaining() - self.reserve_requests)
+        """
+        Return 0 while Internet Archive has asked GWizard to slow down,
+        else None: Internet Archive sets no monthly allowance.
+        """
+        return 0 if self._usage().blocked() else None
 
     def usage_text(self) -> str:
         """Return usage summary string."""

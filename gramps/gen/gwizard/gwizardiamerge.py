@@ -191,6 +191,16 @@ class IaCatalogInterface:
         }
         self.session = requests.Session()
 
+    def _paused(self) -> bool:
+        """
+        Return True, and log it, while Internet Archive has asked GWizard to slow
+        down: a request then would only be refused again.
+        """
+        if not self.usage.blocked():
+            return False
+        LOG.warning("Internet Archive asked GWizard to slow down; not requesting")
+        return True
+
     def search_records(
         self,
         query: str,
@@ -254,6 +264,8 @@ class IaCatalogInterface:
         if sort:
             params["sort[]"] = sort
 
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
@@ -296,6 +308,8 @@ class IaCatalogInterface:
             "hits_per_page": rows,
             "page": page,
         }
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
@@ -353,6 +367,8 @@ class IaCatalogInterface:
         if not ident:
             return None
         endpoint = f"{self.base_url}{self.METADATA_ENDPOINT}/{ident}"
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
