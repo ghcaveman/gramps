@@ -794,4 +794,4 @@ gramps/plugins/tool/removespaces.glade
 gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py
 gramps/plugins/tool/test/gwizardmediafix_fixes_test.py
-gramps/plugins/tool/test/gwizardmediafix_translation_test.py
+gramps/plugins/tool/test/gwizardmediafix_translation_test.py
