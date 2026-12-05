@@ -44,8 +44,7 @@ class TestGwDplaSource(unittest.TestCase):
     def test_load_on_reg(self) -> None:
         """Test plugin registration callback."""
         sources = load_on_reg(None, None, None)
-        self.assertEqual(len(sources), 1)
-        self.assertEqual(sources[0].source_id, "dpla")
+        self.assertEqual([s.source_id for s in sources], ["dpla"])
 
     def test_available(self) -> None:
         """Test availability check."""
@@ -129,25 +128,29 @@ class TestGwDplaSource(unittest.TestCase):
         self.assertEqual([m.key for m in matches], ["c"])
         self.assertGreaterEqual(matches[0].data["confidence"], 90.0)
 
-    def test_search_state_then_everywhere(self) -> None:
-        """A common surname is searched in the person's state first."""
-        client = self._client(
-            [],
-            [{"id": "d", "sourceResource": {"title": "Walter Green, grocer"}}],
-        )
-        src = DplaSource(client=client)
+    def test_search_never_kept_to_a_state(self) -> None:
+        """DPLA is searched everywhere; the state only counts in the score."""
         query = RecordQuery(
-            given="Walter",
-            surnames=["Green"],
+            given="Oswin",
+            surnames=["Thackeray"],
             birth_year=1880,
             death_year=1950,
             places=["Erie, Pennsylvania, United States"],
         )
-        matches = src.search(query)
+        hit = [
+            {
+                "id": "d",
+                "sourceResource": {
+                    "title": "Oswin Thackeray, grocer",
+                    "spatial": [{"state": "Pennsylvania"}],
+                },
+            }
+        ]
+        client = self._client(hit)
+        matches = DplaSource(client=client).search(query)
         self.assertEqual([m.key for m in matches], ["d"])
-        calls = client.search_items.call_args_list
-        self.assertEqual(calls[0].kwargs["state"], "Pennsylvania")
-        self.assertEqual(calls[1].kwargs["state"], "")
+        self.assertEqual(client.search_items.call_args.kwargs["state"], "")
+        self.assertEqual(client.search_items.call_count, 1)
 
     def test_search_best_first(self) -> None:
         """Matches are ordered by confidence."""
@@ -168,27 +171,6 @@ class TestGwDplaSource(unittest.TestCase):
             given="Oswin", surnames=["Thackeray"], birth_year=1851, death_year=1922
         )
         self.assertEqual([m.key for m in src.search(query)], ["y", "x"])
-
-    def test_state_column(self) -> None:
-        """The State column shows the person's state, marked when searched by it."""
-        src = DplaSource()
-        self.assertEqual(src.extra_columns[0][0], "state")
-        places = ["Erie, Pennsylvania", "Erie, PA", "Salem, Oregon"]
-        common = RecordQuery(
-            given="Walter", surnames=["Green"], birth_year=1880, places=places
-        )
-        rare = RecordQuery(
-            given="Oswin", surnames=["Thackeray"], birth_year=1880, places=places
-        )
-        self.assertEqual(src.extra_text("state", common, None), "Pennsylvania (used)")
-        self.assertEqual(src.extra_text("state", rare, None), "Pennsylvania")
-        self.assertEqual(
-            src.extra_text(
-                "state", RecordQuery(given="Oswin", places=["Genova"]), None
-            ),
-            "",
-        )
-        self.assertEqual(src.extra_text("other", common, None), "")
 
     def test_wants_search_skips(self) -> None:
         """No dates, recent births and foreign-only people are skipped."""

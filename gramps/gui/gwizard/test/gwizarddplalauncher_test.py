@@ -154,6 +154,7 @@ SelectableLabel: Any
 _extract_person_search_defaults: Callable[[Any, Any], dict[str, str]]
 _married_surname: Callable[[Any, Any], str]
 _city_name: Callable[[Any, Any], str]
+search_status: Callable[..., str]
 _without_nicknames: Callable[[str], str]
 
 
@@ -171,6 +172,7 @@ def setUpModule() -> None:
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
     globals()["_city_name"] = getattr(mod, "_city_name")
+    globals()["search_status"] = getattr(mod, "search_status")
     globals()["DplaSearchDialog"] = getattr(mod, "DplaSearchDialog")
     globals()["SelectableLabel"] = getattr(mod, "SelectableLabel")
 
@@ -332,6 +334,16 @@ class TestGwDplaLauncher(unittest.TestCase):
         )
         self.assertIn(defaults["state"], ("Oregon", "Pennsylvania"))
         self.assertEqual(defaults["state_dominant"], "")
+
+    def test_search_status(self) -> None:
+        """The status line names the filters and explains an empty result."""
+        text = search_status(0, 0, "1880", "1950", "Pennsylvania", "")
+        self.assertIn("years 1880\u20131950", text)
+        self.assertIn("state Pennsylvania", text)
+        self.assertIn("fewer", text)
+        self.assertEqual(search_status(3, 3, "", "", "", ""), "Found 3 items.")
+        self.assertIn("Showing 25 of 140", search_status(25, 140, "", "", "", ""))
+        self.assertNotIn("fewer", search_status(0, 0, "", "", "", ""))
 
     def test_married_surname_detection(self) -> None:
         """Test finding married surname for females."""

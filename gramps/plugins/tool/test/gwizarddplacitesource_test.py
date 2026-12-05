@@ -54,8 +54,7 @@ class TestGwDplaCiteSource(unittest.TestCase):
     def test_load_on_reg(self) -> None:
         """Test plugin registration callback."""
         sources = load_on_reg(None, None, None)
-        self.assertEqual(len(sources), 1)
-        self.assertEqual(sources[0].source_id, "dpla")
+        self.assertEqual([s.source_id for s in sources], ["dpla"])
 
     def test_record_keys_extraction(self) -> None:
         """Test reading DPLA_ID and DPLA_URL from citation attributes."""

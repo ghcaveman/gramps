@@ -39,6 +39,8 @@ from gramps.plugins.tool.gwizarddplaquerybuilder import (
     build_dpla_queries,
     build_primary_dpla_query,
     is_valid_dpla_hit,
+    STATE_NEVER,
+    STATE_ONLY,
     queries_for_record_query,
     skip_reason,
 )
@@ -116,6 +118,11 @@ class TestGwDplaQueryBuilder(unittest.TestCase):
         self.assertEqual(
             skip_reason(RecordQuery(birth_year=1975, death_year=2020, **base)), ""
         )
+        # Died as a young child.
+        self.assertEqual(
+            skip_reason(RecordQuery(birth_year=1889, death_year=1889, **base)),
+            "child",
+        )
         self.assertEqual(
             skip_reason(
                 RecordQuery(birth_year=1850, places=["Genova", "Lyon, France"], **base)
@@ -128,6 +135,22 @@ class TestGwDplaQueryBuilder(unittest.TestCase):
             ),
             "",
         )
+
+    def test_state_modes(self) -> None:
+        """Searches never kept to a state, or only kept to the main one."""
+        query = RecordQuery(
+            given="Oswin",
+            surnames=["Thackeray"],
+            birth_year=1880,
+            places=["Erie, PA", "Erie, Pennsylvania", "Salem, Oregon"],
+        )
+        never = queries_for_record_query(query, STATE_NEVER)
+        self.assertEqual(len(never), 1)
+        self.assertNotIn("state", never[0])
+        only = queries_for_record_query(query, STATE_ONLY)
+        self.assertEqual([q["state"] for q in only], ["Pennsylvania"])
+        query.places = ["Genova", "Same Place"]
+        self.assertEqual(queries_for_record_query(query, STATE_ONLY), [])
 
     def test_state_only_for_common_surnames(self) -> None:
         """Common surnames search the person's state first; rare ones do not."""

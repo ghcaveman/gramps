@@ -50,6 +50,8 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import (
+    BIRTH_YEARS_APART,
+    DEATH_YEARS_APART,
     RecordCandidate,
     RecordQuery,
     RecordScore,
@@ -462,6 +464,10 @@ def query_names(query: RecordQuery) -> QueryNames:
     return QueryNames(given, words[1:], nicks, surnames)
 
 
+# DPLA refuses a search (q) longer than this.
+MAX_QUERY_CHARS = 200
+
+
 def dpla_name_query(names: QueryNames, max_phrases: int = 8) -> str:
     """
     Return a DPLA search for the person: quoted name phrases joined by OR,
@@ -481,8 +487,15 @@ def dpla_name_query(names: QueryNames, max_phrases: int = 8) -> str:
                 phrases.append(f"{names.given} {middle} {surname}")
         for nick in names.nicknames:
             phrases.append(f"{nick} {surname}")
-    unique = list(dict.fromkeys(phrases))[:max_phrases]
-    return " OR ".join(f'"{p}"' for p in unique)
+    # The most telling forms come first, so the ones left out to keep under
+    # DPLA's length limit are the least needed.
+    text = ""
+    for phrase in list(dict.fromkeys(phrases))[:max_phrases]:
+        longer = f'{text} OR "{phrase}"' if text else f'"{phrase}"'
+        if len(longer) > MAX_QUERY_CHARS:
+            break
+        text = longer
+    return text
 
 
 def _word_pattern(word: str) -> str:
@@ -502,7 +515,7 @@ def _word_pattern(word: str) -> str:
 def _life_dates(text: str) -> tuple[int | None, int | None]:
     """Return (birth, death) years written right after a name."""
     # Skip a fuller form of the name, as in "Smith, John Q. (John Quincy)".
-    text = re.sub(r"^\s*\([^)]*[A-Za-z][^)]*\)", "", text)
+    text = re.sub(r"^\s*(\([^)]*[A-Za-z][^)]*\)|\"[^\"]*\")", "", text)
     match = _LIFE_DATES.match(text)
     if not match or not (match.group(1) or match.group(2)):
         return None, None
@@ -512,6 +525,118 @@ def _life_dates(text: str) -> tuple[int | None, int | None]:
     if born and died and not MIN_LIFE_YEARS <= died - born < 110:
         return None, None
     return born, died
+
+
+# Capitalized words that may stand right before or after a name without
+# being part of it ("Portrait of", "Miss", "Mary Smith Papers").
+_NAME_NEIGHBOURS = {
+    "a",
+    "an",
+    "and",
+    "the",
+    "of",
+    "to",
+    "from",
+    "by",
+    "with",
+    "for",
+    "in",
+    "at",
+    "on",
+    "dear",
+    "to:",
+    "re",
+    "mr",
+    "mrs",
+    "miss",
+    "ms",
+    "dr",
+    "rev",
+    "hon",
+    "col",
+    "gen",
+    "capt",
+    "lt",
+    "sgt",
+    "pvt",
+    "judge",
+    "elder",
+    "eldress",
+    "sister",
+    "brother",
+    "father",
+    "mother",
+    "aunt",
+    "uncle",
+    "jr",
+    "sr",
+    "ii",
+    "iii",
+    "iv",
+    "esq",
+    "md",
+    "portrait",
+    "photograph",
+    "photo",
+    "picture",
+    "papers",
+    "letter",
+    "letters",
+    "diary",
+    "family",
+    "house",
+    "home",
+    "farm",
+    "store",
+    "residence",
+    "grave",
+    "estate",
+    "collection",
+    "obituary",
+    "will",
+    "deed",
+    "certificate",
+    "record",
+    "records",
+    "interview",
+    "memorial",
+    "biography",
+    "funeral",
+    "wedding",
+    "birthday",
+    "school",
+    "class",
+    "with",
+    "son",
+    "daughter",
+    "wife",
+    "husband",
+    "widow",
+}
+_PREV_WORD = re.compile(r"([A-Z][\w'\-]*\.?)\s*,?\s*$")
+_NEXT_WORD = re.compile(r"^\s+([A-Z][a-z][\w'\-]*)")
+
+
+def _part_of_longer_name(text: str, start: int, end: int, names: QueryNames) -> bool:
+    """
+    Return True when a found name is part of someone else's longer name: a
+    capitalized word right before it ("Stewart Edward White", "Thomas,
+    Dorothy Cook") or right after it ("Mary White Ovington", "Gilbert White
+    Pottery"), other than titles, the person's own names and words such as
+    "Portrait" or "Papers".
+    """
+    own = {n.casefold() for n in names.middle + names.nicknames + names.surnames}
+    before = _PREV_WORD.search(text[:start])
+    if before:
+        word = before.group(1).strip(".").casefold()
+        if word not in _NAME_NEIGHBOURS and word not in own:
+            return True
+    after = _NEXT_WORD.match(text[end:])
+    if after:
+        word = after.group(1).strip(".").casefold()
+        if word not in _NAME_NEIGHBOURS and word not in own:
+            return True
+    return False
 
 
 def find_name_mentions(
@@ -544,6 +669,8 @@ def find_name_mentions(
             )
             for pattern in patterns:
                 for match in re.finditer(pattern, text):
+                    if _part_of_longer_name(text, match.start(), match.end(), names):
+                        continue
                     middle_words = [
                         w.strip('."()')
                         for w in (
@@ -632,6 +759,11 @@ def candidates_from_record(
             for cand in find_name_mentions(text, names, role, source, place_str):
                 add_candidate(cand)
 
+    if query is not None:
+        # Only the person's own name counts when there is a person to match;
+        # other people named in the record are not candidates for them.
+        return found
+
     # Patterns like "Portrait of Abraham Lincoln (1809-1865)".
     combined_text = " ".join([title] + descriptions)
     for m in re.finditer(
@@ -703,6 +835,8 @@ YEARS_AFTER_DEATH = 30
 SEARCH_LIFESPAN_YEARS = 95
 # Wider margins for a birth year estimated from relatives.
 ESTIMATE_MARGIN = 10
+# No search starts earlier than this (DPLA takes four-digit years).
+EARLIEST_SEARCH_YEAR = 1000
 
 
 def search_window(query: RecordQuery) -> tuple[int, int] | None:
@@ -726,7 +860,11 @@ def search_window(query: RecordQuery) -> tuple[int, int] | None:
         end = died + YEARS_AFTER_DEATH
     else:
         end = start + SEARCH_LIFESPAN_YEARS + (0 if born else ESTIMATE_MARGIN)
-    return start, min(end, this_year)
+    # An estimate from relatives can be far off; DPLA takes four-digit years.
+    if start > this_year:
+        return None
+    start = max(start, EARLIEST_SEARCH_YEAR)
+    return start, max(start, min(end, this_year))
 
 
 # ------------------------------------------------------------
@@ -739,8 +877,12 @@ NAME_ONLY_FACTOR = 0.85
 # The item's state is (or is not) one of the person's states.
 PLACE_MATCH_FACTOR = 1.1
 PLACE_MISMATCH_FACTOR = 0.75
-# A common surname with only the name to go on.
-COMMON_NAME_FACTOR = 0.85
+# A common surname with only the name to go on (below the scan's 70%).
+COMMON_NAME_FACTOR = 0.8
+# The person is only an author, photographer or other creator of the item.
+CREATOR_FACTOR = 0.8
+# Items from before the person was this old are not about them.
+MIN_AGE_YEARS = 10
 # The record writes a different middle initial ("John Q. Smith" for
 # John Adam Smith).
 MIDDLE_CONFLICT_FACTOR = 0.7
@@ -768,6 +910,28 @@ def _middle_conflicts(names: QueryNames, candidate: Candidate) -> bool:
     return first[0] != names.middle[0][0].casefold()
 
 
+def _record_dates_conflict(query: RecordQuery, parsed: dict[str, Any]) -> bool:
+    """
+    Return True when the record writes the person's name with life dates
+    that cannot be theirs anywhere (a creator "White, Gilbert, 1720-1793"),
+    so a bare mention elsewhere in it is of that other person too.
+    """
+    for cand in candidates_from_record(parsed, query=query):
+        if (
+            cand.source == "title"
+            and cand.role == "subject"
+            and not (cand.birth_year or cand.death_year)
+        ):
+            continue
+        if query.birth_year and cand.birth_year:
+            if abs(query.birth_year - cand.birth_year) > BIRTH_YEARS_APART:
+                return True
+        if query.death_year and cand.death_year:
+            if abs(query.death_year - cand.death_year) > DEATH_YEARS_APART:
+                return True
+    return False
+
+
 def dpla_confidence(
     query: RecordQuery, parsed: dict[str, Any], result: MatchResult
 ) -> float:
@@ -789,10 +953,14 @@ def dpla_confidence(
     slack = 0 if query.birth_year else 10
     if not born and query.death_year:
         born, slack = query.death_year - 80, 20
+    if _record_dates_conflict(query, parsed):
+        return 0.0
     span = item_years(parsed)
     if span and born:
         first, last = span
         if last < born - slack:
+            return 0.0
+        if query.birth_year and last < query.birth_year + MIN_AGE_YEARS:
             return 0.0
         if query.death_year:
             if first > query.death_year + POSTHUMOUS_YEARS:
@@ -818,6 +986,9 @@ def dpla_confidence(
 
     if _middle_conflicts(names, cand):
         score *= MIDDLE_CONFLICT_FACTOR
+
+    if cand.role == "creator":
+        score *= CREATOR_FACTOR
 
     return round(min(100.0, score), 1)
 

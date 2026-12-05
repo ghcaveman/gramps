@@ -121,6 +121,33 @@ class TestGwDplaMerge(unittest.TestCase):
         self.assertEqual(parsed["year_end"], 1895)
         self.assertEqual(parsed["state"], ["Pennsylvania"])
 
+    def test_search_parameters_are_valid(self) -> None:
+        """Bad years are padded or left out; long searches are cut."""
+        from gramps.gen.gwizard.gwizarddplamerge import _date_param, _query_param
+
+        self.assertEqual(_date_param("1850"), "1850")
+        self.assertEqual(_date_param(850), "0850")
+        self.assertEqual(_date_param("1850-05"), "1850-05")
+        self.assertEqual(_date_param("abt 1850"), "")
+        self.assertEqual(_date_param(""), "")
+        phrase = '"Wilhelmina Featherstonehaugh"'
+        long_query = " OR ".join([phrase] * 10)
+        cut = _query_param(long_query)
+        self.assertLessEqual(len(cut), 200)
+        self.assertTrue(cut.endswith('"'))
+        self.assertEqual(_query_param("  Oswin   Thackeray "), "Oswin Thackeray")
+
+        session = MagicMock()
+        session.get.return_value = MagicMock(status_code=200, headers={})
+        session.get.return_value.json.return_value = {"count": 0, "docs": []}
+        client = DplaCatalogInterface(api_key="k", usage=MagicMock())
+        client.session = session
+        client.search_items(query=long_query, start_year="950", end_year="soon")
+        params = session.get.call_args.kwargs["params"]
+        self.assertLessEqual(len(params["q"]), 200)
+        self.assertEqual(params["sourceResource.date.after"], "0950")
+        self.assertNotIn("sourceResource.date.before", params)
+
     def test_dpla_gwizard_load(self) -> None:
         """Test DplaGWizard loading hits into in-memory database."""
         raw_doc = {

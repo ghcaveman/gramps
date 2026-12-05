@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from gramps.plugins.tool.gwizarddplaquerybuilder import (
         build_dpla_queries,
         build_primary_dpla_query,
+        STATE_NEVER,
         queries_for_record_query,
     )
 else:
@@ -55,12 +56,14 @@ else:
         from gwizarddplaquerybuilder import (
             build_dpla_queries,
             build_primary_dpla_query,
+            STATE_NEVER,
             queries_for_record_query,
         )
     except ImportError:
         from gramps.plugins.tool.gwizarddplaquerybuilder import (
             build_dpla_queries,
             build_primary_dpla_query,
+            STATE_NEVER,
             queries_for_record_query,
         )
 
@@ -72,7 +75,6 @@ else:
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
-from gramps.gen.gwizard.gwizarddplamatch import extract_us_states
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -109,8 +111,10 @@ class DplaSource(RecordSource):
     reserve_requests = 200
     first_record_year = 1600
     lifespan_years = 90
-    # The person's main state, and whether the search is narrowed to it.
-    extra_columns = (("state", _("State")),)
+    # The search is never kept to the person's state: few DPLA items carry
+    # one (see featuredocs/devnotes/dpla/notes.txt); the state only counts
+    # in the confidence (dpla_confidence).
+    state_mode = STATE_NEVER
 
     def __init__(self, client: Any = None) -> None:
         """Initialize DplaSource with optional client."""
@@ -127,24 +131,6 @@ class DplaSource(RecordSource):
     def available(self) -> tuple[bool, str]:
         """Check availability."""
         return True, ""
-
-    def extra_text(
-        self, key: str, query: RecordQuery, match: SourceMatch | None
-    ) -> str:
-        """
-        Return the person's main U.S. state for the State column, marked
-        "(used)" when the DPLA search is narrowed to it. A state without the
-        mark is one a narrower search could still use.
-        """
-        if key != "state":
-            return ""
-        states = extract_us_states(list(query.places or []))
-        if not states:
-            return ""
-        queries = queries_for_record_query(query)
-        if queries and queries[0].get("state"):
-            return _("%s (used)") % states[0]
-        return states[0]
 
     def queries_for(self, ind: dict[str, Any]) -> list[dict[str, Any]]:
         """Return search queries for an individual."""
@@ -180,7 +166,7 @@ class DplaSource(RecordSource):
 
     def wants_search(self, query: RecordQuery) -> bool:
         """Check if person has sufficient data for a DPLA search."""
-        return bool(queries_for_record_query(query))
+        return bool(queries_for_record_query(query, self.state_mode))
 
     def _usage(self) -> Any:
         """Return the DplaUsage counter instance."""
@@ -216,7 +202,9 @@ class DplaSource(RecordSource):
         )
         from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
 
-        queries = queries_for_record_query(query)[: max(1, self.max_queries_per_person)]
+        queries = queries_for_record_query(query, self.state_mode)[
+            : max(1, self.max_queries_per_person)
+        ]
         if not queries:
             return []
 
@@ -318,5 +306,5 @@ class DplaSource(RecordSource):
 
 
 def load_on_reg(dbstate: Any, uistate: Any, plugin: Any) -> list[RecordSource]:
-    """Register DPLA record source for Multi-Archive Record Scan."""
+    """Register the DPLA record source for Multi-Archive Record Scan."""
     return [DplaSource()]

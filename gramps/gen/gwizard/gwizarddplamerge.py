@@ -87,7 +87,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
-from .gwizarddplamatch import extract_us_states
+from .gwizarddplamatch import MAX_QUERY_CHARS, extract_us_states
 from .gwizarddplapages import page_number, classify_page
 from .gwizardgedcom import GedGWizard
 from .gwizarddplausage import (
@@ -184,6 +184,38 @@ def _date_end_year(date_data: Any) -> int | None:
     return max(years) if years else None
 
 
+def _date_param(value: Any) -> str:
+    """
+    Return a year or date as DPLA takes it (YYYY, YYYY-MM or YYYY-MM-DD),
+    padding a short year ("850" becomes "0850"); "" for anything else, which
+    is then left out of the search rather than failing it.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if text.isdigit() and len(text) <= 4:
+        return f"{int(text):04d}"
+    if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", text):
+        return text
+    LOG.warning("Leaving out a DPLA date DPLA cannot read: %r", text)
+    return ""
+
+
+def _query_param(query: str) -> str:
+    """
+    Return a search DPLA accepts (at most MAX_QUERY_CHARS characters): a
+    longer one is cut at the last whole " OR " part that fits, or else at
+    the limit.
+    """
+    text = " ".join(query.split())
+    if len(text) <= MAX_QUERY_CHARS:
+        return text
+    cut = text[:MAX_QUERY_CHARS]
+    if " OR " in cut:
+        return cut[: cut.rindex(" OR ")]
+    return cut
+
+
 def _spatial_name_state(name: str) -> str:
     """Return the U.S. state a DPLA place name is in, or ""."""
     parts = re.findall(r"\(([^)]+)\)", name)
@@ -268,15 +300,15 @@ class DplaCatalogInterface:
             params["api_key"] = self.api_key
 
         if query:
-            params["q"] = query.strip()
+            params["q"] = _query_param(query)
         if title:
             params["sourceResource.title"] = title.strip()
         if creator:
             params["sourceResource.creator"] = creator.strip()
-        if start_year:
-            params["sourceResource.date.after"] = start_year.strip()
-        if end_year:
-            params["sourceResource.date.before"] = end_year.strip()
+        if _date_param(start_year):
+            params["sourceResource.date.after"] = _date_param(start_year)
+        if _date_param(end_year):
+            params["sourceResource.date.before"] = _date_param(end_year)
         if state:
             params["sourceResource.spatial.state"] = state.strip()
         if city:

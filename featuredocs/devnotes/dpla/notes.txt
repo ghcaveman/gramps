@@ -73,12 +73,13 @@ Searching (gwizarddplaquerybuilder.py, search_window in gwizarddplamatch.py):
   "John Q. Smith"). Married surnames and quoted nicknames are included.
 - Years: birth to death + 30, or birth + 95 with no death date; an
   estimated birth year widens this by 10 years.
-- Common surnames (COMMON_US_SURNAMES) are searched in the person's main
-  state first (sourceResource.spatial.state), then everywhere if that
-  finds nothing. Rare surnames are searched everywhere at once.
-- Not searched: no dates, born after 1950 with no death date (likely
-  living; DPLA holds little that late), or every known place outside
-  the U.S.
+- The search is never kept to a state (see "State in searches" below);
+  the person's state only counts in the confidence.
+- Searches are at most 200 characters (DPLA's limit for q): the least
+  useful name forms are left out first. Years are sent as four digits.
+- Not searched: no surname (shared Multi-Archive rule), no dates, born
+  after 1950 with no death date (likely living; DPLA holds little that
+  late), died before age 10, or every known place outside the U.S.
 
 Matching (gwizarddplamatch.py):
 - A person is only recognized where the record names them: given name
@@ -90,11 +91,54 @@ Matching (gwizarddplamatch.py):
 - Life dates are taken only when written beside the name (subject
   headings such as "Smith, John, 1850-1920"), never from a date range
   elsewhere in the text.
+- A name that is part of a longer name is not a mention: a capitalized
+  word right before or after it ("John Smith Pottery", "Mary Smith
+  Jones", "Walter John Smith", "Jones, Mary Smith"), other than titles,
+  the person's own names and words such as "Portrait" or "Papers".
+- Life dates are also read after a quoted nickname or a fuller form of
+  the name ('Smith, Mary "Polly", 1840-1904').
+- With a person to match, only that person's name counts; other people
+  named in the record ("Portrait of ...") are not candidates.
 - dpla_confidence adjusts the name score: x0.85 name only; x1.1 / x0.75
-  item state matches / differs from the person's states; x0.85 common
-  surname with name only and no place agreement; x0.7 different middle
-  initial; x0.6 item dated 40+ years after death; 0 for items ending
-  before birth or starting after any possible lifetime.
+  item state matches / differs from the person's states; x0.8 common
+  surname with name only and no place agreement (below the 70 cut);
+  x0.7 different middle initial; x0.8 the person is only a creator
+  (author, photographer); x0.6 item dated 40+ years after death; 0 for
+  items ending before the person was 10, before birth or after any
+  possible lifetime, and 0 when the record gives the name with life
+  dates that cannot be the person's (a creator "Smith, John, 1720-1793").
 - The record scan drops matches below 70 (DplaSource.min_score) and lists
   the rest best first; the search dialog shows the same confidence and
   sorts by it.
+
+State in searches (tested Dec 2026)
+-----------------------------------
+compare_state_searches.py (this folder) ran the same name search five
+ways for 40 people from the tree who have a U.S. state, and judged the
+answers with this addon's own matching code. DPLA's answers are kept in
+the report folder (outside the repo, as they name people from the tree),
+so --offline re-judges them after a change without new requests.
+
+Before the matching changes above (matches at 70% or more):
+  plain (name + years)        18 people, 152 matches
+  name only, no years         26 people, 216 matches
+  sourceResource.spatial.state 1 person,    1 match
+  sourceResource.spatial=State 3 people,   18 matches
+  q AND "State"                4 people,   14 matches
+
+Findings:
+- Only about 29,000 DPLA items carry Pennsylvania in the state field, so
+  keeping a search to a state almost always finds nothing; the state as a
+  word or in any place field found a few more, all namesakes.
+- Without years the extra matches were nearly all Civil War and earlier
+  service cards, pension files and naturalization index cards for
+  namesakes. DPLA leaves out undated items when years are given, so a
+  few real undated photos are only found with the search window's Years
+  box unticked.
+- Only 1 of the 152 plain matches had dates to compare. Most were
+  namesakes: part of a longer name, a namesake whose life dates were in
+  the record's creator field, books by namesakes, or very common names.
+
+After the matching changes: plain 5 people, 12 matches, which the
+tree's owner confirmed as real in the cases checked (found through
+married surnames). The DPLA + State column that was tried was removed.

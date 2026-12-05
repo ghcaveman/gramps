@@ -183,6 +183,39 @@ def _city_name(db: Any, place: Any) -> str:
     return ""
 
 
+def search_status(
+    shown: int, total: int, start: str, end: str, state: str, city: str
+) -> str:
+    """
+    Return the status line after a search: how many items DPLA has and
+    which filters were on, with a hint when the filters left nothing (DPLA
+    leaves out every item without a date or place when those are used).
+    """
+    filters = []
+    if start or end:
+        filters.append(_("years %(start)s\u2013%(end)s") % {"start": start, "end": end})
+    if state:
+        filters.append(_("state %s") % state)
+    if city:
+        filters.append(_("city %s") % city)
+    if total > shown:
+        text = _("Showing %(shown)d of %(total)d items") % {
+            "shown": shown,
+            "total": total,
+        }
+    else:
+        text = _("Found %d items") % total
+    if filters:
+        text += " (" + ", ".join(filters) + ")"
+    text += "."
+    if total == 0 and filters:
+        text += " " + _(
+            "Items with no date or place recorded are left out when those "
+            "filters are ticked; try again with fewer of them."
+        )
+    return text
+
+
 def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """Extract default search values from a Person object."""
     defaults = {
@@ -546,12 +579,18 @@ class DplaSearchDialog(Gtk.Dialog):
 
                 raw_hits = DplaCatalogInterface.extract_hits(resp)
                 self._show_hits(raw_hits)
+                total = resp.get("count") if isinstance(resp, dict) else None
                 self.lbl_status.set_text(
-                    _("Found %(count)d items. %(usage)s")
-                    % {
-                        "count": len(raw_hits),
-                        "usage": self.client.usage.summary_text(),
-                    }
+                    search_status(
+                        len(raw_hits),
+                        total if isinstance(total, int) else len(raw_hits),
+                        s_yr,
+                        e_yr,
+                        st,
+                        ct,
+                    )
+                    + " "
+                    + self.client.usage.summary_text()
                 )
                 return False
 

@@ -114,6 +114,73 @@ class TestGwDplaMatch(unittest.TestCase):
             )
             self.assertLess(best_match(query, parsed).score, 70.0, title)
 
+    def test_name_inside_a_longer_name(self) -> None:
+        """A name that is part of someone else's longer name is not found."""
+        names = query_names(RecordQuery(given="Oswin", surnames=["Thackeray", "Quill"]))
+        for text in (
+            "Oswin Thackeray Pottery Lamps advertisement",
+            "Bust portrait of Oswin Thackeray Ovington",
+            "The works of Stewart Oswin Thackeray",
+            "Brambleton, Oswin Thackeray; video recording",
+            "Edna Thackeray, Oswin Pellew and others",
+        ):
+            self.assertEqual(find_name_mentions(text, names), [], text)
+        for text in (
+            "Portrait of Oswin Thackeray",
+            "Miss Oswin Thackeray at the shore",
+            "Oswin Thackeray Papers",
+            "Oswin Thackeray Quill",
+            "Thackeray, Oswin",
+        ):
+            self.assertTrue(find_name_mentions(text, names), text)
+
+    def test_life_dates_after_a_nickname(self) -> None:
+        """Life dates after a quoted nickname are still read."""
+        names = query_names(RecordQuery(given="Lettie", surnames=["Brambleton"]))
+        found = find_name_mentions('Brambleton, Lettie Ann "Lou", 1840-1904', names)
+        self.assertEqual((found[0].birth_year, found[0].death_year), (1840, 1904))
+
+    def test_record_dates_rule_out_the_person(self) -> None:
+        """A namesake's life dates anywhere in the record reject it."""
+        query = RecordQuery(
+            given="Oswin", surnames=["Thackeray"], birth_year=1905, death_year=1992
+        )
+        parsed = {
+            "title": "Oswin Thackeray of Selborne",
+            "creators": ["Thackeray, Oswin, 1720-1793"],
+            "year": 1907,
+        }
+        self.assertEqual(dpla_confidence(query, parsed, best_match(query, parsed)), 0)
+
+    def test_creator_and_age(self) -> None:
+        """Creators score lower; items from before age 10 are rejected."""
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1880)
+        subject = {"title": "Oswin Thackeray at the mill", "year": 1910}
+        creator = {
+            "title": "Mill notes",
+            "creators": ["Thackeray, Oswin"],
+            "year": 1910,
+        }
+        child = {"title": "Oswin Thackeray at the mill", "year": 1885}
+        conf_subject = dpla_confidence(query, subject, best_match(query, subject))
+        conf_creator = dpla_confidence(query, creator, best_match(query, creator))
+        self.assertGreater(conf_subject, conf_creator)
+        self.assertLess(conf_creator, 70.0)
+        self.assertEqual(dpla_confidence(query, child, best_match(query, child)), 0)
+
+    def test_common_name_alone_is_not_enough(self) -> None:
+        """A common surname with only the name falls below the scan's 70%."""
+        query = RecordQuery(given="Walter", surnames=["Green"], birth_year=1880)
+        parsed = {"title": "Walter Green", "year": 1910}
+        self.assertLess(dpla_confidence(query, parsed, best_match(query, parsed)), 70)
+
+    def test_other_people_are_not_candidates(self) -> None:
+        """With a person to match, other names in the record are ignored."""
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"])
+        parsed = {"title": "Portrait of Edna Pellew", "year": 1910}
+        self.assertEqual(candidates_from_record(parsed, query=query), [])
+        self.assertTrue(candidates_from_record(parsed))
+
     def test_name_forms_found(self) -> None:
         """Given Surname, Given M. Surname, Surname, Given and capitals."""
         names = query_names(
@@ -265,6 +332,28 @@ class TestGwDplaMatch(unittest.TestCase):
             self.assertIn(phrase, text)
         self.assertEqual(text.count(" OR "), 7)
         self.assertEqual(dpla_name_query(query_names(RecordQuery(given="Lettie"))), "")
+
+    def test_dpla_name_query_length(self) -> None:
+        """A long set of names stays within DPLA's 200-character limit."""
+        names = query_names(
+            RecordQuery(
+                given="Wilhelmina",
+                middle='Alexandrina Josephine "Mina"',
+                surnames=["Featherstonehaugh", "Brambleton-Quillfeather", "Ashcombe"],
+            )
+        )
+        text = dpla_name_query(names)
+        self.assertLessEqual(len(text), 200)
+        self.assertTrue(text.startswith('"Wilhelmina Featherstonehaugh"'))
+        self.assertTrue(text.endswith('"'))
+
+    def test_search_window_odd_estimates(self) -> None:
+        """Estimates far off still give four-digit years, or no search."""
+        window = search_window(RecordQuery(estimated_birth_year=900))
+        assert window is not None
+        self.assertGreaterEqual(window[0], 1000)
+        self.assertGreaterEqual(window[1], window[0])
+        self.assertIsNone(search_window(RecordQuery(estimated_birth_year=2400)))
 
     def test_search_window(self) -> None:
         """Birth to some years after death, or a lifespan after birth."""

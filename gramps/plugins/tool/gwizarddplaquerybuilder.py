@@ -61,6 +61,9 @@ from gramps.gen.gwizard.gwizarddplamatch import (
 
 __all__ = [
     "LATEST_BIRTH_YEAR",
+    "STATE_AUTO",
+    "STATE_NEVER",
+    "STATE_ONLY",
     "STATE_LOOKUP",
     "US_STATES",
     "build_dpla_queries",
@@ -74,6 +77,9 @@ __all__ = [
 # DPLA holds little from after the mid 20th century, and people born since
 # are often living: those born later are only searched with a death date.
 LATEST_BIRTH_YEAR = 1950
+# People who died younger than this are not searched: DPLA holds almost
+# nothing naming young children.
+CHILD_DEATH_AGE = 10
 
 
 def _extract_name_parts(
@@ -182,19 +188,42 @@ def skip_reason(query: RecordQuery) -> str:
     born = query.birth_year or query.estimated_birth_year
     if born and born > LATEST_BIRTH_YEAR and not query.death_year:
         return "recent"
+    if (
+        query.birth_year
+        and query.death_year
+        and query.death_year - query.birth_year < CHILD_DEATH_AGE
+    ):
+        return "child"
     if is_foreign_only(list(query.places or [])):
         return "foreign"
     return ""
 
 
-def queries_for_record_query(query: RecordQuery) -> list[dict[str, Any]]:
+# How a search uses the person's state (see queries_for_record_query).
+STATE_AUTO = "auto"
+STATE_NEVER = "never"
+STATE_ONLY = "only"
+
+
+def queries_for_record_query(
+    query: RecordQuery, state_mode: str = STATE_AUTO
+) -> list[dict[str, Any]]:
     """
     Return the DPLA searches for a person, best first: one search for all
-    the ways the name is written, kept to the person's state when the
-    surname is common and one state holds most of their places, then (for
-    a person searched by state) the same search without it.
+    the ways the name is written. ``state_mode`` says how the person's
+    state is used:
+
+    * STATE_AUTO: kept to the state when the surname is common and one
+      state holds most of their places, then the same search without it
+    * STATE_NEVER: never kept to a state
+    * STATE_ONLY: only kept to the state their places name most often; no
+      search when they have no U.S. state
     """
     if skip_reason(query):
+        return []
+    places = list(query.places or [])
+    states = extract_us_states(places)
+    if state_mode == STATE_ONLY and not states:
         return []
     names = query_names(query)
     text = dpla_name_query(names)
@@ -208,8 +237,12 @@ def queries_for_record_query(query: RecordQuery) -> list[dict[str, Any]]:
         "start_year": str(start),
         "end_year": str(end),
     }
+    if state_mode == STATE_ONLY:
+        return [dict(base, state=states[0])]
+    if state_mode == STATE_NEVER:
+        return [base]
     queries: list[dict[str, Any]] = []
-    state = dominant_us_state(list(query.places or []))
+    state = dominant_us_state(places)
     if state and any(is_common_surname(s) for s in names.surnames):
         queries.append(dict(base, state=state))
     queries.append(base)
