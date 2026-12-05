@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Dialog to review and fix note issues (import debris, empty notes, whitespace)."""
@@ -141,6 +141,7 @@ class NotesFixDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Fix Notes"))
         super().__init__(
             title=dialog_title,

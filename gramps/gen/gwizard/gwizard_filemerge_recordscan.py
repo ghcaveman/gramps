@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -77,6 +77,7 @@ from typing import Any, Callable, Iterable
 # -------------------------------------------------------------------------
 from gramps.gen.const import USER_DATA
 from gramps.gen.lib import NameType, Person
+from gramps.gen.types import PersonGrampsID, PersonHandle
 from gramps.gen.gwizard.gwizard_base import (
     ALL_TIERS,
     RECORD_TIERS,
@@ -102,7 +103,7 @@ ESTIMATED_LIFESPAN = 70
 # Scan outcomes for one person and source.
 STATUS_OK = "ok"  # searched (or looked up), results stored
 STATUS_LINKED = "linked"  # already linked; the linked record was looked up
-STATUS_SKIPPED = "skipped"  # nothing to search with (no name)
+STATUS_SKIPPED = "skipped"  # not searched: no surname, or the source declined
 STATUS_ERROR = "error"  # the search failed
 STATUS_CITED = "cited"  # not searched: the person already cites the source
 
@@ -194,6 +195,11 @@ class RecordSource(abc.ABC):
     # (gwizard_base). A source whose records rarely have middle names or
     # birth years can show just TIER_SCORE.
     tiers: tuple[str, ...] = RECORD_TIERS
+    # Extra text columns the scan shows for this source after its scores, as
+    # (key, heading) pairs, such as (("state", "State"),). Each cell is
+    # extra_text(key, query, best match) for the person, shown before any
+    # scan too (the best match is then None).
+    extra_columns: tuple[tuple[str, str], ...] = ()
     # Most online searches (or linked-record lookups) one scan may make on
     # this source; 0 means no limit. People left over are searched by the
     # next scan, as the ones already searched are then saved results.
@@ -202,6 +208,16 @@ class RecordSource(abc.ABC):
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
         return True, ""
+
+    def extra_text(
+        self, key: str, query: RecordQuery, match: SourceMatch | None
+    ) -> str:
+        """
+        Return the text of one of the source's extra_columns for a person
+        (``query``) and their best match (None before a scan or when nothing
+        was found). Runs on the main thread: no network.
+        """
+        return ""
 
     def wants_search(self, query: RecordQuery) -> bool:
         """
@@ -257,7 +273,7 @@ class RecordSource(abc.ABC):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -268,7 +284,11 @@ class RecordSource(abc.ABC):
         raise NotImplementedError
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """
         Open the source's own search window for this person. Return True
@@ -324,12 +344,19 @@ def discover_sources(plugin_manager: Any = None) -> list[RecordSource]:
 # Reading the Family Tree
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ScanItem
+#
+# ------------------------------------------------------------
 @dataclass
 class ScanItem:
     """What the scan needs to know about one person, read up front."""
 
-    handle: str
-    gramps_id: str
+    handle: PersonHandle
+    gramps_id: PersonGrampsID
     surname: str
     given: str
     birth_year: int | None
@@ -571,7 +598,7 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
 
 def build_scan_items(
     db: Any,
-    handles: Iterable[str] | None = None,
+    handles: Iterable[PersonHandle] | None = None,
     sources: Iterable[RecordSource] = (),
 ) -> list[ScanItem]:
     """
@@ -606,8 +633,8 @@ def build_scan_items(
                 cited[source.source_id] = keys
         items.append(
             ScanItem(
-                handle=str(handle),
-                gramps_id=person.get_gramps_id(),
+                handle=PersonHandle(str(handle)),
+                gramps_id=PersonGrampsID(str(person.get_gramps_id())),
                 surname=surname_text(name).strip(),
                 given=str(name.get_first_name() or "").strip(),
                 birth_year=query.birth_year,
@@ -627,12 +654,19 @@ def build_scan_items(
 # Scanning
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# PersonScan
+#
+# ------------------------------------------------------------
 @dataclass
 class PersonScan:
     """The outcome of scanning one person on one source."""
 
     source_id: str
-    handle: str
+    handle: PersonHandle
     status: str
     change: int = 0
     matches: list[SourceMatch] = field(default_factory=list)
@@ -652,7 +686,9 @@ class PersonScan:
         }
 
     @classmethod
-    def from_dict(cls, source_id: str, handle: str, raw: dict[str, Any]) -> PersonScan:
+    def from_dict(
+        cls, source_id: str, handle: PersonHandle, raw: dict[str, Any]
+    ) -> PersonScan:
         """Return a scan from its to_dict() form."""
         return cls(
             source_id=source_id,
@@ -711,12 +747,30 @@ def _wants_search(source: RecordSource, query: RecordQuery) -> bool:
         return True
 
 
+def has_surname(query: RecordQuery) -> bool:
+    """
+    Return whether the person has a surname. People without one are
+    skipped by every record source: a given name alone finds too many
+    strangers to be worth a request.
+    """
+    return any(str(surname).strip() for surname in query.surnames)
+
+
+def skipped_scan(source_id: str, item: ScanItem) -> PersonScan:
+    """Return a skipped scan of a person on a source."""
+    return PersonScan(
+        source_id, item.handle, STATUS_SKIPPED, item.change, scanned_at=time.time()
+    )
+
+
 def needs_request(source: RecordSource, item: ScanItem) -> bool:
     """
     Return whether scanning this person on this source would send a request
     to the site (a search or a linked-record lookup). Safe in a worker
     thread.
     """
+    if not has_surname(item.query):
+        return False
     if item.links.get(source.source_id, ""):
         return True
     if getattr(source, "skip_cited", False) and item.cited.get(source.source_id):
@@ -731,6 +785,8 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
     Search one source for one person. Safe to run in a worker thread: it
     only uses what build_scan_items read. Errors are returned, not raised.
     """
+    if not has_surname(item.query):
+        return skipped_scan(source.source_id, item)
     now = time.time()
     linked = item.links.get(source.source_id, "")
     try:
@@ -803,6 +859,13 @@ def split_cited(
 # Scores
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ScoredMatch
+#
+# ------------------------------------------------------------
 @dataclass
 class ScoredMatch:
     """A match with its full score and its score at each tier."""
@@ -812,6 +875,11 @@ class ScoredMatch:
     tiers: dict[str, RecordScore | None]
 
 
+# ------------------------------------------------------------
+#
+# TierCell
+#
+# ------------------------------------------------------------
 @dataclass
 class TierCell:
     """
@@ -877,6 +945,7 @@ def matches_for_tier(
     scored = list(scored)
 
     def score_of(item: ScoredMatch) -> float:
+        """Return the item's score for the tier, or -1.0 when it has none."""
         if tier is None:
             return item.full.score
         result = item.tiers.get(tier)
@@ -902,6 +971,11 @@ def default_cache_path(db: Any) -> str:
     return os.path.join(USER_DATA, "gwizard", "recordscan", f"{safe}.json")
 
 
+# ------------------------------------------------------------
+#
+# ScanCache
+#
+# ------------------------------------------------------------
 class ScanCache:
     """
     Scan results kept between sessions, one JSON file per Family Tree.
@@ -944,7 +1018,7 @@ class ScanCache:
         self._data.setdefault(scan.source_id, {})[scan.handle] = scan.to_dict()
         self.dirty = True
 
-    def forget(self, source_id: str, handle: str) -> None:
+    def forget(self, source_id: str, handle: PersonHandle) -> None:
         """Drop the stored scan of one person."""
         if self._data.get(source_id, {}).pop(handle, None) is not None:
             self.dirty = True
@@ -1019,7 +1093,12 @@ class RecordScanner:
         return ""
 
     def cached(self, source: RecordSource, item: ScanItem) -> PersonScan | None:
-        """Return the cached scan of a person, if still valid."""
+        """
+        Return the cached scan of a person, if still valid. A person with
+        no surname is always skipped, whatever was saved for them.
+        """
+        if not has_surname(item.query):
+            return skipped_scan(source.source_id, item)
         with self._lock:
             return self.cache.get(source.source_id, item)
 

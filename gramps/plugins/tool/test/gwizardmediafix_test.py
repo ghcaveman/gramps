@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for GWizardMediaFix and its dialogs."""
@@ -35,8 +35,8 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported, so the
-# dialog classes subclass the fakes.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported, so the dialog classes subclass the fakes.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -104,15 +104,29 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# GWizardMediaFixTest
+#
+# ------------------------------------------------------------
 class GWizardMediaFixTest(unittest.TestCase):
     """Test suite for GWizardMediaFix and its media inspection dialogs."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
@@ -125,6 +139,7 @@ class GWizardMediaFixTest(unittest.TestCase):
         config.set(CONFIG_TEMPLATE_KEY, DEFAULT_FILENAME_TEMPLATE)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         from gramps.gen.config import config
         from gramps.plugins.tool.gwizardmediafix import (
             CONFIG_TEMPLATE_KEY,
@@ -1123,6 +1138,7 @@ class GWizardMediaFixTest(unittest.TestCase):
             orig_scandir = os.scandir
 
             def mock_scandir(p: Any) -> Any:
+                """Deny access to the restricted folder; list others as usual."""
                 if os.path.normcase(str(p)) == os.path.normcase(restricted_dir):
                     raise PermissionError(13, "Access is denied", restricted_dir)
                 return orig_scandir(p)
@@ -1157,6 +1173,7 @@ class GWizardMediaFixTest(unittest.TestCase):
             orig_scandir = os.scandir
 
             def mock_scandir(p: Any) -> Any:
+                """Deny access to the restricted folder; list others as usual."""
                 if os.path.normcase(str(p)) == os.path.normcase(restricted_dir):
                     raise PermissionError(13, "Access is denied", restricted_dir)
                 return orig_scandir(p)
@@ -1190,6 +1207,7 @@ class GWizardMediaFixTest(unittest.TestCase):
             orig_scandir = os.scandir
 
             def mock_scandir(p: Any) -> Any:
+                """Deny access to the folder without access; list others as usual."""
                 if os.path.normcase(str(p)) == os.path.normcase(no_access_dir):
                     raise PermissionError(13, "Access is denied", no_access_dir)
                 return orig_scandir(p)

@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Step 1 dialog: unpack conflated source titles.
@@ -79,6 +79,7 @@ class UnpackSourcesDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Unpack Conflated Source"))
         super().__init__(
             title=dialog_title,

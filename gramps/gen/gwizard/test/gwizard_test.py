@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -117,14 +117,15 @@ from gramps.gen.lib import (
     EventRef,
     EventType,
 )
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import (
+    EventHandle,
+    FamilyHandle,
+    NoteHandle,
+    PersonHandle,
+    PlaceHandle,
+    SourceHandle,
+)
 from gramps.gen.user import User
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from ..gwizard_base import (
     GWizardCompareRow,
     CandidateMatcher,
@@ -244,6 +245,7 @@ class GWizardTest(unittest.TestCase):
         source_db.load(":memory:")
 
         def add_person_with_events(db: DbWriteBase, descriptions: list[str]) -> Person:
+            """Add a person with one generic event per description."""
             person = Person()
             name = Name()
             name.first_name = "Test"
@@ -309,6 +311,7 @@ class GWizardTest(unittest.TestCase):
             day: int = 0,
             place_name: str = "",
         ) -> Event:
+            """Add an event with this type, text, date and place; return it."""
             evt = Event()
             evt.set_type(event_type)
             evt.set_description(description)
@@ -532,6 +535,7 @@ class GWizardTest(unittest.TestCase):
         def make_source_with_birth(
             year: int, month: int = 0, day: int = 0
         ) -> tuple[Person, Any]:
+            """Return a person born on this date and the new database holding them."""
             s_db = make_database("sqlite")
             s_db.load(":memory:")
             p = Person()
@@ -1885,68 +1889,96 @@ class GWizardSafeLookupTest(unittest.TestCase):
     of propagating the exception.
     """
 
+    # ------------------------------------------------------------
+    #
+    # _RaisingDb
+    #
+    # ------------------------------------------------------------
     class _RaisingDb:
         """Stand-in database that always reports a dangling handle."""
 
-        def get_person_from_handle(self, handle):
+        def get_person_from_handle(self, handle: PersonHandle) -> Any:
+            """Raise HandleError as for a handle that is not in the database."""
             raise HandleError("Handle %s not found" % handle)
 
-        def get_family_from_handle(self, handle):
+        def get_family_from_handle(self, handle: FamilyHandle) -> Any:
+            """Raise HandleError as for a handle that is not in the database."""
             raise HandleError("Handle %s not found" % handle)
 
-        def get_event_from_handle(self, handle):
+        def get_event_from_handle(self, handle: EventHandle) -> Any:
+            """Raise HandleError as for a handle that is not in the database."""
             raise HandleError("Handle %s not found" % handle)
 
-        def get_place_from_handle(self, handle):
+        def get_place_from_handle(self, handle: PlaceHandle) -> Any:
+            """Raise HandleError as for a handle that is not in the database."""
             raise HandleError("Handle %s not found" % handle)
 
-        def get_source_from_handle(self, handle):
+        def get_source_from_handle(self, handle: SourceHandle) -> Any:
+            """Raise HandleError as for a handle that is not in the database."""
             raise HandleError("Handle %s not found" % handle)
 
-    def test_safe_get_returns_none_for_dangling_handle(self):
+    def test_safe_get_returns_none_for_dangling_handle(self) -> None:
         """A dangling handle yields None instead of raising HandleError."""
         db = GWizardSafeLookupTest._RaisingDb()
-        self.assertIsNone(safe_get_person(db, "0000006e0000006e"))
-        self.assertIsNone(safe_get_family(db, "0000006e0000006e"))
-        self.assertIsNone(safe_get_event(db, "0000006e0000006e"))
-        self.assertIsNone(safe_get_place(db, "0000006e0000006e"))
-        self.assertIsNone(safe_get_source(db, "0000006e0000006e"))
+        self.assertIsNone(safe_get_person(db, PersonHandle("0000006e0000006e")))
+        self.assertIsNone(safe_get_family(db, FamilyHandle("0000006e0000006e")))
+        self.assertIsNone(safe_get_event(db, EventHandle("0000006e0000006e")))
+        self.assertIsNone(safe_get_place(db, PlaceHandle("0000006e0000006e")))
+        self.assertIsNone(safe_get_source(db, SourceHandle("0000006e0000006e")))
 
-    def test_safe_get_short_circuits_empty_handle(self):
+    def test_safe_get_short_circuits_empty_handle(self) -> None:
         """An empty or None handle never reaches the database."""
         db = GWizardSafeLookupTest._RaisingDb()
-        for handle in (None, ""):
+        for handle in (None, PersonHandle("")):
             self.assertIsNone(safe_get_person(db, handle))
         # No exception means the getter was never invoked.
 
-    def test_safe_get_returns_object_when_present(self):
+    def test_safe_get_returns_object_when_present(self) -> None:
         """A live handle still resolves to the object."""
         person = Person()
         person.set_handle("handle1")
 
+        # ------------------------------------------------------------
+        #
+        # _Db
+        #
+        # ------------------------------------------------------------
         class _Db:
-            def get_person_from_handle(self, handle):
+            """Stand-in database that always finds the person."""
+
+            def get_person_from_handle(self, handle: PersonHandle) -> Any:
+                """Return the test person."""
                 return person
 
-        self.assertIs(safe_get_person(_Db(), "handle1"), person)
+        self.assertIs(safe_get_person(_Db(), PersonHandle("handle1")), person)
 
-    def test_safe_get_dispatches_by_getter_name(self):
+    def test_safe_get_dispatches_by_getter_name(self) -> None:
         """The generic helper forwards to the named getter method."""
         sentinel = object()
-        db = GWizardSafeLookupTest._RaisingDb()
+        db: Any = GWizardSafeLookupTest._RaisingDb()
         db.get_note_from_handle = lambda handle: sentinel
-        self.assertIs(safe_get(db, "h", "get_note_from_handle", "note"), sentinel)
+        self.assertIs(
+            safe_get(db, NoteHandle("h"), "get_note_from_handle", "note"), sentinel
+        )
         # An unknown getter still surfaces its own error rather than
         # being silently swallowed.
         with self.assertRaises(AttributeError):
-            safe_get(db, "h", "get_nonsense_from_handle", "nonsense")
+            safe_get(db, NoteHandle("h"), "get_nonsense_from_handle", "nonsense")
 
-    def test_safe_get_propagates_non_handle_errors(self):
+    def test_safe_get_propagates_non_handle_errors(self) -> None:
         """Real database errors are not masked as a missing object."""
 
+        # ------------------------------------------------------------
+        #
+        # _Broken
+        #
+        # ------------------------------------------------------------
         class _Broken:
-            def get_person_from_handle(self, handle):
+            """Stand-in database that fails with a real error."""
+
+            def get_person_from_handle(self, handle: PersonHandle) -> Any:
+                """Fail as a locked database would."""
                 raise RuntimeError("database is locked")
 
         with self.assertRaises(RuntimeError):
-            safe_get_person(_Broken(), "handle1")
+            safe_get_person(_Broken(), PersonHandle("handle1"))

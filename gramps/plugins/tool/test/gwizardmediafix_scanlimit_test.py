@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """The report's search for unreferenced files: media check and file limit.
@@ -67,10 +67,16 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -83,6 +89,7 @@ class MediaFileTest(unittest.TestCase):
     """Which files count as media."""
 
     def tearDown(self) -> None:
+        """Clean up after each test."""
         mf._extension_mime.cache_clear()
 
     def test_unusual_media_types_count(self) -> None:
@@ -146,6 +153,7 @@ class _ScanTest(unittest.TestCase):
     """A tree whose media folder holds a few files."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = _DbState(self.db)
@@ -157,6 +165,7 @@ class _ScanTest(unittest.TestCase):
         self.addCleanup(config.set, mf.CONFIG_SCAN_LIMIT_KEY, saved)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 

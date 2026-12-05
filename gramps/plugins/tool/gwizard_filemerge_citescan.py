@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -44,6 +44,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.types import PersonGrampsID
 from gramps.gui.plug import tool
 from gramps.plugins.tool.gwizard_filemerge_toolutil import ask_for_base_media_path
 
@@ -59,7 +60,7 @@ LOG = logging.getLogger(__name__)
 class GWizardCitationScanOptions(tool.ToolOptions):
     """Defines options and provides handling interface."""
 
-    def __init__(self, name: str, person_id: str | None = None) -> None:
+    def __init__(self, name: str, person_id: PersonGrampsID | None = None) -> None:
         """Initialize the options."""
         tool.ToolOptions.__init__(self, name, person_id)
         self.options_dict = {}
