@@ -127,9 +127,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         """
         self._settings = replace(type(self)._session_settings)
         self._finder: AltCandidateFinder | None = None
-        self._ranked: dict[str, list[tuple[float, PersonHandle]]] = {}
+        self._ranked: dict[PersonHandle, list[tuple[float, PersonHandle]]] = {}
         self._source_order: dict[str, int] = {}
-        self._right_source: str | None = None
+        self._right_source: PersonHandle | None = None
         self._right_iters: dict[PersonHandle, Gtk.TreeIter] = {}
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -158,12 +158,14 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         bar.pack_start(flow, True, True, 0)
 
         def group(*widgets: Gtk.Widget) -> None:
+            """Add the widgets to the settings bar as one group that wraps together."""
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             for widget in widgets:
                 box.pack_start(widget, False, False, 0)
             flow.add(box)
 
         def spin(low: int, high: int, step: int, value: int) -> Gtk.SpinButton:
+            """Return a whole-number spin button."""
             widget = Gtk.SpinButton.new_with_range(low, high, step)
             widget.set_digits(0)
             widget.set_value(value)
@@ -427,7 +429,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         # as paired here (see the standard window).
         self.gwizard.context["pair_map"] = self._pair_map
 
-    def _pair_differs(self, source_handle: str, target_handle: str | None) -> bool:
+    def _pair_differs(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> bool:
         """
         Return True when the pair has something to merge (or no target).
         """
@@ -448,7 +452,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             for row in rows
         )
 
-    def _set_diff_entry(self, source_handle: str, target_handle: str | None) -> None:
+    def _set_diff_entry(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> None:
         """
         Keep the difference list (and the left Diff mark) in step with a
         changed pairing: listed, in file order, when the pair differs;
@@ -491,7 +497,10 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
     # The right panel: similar people for the selected incoming person
     # ------------------------------------------------------------------
     def _score_text(
-        self, score: float, target_handle: str, source_handle: str | None
+        self,
+        score: float,
+        target_handle: PersonHandle,
+        source_handle: PersonHandle | None,
     ) -> str:
         """
         Return the Match column text of a candidate row.
@@ -540,7 +549,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
                 % {"title": title, "count": count}
             )
 
-    def _show_candidates(self, source_handle: str | None) -> None:
+    def _show_candidates(self, source_handle: PersonHandle | None) -> None:
         """
         List the similar tree people of an incoming person on the right,
         closest first, and select its current match.
@@ -614,7 +623,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             self._clear_details(panel)
         self._update_diff_status()
 
-    def _choose_target(self, source_handle: str, target_handle: str | None) -> None:
+    def _choose_target(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> None:
         """
         Make ``target_handle`` (or nobody) the match of an incoming person.
         """
@@ -643,8 +654,8 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         self._update_diff_status()
 
     def _get_counterpart(
-        self, handle: str, from_source: bool | None = None
-    ) -> str | None:
+        self, handle: PersonHandle, from_source: bool | None = None
+    ) -> PersonHandle | None:
         """
         Return the person the other panel compares ``handle`` with.
 
@@ -660,7 +671,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             return self._right_source
         return GWizardCompareWindow._get_counterpart(self, handle, from_source)
 
-    def _sync_diff_index(self, source_handle: str) -> None:
+    def _sync_diff_index(self, source_handle: PersonHandle) -> None:
         """Point the Differences counter at the selected incoming person."""
         for index, entry in enumerate(self.diff_list):
             if entry["source_handle"] == source_handle:
@@ -716,7 +727,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         self._schedule_reveal()
         self._update_diff_status()
 
-    def select_pair(self, source_handle: str, target_handle: str | None) -> bool:
+    def select_pair(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> bool:
         """
         Select an incoming person and, optionally, its match in the tree.
         """
@@ -730,7 +743,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             self._show_candidates(source_handle)
         return found
 
-    def _reject_pair(self, source_handle: str, target_handle: str) -> None:
+    def _reject_pair(
+        self, source_handle: PersonHandle, target_handle: PersonHandle
+    ) -> None:
         """
         "Not a Match": drop the tree person from this incoming person's
         list for the rest of the session and leave it unmatched, so it can

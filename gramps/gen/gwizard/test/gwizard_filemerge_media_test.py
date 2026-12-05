@@ -78,13 +78,20 @@ PERSON_GED = HEADER + """0 @I1@ INDI
 
 
 def md5(data: bytes) -> str:
+    """Return the MD5 checksum of some bytes."""
     return hashlib.md5(data).hexdigest()
 
 
+# ------------------------------------------------------------
+#
+# GWizardMediaTest
+#
+# ------------------------------------------------------------
 class GWizardMediaTest(unittest.TestCase):
     """Incoming media keeps pointing at the right file in the family tree."""
 
     def setUp(self) -> None:
+        """Make a temporary folder for each test."""
         self.root = tempfile.mkdtemp(prefix="gwizard_media_")
         self.incoming = os.path.join(self.root, "incoming")
         self.base = os.path.join(self.root, "base")
@@ -95,6 +102,7 @@ class GWizardMediaTest(unittest.TestCase):
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -108,6 +116,7 @@ class GWizardMediaTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _file(self, folder: str, name: str, data: bytes = b"picture") -> str:
+        """Write a file under ``folder`` and return its path."""
         path = os.path.join(folder, *name.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as handle:
@@ -115,6 +124,7 @@ class GWizardMediaTest(unittest.TestCase):
         return path
 
     def _open(self, base_path: bool = True) -> None:
+        """Load the tree and the incoming file, with or without a base media path."""
         tree_ged = self._file(self.elsewhere, "tree.ged", PERSON_GED.encode())
         self.db = import_as_dict(tree_ged, User())
         if base_path:
@@ -126,13 +136,16 @@ class GWizardMediaTest(unittest.TestCase):
 
     @property
     def source_db(self) -> Any:
+        """Return the incoming database."""
         return self.gwizard.context["source_db"]
 
     def _kid(self, db: Any) -> Any:
+        """Return the only person in ``db``."""
         (person,) = list(db.iter_people())
         return person
 
     def _media(self, db: Any, path: str, checksum: str = "") -> Media:
+        """Add a media object with this path to ``db`` and return it."""
         media = Media()
         media.set_path(path)
         media.set_description("Portrait")
@@ -144,6 +157,7 @@ class GWizardMediaTest(unittest.TestCase):
         return media
 
     def _give_kid(self, db: Any, media: Media) -> None:
+        """Attach a media object to the only person in ``db``."""
         kid = self._kid(db)
         mref = MediaRef()
         mref.set_reference_handle(media.handle)
@@ -174,6 +188,7 @@ class GWizardMediaTest(unittest.TestCase):
         return self._kid(self.db)
 
     def _media_rows(self) -> list[Any]:
+        """Return the media compare rows for the incoming person."""
         rows = self.gwizard.run_step(
             "compare",
             source_person_handle=self._kid(self.source_db).handle,
@@ -182,6 +197,7 @@ class GWizardMediaTest(unittest.TestCase):
         return [r for r in rows if r.field_type == "media"]
 
     def _paths_of(self, person: Any) -> list[str]:
+        """Return the paths of a tree person's media."""
         return [
             self.db.get_media_from_handle(ref.ref).get_path()
             for ref in person.get_media_list()
@@ -511,12 +527,14 @@ class GWizardMediaTest(unittest.TestCase):
         self.assertEqual(self._paths_of(new), [os.path.normpath(picture)])
 
     def test_base_path_detection(self) -> None:
+        """Base path detection."""
         self._open()
         self.assertTrue(base_path_configured(self.db))
         self.db.set_mediapath("")
         self.assertFalse(base_path_configured(self.db))
 
     def test_target_path_outside_the_base_is_full(self) -> None:
+        """Target path outside the base is full."""
         self._open()
         inside = self._file(self.base, "a/b.png")
         outside = self._file(self.elsewhere, "b.png")
@@ -541,6 +559,7 @@ class GWizardMediaTest(unittest.TestCase):
         )
 
     def test_web_address_is_not_flagged(self) -> None:
+        """Web address is not flagged."""
         self._open()
         url = "https://example.com/kid.png"
         self.assertTrue(is_url(url))
@@ -564,6 +583,7 @@ class GWizardMediaTest(unittest.TestCase):
         self.assertEqual(media_note([found.handle], self.source_db, self.db), "")
 
     def test_media_handles_of_person_and_events(self) -> None:
+        """Media handles of person and events."""
         self._open()
         own = self._media(self.source_db, "own.png")
         on_event = self._media(self.source_db, "event.png")
@@ -588,6 +608,7 @@ class GWizardMediaTest(unittest.TestCase):
     # Improvement 4: checksums are filled in
     # ------------------------------------------------------------------
     def test_checksum_is_filled_in_when_missing(self) -> None:
+        """Checksum is filled in when missing."""
         self._open()
         self._file(self.incoming, "kid.png", b"kid bytes")
         self._give_kid(self.source_db, self._media(self.source_db, "kid.png"))
@@ -622,6 +643,7 @@ class GWizardMediaTest(unittest.TestCase):
         self.assertEqual(len(kid.get_media_list()), 1)
 
     def test_merging_a_new_picture_adds_it_once(self) -> None:
+        """Merging a new picture adds it once."""
         self._open()
         picture = self._file(self.incoming, "kid.png")
         self._give_kid(self.source_db, self._media(self.source_db, "kid.png"))
@@ -634,6 +656,7 @@ class GWizardMediaTest(unittest.TestCase):
         self.assertEqual(self._paths_of(kid), [os.path.normpath(picture)])
 
     def test_find_file_reads_paths_from_the_right_place(self) -> None:
+        """Find file reads paths from the right place."""
         self._open()
         in_incoming = self._file(self.incoming, "x.png")
         in_base = self._file(self.base, "y.png")

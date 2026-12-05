@@ -94,10 +94,16 @@ def clone_database(db: Any) -> Any:
     return clone
 
 
+# ------------------------------------------------------------
+#
+# GWizardHandleMapTest
+#
+# ------------------------------------------------------------
 class GWizardHandleMapTest(unittest.TestCase):
     """Shared handles do not make different content the same object."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         handle = tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         )
@@ -112,6 +118,7 @@ class GWizardHandleMapTest(unittest.TestCase):
         self.gwizard.context["source_db"] = self.source_db
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.source_db.close()
         self.db.close()
         os.remove(self._path)
@@ -120,6 +127,7 @@ class GWizardHandleMapTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _named(self, db: Any, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in db.iter_people():
             if person.get_primary_name().first_name == first:
                 return person
@@ -140,14 +148,17 @@ class GWizardHandleMapTest(unittest.TestCase):
         return self.db.get_person_from_handle(new_handle)
 
     def _commit_source(self, add_method: str, *objects: Any) -> None:
+        """Add objects to the incoming database with the named add method."""
         with DbTxn("edit incoming copy", self.source_db) as trans:
             for obj in objects:
                 getattr(self.source_db, add_method)(obj, trans)
 
     def _note_texts(self, db: Any, handles: Any) -> list[str]:
+        """Return the sorted texts of these notes."""
         return sorted(db.get_note_from_handle(h).get() for h in handles)
 
     def _pages(self, db: Any, handles: Any) -> list[str]:
+        """Return the sorted pages of these citations."""
         return sorted(db.get_citation_from_handle(h).get_page() for h in handles)
 
     # ------------------------------------------------------------------

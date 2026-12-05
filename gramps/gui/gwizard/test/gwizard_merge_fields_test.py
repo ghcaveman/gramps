@@ -43,43 +43,71 @@ except (ImportError, ValueError):
     import html
     import sys
     import types
+    from typing import Any
     from unittest.mock import MagicMock
 
+    # ------------------------------------------------------------
+    #
+    # _DummyBase
+    #
+    # ------------------------------------------------------------
     class _DummyBase:
-        pass
+        """Stand-in base class for GTK classes."""
 
+    # ------------------------------------------------------------
+    #
+    # _DummyClass
+    #
+    # ------------------------------------------------------------
     class _DummyClass:
+        """Stand-in for any GTK class, constant or instance."""
+
         FILL = 0
         START = 0
         END = 0
         CENTER = 0
 
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            """Accept any arguments."""
             self._name = ""
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            """Return the stand-in itself."""
             return self
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
+            """Return the stand-in itself for any attribute."""
             return self
 
-        def __int__(self):
+        def __int__(self) -> int:
+            """Return 0."""
             return 0
 
-        def __mro_entries__(self, bases):
+        def __mro_entries__(self, bases: tuple[Any, ...]) -> tuple[type, ...]:
+            """Let the stand-in be used as a base class."""
             return (type(f"_DummyBase_{id(self)}", (), {}),)
 
-        def set_name(self, name):
+        def set_name(self, name: str) -> None:
+            """Remember a widget name."""
             self._name = name
 
-        def get_name(self):
+        def get_name(self) -> str:
+            """Return the widget name."""
             return self._name
 
-        def add_pattern(self, pattern):
-            pass
+        def add_pattern(self, pattern: str) -> None:
+            """Ignore a file-filter pattern."""
 
+    # ------------------------------------------------------------
+    #
+    # _GtkModule
+    #
+    # ------------------------------------------------------------
     class _GtkModule(types.ModuleType):
-        def __getattr__(self, name):
+        """Stand-in for the Gtk module."""
+
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in for any Gtk name."""
             return _DummyClass()
 
     _gtk = _GtkModule("gi.repository.Gtk")
@@ -124,6 +152,7 @@ except (ImportError, ValueError):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.lib import Date, EventRef, Name, Person, Surname
+from gramps.gen.types import EventHandle, PersonHandle
 from gramps.gen.gwizard.gwizard_base import surname_prefix_text, surname_text
 from gramps.gui.gwizard.gwizardmergedialog import (
     citation_sources_summary,
@@ -154,7 +183,10 @@ def _person(first: str, surnames: list[tuple[str, str]]) -> Person:
 
 
 def _mock_event(
-    handle: str, event_type: str, date: Date | None = None, description: str = ""
+    handle: EventHandle,
+    event_type: str,
+    date: Date | None = None,
+    description: str = "",
 ) -> Mock:
     """Build a mock event with the fields used by merge dialog comparisons."""
     return Mock(
@@ -167,6 +199,11 @@ def _mock_event(
     )
 
 
+# ------------------------------------------------------------
+#
+# GWizardMergeFieldRowsTest
+#
+# ------------------------------------------------------------
 class GWizardMergeFieldRowsTest(unittest.TestCase):
     """Field row values for names that differ only by prefix or extra surname."""
 
@@ -228,10 +265,16 @@ class GWizardMergeFieldRowsTest(unittest.TestCase):
         self.assertFalse(field_values_differ("Vrow", "Vrow"))
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationSummaryTest
+#
+# ------------------------------------------------------------
 class GWizardCitationSummaryTest(unittest.TestCase):
     """Citation summaries shown with values in the merge dialog."""
 
     def test_summary_includes_source_title_and_citation_page(self) -> None:
+        """Summary includes source title and citation page."""
         citation = Mock()
         citation.get_reference_handle.return_value = "source-handle"
         citation.get_page.return_value = "42"
@@ -249,12 +292,14 @@ class GWizardCitationSummaryTest(unittest.TestCase):
         self.assertEqual(citation_sources_summary(db, obj), "1840 Census (page 42)")
 
     def test_summary_is_empty_without_citations(self) -> None:
+        """Summary is empty without citations."""
         obj = Mock()
         obj.get_citation_list.return_value = []
 
         self.assertEqual(citation_sources_summary(Mock(), obj), "")
 
     def test_summary_includes_distinct_author(self) -> None:
+        """Summary includes distinct author."""
         citation = Mock()
         citation.get_reference_handle.return_value = "source-handle"
         citation.get_page.return_value = "42"
@@ -276,6 +321,7 @@ class GWizardCitationSummaryTest(unittest.TestCase):
         )
 
     def test_summary_omits_duplicate_author(self) -> None:
+        """Summary omits duplicate author."""
         citation = Mock()
         citation.get_reference_handle.return_value = "source-handle"
         citation.get_page.return_value = "42"
@@ -297,6 +343,7 @@ class GWizardCitationSummaryTest(unittest.TestCase):
         )
 
     def test_summary_includes_repository_provenance(self) -> None:
+        """Summary includes repository provenance."""
         citation = Mock()
         citation.get_reference_handle.return_value = "source-handle"
         citation.get_page.return_value = "42"
@@ -322,6 +369,7 @@ class GWizardCitationSummaryTest(unittest.TestCase):
         )
 
     def test_summary_combines_author_title_page_and_repository(self) -> None:
+        """Summary combines author title page and repository."""
         citation = Mock()
         citation.get_reference_handle.return_value = "source-handle"
         citation.get_page.return_value = "ED 51-508, p. 3B"
@@ -347,12 +395,18 @@ class GWizardCitationSummaryTest(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# GWizardEventGroupingTest
+#
+# ------------------------------------------------------------
 class GWizardEventGroupingTest(unittest.TestCase):
     """Events listed in the merge dialog match the compare window's set."""
 
     def test_includes_vital_and_other_events_but_excludes_internal_markers(
         self,
     ) -> None:
+        """Includes vital and other events but excludes internal markers."""
         event_types = {
             "birth": "Birth",
             "death": "Death",
@@ -380,6 +434,7 @@ class GWizardEventGroupingTest(unittest.TestCase):
         )
 
     def test_compare_event_lines_sorted_alphabetically(self) -> None:
+        """Compare event lines sorted alphabetically."""
         from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
 
         window = Mock(spec=GWizardCompareWindow)
@@ -404,6 +459,7 @@ class GWizardEventGroupingTest(unittest.TestCase):
         self.assertEqual(lines, ["Birth", "Census", "Occupation", "Residence"])
 
     def test_merge_dialog_events_sorted_alphabetically(self) -> None:
+        """Merge dialog events sorted alphabetically."""
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
         dialog = Mock(spec=GWizardMergeDialog)
@@ -427,12 +483,12 @@ class GWizardEventGroupingTest(unittest.TestCase):
 
         # Events need some data: empty events are not listed.
         s_events = {
-            "s_res": _mock_event("s_res", "Residence", description="Farm"),
-            "s_cen": _mock_event("s_cen", "Census", description="1900"),
+            "s_res": _mock_event(EventHandle("s_res"), "Residence", description="Farm"),
+            "s_cen": _mock_event(EventHandle("s_cen"), "Census", description="1900"),
         }
         t_events = {
-            "t_cen": _mock_event("t_cen", "Census", description="1900"),
-            "t_res": _mock_event("t_res", "Residence", description="Farm"),
+            "t_cen": _mock_event(EventHandle("t_cen"), "Census", description="1900"),
+            "t_res": _mock_event(EventHandle("t_res"), "Residence", description="Farm"),
         }
         dialog.source_db.get_event_from_handle.side_effect = s_events.get
         dialog.target_db.get_event_from_handle.side_effect = t_events.get
@@ -456,7 +512,10 @@ class GWizardEventGroupingTest(unittest.TestCase):
 
         recorded_labels = []
 
-        def record_diff_line(label, a, b, show_label, is_left):
+        def record_diff_line(
+            label: str, a: str, b: str, show_label: bool, is_left: bool
+        ) -> str:
+            """Record the order of the Census and Residence rows."""
             if is_left and label in ("Census", "Residence"):
                 recorded_labels.append(label)
             return a
@@ -522,7 +581,8 @@ class GWizardEventGroupingTest(unittest.TestCase):
         window.right_panel = {"name": "right"}
         flags_during_select = []
 
-        def select(panel: dict, handle: str) -> bool:
+        def select(panel: dict, handle: PersonHandle) -> bool:
+            """Record the sync flag at each selection."""
             flags_during_select.append(
                 (
                     handle,
@@ -603,10 +663,10 @@ class GWizardEventGroupingTest(unittest.TestCase):
         window.diff_list = []
 
         lookup = GWizardCompareWindow._get_counterpart
-        self.assertEqual(lookup(window, "h1", from_source=True), "t9")
-        self.assertEqual(lookup(window, "h1", from_source=False), "s5")
+        self.assertEqual(lookup(window, PersonHandle("h1"), from_source=True), "t9")
+        self.assertEqual(lookup(window, PersonHandle("h1"), from_source=False), "s5")
         # Without a side, the old guess (the source index) still applies.
-        self.assertEqual(lookup(window, "h1"), "t9")
+        self.assertEqual(lookup(window, PersonHandle("h1")), "t9")
 
     def test_relatives_sorted_by_name_then_birth_year(self) -> None:
         """
@@ -634,6 +694,7 @@ class GWizardEventGroupingTest(unittest.TestCase):
         )
 
     def test_merge_dialog_aligns_events_with_different_date_quality(self) -> None:
+        """Merge dialog aligns events with different date quality."""
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
         dialog = Mock(spec=GWizardMergeDialog)
@@ -680,13 +741,13 @@ class GWizardEventGroupingTest(unittest.TestCase):
             return event_date
 
         s_events = {
-            "s_birth": _mock_event("s_birth", "Birth", date(2, 10, 1864)),
-            "s_empty": _mock_event("s_empty", "Birth"),
+            "s_birth": _mock_event(EventHandle("s_birth"), "Birth", date(2, 10, 1864)),
+            "s_empty": _mock_event(EventHandle("s_empty"), "Birth"),
         }
         t_events = {
-            "t_empty": _mock_event("t_empty", "Birth"),
+            "t_empty": _mock_event(EventHandle("t_empty"), "Birth"),
             "t_birth": _mock_event(
-                "t_birth",
+                EventHandle("t_birth"),
                 "Birth",
                 date(2, 10, 1864, Date.QUAL_ESTIMATED),
             ),
@@ -726,7 +787,10 @@ class GWizardEventGroupingTest(unittest.TestCase):
         arrow_keys = []
         dialog._make_arrow.side_effect = lambda key, label: arrow_keys.append(key)
 
-        def record_diff_line(label, a, b, show_label, is_left):
+        def record_diff_line(
+            label: str, a: str, b: str, show_label: bool, is_left: bool
+        ) -> str:
+            """Record the alternate Birth rows."""
             nonlocal birth_rows_seen
             if is_left and label == "Birth":
                 birth_rows_seen += 1
@@ -765,15 +829,15 @@ class GWizardEventGroupingTest(unittest.TestCase):
         )
         text_only = Date()
         text_only.set_as_text("about the war")
-        described = _mock_event("described", "Burial")
+        described = _mock_event(EventHandle("described"), "Burial")
         described.get_description.return_value = "Old churchyard"
-        placed = _mock_event("placed", "Census")
+        placed = _mock_event(EventHandle("placed"), "Census")
         placed.get_place_handle.return_value = "P0001"
         events = {
-            "empty": _mock_event("empty", "Birth"),
-            "blank_desc": _mock_event("blank_desc", "Death"),
-            "dated": _mock_event("dated", "Birth", dated),
-            "text_only": _mock_event("text_only", "Residence", text_only),
+            "empty": _mock_event(EventHandle("empty"), "Birth"),
+            "blank_desc": _mock_event(EventHandle("blank_desc"), "Death"),
+            "dated": _mock_event(EventHandle("dated"), "Birth", dated),
+            "text_only": _mock_event(EventHandle("text_only"), "Residence", text_only),
             "described": described,
             "placed": placed,
         }

@@ -31,7 +31,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
-from typing import Any
+from typing import Any, TypeVar, cast
 
 # -------------------------------------------------------------------------
 #
@@ -40,10 +40,21 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
+from gramps.gen.errors import HandleError
 from gramps.gen.db.utils import import_as_dict, make_database
 from gramps.gen.config import config
 from gramps.gen.plug import BasePluginManager
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import (
+    CitationHandle,
+    EventHandle,
+    FamilyHandle,
+    MediaHandle,
+    NoteHandle,
+    PersonHandle,
+    PlaceHandle,
+    RepositoryHandle,
+    SourceHandle,
+)
 from gramps.gen.user import User
 from gramps.gen.lib import (
     Person,
@@ -65,12 +76,6 @@ from gramps.gen.utils.id import create_id
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.utils.db import get_birth_or_fallback
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_base import (
     GWizardBase,
     GWizardCompareRow,
@@ -112,6 +117,9 @@ from .gwizard_filemerge_media import (
 #
 # -------------------------------------------------------------------------
 LOG = logging.getLogger(__name__)
+
+# A handle type, kept the same through a copy.
+HandleT = TypeVar("HandleT", bound=str)
 
 _ = glocale.translation.gettext
 
@@ -451,7 +459,7 @@ def pair_extra_items(
     return paired + source_only + [(None, None, i, item) for i, item in unused]
 
 
-def event_signature(db: Any, handle: str) -> tuple[str, int, str] | None:
+def event_signature(db: Any, handle: EventHandle) -> tuple[str, int, str] | None:
     """Return what makes two events the same event: type, date and text."""
     event = safe_get_event(db, handle)
     if event is None:
@@ -494,6 +502,11 @@ def family_summary(db: Any, family: Any) -> str:
     return "%s: %s" % (text, "; ".join(details) if details else _("(no details)"))
 
 
+# ------------------------------------------------------------
+#
+# GedGWizard
+#
+# ------------------------------------------------------------
 class GedGWizard(GWizardBase):
     """
     Concrete GWizard implementation for importing data from GEDCOM (.ged)
@@ -623,7 +636,7 @@ class GedGWizard(GWizardBase):
         """
         gedcom_path = self.context.get("gedcom_path")
         if not gedcom_path:
-            raise ValueError("No GEDCOM path configured. Call connect step first.")
+            raise ValueError(_("No GEDCOM path configured. Call connect step first."))
 
         user = User()
         source_db: DbWriteBase | None = None
@@ -635,7 +648,7 @@ class GedGWizard(GWizardBase):
         else:
             source_db = import_as_dict(gedcom_path, user)
         if not source_db:
-            raise RuntimeError("Failed to import GEDCOM file.")
+            raise RuntimeError(_("Failed to import GEDCOM file."))
 
         # Media paths in the incoming file are read from where it came from.
         mark_incoming(source_db, gedcom_path)
@@ -659,7 +672,7 @@ class GedGWizard(GWizardBase):
         Find potential matching persons in the target database.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: str
+        :type source_person_handle: PersonHandle
         :param threshold: Minimum matching score required to include a candidate.
         :type threshold: float
         :returns: List of target candidates with details.
@@ -667,7 +680,7 @@ class GedGWizard(GWizardBase):
         """
         source_person_handle = kwargs.get("source_person_handle")
         if not source_person_handle:
-            raise ValueError("source_person_handle parameter is required.")
+            raise HandleError(_("source_person_handle parameter is required."))
         try:
             threshold = float(kwargs.get("threshold", 0.5))
         except (TypeError, ValueError):
@@ -675,12 +688,12 @@ class GedGWizard(GWizardBase):
 
         source_db = self.context.get("source_db")
         if not source_db:
-            raise ValueError("Source database is not loaded.")
+            raise ValueError(_("Source database is not loaded."))
 
         source_person = safe_get_person(source_db, source_person_handle)
         if not source_person:
-            raise ValueError(
-                f"Source person not found for handle: {source_person_handle}"
+            raise HandleError(
+                _("Source person not found for handle: %s") % source_person_handle
             )
 
         matcher = CandidateMatcher(self.db)
@@ -722,7 +735,7 @@ class GedGWizard(GWizardBase):
         Generate comparative side-by-side rows between a source person and target person.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: str
+        :type source_person_handle: PersonHandle
         :param target_person_handle: Handle of the person in the target database.
         :type target_person_handle: PersonHandle
         :returns: List of comparison rows.
@@ -732,24 +745,25 @@ class GedGWizard(GWizardBase):
         target_person_handle = kwargs.get("target_person_handle")
 
         if not source_person_handle or not target_person_handle:
-            raise ValueError(
-                "Both source_person_handle and target_person_handle are required."
+            raise HandleError(
+                _("Both source_person_handle and target_person_handle are required.")
             )
 
         source_db = self.context.get("source_db")
         if not source_db:
-            raise ValueError("Source database is not loaded.")
+            raise ValueError(_("Source database is not loaded."))
 
         s_person = safe_get_person(source_db, source_person_handle)
         t_person = safe_get_person(self.db, target_person_handle)
 
         if not s_person or not t_person:
-            raise ValueError("Source or target person record not found.")
+            raise HandleError(_("Source or target person record not found."))
 
         rows: list[GWizardCompareRow] = []
 
         # Helper for statuses
         def get_status(s_val: str, t_val: str) -> str:
+            """Return how a source value compares with a target value."""
             if not s_val and not t_val:
                 return "match"
             if s_val and not t_val:
@@ -821,6 +835,7 @@ class GedGWizard(GWizardBase):
 
         # 3. Compare Gender
         def format_gender(gender_val: int) -> str:
+            """Return the translated label of a gender."""
             genders = {
                 Person.MALE: _("Male"),
                 Person.FEMALE: _("Female"),
@@ -847,7 +862,8 @@ class GedGWizard(GWizardBase):
         # under Events & Other Records by the merge dialog.
         def get_event_details(
             db: DbWriteBase, person: Person, event_type_val: int
-        ) -> tuple[str, str, str]:
+        ) -> tuple[str, str, EventHandle | None]:
+            """Return the date, place and handle of a person's birth or death."""
             kind = "birth" if event_type_val == EventType.BIRTH else "death"
             try:
                 primary = vital_event_ref(db, person, kind)
@@ -876,7 +892,7 @@ class GedGWizard(GWizardBase):
                         return dt_str, pl_title, event.handle
                 except Exception:
                     continue
-            return "", "", ""
+            return "", "", None
 
         # 4. Compare Birth Event
         s_birth_dt, s_birth_pl, s_birth_h = get_event_details(
@@ -898,7 +914,10 @@ class GedGWizard(GWizardBase):
                 source_date=s_birth_dt,
                 target_date=t_birth_dt,
                 field_type="birth_event",
-                extra_data={"source_handle": s_birth_h, "target_handle": t_birth_h},
+                extra_data={
+                    "source_handle": s_birth_h or "",
+                    "target_handle": t_birth_h or "",
+                },
             )
         )
 
@@ -922,7 +941,10 @@ class GedGWizard(GWizardBase):
                 source_date=s_death_dt,
                 target_date=t_death_dt,
                 field_type="death_event",
-                extra_data={"source_handle": s_death_h, "target_handle": t_death_h},
+                extra_data={
+                    "source_handle": s_death_h or "",
+                    "target_handle": t_death_h or "",
+                },
             )
         )
 
@@ -933,6 +955,7 @@ class GedGWizard(GWizardBase):
         def get_event_details_for_event(
             db: DbWriteBase, event: Event
         ) -> tuple[str, str]:
+            """Return the displayed date and place title of an event."""
             dt_str = glocale.date_displayer.display(event.get_date_object())
             place = ""
             ph = event.get_place_handle()
@@ -946,8 +969,11 @@ class GedGWizard(GWizardBase):
             db: DbWriteBase,
             person: Person,
             event_type_val: int,
-            primary_handle: str | None,
+            primary_handle: EventHandle | None,
         ) -> list[tuple[str, Event]]:
+            """
+            Return the person's other events of this type, besides the primary one.
+            """
             extra: list[tuple[str, Event]] = []
             for ref in person.get_event_ref_list():
                 try:
@@ -1081,6 +1107,7 @@ class GedGWizard(GWizardBase):
             return result
 
         def _norm(value: str) -> str:
+            """Return a value stripped and lower-cased for comparison."""
             return value.strip().lower()
 
         s_generic = collect_generic_events(source_db, s_person)
@@ -1190,14 +1217,14 @@ class GedGWizard(GWizardBase):
 
         return rows
 
-    def target_person_for(self, s_handle: str) -> str | None:
+    def target_person_for(self, s_handle: PersonHandle) -> PersonHandle | None:
         """
         Return the handle of the person in the tree that an incoming person
         stands for, or None. This is the person a merge links as a relative.
         """
         return self._best_target_person(s_handle)
 
-    def _best_target_person(self, s_handle: str) -> str | None:
+    def _best_target_person(self, s_handle: PersonHandle) -> PersonHandle | None:
         """
         Return the handle of the person in the tree that an incoming person
         stands for, or None.
@@ -1247,9 +1274,9 @@ class GedGWizard(GWizardBase):
 
     def _find_target_family(
         self,
-        t_father: str | None,
-        t_mother: str | None,
-        t_children: list[str],
+        t_father: PersonHandle | None,
+        t_mother: PersonHandle | None,
+        t_children: list[PersonHandle],
         has_father: bool,
         has_mother: bool,
     ) -> Family | None:
@@ -1262,9 +1289,10 @@ class GedGWizard(GWizardBase):
         incoming parent maps to (or, when that parent is not in the tree
         yet, anyone at all).
         """
-        candidates: dict[str, Family] = {}
+        candidates: dict[FamilyHandle, Family] = {}
 
         def consider(handles: Any) -> None:
+            """Add the families that still exist to the candidates."""
             for family_handle in handles:
                 if family_handle not in candidates:
                     found = safe_get_family(self.db, family_handle)
@@ -1301,7 +1329,9 @@ class GedGWizard(GWizardBase):
         return best
 
     def family_compare(
-        self, source_person_handle: str, target_person_handle: str | None
+        self,
+        source_person_handle: PersonHandle,
+        target_person_handle: PersonHandle | None,
     ) -> list[dict[str, Any]]:
         """
         Compare each family the incoming person heads with its counterpart
@@ -1322,7 +1352,8 @@ class GedGWizard(GWizardBase):
         if s_person is None or not target_person_handle:
             return []
 
-        def mapped(handle: str | None) -> str | None:
+        def mapped(handle: PersonHandle | None) -> PersonHandle | None:
+            """Return the target person matching a source person handle."""
             if not handle:
                 return None
             if handle == source_person_handle:
@@ -1341,7 +1372,7 @@ class GedGWizard(GWizardBase):
             if t_father and t_father == t_mother:
                 t_mother = None
             claimed = {handle for handle in (t_father, t_mother) if handle}
-            t_children: list[str] = []
+            t_children: list[PersonHandle] = []
             for ref in s_family.get_child_ref_list():
                 t_child = mapped(ref.ref)
                 if t_child and t_child not in claimed:
@@ -1352,7 +1383,7 @@ class GedGWizard(GWizardBase):
             )
 
             differences: list[str] = []
-            event_handles: list[str] = []
+            event_handles: list[EventHandle] = []
             known = (
                 {event_signature(self.db, r.ref) for r in t_family.get_event_ref_list()}
                 if t_family is not None
@@ -1402,7 +1433,9 @@ class GedGWizard(GWizardBase):
             )
         return entries
 
-    def missing_relatives(self, source_person_handle: str) -> list[str]:
+    def missing_relatives(
+        self, source_person_handle: PersonHandle
+    ) -> list[PersonHandle]:
         """
         Return the handles of the incoming person's parents, spouses and
         children who have nobody in the tree: the people the
@@ -1417,7 +1450,7 @@ class GedGWizard(GWizardBase):
         )
         if s_person is None:
             return []
-        handles: list[str] = []
+        handles: list[PersonHandle] = []
         for sf_handle in s_person.get_parent_family_handle_list():
             s_family = safe_get_family(source_db, sf_handle)
             if s_family is not None:
@@ -1427,7 +1460,7 @@ class GedGWizard(GWizardBase):
             if s_family is not None:
                 handles += [s_family.get_father_handle(), s_family.get_mother_handle()]
                 handles += [ref.ref for ref in s_family.get_child_ref_list()]
-        missing: list[str] = []
+        missing: list[PersonHandle] = []
         for handle in handles:
             if not handle or handle == source_person_handle or handle in missing:
                 continue
@@ -1438,7 +1471,7 @@ class GedGWizard(GWizardBase):
             missing.append(handle)
         return missing
 
-    def link_preview(self, source_person_handle: str) -> list[dict[str, Any]]:
+    def link_preview(self, source_person_handle: PersonHandle) -> list[dict[str, Any]]:
         """
         Describe, without changing anything, how the families of an
         incoming person would link into the tree if the person were added.
@@ -1499,7 +1532,7 @@ class GedGWizard(GWizardBase):
         Apply resolutions by updating an existing person or adding as a new person in target db.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: str
+        :type source_person_handle: PersonHandle
         :param target_person_handle: Handle of the person in target db, or None to add new.
         :type target_person_handle: PersonHandle | None
         :param resolutions: Dictionary of field resolutions (e.g. {'birth_event': 'source'}).
@@ -1512,15 +1545,15 @@ class GedGWizard(GWizardBase):
         resolutions = kwargs.get("resolutions", {})
 
         if not source_person_handle:
-            raise ValueError("source_person_handle is required.")
+            raise HandleError(_("source_person_handle is required."))
 
         source_db = self.context.get("source_db")
         if not source_db:
-            raise ValueError("Source database is not loaded.")
+            raise ValueError(_("Source database is not loaded."))
 
         s_person = safe_get_person(source_db, source_person_handle)
         if not s_person:
-            raise ValueError("Source person not found.")
+            raise HandleError(_("Source person not found."))
 
         source_matcher = SourceMatcher(self.db)
         # Link a new person's families into the tree (on by default).
@@ -1539,7 +1572,7 @@ class GedGWizard(GWizardBase):
         added_relatives: list[str] = []
         self.context["added_relatives"] = added_relatives
         best_target_person = self._best_target_person
-        family_keys: list[str] = []
+        family_keys: list[FamilyHandle] = []
 
         def fresh_gramps_id(obj: Any, has_gramps_id: Any) -> None:
             """Clear a Gramps ID the target already uses so a new one is assigned."""
@@ -1563,14 +1596,14 @@ class GedGWizard(GWizardBase):
             "handle_map", {}
         )
 
-        def mapped_handle(kind: str, s_handle: str, exists: Any) -> str | None:
+        def mapped_handle(kind: str, s_handle: HandleT, exists: Any) -> HandleT | None:
             """Return the target handle already chosen for ``s_handle``."""
             t_handle = handle_map.get(kind, {}).get(s_handle)
             if t_handle and exists(t_handle):
-                return t_handle
+                return cast(HandleT, t_handle)
             return None
 
-        def remember(kind: str, s_handle: str, t_handle: str) -> str:
+        def remember(kind: str, s_handle: HandleT, t_handle: HandleT) -> HandleT:
             """Record that ``s_handle`` is represented by ``t_handle``."""
             handle_map.setdefault(kind, {})[s_handle] = t_handle
             return t_handle
@@ -1645,6 +1678,7 @@ class GedGWizard(GWizardBase):
         # Places are matched on their title, or on the displayed name when
         # the title is empty (it usually is for hierarchical places).
         def place_key(db: Any, place: Any) -> str:
+            """Return the text used to match a place: its title or displayed name."""
             title = (place.get_title() or "").strip()
             if title:
                 return title
@@ -1653,7 +1687,7 @@ class GedGWizard(GWizardBase):
             except Exception:
                 return place.get_name().get_value().strip()
 
-        def place_index() -> dict[str, str]:
+        def place_index() -> dict[str, PlaceHandle]:
             """Return {place key: handle} for the target, built on first use."""
             index = self.context.get("place_index")
             if index is None:
@@ -1665,7 +1699,8 @@ class GedGWizard(GWizardBase):
                 self.context["place_index"] = index
             return index
 
-        def find_target_place(key: str) -> str | None:
+        def find_target_place(key: str) -> PlaceHandle | None:
+            """Return the handle of the target place with this key, if any."""
             if not key:
                 return None
             t_handle = place_index().get(key)
@@ -1677,7 +1712,10 @@ class GedGWizard(GWizardBase):
 
         places_in_progress: set[str] = set()
 
-        def get_or_create_place(s_pl_handle: str | None, trans: Any) -> str | None:
+        def get_or_create_place(
+            s_pl_handle: PlaceHandle | None, trans: Any
+        ) -> PlaceHandle | None:
+            """Return the target place for a source place, copying it when needed."""
             if not s_pl_handle:
                 return None
             hit = mapped_handle("place", s_pl_handle, self.db.has_place_handle)
@@ -1728,7 +1766,7 @@ class GedGWizard(GWizardBase):
                 places_in_progress.discard(s_pl_handle)
             return None
 
-        notes_by_text: dict[tuple[str, str], str] = {}
+        notes_by_text: dict[tuple[str, str], NoteHandle] = {}
         notes_indexed: list[bool] = []
 
         def note_key(note: Any) -> tuple[str, str] | None:
@@ -1736,7 +1774,7 @@ class GedGWizard(GWizardBase):
             text = note.get().strip()
             return (str(note.get_type()), text) if text else None
 
-        def note_index() -> dict[tuple[str, str], str]:
+        def note_index() -> dict[tuple[str, str], NoteHandle]:
             """Return {(type, text): handle} for the tree's notes, built on first use."""
             if not notes_indexed:
                 for handle in sorted(self.db.get_note_handles()):
@@ -1750,7 +1788,10 @@ class GedGWizard(GWizardBase):
             return notes_by_text
 
         # Helper to copy note
-        def copy_note(s_note_handle: str | None, trans: Any) -> str | None:
+        def copy_note(
+            s_note_handle: NoteHandle | None, trans: Any
+        ) -> NoteHandle | None:
+            """Return the target note for a source note, copying it when needed."""
             if not s_note_handle:
                 return None
             hit = mapped_handle("note", s_note_handle, self.db.has_note_handle)
@@ -1804,7 +1845,9 @@ class GedGWizard(GWizardBase):
         copies_in_progress: set[tuple[str, str]] = set()
 
         # Helper to copy media
-        def copy_media(s_media_handle: str | None, trans: Any) -> str | None:
+        def copy_media(
+            s_media_handle: MediaHandle | None, trans: Any
+        ) -> MediaHandle | None:
             """
             Return the target media for an incoming one, copying it if needed.
 
@@ -1865,7 +1908,7 @@ class GedGWizard(GWizardBase):
                 copies_in_progress.discard(("media", s_media_handle))
             return None
 
-        def repository_index() -> dict[str, str]:
+        def repository_index() -> dict[str, RepositoryHandle]:
             """
             Return {normalized name: handle} for the tree's repositories,
             built on first use. A name more than one tree repository has is
@@ -1888,7 +1931,10 @@ class GedGWizard(GWizardBase):
             return index
 
         # Helper to copy repository
-        def copy_repository(s_repo_handle: str | None, trans: Any) -> str | None:
+        def copy_repository(
+            s_repo_handle: RepositoryHandle | None, trans: Any
+        ) -> RepositoryHandle | None:
+            """Return the target repository for a source one, copying it when needed."""
             if not s_repo_handle:
                 return None
             hit = mapped_handle("repo", s_repo_handle, self.db.has_repository_handle)
@@ -1928,7 +1974,10 @@ class GedGWizard(GWizardBase):
             return None
 
         # Helper to copy source
-        def copy_source(s_source_handle: str | None, trans: Any) -> str | None:
+        def copy_source(
+            s_source_handle: SourceHandle | None, trans: Any
+        ) -> SourceHandle | None:
+            """Return the target source for a source one, copying it when needed."""
             if not s_source_handle:
                 return None
             hit = mapped_handle("source", s_source_handle, self.db.has_source_handle)
@@ -1995,7 +2044,9 @@ class GedGWizard(GWizardBase):
                     texts.append((str(note.get_type()), note.get().strip()))
             return sorted(texts)
 
-        def same_citation_in_tree(s_citation: Any, t_source_handle: str) -> str | None:
+        def same_citation_in_tree(
+            s_citation: Any, t_source_handle: SourceHandle
+        ) -> CitationHandle | None:
             """
             Return the tree citation the incoming ``s_citation`` repeats, if
             any: one of the same tree source with the same page and the
@@ -2028,7 +2079,10 @@ class GedGWizard(GWizardBase):
             return None
 
         # Helper to copy citation
-        def copy_citation(s_citation_handle: str | None, trans: Any) -> str | None:
+        def copy_citation(
+            s_citation_handle: CitationHandle | None, trans: Any
+        ) -> CitationHandle | None:
+            """Return the target citation for a source one, copying it when needed."""
             if not s_citation_handle:
                 return None
             hit = mapped_handle(
@@ -2082,6 +2136,7 @@ class GedGWizard(GWizardBase):
 
         # Helper to resolve references on an Event
         def resolve_references_for_event(new_event: Any, trans: Any) -> None:
+            """Point a copied event's notes, media and citations at target objects."""
             new_notes = []
             for nh in new_event.get_note_list():
                 new_nh = copy_note(nh, trans)
@@ -2100,6 +2155,7 @@ class GedGWizard(GWizardBase):
 
         # Helper to resolve references on a Person
         def resolve_references_for_person(new_person: Any, trans: Any) -> None:
+            """Point a copied person's notes, media and citations at target objects."""
             new_notes = []
             for nh in new_person.get_note_list():
                 new_nh = copy_note(nh, trans)
@@ -2117,7 +2173,10 @@ class GedGWizard(GWizardBase):
             new_person.set_citation_list(new_citations)
 
         # Helper to copy event
-        def copy_event(s_evt_handle: str | None, trans: Any) -> str | None:
+        def copy_event(
+            s_evt_handle: EventHandle | None, trans: Any
+        ) -> EventHandle | None:
+            """Copy a source event into the target database and return its handle."""
             if not s_evt_handle:
                 return None
             try:
@@ -2143,7 +2202,9 @@ class GedGWizard(GWizardBase):
                 )
             return None
 
-        def citation_signature(db: Any, citation_handle: str) -> tuple[str, ...] | None:
+        def citation_signature(
+            db: Any, citation_handle: CitationHandle
+        ) -> tuple[str, ...] | None:
             """
             Return a (source key, page) tuple for a citation.
 
@@ -2249,7 +2310,9 @@ class GedGWizard(GWizardBase):
                     have_media.add(mref.ref)
             self.db.commit_event(t_evt, trans)
 
-        def event_shared(event_handle: str, person_handle: str) -> bool:
+        def event_shared(
+            event_handle: EventHandle, person_handle: PersonHandle
+        ) -> bool:
             """Return whether anyone but ``person_handle`` refers to the event."""
             try:
                 backlinks = self.db.find_backlink_handles(event_handle)
@@ -2314,8 +2377,8 @@ class GedGWizard(GWizardBase):
                 )
 
         def copy_event_ref(
-            s_event_handle: str | None,
-            t_event_handle: str,
+            s_event_handle: EventHandle | None,
+            t_event_handle: EventHandle,
             trans: Any,
             role: Any = None,
             owner: Any = None,
@@ -2353,15 +2416,18 @@ class GedGWizard(GWizardBase):
         # order in which people arrive does not matter: a family fills in as
         # its members are added.
         # ------------------------------------------------------------------
-        def source_name(handle: str) -> str:
+        def source_name(handle: PersonHandle) -> str:
+            """Return the displayed name of a source person, or the handle."""
             person = safe_get_person(source_db, handle)
             return name_displayer.display(person) if person else handle
 
-        def target_name(handle: str) -> str:
+        def target_name(handle: PersonHandle) -> str:
+            """Return the displayed name of a target person, or the handle."""
             person = safe_get_person(self.db, handle)
             return name_displayer.display(person) if person else handle
 
         def family_label(s_family: Family) -> str:
+            """Return a label naming a source family by its parents or children."""
             parents = [
                 source_name(handle)
                 for handle in (
@@ -2402,8 +2468,9 @@ class GedGWizard(GWizardBase):
         find_target_family = self._find_target_family
 
         def reconcile_family(
-            sf_handle: str, trans: Any, override: bool = False
+            sf_handle: FamilyHandle, trans: Any, override: bool = False
         ) -> None:
+            """Link a source family's people to the matching target family."""
             s_family = safe_get_family(source_db, sf_handle)
             if s_family is None:
                 return
@@ -2414,7 +2481,7 @@ class GedGWizard(GWizardBase):
             if t_father and t_father == t_mother:
                 t_mother = None
             claimed = {handle for handle in (t_father, t_mother) if handle}
-            t_children: list[tuple[ChildRef, str]] = []
+            t_children: list[tuple[ChildRef, PersonHandle]] = []
             waiting: list[str] = []
             for handle, found in ((s_father, t_father), (s_mother, t_mother)):
                 if handle and not found:
@@ -2674,9 +2741,9 @@ class GedGWizard(GWizardBase):
             ):
                 return
             if kind == "note":
-                new_handle = copy_note(s_person.get_note_list()[index], trans)
-                if new_handle and new_handle not in t_person_obj.get_note_list():
-                    t_person_obj.add_note(new_handle)
+                new_note = copy_note(s_person.get_note_list()[index], trans)
+                if new_note and new_note not in t_person_obj.get_note_list():
+                    t_person_obj.add_note(new_note)
                 return
             if kind == "media":
                 s_ref = s_person.get_media_list()[index]
@@ -2708,7 +2775,7 @@ class GedGWizard(GWizardBase):
             else:
                 t_person_obj.add_address(new_item)
 
-        def copy_new_person(s_obj: Person, trans: Any) -> str:
+        def copy_new_person(s_obj: Person, trans: Any) -> PersonHandle:
             """
             Add a copy of the incoming person ``s_obj`` to the tree: its
             events, names, attributes and the objects they refer to, but no
@@ -2781,9 +2848,9 @@ class GedGWizard(GWizardBase):
         # tree's person, and the link summary names them so the user can
         # decide.
         # ------------------------------------------------------------------
-        added_families: list[str] = []
+        added_families: list[FamilyHandle] = []
 
-        def source_family_with(s_obj: Person, s_rel: str) -> Family | None:
+        def source_family_with(s_obj: Person, s_rel: PersonHandle) -> Family | None:
             """Return the incoming family that holds both people, if any."""
             for sf_handle in list(s_obj.get_parent_family_handle_list()) + list(
                 s_obj.get_family_handle_list()
@@ -2800,8 +2867,8 @@ class GedGWizard(GWizardBase):
             return None
 
         def add_missing_relative(
-            s_rel: str | None, role: str, s_obj: Person, trans: Any
-        ) -> str | None:
+            s_rel: PersonHandle | None, role: str, s_obj: Person, trans: Any
+        ) -> PersonHandle | None:
             """
             Return the tree person for the relative ``s_rel`` of ``s_obj``,
             adding them as a new person when the tree has nobody for them.
@@ -2866,7 +2933,7 @@ class GedGWizard(GWizardBase):
             return new_handle
 
         def add_missing_family_members(
-            sf_handle: str, s_obj: Person, trans: Any
+            sf_handle: FamilyHandle, s_obj: Person, trans: Any
         ) -> None:
             """Add the missing spouse and children of a family ``s_obj`` heads."""
             s_family = safe_get_family(source_db, sf_handle)
@@ -2975,7 +3042,8 @@ class GedGWizard(GWizardBase):
                 # that type. Alternate births/deaths merge via "event:" keys.
                 def get_source_event_handle(
                     person: Person, event_type_val: int
-                ) -> str | None:
+                ) -> EventHandle | None:
+                    """Return the handle of the source person's birth or death event."""
                     kind = "birth" if event_type_val == EventType.BIRTH else "death"
                     try:
                         primary = vital_event_ref(source_db, person, kind)
@@ -3020,6 +3088,9 @@ class GedGWizard(GWizardBase):
                     event_type_val: int,
                     resolution_val: str,
                 ) -> None:
+                    """
+                    Merge or replace the target's birth or death as the user chose.
+                    """
                     s_evt_h = get_source_event_handle(s_person, event_type_val)
                     if not s_evt_h:
                         return
@@ -3182,7 +3253,7 @@ class GedGWizard(GWizardBase):
                         place_key(db, place) if place is not None else "",
                     )
 
-                def same_event_on_person(s_evt_h: str) -> str | None:
+                def same_event_on_person(s_evt_h: EventHandle) -> EventHandle | None:
                     """
                     Return the tree person's event that is the incoming
                     event again (same type, date and place), if any.
