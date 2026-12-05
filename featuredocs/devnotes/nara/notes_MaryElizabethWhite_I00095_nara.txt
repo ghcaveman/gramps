@@ -1,0 +1,46 @@
+NARA research notes: Mary Elizabeth "Lizzie" White (I00095)
+===========================================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Mary Elizabeth White, nickname "Lizzie"
+- Born: Sep 1845, Montgomery, Pennsylvania (birth has a source in the tree)
+- Died: 1927
+- Married name in the search window: Hotz
+
+Search run
+----------
+First + Last name (White), birth and death years ticked: 22 records,
+3 more left out as dated outside the years. Married Name (Hotz) not
+ticked.
+
+Possible lead (not yet checked)
+-------------------------------
+- 137155179 "White, Edward - Whitehouse, Leroy S. (2 of 3)" -
+  Department of Defense. Department of the Army (series 1928-1962,
+  2000 images, 4.3 GB). A box of index cards from Edward White to Leroy
+  Whitehouse; "White, Mary" files within that range, so her card could be
+  in it if she had an Army-related record. The window now shows such rows
+  as "in range" instead of scoring them as Edward White.
+
+Probably not her
+----------------
+- 28176672 "White, Mary - State: Missouri - Year: 1863" - War Department;
+  Missouri, and she lived in Pennsylvania.
+- 84691723 "White, Mary - New York - 1848 - File No. W271" - a widow's
+  pension file from 1848, when she was about 3.
+- U.S. District Court for the Southern District of New York, 1917-1950
+  (62925786, 62925904, 63326896, 62925784, 61974588, 63326937, 62936332,
+  62936292) - New York court files, likely naturalization; she was born
+  in the US and lived in Pennsylvania.
+- U.S. District Court for the District of Massachusetts, "WHITE Mary"
+  (66309967, 66312029, 66311001) - Massachusetts; scored 72%.
+- Revolutionary War pension and bounty land files: no person named.
+
+To do
+-----
+1. Search again with Married Name (Hotz) ticked: records after her
+   marriage would be under Hotz.
+2. Optionally open 137155179 and look for a "White, Mary" card.

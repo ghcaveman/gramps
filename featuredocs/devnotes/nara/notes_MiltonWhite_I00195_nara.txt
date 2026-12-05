@@ -1,0 +1,40 @@
+NARA research notes: Milton White (I00195)
+==========================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+(There is a second Milton White in the tree, I00092, born 1822 - see
+notes_MiltonWhite_I00092_nara.txt.)
+
+Person in the tree
+------------------
+- Name: Milton White
+- Born: 1855
+- Died: 1910
+
+Result
+------
+No NARA record found that fits him. Nothing to merge.
+
+Ruled out
+---------
+- Civil War service records for Milton White (Pennsylvania 213th, 97th,
+  137th Infantry; 29th Militia; Missouri 7th Infantry; Ohio 163rd
+  National Guard; 12th, 59th, 70th, 154th Infantry; Texas regiment ...):
+  he was 6 to 10 years old during the war.
+- 42012547 "White, Milton - Age 32, Year: 1865 - First Cavalry": born
+  about 1833.
+- 31978743 "[Missouri] White, Milton - Age 23, Year: 1862": born about
+  1839.
+- 42254362 "White, Milton - Age 35, Year: 1864 - First Cavalry": born
+  about 1829.
+- 277121665 "White, Milton - White, Virgil James" and 277090746 "White,
+  James Carl - White, Milton" - Selective Service System, Arkansas,
+  1940-1947: after his death.
+- 112365915 "Selfridge (DD-357) - Report of Changes, January 1945" - Navy:
+  after his death.
+
+Search history
+--------------
+1. First + Last name, years not ticked: 25 results, all 100% name only.
+2. After the fixes, birth and death years ticked: records dated after
+   1920 are left out; "Age ... Year" rows score 72%.

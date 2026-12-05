@@ -1,0 +1,78 @@
+NARA research notes: Edward Francis White (I00293)
+==================================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Edward Francis White
+- Born: 1908, Philadelphia
+- Died: no date in the tree
+
+Searches run
+------------
+1. First + Last name, Birth Year ticked: 23 records, 1 left out as
+   dated outside the years, 1 military/pension/draft/naturalization
+   record ruled out.
+2. The same with Death Year ticked too: identical results, as the tree
+   has no death year.
+3. First + Middle (Francis) + Last name, Birth Year ticked: phrase
+   "White Edward Francis", 21 records, 4 left out as dated outside the
+   years. Mostly World War II Navy records whose machine-read text
+   lists an Edward Francis White - he was 33-37 during the war.
+
+Leads (not yet checked)
+-----------------------
+From search 3 (full name):
+- Navy muster rolls and reports, 1941-1951: 126544615 LSM-131
+  (1944), 125399798 APC-87, 126593511 Montague (AKA-98, 1945-49),
+  192655660 Natoma Bay (CVE-62, 1944-46), 691062796 Cape Esperance
+  (CVE-88, July 1951), 190375977 139th Construction Battalion
+  (1943-45), 190355872 111th Construction Battalion (1943-45),
+  125838692 Crescent City (AP-40, 1941-46), 125703015 Casa Grande
+  (LSD-13, 1944-46). Several ships naming him suggests one sailor
+  moving between postings; open one and look for his rating and
+  service number.
+- Navy hospital rolls: 190892384 and 190890384 Hospital Chelsea, MA
+  (1945-46), 191194112 Hospital Pensacola, FL (1944).
+- 694178223 "Whitaker, Henry - White, Raymond" - Selective Service
+  System, New Jersey, 1940-1947: his World War II draft card would
+  file within it if he registered in New Jersey (near Philadelphia).
+  476047226 "White, Aaron - Wicker, John" is the Iowa equivalent.
+- 637433830 "White, Dave Hugh - White, John Edward" - Treasury, Bureau
+  of War Risk Insurance, 1917-1940 (in range).
+- 106215747 "1962-1963: Bingham, Harry Arthur - Zolot, Gabriel G" -
+  Army, 1925-1970.
+From search 1 (first and last name only):
+- 112364551 "Seagull (AM-30) - Report of Changes, August 1943" - a Navy
+  ship report; check whether it is the same sailor.
+- 137153179 "White, Edward - Whitehouse, Leroy S. (1 of 3)" and
+  136162355 "Wetzel, Robert - White, Edward (3 of 3)" - Army index
+  cards, 1928-1962.
+
+Probably not him
+----------------
+- Massachusetts court cards ("WHITE Edward", "WHITE, Edward Harold",
+  Archie, John, Joseph, Wilfred) and 61974510 "White, Edward," (Southern
+  District of New York) - likely naturalizations; he was born in
+  Philadelphia.
+- 115721930 "Approved Pension Application File for Margaret C D..." -
+  Veterans Administration; names a White, Edward P.
+- 296752690 "White, Edward H." - Department of Justice, 1917-1919, when
+  he was 9-11.
+- Petitions for Naturalization of other people, Massachusetts,
+  1910-1927 (Greene, McKenna, Buzzelk, Fogarty, Crowley, Carrier,
+  Lavache, Sterchele, Smith, Langill) - an Edward White is mentioned,
+  probably as a witness; most are from when he was a child.
+- 239758575 "White, E - 6" - Immigration, 1906-1946.
+- 236038625 and 236035621 "Brown, Madeline - Cann, Henry" - not in range.
+
+Search window issues seen here
+------------------------------
+1. "Hospital Chelsea, MA, Part 5" is read as a person ("Hospital
+   Chelsea, MA", 7%).
+2. "1962-1963: Bingham, Harry Arthur - Zolot, Gabriel G" is not seen as
+   a name range: the leading "1962-1963:" is not dropped.
+3. Naturalization petitions for other people, dated when he was 2-9,
+   are kept: he can only be named in them as a witness, which a child
+   cannot be.

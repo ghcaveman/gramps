@@ -1,0 +1,58 @@
+NARA research notes: Howard "King" Kingston White (I00283)
+==========================================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Howard Kingston White, nickname "King"
+- Born: 2 Feb 1879, Montgomery, Pennsylvania (birth has a source in the tree)
+- Died: 1963
+- Tree has 7 residences for him.
+
+Best lead
+---------
+NAID 4433490
+    "White Howard Kingston -- [Service Number] 001171..."
+    Creator: Department of Defense. Department of the Navy.
+    Series dates: 1885-1998. Textual records. No digital media online.
+    The full three-part name matches exactly (surname first, as Navy
+    service files are titled). Score after the parser fix: 100% (name
+    only; the title gives no years).
+    STATUS: not yet verified.
+
+To do
+-----
+1. Open https://catalog.archives.gov/id/4433490 and read the description
+   for a birth date, birthplace or enlistment details.
+2. If they fit (born 1879, Pennsylvania), merge it. It has no scanned
+   pages, so the merge adds a citation only.
+3. After merging, check: still one birth event with its source, nickname
+   still "King", still 9 repositories (no second National Archives).
+
+Ruled out
+---------
+- 66314067 "WHITE Howard" - U.S. District Court for the District of
+  Massachusetts (series 1900-1991). Likely a naturalization or court file;
+  Howard was born in Pennsylvania and has no Massachusetts link.
+- 66313484 "WHITE Howard Joseph" - same court; middle name Joseph.
+- 147780212 "White, Howard Seymour - Canada" - U.S. District Court,
+  Eastern (Cleveland) Division; middle name Seymour.
+- Civil War pension files for other Whites (Anne Whipsey, Martha Scott,
+  Mary White, Mary J Fessenden, Isabella V Walker).
+- War Risk Insurance files for John Edward, Dave Hugh and Maurice Howard
+  White / Whidden.
+- Civil War draft registers (Provost Marshal General's Bureau, 1863-1865),
+  e.g. 226379947, 226400204: before he was born.
+- Revolutionary War pension and bounty land files: no person named.
+
+Search history
+--------------
+1. First + Last name, loose words: 25 results, none him; many matched
+   "White" or "Howard" anywhere.
+2. With the nickname still in the Middle Name box ("King" Kingston):
+   results for King, Kingston, White Star Line etc. Junk.
+3. Middle name Kingston, birth and death years ticked, loose words: only
+   Howard Seymour White came close.
+4. After the phrase-search fix ("White Howard Kingston"): 7 results;
+   4433490 found, ranked first after the title-parser fix.

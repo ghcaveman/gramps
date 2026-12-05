@@ -1,0 +1,104 @@
+NARA research notes: Annie E White (I00294)
+===========================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Annie E White (middle name only an initial)
+- Born: 1884, Montgomery
+- Died: 1904, Philadelphia (about age 20)
+
+Search run
+----------
+First + Last name (White), birth and death years ticked, records up to
+10 years after death: 20 records, 4 more left out as dated outside the
+years, 1 military service or draft record left out.
+
+Possible lead (weak, not yet checked)
+-------------------------------------
+- 66314142 "WHITE, Annie Elizabeth" - U.S. District Court for the
+  District of Massachusetts (series 1900-1991). Fits the middle initial
+  E, but scored only 36%, which points to a birth year in the record
+  far from 1884. Likely a naturalization card, and she was probably
+  US-born, so open it only to rule it out.
+
+Probably not her
+----------------
+- 61501401 "White, Annie - Born: [BLANK], Naturalized: [BLANK]" -
+  Southern District of New York naturalization card.
+- Other Massachusetts court cards (66313942 Annie Regina, 66313940
+  Annie May, 66309535 Annie Jane Raby, 66309935 and 66309192 Annie) -
+  Massachusetts, wrong middle names or low scores.
+- 66312516 "WHIFFEN, Maurice" - someone else's card; Annie White is
+  only mentioned in it.
+- 6811820 "U.S. v. White, Annie" - federal court case, Massachusetts,
+  series 1790-1917.
+- 161299592 "White, Annie (Muggins); YOB 1901; #11151" - Bureau of
+  Indian Affairs; born 1901, 17 years after her.
+- 161299619 "White, Joseph Archie; YOB 1894" - a different person.
+- 407292990 "List of Nurses who Served During the War with Spain" -
+  1898, when she was about 14.
+- Revolutionary War pension and bounty land file (111689338) - no
+  person named.
+- Dawes enrollment jackets and census cards (44437986, 254278, 260633,
+  45203148) - Five Civilized Tribes enrollment in Indian Territory,
+  1898-1914; she lived in Pennsylvania.
+- Bureau of Indian Affairs index volumes "Surnames starting with Allo"
+  (241533477) and "McKi" (241534368) - not her surname. "Surnames
+  starting with Whi" (241534898) would cover White, but it is the same
+  Indian Affairs index series.
+
+Search window issues seen here (fixed 28 Nov 2026)
+--------------------------------------------------
+1. "U.S. v. White, Annie" now shows White, Annie as the defendant.
+2. "White, Annie (Muggins); YOB 1901" now reads as Annie White, born
+   1901; the record drops out, as YOB is no longer taken as its year
+   and its date (1960-1970) is outside the years.
+3. "Surnames starting with Whi" now shows "in range"; "Allo" and "McKi"
+   show "not in range". A name range she does not file within (such
+   as "White, Edward - Whitehouse, Leroy S.") also shows "not in range".
+4. Revolutionary War pension files are now ruled out for her (born
+   1884, 101 years after the war ended).
+
+Re-check after the fixes (28 Nov 2026)
+--------------------------------------
+- Years ticked: 17 records, 6 left out as outside the years, 2 ruled
+  out by her birth and death years. "U.S. v. White, Annie" now names
+  her; "Surnames starting with Whi" shows "in range", "Allo" and "McKi"
+  "not in range"; the YOB 1901 and YOB 1894 Indian Affairs records and
+  the Revolutionary War pension are gone.
+- Years unticked: 23 records, 2 still ruled out. New rows, all probably
+  not her: 62925614 "White, Annie" (Southern District of New York,
+  1917-1950), 73926730 "WHITE, Annie Josephine" (Eastern District of
+  New York naturalization), 59641728 "Petition for Naturalization of
+  Margaret Richmond" (Massachusetts, 1929; Annie White only mentioned),
+  85601979 "1862 - Neill, Thomas H - File No. N503" (War Department).
+- Still no lead. Next: tick Middle Name (E) to see whether 66314142
+  "WHITE, Annie Elizabeth" moves up.
+
+Search with Middle Name (E), years unticked (28 Nov 2026)
+---------------------------------------------------------
+The phrase "White Annie E" matches census pages whose machine-read text
+lists an "Annie E White" (census sheets list surname first). 23 records:
+- 1910 Pennsylvania census pages: Philadelphia (91561265, 91592395,
+  91591957), Montgomery (91513787), Lancaster, Clearfield, Indiana,
+  Berks, Mifflin, Bucks, Dauphin. She died in 1904 per the tree, so
+  these are another Annie E White - unless the death year is wrong.
+- 1900 census pages: Illinois only (Ogle 89525723, 89525721; Cook
+  89395438, 89455883). No 1900 Pennsylvania page in the first 25.
+- 1920 New York (Kings, New York), Alabama (Coosa); 1930 Arkansas.
+
+Leads (not yet checked)
+-----------------------
+1. 92039164 "Approved Pension Application File for Dependents o..." -
+   Bureau of Pensions, series 1861-1910. A Civil War pension for a
+   soldier's dependents; a child born 1884 could be named in one if
+   her father served and died. Open it and read the full title.
+2. 91513787 (1910 Montgomery County, PA) and the three 1910
+   Philadelphia pages: look for an Annie E White aged about 26. If she
+   is there, check the 1904 death in the tree.
+3. 423171576 "White - White, G. (1 of 3)" - War Department card box,
+   1890-1917; "White, Annie" would file within it.
+4. Search again: Middle Name E, years ticked, keyword Pennsylvania,
+   Max Records 100, for a 1900 Pennsylvania census page.

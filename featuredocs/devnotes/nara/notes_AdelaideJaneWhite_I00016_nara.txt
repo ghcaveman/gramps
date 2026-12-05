@@ -1,0 +1,46 @@
+NARA research notes: Adelaide Jane White (I00016)
+=================================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Adelaide Jane White
+- Born: 1847
+- Died: 1915
+- Married name in the search window: Hellings (not ticked in the search)
+
+Search run
+----------
+First + Last name with birth and death years ticked (records up to 10
+years after death). 25 results, before the date-filter and title-parser
+fixes.
+
+Possible leads (not yet checked)
+--------------------------------
+Census population schedule pages matched by the name inside the scanned
+pages (no person in the title, so no score). The 1900 and 1910 ones fall
+in her lifetime:
+- 1910, Pennsylvania: Lancaster County 91444451; Washington County
+  91605734; Allegheny County 91280814, 91269488, 91268798
+- 1900, Illinois: Cook County 89402753, 89440809; Mason County 89515256
+The Pennsylvania 1910 pages are the most promising.
+
+Ruled out
+---------
+- 57928762 "White, Adelaide Briand, Year: 1942" and 57927628 "White,
+  Adelaide Briand, Year: [BLANK]" - U.S. District Court for the Western
+  District of New York. Middle name Briand, and 1942 is after her death.
+- 637477604 "10467, Elmer James Kent, Application for Enrollment ..." -
+  Office of Indian Affairs; not her.
+- 196411375 Revolutionary War pension file: no person named.
+- 206575706 "Canada: 342.113 Waldner, Sarah ..." - Department of State.
+- 1920, 1930 and 1940 census pages: after her death (left out by the
+  window's date filter since the fix).
+
+To do
+-----
+1. Rerun the search (the window now leaves out records dated outside the
+   checked years and reads names better).
+2. Open the 1910 Pennsylvania census pages and look for Adelaide White.
+3. Try again with Married Name (Hellings) ticked.
