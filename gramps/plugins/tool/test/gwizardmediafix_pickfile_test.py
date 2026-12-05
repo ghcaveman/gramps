@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for the file picker in the Find Missing Media dialog.
@@ -47,6 +47,7 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
 Gtk = fakes.install()
 
 from gramps.gen.db import DbTxn
+from gramps.gen.types import MediaHandle
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Media
 from gramps.plugins.tool import gwizard_mediafix_common as gc
@@ -66,10 +67,16 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -82,6 +89,7 @@ class PickFileTest(unittest.TestCase):
     """Choosing a file for one row fills the rows missing the same file name."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = _DbState(self.db)
@@ -91,10 +99,11 @@ class PickFileTest(unittest.TestCase):
         self.db.set_mediapath(self.base)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def add_media(self, path: str, desc: str = "") -> str:
+    def add_media(self, path: str, desc: str = "") -> MediaHandle:
         """Add a media record and return its handle."""
         with DbTxn("add media", self.db) as trans:
             media = Media()
@@ -114,7 +123,7 @@ class PickFileTest(unittest.TestCase):
         """Open the dialog and build its rows (as show_dialog would)."""
         return mf.FindMissingMediaDialog(dbstate=self.dbstate)
 
-    def target_for(self, dlg: mf.FindMissingMediaDialog, handle: str) -> Any:
+    def target_for(self, dlg: mf.FindMissingMediaDialog, handle: MediaHandle) -> Any:
         """Return the row for a media handle."""
         for target in dlg.row_targets:
             if target["entry"]["handle"] == handle:
@@ -139,6 +148,7 @@ class PickFileTest(unittest.TestCase):
         real_button = Gtk.Button
 
         def make_button(*args: Any, **kwargs: Any) -> Any:
+            """Make a real button and remember it."""
             button = real_button(*args, **kwargs)
             created.append(button)
             return button

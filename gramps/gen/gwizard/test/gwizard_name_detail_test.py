@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -55,10 +55,16 @@ def person_ged(name: str) -> str:
     return HEADER + "0 @I1@ INDI\n1 NAME %s\n1 SEX M\n" % name + TRLR
 
 
+# ------------------------------------------------------------
+#
+# NameCoversTest
+#
+# ------------------------------------------------------------
 class NameCoversTest(unittest.TestCase):
     """name_covers: does one name already hold everything in another?"""
 
     def test_covers(self) -> None:
+        """Covers."""
         self.assertTrue(name_covers("Thomas Edward", "Thomas"))
         self.assertTrue(name_covers("Thomas Edward", "Thomas E."))
         self.assertTrue(name_covers("Thomas Edward", "Thomas E"))
@@ -66,21 +72,29 @@ class NameCoversTest(unittest.TestCase):
         self.assertTrue(name_covers("Thomas Edward", ""))
 
     def test_does_not_cover(self) -> None:
+        """Does not cover."""
         self.assertFalse(name_covers("Thomas Edward", "Tom"))
         self.assertFalse(name_covers("Thomas", "Thomas Edward"))
         self.assertFalse(name_covers("Thomas Edward", "Edward Thomas"))
         self.assertFalse(name_covers("", "Thomas"))
 
 
+# ------------------------------------------------------------
+#
+# NameMergeTest
+#
+# ------------------------------------------------------------
 class NameMergeTest(unittest.TestCase):
     """Merging the incoming name into the tree's Thomas Edward Baker."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard | None = None
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         if self.gwizard is not None:
             source_db = self.gwizard.context.get("source_db")
             if source_db is not None:
@@ -92,6 +106,7 @@ class NameMergeTest(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -122,21 +137,25 @@ class NameMergeTest(unittest.TestCase):
 
     @staticmethod
     def _names(person: Any) -> list[tuple[str, str, int]]:
+        """Return (given, surname, type) of a person's alternate names."""
         return [
             (n.get_first_name(), n.get_surname(), int(n.get_type()))
             for n in person.get_alternate_names()
         ]
 
     def test_shorter_given_name_keeps_the_middle_name(self) -> None:
+        """Shorter given name keeps the middle name."""
         person = self._merge("Thomas /Baker/", {"given_name": "source"})
         self.assertEqual(person.get_primary_name().get_first_name(), "Thomas Edward")
         self.assertEqual(self._names(person), [])
 
     def test_initial_keeps_the_middle_name(self) -> None:
+        """Initial keeps the middle name."""
         person = self._merge("Thomas E. /Baker/", {"given_name": "source"})
         self.assertEqual(person.get_primary_name().get_first_name(), "Thomas Edward")
 
     def test_fuller_given_name_is_taken(self) -> None:
+        """Fuller given name is taken."""
         person = self._merge("Thomas Edward Lee /Baker/", {"given_name": "source"})
         self.assertEqual(
             person.get_primary_name().get_first_name(), "Thomas Edward Lee"
@@ -145,6 +164,7 @@ class NameMergeTest(unittest.TestCase):
         self.assertEqual(self._names(person), [])
 
     def test_different_given_name_keeps_the_old_one(self) -> None:
+        """Different given name keeps the old one."""
         person = self._merge("Tom /Baker/", {"given_name": "source"})
         self.assertEqual(person.get_primary_name().get_first_name(), "Tom")
         self.assertEqual(
@@ -152,6 +172,7 @@ class NameMergeTest(unittest.TestCase):
         )
 
     def test_different_surname_keeps_the_old_one(self) -> None:
+        """Different surname keeps the old one."""
         person = self._merge("Thomas Edward /Bakker/", {"surname": "source"})
         self.assertEqual(person.get_primary_name().get_surname(), "Bakker")
         self.assertEqual(

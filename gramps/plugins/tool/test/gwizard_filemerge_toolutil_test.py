@@ -13,18 +13,28 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Unittests for the shared GWizard tool start-up (gwizard_filemerge_toolutil)."""
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import sys
 import types
 import unittest
 from unittest.mock import MagicMock, patch
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.plugins.tool import gwizard_filemerge_toolutil as toolutil
 
 
@@ -35,6 +45,11 @@ def _module(name: str, **attrs: object) -> types.ModuleType:
     return module
 
 
+# ------------------------------------------------------------
+#
+# ResolveLauncherTest
+#
+# ------------------------------------------------------------
 class ResolveLauncherTest(unittest.TestCase):
     """Finding the launcher in the addon folder or the Gramps tree."""
 
@@ -63,10 +78,16 @@ class ResolveLauncherTest(unittest.TestCase):
                 toolutil.resolve_launcher("gw_addon", "gw_core", "run")
 
 
+# ------------------------------------------------------------
+#
+# RunFlowTest
+#
+# ------------------------------------------------------------
 class RunFlowTest(unittest.TestCase):
     """Preconditions and error handling around a tool's launcher."""
 
     def _run(self, dbstate: MagicMock, check_media_path: bool = False) -> None:
+        """Run the flow with mocked GUI state."""
         toolutil.run_flow(
             MagicMock(window="WINDOW"),
             dbstate,

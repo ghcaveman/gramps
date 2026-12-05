@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Engine for analyzing, auditing, and linking media to citations in Gramps.
@@ -25,13 +25,12 @@ scoring heuristics to prevent attaching images to wrong sources/citations, and
 scanner routines to promote, unpack, and link media.
 """
 
-from __future__ import annotations
-
 # -------------------------------------------------------------------------
 #
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+from __future__ import annotations
 import os
 import re
 import logging
@@ -46,6 +45,12 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbWriteBase
 from gramps.gen.lib import MediaRef
+from gramps.gen.types import (
+    CitationGrampsID,
+    CitationHandle,
+    MediaGrampsID,
+    MediaHandle,
+)
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -172,12 +177,19 @@ INCOMPATIBLE_CATEGORIES: dict[str, set[str]] = {
 # Data models
 #
 # -------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# MediaIdentity
+#
+# ------------------------------------------------------------
 @dataclass
 class MediaIdentity:
     """Structured identity tokens extracted from a Media object."""
 
-    handle: str = ""
-    gramps_id: str = ""
+    handle: MediaHandle = MediaHandle("")
+    gramps_id: MediaGrampsID = MediaGrampsID("")
     path: str = ""
     desc: str = ""
     filename: str = ""
@@ -191,12 +203,17 @@ class MediaIdentity:
     raw_tokens: list[str] = field(default_factory=list)
 
 
+# ------------------------------------------------------------
+#
+# CitationIdentity
+#
+# ------------------------------------------------------------
 @dataclass
 class CitationIdentity:
     """Structured identity tokens extracted from a Citation and its Source."""
 
-    handle: str = ""
-    gramps_id: str = ""
+    handle: CitationHandle = CitationHandle("")
+    gramps_id: CitationGrampsID = CitationGrampsID("")
     source_handle: str = ""
     source_title: str = ""
     source_author: str = ""
@@ -217,6 +234,11 @@ class CitationIdentity:
     raw_tokens: list[str] = field(default_factory=list)
 
 
+# ------------------------------------------------------------
+#
+# CompatibilityResult
+#
+# ------------------------------------------------------------
 @dataclass
 class CompatibilityResult:
     """Evaluation result comparing a Media object and a Citation."""
@@ -314,8 +336,8 @@ def extract_media_identity(media: Any, db: DbReadBase | None = None) -> MediaIde
     if media is None:
         return MediaIdentity()
 
-    handle = str(media.get_handle() or "")
-    gid = str(media.get_gramps_id() or "")
+    handle = MediaHandle(str(media.get_handle() or ""))
+    gid = MediaGrampsID(str(media.get_gramps_id() or ""))
     raw_path = str(media.get_path() or "")
     desc = str(media.get_description() or "")
 
@@ -382,8 +404,8 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
     if citation is None:
         return CitationIdentity()
 
-    handle = str(citation.get_handle() or "")
-    gid = str(citation.get_gramps_id() or "")
+    handle = CitationHandle(str(citation.get_handle() or ""))
+    gid = CitationGrampsID(str(citation.get_gramps_id() or ""))
     page = str(citation.get_page() or "").strip()
 
     src_handle = str(citation.get_reference_handle() or "")

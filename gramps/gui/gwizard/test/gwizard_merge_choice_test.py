@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -39,14 +39,21 @@ from unittest.mock import Mock
 from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
 
+# ------------------------------------------------------------
+#
+# MergeChoiceTest
+#
+# ------------------------------------------------------------
 class MergeChoiceTest(unittest.TestCase):
     """A choice made by mistake can be taken back with another click."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self.dialog = SimpleNamespace(_resolutions={})
         self.button = Mock()
 
     def click(self, key: str, alternate: bool = False) -> None:
+        """Click a field's arrow, or its alternate arrow."""
         GWizardMergeDialog.cb_field_clicked(
             self.dialog, self.button, key, alternate  # type: ignore[arg-type]
         )

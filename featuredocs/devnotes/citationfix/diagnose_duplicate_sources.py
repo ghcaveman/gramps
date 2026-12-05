@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -52,6 +52,9 @@ from gramps.gen.db.utils import make_database
 
 
 def main() -> int:
+    """
+    Report source Gramps IDs used more than once in a database; return the exit code.
+    """
     parser = argparse.ArgumentParser(
         description="Check for duplicate source Gramps IDs in a database."
     )

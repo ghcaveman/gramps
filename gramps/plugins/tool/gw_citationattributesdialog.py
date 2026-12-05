@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tool and dialog for assigning GPS citation attributes."""
@@ -360,6 +360,7 @@ class CitationAttributesDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Citation Attributes"))
         super().__init__(
             title=dialog_title,
@@ -759,13 +760,26 @@ class CitationAttributesDialog(Gtk.Dialog):
 # Plugin Registration Classes for the Menu
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# CitationAttributesOptions
+#
+# ------------------------------------------------------------
 class CitationAttributesOptions(tool.ToolOptions):
     """Tool options for Citation Attributes menu plugin."""
 
     def __init__(self, name: str, person_id: str | None = None) -> None:
+        """Set up the tool's (empty) options."""
         super().__init__(name, person_id)
 
 
+# ------------------------------------------------------------
+#
+# CitationAttributesTool
+#
+# ------------------------------------------------------------
 class CitationAttributesTool(tool.Tool):
     """Tool entry point launched from Gramps menu."""
 
@@ -777,6 +791,7 @@ class CitationAttributesTool(tool.Tool):
         name: str,
         callback: Any = None,
     ) -> None:
+        """Open the Citation Attributes dialog from the Tools menu."""
         super().__init__(dbstate, options_class, name)
         parent_window = user.uistate.window if hasattr(user, "uistate") else None
         dlg = CitationAttributesDialog(

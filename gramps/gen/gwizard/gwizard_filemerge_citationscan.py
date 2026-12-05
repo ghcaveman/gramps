@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -95,6 +95,14 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
 )
 from gramps.gen.lib import Citation
+from gramps.gen.types import (
+    CitationGrampsID,
+    CitationHandle,
+    FamilyHandle,
+    PersonHandle,
+    SourceGrampsID,
+    SourceHandle,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -264,6 +272,11 @@ WEIGHTS: dict[str, int] = {
 }
 
 
+# ------------------------------------------------------------
+#
+# Issue
+#
+# ------------------------------------------------------------
 @dataclass
 class Issue:
     """One problem with a citation, and how much it adds to the work score."""
@@ -322,10 +335,10 @@ def issue_text(code: str) -> str:
 class CitationItem:
     """What the scan knows about one citation, read up front."""
 
-    handle: str
-    gramps_id: str
-    source_handle: str = ""
-    source_id: str = ""
+    handle: CitationHandle
+    gramps_id: CitationGrampsID
+    source_handle: SourceHandle = SourceHandle("")
+    source_id: SourceGrampsID = SourceGrampsID("")
     source_title: str = ""
     page: str = ""
     date_text: str = ""
@@ -333,7 +346,7 @@ class CitationItem:
     confidence: int = Citation.CONF_NORMAL
     media_count: int = 0
     # (person handle, display name), most important first
-    people: list[tuple[str, str]] = field(default_factory=list)
+    people: list[tuple[PersonHandle, str]] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
     # record source id -> keys of that source's records this citation cites
     record_keys: dict[str, list[str]] = field(default_factory=dict)
@@ -349,9 +362,9 @@ class CitationItem:
         return 100 - self.work
 
     @property
-    def person_handle(self) -> str:
+    def person_handle(self) -> PersonHandle:
         """The person a search is made for ('' when none)."""
-        return self.people[0][0] if self.people else ""
+        return self.people[0][0] if self.people else PersonHandle("")
 
     def person_text(self) -> str:
         """Return the first person's name, and how many others there are."""
@@ -384,22 +397,25 @@ def _display_name(person: Any) -> str:
         return str(person.get_gramps_id() or "")
 
 
-def citation_people(db: Any, citation_handle: str) -> list[tuple[str, str]]:
+def citation_people(
+    db: Any, citation_handle: CitationHandle
+) -> list[tuple[PersonHandle, str]]:
     """
     Return the people a citation is about: people citing it directly (on
     the person, a name, an attribute or an event reference), then the
     people of events citing it, then the parents of families citing it.
     """
-    direct: list[str] = []
-    via_event: list[str] = []
-    via_family: list[str] = []
+    direct: list[PersonHandle] = []
+    via_event: list[PersonHandle] = []
+    via_family: list[PersonHandle] = []
     try:
         backlinks = list(db.find_backlink_handles(citation_handle))
     except Exception:
         LOG.warning("Could not read what cites %s", citation_handle, exc_info=True)
         backlinks = []
 
-    def add_family(handle: str, found: list[str]) -> None:
+    def add_family(handle: FamilyHandle, found: list[PersonHandle]) -> None:
+        """Add the parents of a family to ``found``."""
         family = db.get_family_from_handle(handle)
         if family is None:
             return
@@ -420,7 +436,7 @@ def citation_people(db: Any, citation_handle: str) -> list[tuple[str, str]]:
                     add_family(ev_ref, via_family)
         elif obj_class == "Family":
             add_family(handle, via_family)
-    people: list[tuple[str, str]] = []
+    people: list[tuple[PersonHandle, str]] = []
     for handle in dict.fromkeys(direct + via_event + via_family):
         person = db.get_person_from_handle(handle)
         if person is not None:
@@ -518,7 +534,7 @@ def _media_base(db: Any) -> str:
 
 def read_citation(
     db: Any,
-    handle: str,
+    handle: CitationHandle,
     adapters: Mapping[str, CitationSource] | None = None,
     media_base: str | None = None,
 ) -> CitationItem | None:
@@ -528,15 +544,15 @@ def read_citation(
         return None
     if media_base is None:
         media_base = _media_base(db)
-    source_handle = str(citation.get_reference_handle() or "")
+    source_handle = SourceHandle(str(citation.get_reference_handle() or ""))
     source = db.get_source_from_handle(source_handle) if source_handle else None
     date = citation.get_date_object()
     year = date.get_year() if not date.is_empty() else 0
     item = CitationItem(
-        handle=str(handle),
-        gramps_id=str(citation.get_gramps_id() or ""),
+        handle=CitationHandle(str(handle)),
+        gramps_id=CitationGrampsID(str(citation.get_gramps_id() or "")),
         source_handle=source_handle,
-        source_id=str(source.get_gramps_id() or "") if source else "",
+        source_id=SourceGrampsID(str(source.get_gramps_id() or "") if source else ""),
         source_title=str(source.get_title() or "") if source else "",
         page=str(citation.get_page() or ""),
         date_text=_date_text(date),
@@ -599,7 +615,7 @@ def citation_source_title(db: Any, citation: Citation) -> str:
     return str(source.get_title() or "") if source is not None else ""
 
 
-def _is_cited_elsewhere(db: Any, handle: str) -> bool:
+def _is_cited_elsewhere(db: Any, handle: CitationHandle) -> bool:
     """Whether anything at all (a place, a media object, ...) cites it."""
     try:
         return any(True for _ in db.find_backlink_handles(handle))
@@ -681,6 +697,11 @@ def text_relevance(item: CitationItem, text: str, years: Iterable[int] = ()) -> 
     return max(-1.0, min(1.0, score))
 
 
+# ------------------------------------------------------------
+#
+# CitationSource
+#
+# ------------------------------------------------------------
 class CitationSource(abc.ABC):
     """
     What a record source knows about citations (see the module docstring).
@@ -715,7 +736,7 @@ class CitationSource(abc.ABC):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         key: str,
         parent: Any = None,
     ) -> bool:
@@ -726,6 +747,11 @@ class CitationSource(abc.ABC):
         raise NotImplementedError
 
 
+# ------------------------------------------------------------
+#
+# GenericCitationSource
+#
+# ------------------------------------------------------------
 class GenericCitationSource(CitationSource):
     """The adapter used for a record source that registered none."""
 
@@ -779,6 +805,13 @@ def discover_citation_sources(
 # ------------------------------------------------------------
 #
 # Confidence
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# CitationMatch
 #
 # ------------------------------------------------------------
 @dataclass
@@ -857,8 +890,8 @@ def people_to_search(
     items: Iterable[CitationItem],
     min_work: int,
     max_new: int,
-    is_cached: Callable[[str], bool],
-) -> tuple[list[str], int]:
+    is_cached: Callable[[PersonHandle], bool],
+) -> tuple[list[PersonHandle], int]:
     """
     Return (the people to scan, how many people were left out by the
     limit), going down the citations worst first.
@@ -867,7 +900,7 @@ def people_to_search(
     with saved results are always included (they cost no request); at most
     ``max_new`` others are (0 means no limit).
     """
-    chosen: list[str] = []
+    chosen: list[PersonHandle] = []
     seen: set[str] = set()
     new = skipped = 0
     for item in sorted(items, key=CitationItem.sort_key):
