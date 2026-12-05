@@ -152,15 +152,17 @@ def extra_columns(source: RecordSource) -> tuple[tuple[str, str], ...]:
     return tuple((str(key), str(title)) for key, title in columns)
 
 
-def extra_value(source: RecordSource, key: str, scored: list[ScoredMatch]) -> str:
+def extra_value(
+    source: RecordSource, key: str, query: RecordQuery, scored: list[ScoredMatch]
+) -> str:
     """
-    Return an extra column's text for a person: the source's text for the
-    best match, or "" when there is none (or the source fails on it).
+    Return an extra column's text for a person, from the source, given the
+    person and their best match (None when there is none); "" when the
+    source fails on it.
     """
-    if not scored:
-        return ""
+    best = scored[0].match if scored else None
     try:
-        return str(source.extra_text(key, scored[0].match) or "")
+        return str(source.extra_text(key, query, best) or "")
     except Exception:
         LOG.warning("%s: extra_text failed", source.title, exc_info=True)
         return ""
@@ -885,6 +887,9 @@ class RecordScanDialog(Gtk.Dialog):
                 row.append("")
                 for _tier in group.tiers:
                     row.extend(["", -3.0, None])
+                # Extra columns can show something before any scan.
+                for key in group.extras:
+                    row.append(extra_value(group.source, key, item.query, []))
             self.rows[item.handle] = self.store.append(row)
         for item in self.items.values():
             for group in self.columns:
@@ -938,7 +943,9 @@ class RecordScanDialog(Gtk.Dialog):
                 )
             for key, column in group.extras.items():
                 self.store.set_value(
-                    tree_iter, column, extra_value(group.source, key, scored)
+                    tree_iter,
+                    column,
+                    extra_value(group.source, key, item.query, scored),
                 )
 
     def _refresh_all(self) -> None:
@@ -1511,7 +1518,7 @@ class RecordScanDialog(Gtk.Dialog):
                     for tier in group.tiers:
                         row.append(cell_values(scan, scored, tier, threshold, cited)[0])
                     for key in group.extras:
-                        row.append(extra_value(group.source, key, scored))
+                        row.append(extra_value(group.source, key, item.query, scored))
                     if scored:
                         best = scored[0]
                         row.extend(

@@ -181,6 +181,20 @@ class FakeMeter:
         self.closed = True
 
 
+class PlaceSource(FakeSource):
+    """A source with one extra column."""
+
+    extra_columns = (("place", "Place"),)
+
+    def extra_text(
+        self, key: str, query: RecordQuery, match: SourceMatch | None
+    ) -> str:
+        """Return the given name and the best match's key."""
+        if match is not None and match.key == "bad":
+            raise ValueError("no place")
+        return f"{query.given}:{match.key if match else '-'}"
+
+
 # ------------------------------------------------------------
 #
 # CellValuesTest
@@ -212,19 +226,11 @@ class CellValuesTest(unittest.TestCase):
         self.assertEqual(cell_values(skipped, [], TIER_GS, 80)[0], "skip")
 
     def test_extra_columns(self) -> None:
-        """A source's extra columns show its text for the best match."""
+        """A source's extra columns show its text for the person and match."""
         from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
             extra_columns,
             extra_value,
         )
-
-        class PlaceSource(FakeSource):
-            extra_columns = (("place", "Place"),)
-
-            def extra_text(self, key: str, match: SourceMatch) -> str:
-                if match.key == "bad":
-                    raise ValueError("no place")
-                return f"{key}:{match.key}"
 
         source = PlaceSource()
         self.assertEqual(extra_columns(source), (("place", "Place"),))
@@ -237,11 +243,11 @@ class CellValuesTest(unittest.TestCase):
                 _match("best", "Oswin", "Thackeray", 1851),
             ],
         )
-        self.assertEqual(extra_value(source, "place", scored), "place:best")
-        self.assertEqual(extra_value(source, "place", []), "")
+        self.assertEqual(extra_value(source, "place", query, scored), "Oswin:best")
+        self.assertEqual(extra_value(source, "place", query, []), "Oswin:-")
         failing = score_matches(query, [_match("bad", "Oswin", "Thackeray", 1851)])
-        self.assertEqual(extra_value(source, "place", failing), "")
-        self.assertEqual(extra_value(FakeSource(), "place", scored), "")
+        self.assertEqual(extra_value(source, "place", query, failing), "")
+        self.assertEqual(extra_value(FakeSource(), "place", query, scored), "")
 
     def test_tier_gap(self) -> None:
         """The tooltip names what is missing, in the tree or the records."""
@@ -398,6 +404,23 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertEqual(self._cell(dialog, "White", TIER_GMSB), "n/a")
         self.assertIn("3 of 3 scanned", dialog.summary_label.get_text())
         self.assertIn("2 g/s", dialog.summary_label.get_text())
+
+    def test_window_with_extra_column(self) -> None:
+        """An extra column shows before and after a scan, and is exported."""
+        self.source = PlaceSource()
+        dialog = self._dialog()
+        group = dialog.columns[0]
+        column = group.extras["place"]
+        row = dialog.rows[self.handles["Pennebaker"]]
+        self.assertEqual(dialog.store.get_value(row, column), "Thomas:-")
+        dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
+        text = dialog.store.get_value(row, column)
+        self.assertTrue(text.startswith("Thomas:") and text != "Thomas:-", text)
+        path = os.path.join(self.tmp.name, "scan.csv")
+        dialog.export_csv(path)
+        with open(path, encoding="utf-8") as handle:
+            header = handle.readline()
+        self.assertIn("Fake Place", header)
 
     def test_source_with_one_score_column(self) -> None:
         """A source can show one overall score column and a usage note."""
