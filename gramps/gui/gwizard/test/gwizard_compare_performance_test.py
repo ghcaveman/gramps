@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -48,43 +48,70 @@ except (ImportError, ValueError):
     import types
     from unittest.mock import MagicMock
 
+    # ------------------------------------------------------------
+    #
+    # _DummyBase
+    #
+    # ------------------------------------------------------------
     class _DummyBase:
-        pass
+        """Stand-in base class for GTK classes."""
 
+    # ------------------------------------------------------------
+    #
+    # _DummyClass
+    #
+    # ------------------------------------------------------------
     class _DummyClass:
+        """Stand-in for any GTK class, constant or instance."""
+
         FILL = 0
         START = 0
         END = 0
         CENTER = 0
 
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            """Accept any arguments."""
             self._name = ""
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            """Return the stand-in itself."""
             return self
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in, or a getter of None for ``get_default``."""
             if name == "get_default":
                 return lambda: None
             return self
 
-        def __int__(self):
+        def __int__(self) -> int:
+            """Return 0."""
             return 0
 
-        def __mro_entries__(self, bases):
+        def __mro_entries__(self, bases: tuple[Any, ...]) -> tuple[type, ...]:
+            """Let the stand-in be used as a base class."""
             return (type(f"_DummyBase_{id(self)}", (), {}),)
 
-        def set_name(self, name):
+        def set_name(self, name: str) -> None:
+            """Remember a widget name."""
             self._name = name
 
-        def get_name(self):
+        def get_name(self) -> str:
+            """Return the widget name."""
             return self._name
 
-        def add_pattern(self, pattern):
-            pass
+        def add_pattern(self, pattern: str) -> None:
+            """Ignore a file-filter pattern."""
 
+    # ------------------------------------------------------------
+    #
+    # _GtkModule
+    #
+    # ------------------------------------------------------------
     class _GtkModule(types.ModuleType):
-        def __getattr__(self, name):
+        """Stand-in for the Gtk module."""
+
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in for any Gtk name."""
             return _DummyClass()
 
     _gtk = _GtkModule("gi.repository.Gtk")
@@ -169,6 +196,7 @@ def make_person(
 
 
 def memory_db() -> Any:
+    """Return a new in-memory database."""
     db = make_database("sqlite")
     db.load(":memory:")
     return db
@@ -179,17 +207,27 @@ def memory_db() -> Any:
 # Scoring from profiles gives the same numbers as before
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ProfileScoringTest
+#
+# ------------------------------------------------------------
 class ProfileScoringTest(unittest.TestCase):
     """score_match, now built on profiles, keeps its exact scores."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = memory_db()
         self.matcher = CandidateMatcher(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def _score(self, first: Person, second: Person) -> float:
+        """Return the score of two people, checking both scoring routes agree."""
         score = self.matcher.score_match(first, second)
         # The profile route must give the very same number.
         self.assertEqual(
@@ -239,6 +277,7 @@ class ProfileScoringTest(unittest.TestCase):
             self.assertEqual(self._score(first, second), expected)
 
     def test_profile_reads_the_fields_scoring_needs(self) -> None:
+        """Profile reads the fields scoring needs."""
         person = make_person(
             self.db, " Anna ", "Hansdotter", Person.FEMALE, (1900, 2, 3)
         )
@@ -251,6 +290,7 @@ class ProfileScoringTest(unittest.TestCase):
         self.assertEqual(profile.gender, Person.FEMALE)
 
     def test_profile_without_birth_has_none(self) -> None:
+        """Profile without birth has None."""
         profile = self.matcher.profile(make_person(self.db, "A", "B"), self.db)
         self.assertIsNone(profile.birth)
 
@@ -260,10 +300,18 @@ class ProfileScoringTest(unittest.TestCase):
 # Best match uses the profiles
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# BestMatchTest
+#
+# ------------------------------------------------------------
 class BestMatchTest(unittest.TestCase):
     """The compare window picks the same match, reading each person once."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.target_db = memory_db()
         self.source_db = memory_db()
         self.matcher = CandidateMatcher(self.target_db)
@@ -280,16 +328,19 @@ class BestMatchTest(unittest.TestCase):
             setattr(self.window, name, types.MethodType(method, self.window))
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.target_db.close()
         self.source_db.close()
 
     def _best(self, source: Person) -> tuple[Any, float]:
+        """Return the window's best target and score for an incoming person."""
         GWizardCompareWindow._build_target_index(
             cast(GWizardCompareWindow, self.window), self.matcher
         )
         return self.window._best_match_with_score(self.matcher, source)
 
     def test_exact_name_and_birth_wins_over_a_namesake(self) -> None:
+        """Exact name and birth wins over a namesake."""
         make_person(self.target_db, "John", "Smith", birth=(1800, 1, 1))
         right = make_person(self.target_db, "John", "Smith", birth=(1850, 3, 4))
         source = make_person(self.source_db, "John", "Smith", birth=(1850, 3, 4))
@@ -298,6 +349,7 @@ class BestMatchTest(unittest.TestCase):
         self.assertEqual(score, 3.0)
 
     def test_shared_surname_alone_is_not_a_match(self) -> None:
+        """Shared surname alone is not a match."""
         make_person(self.target_db, "Bob", "Smith")
         source = make_person(self.source_db, "Zed", "Smith")
         handle, _score = self._best(source)
@@ -315,6 +367,7 @@ class BestMatchTest(unittest.TestCase):
         self.assertIsNone(handle)
 
     def test_rejected_candidate_is_skipped(self) -> None:
+        """Rejected candidate is skipped."""
         target = make_person(self.target_db, "John", "Smith")
         source = make_person(self.source_db, "John", "Smith")
         self.window._rejected = {source.handle: {target.handle}}
@@ -322,6 +375,7 @@ class BestMatchTest(unittest.TestCase):
         self.assertIsNone(handle)
 
     def test_source_profile_is_read_once(self) -> None:
+        """Source profile is read once."""
         make_person(self.target_db, "John", "Smith")
         source = make_person(self.source_db, "John", "Smith")
         self._best(source)
@@ -335,26 +389,51 @@ class BestMatchTest(unittest.TestCase):
 # Group rows and row marking without searching every row
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _Node
+#
+# ------------------------------------------------------------
 class _Node:
+    """One row of FakeTreeStore."""
+
     def __init__(self, parent: Any, values: list[str]) -> None:
+        """Make a row under ``parent`` with these values."""
         self.parent = parent
         self.values = list(values)
         self.children: list[_Node] = []
 
 
+# ------------------------------------------------------------
+#
+# _Row
+#
+# ------------------------------------------------------------
 class _Row:
+    """A top-level row as iteration over the store yields it."""
+
     def __init__(self, node: _Node, path: tuple[int, ...]) -> None:
+        """Wrap a node and its path."""
         self.node = node
         self.path = path
 
     def __getitem__(self, index: int) -> str:
+        """Return one column of the row."""
         return self.node.values[index]
 
 
+# ------------------------------------------------------------
+#
+# FakeTreeStore
+#
+# ------------------------------------------------------------
 class FakeTreeStore:
     """Just enough of Gtk.TreeStore for the compare window's row code."""
 
     def __init__(self) -> None:
+        """Start empty, with no reads counted."""
         self.roots: list[_Node] = []
         self.valid: set[int] = set()
         self.reads = 0
@@ -362,36 +441,45 @@ class FakeTreeStore:
         self._gwizard_row_iters: dict[str, _Node] = {}
 
     def append(self, parent: _Node | None, values: list[str]) -> _Node:
+        """Add a row under ``parent`` and return it."""
         node = _Node(parent, values)
         (parent.children if parent else self.roots).append(node)
         self.valid.add(id(node))
         return node
 
     def __iter__(self) -> Any:
+        """Yield the top-level rows, counting the search."""
         self.searches += 1
         for index, node in enumerate(self.roots):
             yield _Row(node, (index,))
 
     def get_iter(self, path: tuple[int, ...]) -> _Node:
+        """Return the top-level row at a path."""
         return self.roots[path[0]]
 
     def iter_is_valid(self, node: _Node) -> bool:
+        """Return True when the row is still in the store."""
         return id(node) in self.valid
 
     def set_value(self, node: _Node, column: int, value: str) -> None:
+        """Set one column of a row."""
         node.values[column] = value
 
     def get_value(self, node: _Node, column: int) -> str:
+        """Return one column of a row, counting the read."""
         self.reads += 1
         return node.values[column]
 
     def get_iter_first(self) -> _Node | None:
+        """Return the first top-level row, or None."""
         return self.roots[0] if self.roots else None
 
     def iter_children(self, node: _Node) -> _Node | None:
+        """Return a row's first child, or None."""
         return node.children[0] if node.children else None
 
     def iter_next(self, node: _Node) -> _Node | None:
+        """Return the next row at the same level, or None."""
         siblings = node.parent.children if node.parent else self.roots
         index = siblings.index(node)
         return siblings[index + 1] if index + 1 < len(siblings) else None
@@ -415,10 +503,16 @@ PEOPLE_GED = """0 HEAD
 """
 
 
+# ------------------------------------------------------------
+#
+# RowHandlingTest
+#
+# ------------------------------------------------------------
 class RowHandlingTest(unittest.TestCase):
     """Adding rows and marking differences."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         handle = tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         )
@@ -433,10 +527,12 @@ class RowHandlingTest(unittest.TestCase):
         ]
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         os.remove(self._path)
 
     def _fill(self, cache: bool) -> tuple[FakeTreeStore, dict[str, _Node]]:
+        """Fill a fake store with the people; return it and the row of each."""
         store = FakeTreeStore()
         groups: dict[str, Any] | None = {} if cache else None
         rows = {}
@@ -448,28 +544,33 @@ class RowHandlingTest(unittest.TestCase):
 
     @staticmethod
     def _shape(store: FakeTreeStore) -> list[tuple[str, list[str]]]:
+        """Return each group with its sorted rows."""
         return sorted(
             (r.values[1], sorted(c.values[1] for c in r.children)) for r in store.roots
         )
 
     def test_cache_gives_the_same_tree_as_searching(self) -> None:
+        """Cache gives the same tree as searching."""
         cached, _rows = self._fill(cache=True)
         searched, _rows = self._fill(cache=False)
         self.assertEqual(self._shape(cached), self._shape(searched))
         self.assertEqual(len(cached.roots), 3)  # Smith, Jones, Doe
 
     def test_cache_means_group_rows_are_never_searched(self) -> None:
+        """Cache means group rows are never searched."""
         cached, _rows = self._fill(cache=True)
         searched, _rows = self._fill(cache=False)
         self.assertEqual(cached.searches, 0)
         self.assertEqual(searched.searches, len(self.people))
 
     def test_returned_iter_is_the_person_row(self) -> None:
+        """Returned iter is the person row."""
         _store, rows = self._fill(cache=True)
         for handle, node in rows.items():
             self.assertEqual(node.values[0], handle)
 
     def test_marking_with_remembered_iters_does_not_search(self) -> None:
+        """Marking with remembered iters does not search."""
         store, rows = self._fill(cache=True)
         store._gwizard_row_iters = rows
         target = self.people[3].handle
@@ -478,6 +579,7 @@ class RowHandlingTest(unittest.TestCase):
         self.assertEqual(store.reads, 0)
 
     def test_marking_falls_back_to_searching(self) -> None:
+        """Marking falls back to searching."""
         store, rows = self._fill(cache=True)
         target = self.people[4].handle
         GWizardCompareWindow._mark_row(store, target, "o")
@@ -485,6 +587,7 @@ class RowHandlingTest(unittest.TestCase):
         self.assertGreater(store.reads, 0)
 
     def test_stale_iter_falls_back_to_searching(self) -> None:
+        """Stale iter falls back to searching."""
         store, rows = self._fill(cache=True)
         store._gwizard_row_iters = rows
         target = self.people[2].handle
@@ -493,6 +596,7 @@ class RowHandlingTest(unittest.TestCase):
         self.assertGreater(store.reads, 0)
 
     def test_unremembered_handle_is_still_found(self) -> None:
+        """Unremembered handle is still found."""
         store, rows = self._fill(cache=True)
         target = self.people[5].handle
         store._gwizard_row_iters = {k: v for k, v in rows.items() if k != target}

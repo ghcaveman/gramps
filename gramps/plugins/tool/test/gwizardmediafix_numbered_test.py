@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -41,7 +41,8 @@ import unittest
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles: installed before any GWizard module is imported.
+# Gramps test modules: GTK test doubles, installed before any GWizard
+# module is imported.
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
@@ -74,10 +75,16 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# NumberedNameTest
+#
+# ------------------------------------------------------------
 class NumberedNameTest(unittest.TestCase):
     """Two census images of John Smith that both name as STANDARD."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.tmp = tempfile.mkdtemp()
@@ -87,10 +94,12 @@ class NumberedNameTest(unittest.TestCase):
         self.person: Person | None = None
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _file(self, name: str, data: bytes) -> str:
+        """Write a file in the base folder and return its path."""
         path = os.path.join(self.base, name)
         with open(path, "wb") as handle:
             handle.write(data)
@@ -121,12 +130,14 @@ class NumberedNameTest(unittest.TestCase):
             return handle
 
     def _both(self) -> None:
+        """Add the standard and numbered files and a media object for each."""
         self._file(STANDARD, b"first page")
         self._file(NUMBERED, b"second page")
         self._media("O0001", STANDARD)
         self._media("O0002", NUMBERED)
 
     def _moves(self) -> list[tuple[str, str]]:
+        """Return the (from, to) file names of the planned moves."""
         return [
             (os.path.basename(m["src_full"]), os.path.basename(m["dest_full"]))
             for m in mf.plan_consolidation_moves(self.db, self.base, TEMPLATE)
@@ -138,6 +149,7 @@ class NumberedNameTest(unittest.TestCase):
         self.assertEqual(self._moves(), [])
 
     def test_numbered_name_not_reported_as_non_standard(self) -> None:
+        """Numbered name not reported as non standard."""
         self._both()
         text = mf.generate_media_fix_report(self.db, check_content=False)
         self.assertNotIn(NUMBERED, text)
@@ -160,6 +172,7 @@ class NumberedNameTest(unittest.TestCase):
         self.assertEqual(self._moves(), [(dashed, NUMBERED)])
 
     def test_keeps_numbered_name(self) -> None:
+        """Keeps numbered name."""
         standard = self._file(STANDARD, b"first page")
         numbered = self._file(NUMBERED, b"second page")
         self.assertTrue(gc.keeps_numbered_name(numbered, standard))
@@ -170,6 +183,7 @@ class NumberedNameTest(unittest.TestCase):
         self.assertFalse(gc.keeps_numbered_name(standard, numbered))
 
     def test_unique_destination_numbers_with_underscore(self) -> None:
+        """Unique destination numbers with underscore."""
         standard = self._file(STANDARD, b"first page")
         self.assertEqual(
             os.path.basename(gc.unique_destination(standard, set())), NUMBERED

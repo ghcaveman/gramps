@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -49,6 +49,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
+from gramps.gen.types import MediaGrampsID
 from gramps.gen.utils.db import get_birth_or_fallback, get_death_or_fallback
 from gramps.gen.utils.file import create_checksum
 
@@ -239,7 +240,7 @@ def person_media_filename(
     description: str,
     ext: str,
     year: int | str = "",
-    media_id: str = "",
+    media_id: MediaGrampsID = MediaGrampsID(""),
     orig: str = "",
     file_path: str = "",
     template: str | None = None,

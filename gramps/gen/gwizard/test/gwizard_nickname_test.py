@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -65,15 +65,22 @@ TARGET_GED = HEADER + """0 @I1@ INDI
 FIELDS = ("nickname", "call_name")
 
 
+# ------------------------------------------------------------
+#
+# GWizardNicknameTest
+#
+# ------------------------------------------------------------
 class GWizardNicknameTest(unittest.TestCase):
     """Nickname and call name are compared and merged."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -86,6 +93,7 @@ class GWizardNicknameTest(unittest.TestCase):
                 os.remove(path)
 
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -94,6 +102,7 @@ class GWizardNicknameTest(unittest.TestCase):
         return handle.name
 
     def _open(self, target_ged: str = TARGET_GED, source_ged: str = SOURCE_GED) -> None:
+        """Load the target tree and the incoming file into a fresh wizard."""
         self.db = import_as_dict(self._write(target_ged), User())
         self.gwizard = GedGWizard(self.db)
         self.assertTrue(
@@ -103,13 +112,16 @@ class GWizardNicknameTest(unittest.TestCase):
 
     @property
     def source_db(self) -> Any:
+        """Return the incoming database."""
         return self.gwizard.context["source_db"]
 
     def _kid(self, db: Any) -> Any:
+        """Return the only person in ``db``."""
         (person,) = [p for p in db.iter_people()]
         return person
 
     def _set_target(self, nick: str = "", call: str = "") -> None:
+        """Set the tree person's nickname and call name."""
         kid = self._kid(self.db)
         kid.get_primary_name().set_nick_name(nick)
         kid.get_primary_name().set_call_name(call)
@@ -117,6 +129,7 @@ class GWizardNicknameTest(unittest.TestCase):
             self.db.commit_person(kid, trans)
 
     def _rows(self) -> dict[str, Any]:
+        """Return the compare rows for the incoming person, by field."""
         rows = self.gwizard.run_step(
             "compare",
             source_person_handle=self._kid(self.source_db).handle,
@@ -125,6 +138,7 @@ class GWizardNicknameTest(unittest.TestCase):
         return {row.field_type: row for row in rows if row.field_type in FIELDS}
 
     def _merge(self, keys: list[str]) -> None:
+        """Apply the merge with these rows taken from the incoming file."""
         self.assertTrue(
             self.gwizard.run_step(
                 "apply",

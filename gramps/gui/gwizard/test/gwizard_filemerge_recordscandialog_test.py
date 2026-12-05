@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -42,6 +42,7 @@ from typing import Any
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import PersonHandle
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import (
@@ -54,6 +55,7 @@ from gramps.gen.gwizard.gwizard_base import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_ERROR,
+    STATUS_SKIPPED,
     STATUS_OK,
     PersonScan,
     RecordSource,
@@ -130,7 +132,7 @@ class FakeSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -139,7 +141,11 @@ class FakeSource(RecordSource):
         return True
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Record the search instead of opening a window."""
         self.searched.append(person_handle)
@@ -182,6 +188,25 @@ class FakeMeter:
 
 # ------------------------------------------------------------
 #
+# PlaceSource
+#
+# ------------------------------------------------------------
+class PlaceSource(FakeSource):
+    """A source with one extra column."""
+
+    extra_columns = (("place", "Place"),)
+
+    def extra_text(
+        self, key: str, query: RecordQuery, match: SourceMatch | None
+    ) -> str:
+        """Return the given name and the best match's key."""
+        if match is not None and match.key == "bad":
+            raise ValueError("no place")
+        return f"{query.given}:{match.key if match else '-'}"
+
+
+# ------------------------------------------------------------
+#
 # CellValuesTest
 #
 # ------------------------------------------------------------
@@ -196,10 +221,10 @@ class CellValuesTest(unittest.TestCase):
 
         query = RecordQuery(given="Kevin", surnames=["White"], birth_year=1958)
         scored = score_matches(query, [_match("W1", "Kevin", "White", 1958)])
-        scan = PersonScan("fake", "h", STATUS_OK, matches=[])
+        scan = PersonScan("fake", PersonHandle("h"), STATUS_OK, matches=[])
         self.assertEqual(cell_values(None, [], TIER_GS, 80)[0], "")
         self.assertEqual(cell_values(scan, [], TIER_GS, 80)[0], "–")
-        error = PersonScan("fake", "h", STATUS_ERROR, error="x")
+        error = PersonScan("fake", PersonHandle("h"), STATUS_ERROR, error="x")
         self.assertEqual(cell_values(error, [], TIER_GS, 80)[0], "error")
         text, sort, colour = cell_values(scan, scored, TIER_GSB, 80)
         self.assertEqual(text, "1 · 100%")
@@ -207,6 +232,32 @@ class CellValuesTest(unittest.TestCase):
         self.assertIsNotNone(colour)
         self.assertEqual(cell_values(scan, scored, TIER_GSB, 101)[0], "0 · 100%")
         self.assertEqual(cell_values(scan, scored, TIER_GMSB, 80)[0], "n/a")
+        skipped = PersonScan("fake", PersonHandle("h"), STATUS_SKIPPED)
+        self.assertEqual(cell_values(skipped, [], TIER_GS, 80)[0], "skip")
+
+    def test_extra_columns(self) -> None:
+        """A source's extra columns show its text for the person and match."""
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            extra_columns,
+            extra_value,
+        )
+
+        source = PlaceSource()
+        self.assertEqual(extra_columns(source), (("place", "Place"),))
+        self.assertEqual(extra_columns(FakeSource()), ())
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1851)
+        scored = score_matches(
+            query,
+            [
+                _match("weak", "Oswin", "Thackery", 1820),
+                _match("best", "Oswin", "Thackeray", 1851),
+            ],
+        )
+        self.assertEqual(extra_value(source, "place", query, scored), "Oswin:best")
+        self.assertEqual(extra_value(source, "place", query, []), "Oswin:-")
+        failing = score_matches(query, [_match("bad", "Oswin", "Thackeray", 1851)])
+        self.assertEqual(extra_value(source, "place", query, failing), "")
+        self.assertEqual(extra_value(FakeSource(), "place", query, scored), "")
 
     def test_tier_gap(self) -> None:
         """The tooltip names what is missing, in the tree or the records."""
@@ -263,11 +314,25 @@ class DeferredTextTest(unittest.TestCase):
             deferred_text,
         )
 
+        # ------------------------------------------------------------
+        #
+        # Capped
+        #
+        # ------------------------------------------------------------
         class Capped(FakeSource):
+            """A source with a usage limit."""
+
             source_id = "capped"
             title = "Capped"
 
+        # ------------------------------------------------------------
+        #
+        # Metered
+        #
+        # ------------------------------------------------------------
         class Metered(FakeSource):
+            """A source that counts its requests."""
+
             source_id = "metered"
             title = "Metered"
 
@@ -315,6 +380,11 @@ class RecordScanDialogTest(unittest.TestCase):
                 self.db.add_person(person, trans)
                 self.handles[surname] = person.get_handle()
 
+        # ------------------------------------------------------------
+        #
+        # DbState
+        #
+        # ------------------------------------------------------------
         class DbState:
             """Minimal dbstate."""
 
@@ -364,13 +434,38 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertIn("3 of 3 scanned", dialog.summary_label.get_text())
         self.assertIn("2 g/s", dialog.summary_label.get_text())
 
+    def test_window_with_extra_column(self) -> None:
+        """An extra column shows before and after a scan, and is exported."""
+        self.source = PlaceSource()
+        dialog = self._dialog()
+        group = dialog.columns[0]
+        column = group.extras["place"]
+        row = dialog.rows[self.handles["Pennebaker"]]
+        self.assertEqual(dialog.store.get_value(row, column), "Thomas:-")
+        dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
+        text = dialog.store.get_value(row, column)
+        self.assertTrue(text.startswith("Thomas:") and text != "Thomas:-", text)
+        path = os.path.join(self.tmp.name, "scan.csv")
+        dialog.export_csv(path)
+        with open(path, encoding="utf-8") as handle:
+            header = handle.readline()
+        self.assertIn("Fake Place", header)
+
     def test_source_with_one_score_column(self) -> None:
         """A source can show one overall score column and a usage note."""
 
+        # ------------------------------------------------------------
+        #
+        # OneColumnSource
+        #
+        # ------------------------------------------------------------
         class OneColumnSource(FakeSource):
+            """A source with only the overall score column."""
+
             tiers = (TIER_SCORE,)
 
             def usage_text(self) -> str:
+                """Return a fixed usage text."""
                 return "7 of 10 queries used"
 
         self.source = OneColumnSource()
@@ -391,8 +486,16 @@ class RecordScanDialogTest(unittest.TestCase):
     def test_cited_records_hidden(self) -> None:
         """Records the person already cites are not counted or offered."""
 
+        # ------------------------------------------------------------
+        #
+        # CitingSource
+        #
+        # ------------------------------------------------------------
         class CitingSource(FakeSource):
+            """A source whose records the tree already cites."""
+
             def cited_keys(self, db: Any, person: Any) -> list[str]:
+                """Return the records each surname already cites."""
                 surname = person.get_primary_name().get_surname()
                 return {"White": ["W1"], "Pennebaker": ["D1"]}.get(surname, [])
 
@@ -415,14 +518,23 @@ class RecordScanDialogTest(unittest.TestCase):
     def test_skip_cited_people(self) -> None:
         """With skip_cited, people who cite the source are not searched."""
 
+        # ------------------------------------------------------------
+        #
+        # SkippingSource
+        #
+        # ------------------------------------------------------------
         class SkippingSource(FakeSource):
+            """A source that skips people who already cite it."""
+
             skip_cited = True
 
             def cited_keys(self, db: Any, person: Any) -> list[str]:
+                """Return the record a Pennebaker already cites."""
                 surname = person.get_primary_name().get_surname()
                 return ["D1"] if surname == "Pennebaker" else []
 
             def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Record the surname searched for."""
                 self.searched_names = getattr(self, "searched_names", [])
                 self.searched_names.append(query.surnames[0])
                 return super().search(query)
@@ -511,6 +623,7 @@ class RecordScanDialogTest(unittest.TestCase):
         )
 
         def cb_step() -> bool:
+            """Run the next step; return False when there are none left."""
             step = next(steps, None)
             if step is None:
                 return False
@@ -544,7 +657,14 @@ class RecordScanDialogTest(unittest.TestCase):
             RecordScanDialog,
         )
 
+        # ------------------------------------------------------------
+        #
+        # OtherSource
+        #
+        # ------------------------------------------------------------
         class OtherSource(FakeSource):
+            """A second source, for a second check box."""
+
             source_id = "other"
             title = "Other"
 

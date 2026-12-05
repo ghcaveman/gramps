@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -43,12 +43,14 @@ from typing import Any
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import CitationGrampsID, CitationHandle, PersonHandle
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_ERROR,
     STATUS_OK,
+    STATUS_SKIPPED,
     PersonScan,
     RecordSource,
     ScanCache,
@@ -90,6 +92,11 @@ def _match(key: str, given: str, surname: str) -> SourceMatch:
     )
 
 
+# ------------------------------------------------------------
+#
+# FakeSource
+#
+# ------------------------------------------------------------
 class FakeSource(RecordSource):
     """A record source answering by surname, recording what it opened."""
 
@@ -117,7 +124,7 @@ class FakeSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -126,13 +133,22 @@ class FakeSource(RecordSource):
         return False
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Record the search."""
         self.searches_opened.append(person_handle)
         return False
 
 
+# ------------------------------------------------------------
+#
+# RecordIdSource
+#
+# ------------------------------------------------------------
 class RecordIdSource(CitationSource):
     """FakeSource's citation adapter: a RECORDID attribute cites a record."""
 
@@ -147,6 +163,11 @@ class RecordIdSource(CitationSource):
         ]
 
 
+# ------------------------------------------------------------
+#
+# FakeMeter
+#
+# ------------------------------------------------------------
 class FakeMeter:
     """A progress meter that never shows."""
 
@@ -178,6 +199,13 @@ class FakeMeter:
 # confidence_cell
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# ConfidenceCellTest
+#
+# ------------------------------------------------------------
 class ConfidenceCellTest(unittest.TestCase):
     """The text of a confidence cell."""
 
@@ -189,8 +217,12 @@ class ConfidenceCellTest(unittest.TestCase):
             )
         except (ImportError, ValueError):
             self.skipTest("Gtk is not available")
-        item = CitationItem("c", "C1", people=[("p", "John Smith")])
-        ok = PersonScan("fake", "p", STATUS_OK)
+        item = CitationItem(
+            CitationHandle("c"),
+            CitationGrampsID("C1"),
+            people=[(PersonHandle("p"), "John Smith")],
+        )
+        ok = PersonScan("fake", PersonHandle("p"), STATUS_OK)
         match = CitationMatch(_match("S1", "John", "Smith"), 90, 0.5, 97.5)
         weak = CitationMatch(_match("S2", "John", "Smyth"), 50, 0, 50)
         self.assertEqual(confidence_cell(item, "fake", None, [], 70)[0], "")
@@ -199,12 +231,20 @@ class ConfidenceCellTest(unittest.TestCase):
             confidence_cell(item, "fake", ok, [match, weak], 70)[0], "1 · 98%"
         )
         self.assertEqual(confidence_cell(item, "fake", ok, [weak], 70)[0], "0 · 50%")
-        error = PersonScan("fake", "p", STATUS_ERROR)
+        error = PersonScan("fake", PersonHandle("p"), STATUS_ERROR)
         self.assertEqual(confidence_cell(item, "fake", error, [], 70)[0], "error")
+        skipped = PersonScan("fake", PersonHandle("p"), STATUS_SKIPPED)
+        self.assertEqual(confidence_cell(item, "fake", skipped, [], 70)[0], "skip")
         item.record_keys = {"fake": ["S9"]}
         self.assertEqual(confidence_cell(item, "fake", ok, [], 70)[0], "cited")
         self.assertEqual(
-            confidence_cell(CitationItem("d", "C2"), "fake", ok, [], 70)[0],
+            confidence_cell(
+                CitationItem(CitationHandle("d"), CitationGrampsID("C2")),
+                "fake",
+                ok,
+                [],
+                70,
+            )[0],
             "no person",
         )
 
@@ -212,6 +252,13 @@ class ConfidenceCellTest(unittest.TestCase):
 # ------------------------------------------------------------
 #
 # CitationScanDialog
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# CitationScanDialogTest
 #
 # ------------------------------------------------------------
 @unittest.skipUnless(_HAS_GTK_DISPLAY, "needs a Gtk display")
@@ -223,7 +270,7 @@ class CitationScanDialogTest(unittest.TestCase):
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.people: dict[str, str] = {}
-        self.cites: dict[str, str] = {}
+        self.cites: dict[str, CitationHandle] = {}
         with DbTxn("tree", self.db) as trans:
             source = Source()
             source.set_title("Census")
@@ -254,6 +301,11 @@ class CitationScanDialogTest(unittest.TestCase):
                 self.people[surname] = person.get_handle()
                 self.cites[surname] = citation.get_handle()
 
+        # ------------------------------------------------------------
+        #
+        # DbState
+        #
+        # ------------------------------------------------------------
         class DbState:
             """Minimal dbstate."""
 
@@ -401,7 +453,14 @@ class CitationScanDialogTest(unittest.TestCase):
             CitationScanDialog,
         )
 
+        # ------------------------------------------------------------
+        #
+        # OtherSource
+        #
+        # ------------------------------------------------------------
         class OtherSource(FakeSource):
+            """A second source, for a second check box."""
+
             source_id = "other"
             title = "Other"
 

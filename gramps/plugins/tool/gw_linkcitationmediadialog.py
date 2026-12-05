@@ -13,20 +13,19 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Dialog for reviewing, auditing, and linking media to citations in Gramps."""
-
-from __future__ import annotations
 
 # -------------------------------------------------------------------------
 #
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+from __future__ import annotations
 import logging
 import os
 import re
@@ -445,8 +444,16 @@ def auto_link_citation_media(
     if not any(r["chosen_action"] != "skip" for r in safe_plan):
         return 0
 
+    # ------------------------------------------------------------
+    #
+    # _FakeDbState
+    #
+    # ------------------------------------------------------------
     class _FakeDbState:
+        """Minimal DbState holding only a database, for running the dialog's logic."""
+
         def __init__(self, database: Any) -> None:
+            """Keep the database."""
             self.db = database
 
     linked, _detached = apply_citation_media_fixes(_FakeDbState(db), safe_plan)
@@ -458,6 +465,13 @@ def auto_link_citation_media(
 # Dialog Controller
 #
 # -------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# GWLinkCitationMediaDialog
+#
+# ------------------------------------------------------------
 class GWLinkCitationMediaDialog(Gtk.Dialog):
     """Review and link candidate media files to citations."""
 
@@ -467,6 +481,7 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         dbstate: Any = None,
         transient_for: Any = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Link Citation Media"))
         super().__init__(
             title=dialog_title,
@@ -712,9 +727,11 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         none = _("(none)")
 
         def heading(text: str) -> str:
+            """Return the text as bold markup."""
             return "<b>%s</b>" % escape_markup(text)
 
         def item(label: str, value: Any) -> str:
+            """Return a bulleted "label value" line, escaped for markup."""
             return "• %s %s" % (escape_markup(label), escape_markup(value or none))
 
         lines = [
