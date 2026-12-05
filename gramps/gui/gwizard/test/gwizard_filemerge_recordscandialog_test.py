@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -54,6 +54,7 @@ from gramps.gen.gwizard.gwizard_base import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_ERROR,
+    STATUS_SKIPPED,
     STATUS_OK,
     PersonScan,
     RecordSource,
@@ -207,6 +208,40 @@ class CellValuesTest(unittest.TestCase):
         self.assertIsNotNone(colour)
         self.assertEqual(cell_values(scan, scored, TIER_GSB, 101)[0], "0 · 100%")
         self.assertEqual(cell_values(scan, scored, TIER_GMSB, 80)[0], "n/a")
+        skipped = PersonScan("fake", "h", STATUS_SKIPPED)
+        self.assertEqual(cell_values(skipped, [], TIER_GS, 80)[0], "skip")
+
+    def test_extra_columns(self) -> None:
+        """A source's extra columns show its text for the best match."""
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            extra_columns,
+            extra_value,
+        )
+
+        class PlaceSource(FakeSource):
+            extra_columns = (("place", "Place"),)
+
+            def extra_text(self, key: str, match: SourceMatch) -> str:
+                if match.key == "bad":
+                    raise ValueError("no place")
+                return f"{key}:{match.key}"
+
+        source = PlaceSource()
+        self.assertEqual(extra_columns(source), (("place", "Place"),))
+        self.assertEqual(extra_columns(FakeSource()), ())
+        query = RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1851)
+        scored = score_matches(
+            query,
+            [
+                _match("weak", "Oswin", "Thackery", 1820),
+                _match("best", "Oswin", "Thackeray", 1851),
+            ],
+        )
+        self.assertEqual(extra_value(source, "place", scored), "place:best")
+        self.assertEqual(extra_value(source, "place", []), "")
+        failing = score_matches(query, [_match("bad", "Oswin", "Thackeray", 1851)])
+        self.assertEqual(extra_value(source, "place", failing), "")
+        self.assertEqual(extra_value(FakeSource(), "place", scored), "")
 
     def test_tier_gap(self) -> None:
         """The tooltip names what is missing, in the tree or the records."""
