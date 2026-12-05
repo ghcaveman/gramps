@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -34,6 +34,7 @@ and citation-level OBJE links.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import logging
 import os
 
 # -------------------------------------------------------------------------
@@ -42,6 +43,8 @@ import os
 #
 # -------------------------------------------------------------------------
 from PIL import Image, ImageDraw
+
+LOG = logging.getLogger(__name__)
 
 MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
 
@@ -168,8 +171,9 @@ def main() -> None:
     os.makedirs(MEDIA_DIR, exist_ok=True)
     for filename, title, lines in DOCUMENTS:
         make_document(title, lines, os.path.join(MEDIA_DIR, filename))
-    print(f"Wrote {len(DOCUMENTS)} images to {MEDIA_DIR}")
+    LOG.info("Wrote %d images to %s", len(DOCUMENTS), MEDIA_DIR)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     main()

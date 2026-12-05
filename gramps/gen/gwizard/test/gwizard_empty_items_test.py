@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -72,10 +72,16 @@ GED = (
 )
 
 
+# ------------------------------------------------------------
+#
+# GWizardEmptyItemsTest
+#
+# ------------------------------------------------------------
 class GWizardEmptyItemsTest(unittest.TestCase):
     """Empty events and blank person items are left out."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -84,16 +90,19 @@ class GWizardEmptyItemsTest(unittest.TestCase):
         self.db: Any = import_as_dict(self._path, User())
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         os.remove(self._path)
 
     def _person(self, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in self.db.iter_people():
             if person.get_primary_name().first_name == first:
                 return person
         raise AssertionError("no person named %s" % first)
 
     def _event(self, ref: Any) -> Any:
+        """Return the event an event reference points to."""
         return self.db.get_event_from_handle(ref.ref)
 
     # ------------------------------------------------------------------

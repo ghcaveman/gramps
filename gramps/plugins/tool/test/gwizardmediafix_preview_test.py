@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for the media preview pane in GWizard Media Fix.
@@ -40,7 +40,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# Gramps modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 # These tests draw on real images, so the real PyGObject is loaded before
@@ -52,11 +52,17 @@ gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes as fakes
 
 Gtk = fakes.install()
 
 from gramps.gen.db import DbTxn
+from gramps.gen.types import MediaHandle
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Event, EventRef, Media, MediaRef, Name, Person, Surname
 from gramps.plugins.tool import gw_mediapreview as mp
@@ -74,10 +80,16 @@ def tearDownModule() -> None:
     fakes.uninstall()
 
 
+# ------------------------------------------------------------
+#
+# _DbState
+#
+# ------------------------------------------------------------
 class _DbState:
     """Minimal stand-in for Gramps' DbState."""
 
     def __init__(self, db: object) -> None:
+        """Keep the database."""
         self.db = db
 
 
@@ -106,6 +118,7 @@ class _PreviewDbTest(unittest.TestCase):
     """In-memory database and a media base folder."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = _DbState(self.db)
@@ -125,10 +138,11 @@ class _PreviewDbTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def add_media(self, path: str, desc: str = "") -> str:
+    def add_media(self, path: str, desc: str = "") -> MediaHandle:
         """Add a media record and return its handle."""
         with DbTxn("add media", self.db) as trans:
             media = Media()
@@ -156,7 +170,7 @@ class _PreviewDbTest(unittest.TestCase):
             self.db.add_person(person, trans)
         return person
 
-    def add_event(self, desc: str, media_handle: str) -> Event:
+    def add_event(self, desc: str, media_handle: MediaHandle) -> Event:
         """Add an event that uses a whole media file."""
         with DbTxn("add event", self.db) as trans:
             event = Event()
@@ -288,7 +302,9 @@ class FindMissingPreviewTest(_PreviewDbTest):
         """Open the dialog on the test tree."""
         return mf.FindMissingMediaDialog(dbstate=self.dbstate)
 
-    def target(self, dlg: mf.FindMissingMediaDialog, handle: str) -> dict[str, Any]:
+    def target(
+        self, dlg: mf.FindMissingMediaDialog, handle: MediaHandle
+    ) -> dict[str, Any]:
         """Return the dialog row for a media handle."""
         return next(t for t in dlg.row_targets if t["entry"]["handle"] == handle)
 

@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -102,10 +102,16 @@ SOURCE_GED = """0 HEAD
 """
 
 
+# ------------------------------------------------------------
+#
+# SafeMergeTest
+#
+# ------------------------------------------------------------
 class SafeMergeTest(unittest.TestCase):
     """A merge keeps the tree's good data and adds no junk."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
@@ -118,6 +124,7 @@ class SafeMergeTest(unittest.TestCase):
         self.source_db = self.gwizard.context["source_db"]
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.source_db.close()
         self.db.close()
         for path in self._paths:
@@ -128,6 +135,7 @@ class SafeMergeTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -137,6 +145,7 @@ class SafeMergeTest(unittest.TestCase):
 
     @staticmethod
     def _john(db: Any) -> Any:
+        """Return the only person in ``db``."""
         (person,) = list(db.iter_people())
         return person
 
@@ -153,12 +162,14 @@ class SafeMergeTest(unittest.TestCase):
         return self._john(self.db)
 
     def _events(self, db: Any, person: Any, event_type: int) -> list[Any]:
+        """Return a person's events of one type."""
         events = [
             db.get_event_from_handle(ref.ref) for ref in person.get_event_ref_list()
         ]
         return [event for event in events if event.get_type() == event_type]
 
     def _source_event(self, event_type: int) -> Any:
+        """Return the incoming John's only event of one type."""
         (event,) = self._events(self.source_db, self._john(self.source_db), event_type)
         return event
 

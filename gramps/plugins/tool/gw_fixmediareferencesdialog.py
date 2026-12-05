@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Fix Media References dialog for resolving duplicate and shared media references."""
@@ -45,6 +45,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
+from gramps.gen.types import MediaGrampsID, MediaHandle, NoteGrampsID, NoteHandle
 from gramps.gen.merge.mergemediaquery import MergeMediaQuery
 from gramps.gen.utils.file import media_path_full
 from gramps.gui.dialog import OkDialog
@@ -375,7 +376,7 @@ def merge_into_keeper(dbstate: Any, group: dict[str, Any]) -> tuple[int, list[st
     return merged, errors
 
 
-def delete_unreferenced(db: DbWriteBase, handle: str) -> bool:
+def delete_unreferenced(db: DbWriteBase, handle: MediaHandle) -> bool:
     """
     Delete an unreferenced media record and the import notes only it used.
 
@@ -437,7 +438,9 @@ def find_import_note_groups(db: DbReadBase | None) -> list[dict[str, Any]]:
             find_stale_import_notes,
         )
 
-    by_media: dict[str, list[tuple[str, str, str, str]]] = {}
+    by_media: dict[
+        MediaHandle, list[tuple[MediaHandle, MediaGrampsID, NoteHandle, NoteGrampsID]]
+    ] = {}
     for item in find_stale_import_notes(db):
         by_media.setdefault(item[0], []).append(item)
 

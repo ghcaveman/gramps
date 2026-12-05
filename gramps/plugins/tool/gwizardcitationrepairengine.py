@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Database repair engine for the GWizard Citation Fix tool (no GUI)."""
@@ -49,6 +49,7 @@ from gramps.gen.lib import (
     Url,
     UrlType,
 )
+from gramps.gen.types import RepositoryHandle
 from gramps.plugins.tool.gw_goldstandardrepos import GoldStandardRepositories
 from gramps.plugins.tool.gwizardcitationshared import (
     clean_source_title,
@@ -299,7 +300,7 @@ class GWizardCitationRepairEngine:
         return self.apply_unpack_plan(db, self.plan_unpack_conflated_sources(db))
 
     @staticmethod
-    def _create_repository(db: DbWriteBase, name: str, trans: Any) -> str:
+    def _create_repository(db: DbWriteBase, name: str, trans: Any) -> RepositoryHandle:
         """Add a repository, filling type and URL for gold-standard names."""
         repo = Repository()
         repo.set_name(name)
@@ -365,6 +366,7 @@ class GWizardCitationRepairEngine:
         golden_names = set(GoldStandardRepositories.get_names())
 
         def rank(repo: Any) -> tuple[Any, ...]:
+            """Sort key: standard names first, then most used, then by ID."""
             uses = len(list(db.find_backlink_handles(repo.get_handle(), ["Source"])))
             return (
                 str(repo.get_name() or "") not in golden_names,
@@ -601,6 +603,7 @@ class GWizardCitationRepairEngine:
         """
 
         def squash(text: Any) -> str:
+            """Return the text with spaces collapsed and case folded."""
             return " ".join(str(text or "").split()).casefold()
 
         fields = (
@@ -653,6 +656,9 @@ class GWizardCitationRepairEngine:
                 groups[key].append(source)
 
         def rank(source: Any) -> tuple[Any, ...]:
+            """
+            Sort key preferring the source to keep: most repositories, a "U.S." title, most citations, then lowest ID.
+            """
             cites = len(
                 list(db.find_backlink_handles(source.get_handle(), ["Citation"]))
             )
