@@ -133,7 +133,6 @@ class EuropeanaSource(RecordSource):
     skip_cited = False
     max_searches_per_scan = 150
     europe_only = True
-    reserve_requests = 200
     first_record_year = 1000
     lifespan_years = 90
 
@@ -212,11 +211,11 @@ class EuropeanaSource(RecordSource):
         return usage
 
     def requests_left(self) -> int | None:
-        """Return remaining polite requests for this month."""
-        usage = self._usage()
-        if usage.blocked():
-            return 0
-        return max(0, usage.remaining() - self.reserve_requests)
+        """
+        Return 0 while Europeana has asked GWizard to slow down,
+        else None: Europeana sets no monthly allowance.
+        """
+        return 0 if self._usage().blocked() else None
 
     def usage_text(self) -> str:
         """Return usage summary string."""

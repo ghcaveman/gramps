@@ -86,3 +86,26 @@ Scoring (on top of the shared GWizard name/year score):
   - Creators written "Surname, Given, 1880-1950" are read that way, with
     the life years.
   - The Record Scan keeps matches scoring 50 or more.
+
+
+Request limits and usage counter
+--------------------------------
+Europeana limits the requests each API key may make but publishes no
+numbers. Personal keys have lower limits than project keys, and the
+personal-key limits were reduced step by step until April 2026
+(https://europeana.atlassian.net/wiki/spaces/EF/pages/2462351393/Accessing+the+APIs).
+A Europeana staff member once gave 120 requests per 10 seconds as the
+limit for outside requests (Europeana API forum), but that is not in
+the official documentation. Checked Dec 5, 2026.
+
+What GWizard does (gwizardeuropeanausage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/europeana/usage.json, for information only;
+  there is no monthly limit, and the windows show "Europeana queries this
+  month: N".
+- After an HTTP 429, pauses Europeana requests for as long as Retry-After
+  asks (EUROPEANA_MAX_PAUSE_SECONDS, an hour, at most), or
+  EUROPEANA_PAUSE_SECONDS (a minute) when it gives none. While paused, the
+  client sends nothing and the Multi-Archive Record Scan skips Europeana
+  (requests_left() returns 0; otherwise None, meaning no allowance).
+- Saves any rate-limit or Retry-After headers with the count.

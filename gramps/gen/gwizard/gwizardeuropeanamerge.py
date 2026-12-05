@@ -198,6 +198,16 @@ class EuropeanaCatalogInterface:
         }
         self.session = requests.Session()
 
+    def _paused(self) -> bool:
+        """
+        Return True, and log it, while Europeana has asked GWizard to slow
+        down: a request then would only be refused again.
+        """
+        if not self.usage.blocked():
+            return False
+        LOG.warning("Europeana asked GWizard to slow down; not requesting")
+        return True
+
     def search_records(
         self,
         query: str = "",
@@ -253,6 +263,8 @@ class EuropeanaCatalogInterface:
         params["start"] = start_idx
         params["profile"] = "standard"
 
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
@@ -281,6 +293,8 @@ class EuropeanaCatalogInterface:
         params = {}
         if self.api_key:
             params["wskey"] = self.api_key
+        if self._paused():
+            return None
         try:
             resp = self.session.get(
                 endpoint,
