@@ -108,6 +108,8 @@ class DplaSource(RecordSource):
     reserve_requests = 200
     first_record_year = 1600
     lifespan_years = 90
+    # The state(s) of the best record found, to judge it at a glance.
+    extra_columns = (("state", _("State")),)
 
     def __init__(self, client: Any = None) -> None:
         """Initialize DplaSource with optional client."""
@@ -124,6 +126,20 @@ class DplaSource(RecordSource):
     def available(self) -> tuple[bool, str]:
         """Check availability."""
         return True, ""
+
+    def extra_text(self, key: str, match: SourceMatch) -> str:
+        """Return the state(s) of a record for the State column."""
+        if key != "state":
+            return ""
+        states = match.data.get("states")
+        if states is None:
+            # Saved by an earlier scan, before states were kept.
+            from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
+
+            hit = match.data.get("hit")
+            parsed = DplaCatalogInterface.parse_record(hit) if hit else {}
+            states = parsed.get("state") or []
+        return ", ".join(str(s) for s in states if str(s).strip())
 
     def queries_for(self, ind: dict[str, Any]) -> list[dict[str, Any]]:
         """Return search queries for an individual."""
@@ -238,7 +254,11 @@ class DplaSource(RecordSource):
                             label=display_title,
                             candidate=record_candidate(best.candidate),
                             url=parsed.get("web_url") or (DPLA_URL % rec_id),
-                            data={"hit": hit, "confidence": confidence},
+                            data={
+                                "hit": hit,
+                                "confidence": confidence,
+                                "states": list(parsed.get("state") or []),
+                            },
                         ),
                     )
                 )

@@ -143,13 +143,26 @@ class TestGwDplaMerge(unittest.TestCase):
         self.assertEqual(pname.get_first_name(), "Abraham")
         self.assertEqual(pname.get_surname_list()[0].get_surname(), "Lincoln")
 
-        # Verify repository and source
-        repo = next(wizard.db.iter_repositories(), None)
+        # The records are in their own database; the tree is untouched.
+        self.assertIs(wizard.db, self.db)
+        source_db = wizard.context["source_db"]
+        self.assertIsNot(source_db, self.db)
+        self.assertEqual(self.db.get_number_of_people(), 0)
+        repo = next(source_db.iter_repositories(), None)
         self.assertIsNotNone(repo)
         assert repo is not None
         self.assertEqual(repo.get_name(), DPLA_REPOSITORY_NAME)
 
         wizard.close()
+        self.assertNotIn("source_db", wizard.context)
+        # Closing left the Family Tree open.
+        self.assertEqual(self.db.get_number_of_people(), 0)
+
+    def test_close_before_load_keeps_tree_open(self) -> None:
+        """Closing a wizard that loaded nothing does not close the tree."""
+        wizard = DplaGWizard(self.db)
+        wizard.close()
+        self.assertEqual(self.db.get_number_of_people(), 0)
 
     def test_dpla_record_attacher(self) -> None:
         """Test DplaRecordAttacher attaching record to existing Person."""
@@ -201,6 +214,45 @@ class TestGwDplaMerge(unittest.TestCase):
             if str(a.get_type()) == DPLA_ID_ATTRIBUTE
         ]
         self.assertIn("dpla-item-42", dpla_attrs)
+
+    def test_preview_path(self) -> None:
+        """Previews use the tree's copy, else a temporary download."""
+        import os
+        import tempfile
+
+        from gramps.gen.gwizard.gwizarddplamerge import ImageStatus
+
+        resp = MagicMock(status_code=200)
+        resp.iter_content.return_value = [b"jpegdata"]
+        session = MagicMock()
+        session.get.return_value = resp
+        attacher = DplaRecordAttacher(self.db, session=session)
+        parsed = {"id": "prev-1", "title": "Mill workers"}
+        image = ImageStatus(0, "prev-1_img", "prev-1.jpg", 0, "https://x/t.jpg", "")
+
+        path = attacher.preview_path(parsed, image)
+        self.assertTrue(os.path.isfile(path))
+        self.assertIn(os.path.join("GWizardDPLA", "preview", "prev-1"), path)
+        self.assertNotEqual(path, attacher.download_path(parsed, image))
+        # A second preview reuses the file.
+        self.assertEqual(attacher.preview_path(parsed, image), path)
+        self.assertEqual(session.get.call_count, 1)
+        os.remove(path)
+
+        image.url = ""
+        self.assertEqual(attacher.preview_path(parsed, image), "")
+
+        # An image the tree has is shown from the tree.
+        from gramps.gen.lib import Media
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as handle:
+            handle.write(b"local")
+        media = Media()
+        media.set_path(handle.name)
+        with DbTxn("Add Media", self.db) as trans:
+            image.media_handle = self.db.add_media(media, trans)
+        self.assertEqual(attacher.preview_path(parsed, image), handle.name)
+        os.remove(handle.name)
 
 
 if __name__ == "__main__":

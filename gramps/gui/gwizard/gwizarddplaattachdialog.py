@@ -31,6 +31,7 @@ to an existing person in the family tree.
 from __future__ import annotations
 import logging
 import threading
+import webbrowser
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -47,7 +48,9 @@ from gi.repository import Gtk
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.lib import EventType
+from gramps.gen.utils.db import get_birth_or_fallback, get_death_or_fallback
 from gramps.gen.gwizard.gwizarddplamerge import (
     IMAGE_IN_TREE,
     IMAGE_LINKED,
@@ -58,6 +61,7 @@ from gramps.gen.gwizard.gwizarddplamerge import (
     format_size,
 )
 from gramps.gen.gwizard.gwizarddplapages import classify_page
+from gramps.gui.utils import open_file_with_default_application
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -68,6 +72,26 @@ COL_FILENAME = 2
 COL_SIZE = 3
 COL_STATUS = 4
 COL_INDEX = 5
+
+
+def target_person_text(db: Any, person_handle: str) -> str:
+    """
+    Return the person a record will be attached to, as "Name [ID], 1850-1920",
+    so the right person can be checked before attaching.
+    """
+    person = db.get_person_from_handle(person_handle) if person_handle else None
+    if person is None:
+        return _("Unknown")
+    text = name_displayer.display(person) or _("Unknown")
+    if person.get_gramps_id():
+        text += f" [{person.get_gramps_id()}]"
+    years = []
+    for event in (get_birth_or_fallback(db, person), get_death_or_fallback(db, person)):
+        year = event.get_date_object().get_year() if event else 0
+        years.append(str(year) if year else "")
+    if any(years):
+        text += ", " + "\u2013".join(years)
+    return text
 
 
 def status_text(status: str) -> str:
@@ -131,6 +155,16 @@ class DplaAttachDialog(Gtk.Dialog):
         content_area.set_margin_bottom(10)
         content_area.set_margin_start(10)
         content_area.set_margin_end(10)
+
+        # Target person banner, as in the DPLA Merge window
+        lbl_target = Gtk.Label(xalign=0)
+        lbl_target.set_markup(
+            f"<b>{_('Target Person:')}</b> "
+            + GLib.markup_escape_text(
+                target_person_text(self.dbstate.db, self.person_handle)
+            )
+        )
+        content_area.pack_start(lbl_target, False, False, 0)
 
         # Header
         vbox_top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -202,6 +236,8 @@ class DplaAttachDialog(Gtk.Dialog):
             )
 
         treeview = Gtk.TreeView(model=self.store_images)
+        self.tree_images = treeview
+        treeview.connect("row-activated", self.cb_row_activated)
         r_toggle = Gtk.CellRendererToggle()
         r_toggle.connect("toggled", self.cb_image_toggled)
         col_sel = Gtk.TreeViewColumn(_("Select"), r_toggle, active=COL_SELECTED)
@@ -223,6 +259,30 @@ class DplaAttachDialog(Gtk.Dialog):
         scrolled_left.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scrolled_left.add(treeview)
         vbox_left.pack_start(scrolled_left, True, True, 0)
+
+        # Preview the selected image, or open the item's page online
+        hbox_view = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.btn_preview = Gtk.Button(label=_("Preview"))
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Open the selected image in your image viewer. It is downloaded "
+                "to a temporary folder; nothing is added to the Family Tree."
+            )
+        )
+        self.btn_preview.connect("clicked", self.cb_preview)
+        self.btn_preview.set_sensitive(bool(self.review.images))
+        hbox_view.pack_start(self.btn_preview, False, False, 0)
+        self.btn_online = Gtk.Button(label=_("View Online"))
+        self.btn_online.set_tooltip_text(
+            _("Open the item's page at the holding institution in your web browser.")
+        )
+        self.btn_online.connect("clicked", self.cb_view_online)
+        self.btn_online.set_sensitive(bool(self.parsed.get("web_url")))
+        hbox_view.pack_start(self.btn_online, False, False, 0)
+        vbox_left.pack_start(hbox_view, False, False, 0)
+        if self.review.images:
+            treeview.get_selection().select_path(Gtk.TreePath.new_first())
+
         paned.pack1(vbox_left, True, False)
 
         # Right: Description
@@ -267,6 +327,54 @@ class DplaAttachDialog(Gtk.Dialog):
             self.selected_indices.add(idx)
         else:
             self.selected_indices.discard(idx)
+
+    def selected_image(self) -> Any:
+        """Return the image of the selected row (the first if none is)."""
+        if not self.review.images:
+            return None
+        model, tree_iter = self.tree_images.get_selection().get_selected()
+        if tree_iter is not None:
+            index = model.get_value(tree_iter, COL_INDEX)
+            for img in self.review.images:
+                if img.index == index:
+                    return img
+        return self.review.images[0]
+
+    def cb_row_activated(self, _tree: Any, _path: Any, _column: Any) -> None:
+        """Preview an image on double-click."""
+        self.cb_preview(None)
+
+    def cb_preview(self, widget: Any) -> None:
+        """Open the selected image in the default viewer, downloading it first."""
+        image = self.selected_image()
+        if image is None:
+            return
+        self.btn_preview.set_sensitive(False)
+        self.lbl_progress.set_text(_("Opening preview..."))
+
+        def worker() -> None:
+            path = self.attacher.preview_path(self.parsed, image)
+
+            def on_finish() -> bool:
+                self.btn_preview.set_sensitive(True)
+                if path:
+                    self.lbl_progress.set_text("")
+                    open_file_with_default_application(path, self.uistate)
+                else:
+                    self.lbl_progress.set_text(
+                        _("The image could not be downloaded for a preview.")
+                    )
+                return False
+
+            GLib.idle_add(on_finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def cb_view_online(self, widget: Any) -> None:
+        """Open the item's page in the web browser."""
+        url = str(self.parsed.get("web_url") or "")
+        if url:
+            webbrowser.open(url)
 
     def cb_attach_clicked(self, widget: Any) -> None:
         """Start background attachment thread."""

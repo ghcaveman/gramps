@@ -102,6 +102,8 @@ def _uses_gtk(name: str) -> bool:
 
 _SAVED_MODULES: dict[str, Any] = {}
 status_text: Callable[[str], str]
+DplaAttachDialog: Any
+target_person_text: Callable[[Any, str], str]
 
 
 def setUpModule() -> None:
@@ -114,6 +116,7 @@ def setUpModule() -> None:
     mod = importlib.import_module("gramps.gui.gwizard.gwizarddplaattachdialog")
     globals()["status_text"] = getattr(mod, "status_text")
     globals()["DplaAttachDialog"] = getattr(mod, "DplaAttachDialog")
+    globals()["target_person_text"] = getattr(mod, "target_person_text")
 
 
 def tearDownModule() -> None:
@@ -143,6 +146,63 @@ class TestGwDplaAttachDialog(unittest.TestCase):
         self.assertEqual(status_text(IMAGE_LINKED), "Already attached")
         self.assertEqual(status_text(IMAGE_IN_TREE), "In your tree (will be linked)")
         self.assertEqual(status_text(IMAGE_NEW), "New")
+
+    def test_target_person_text(self) -> None:
+        """The banner names the person, their ID and life years."""
+        from gramps.gen.db.txn import DbTxn
+        from gramps.gen.db.utils import make_database
+        from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person
+        from gramps.gen.lib import Surname
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        person = Person()
+        name = Name()
+        name.set_first_name("Oswin")
+        surname = Surname()
+        surname.set_surname("Thackeray")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        person.set_gramps_id("I0042")
+        birth = Event()
+        birth.set_type(EventType(EventType.BIRTH))
+        date = Date()
+        date.set_year(1851)
+        birth.set_date_object(date)
+        with DbTxn("Add", db) as trans:
+            ref = EventRef()
+            ref.ref = db.add_event(birth, trans)
+            person.set_birth_ref(ref)
+            person.add_event_ref(ref)
+            handle = db.add_person(person, trans)
+
+        text = target_person_text(db, handle)
+        self.assertIn("Thackeray", text)
+        self.assertIn("Oswin", text)
+        self.assertIn("[I0042]", text)
+        self.assertTrue(text.endswith("1851\u2013"))
+        self.assertEqual(target_person_text(db, ""), "Unknown")
+        db.close()
+
+    def test_dialog_has_target_and_preview(self) -> None:
+        """The window builds with the banner and the preview buttons."""
+        from gramps.gen.gwizard.gwizarddplamerge import ImageStatus, RecordReview
+
+        review = RecordReview()
+        review.images.append(ImageStatus(0, "x_img", "x.jpg", 0, "https://x", ""))
+        attacher = MagicMock()
+        attacher.review.return_value = review
+        attacher.preview_path.return_value = ""
+        dbstate = MagicMock()
+        dbstate.db.get_person_from_handle.return_value = None
+        parsed = {"id": "x", "title": "Mill workers", "web_url": "https://dp.la/x"}
+        dialog = DplaAttachDialog(None, dbstate, "h1", parsed, attacher=attacher)
+        self.assertTrue(hasattr(dialog, "btn_preview"))
+        self.assertTrue(hasattr(dialog, "btn_online"))
+        selection = dialog.tree_images.get_selection.return_value
+        selection.get_selected.return_value = (None, None)
+        # With no row selected, the first image is previewed.
+        self.assertIs(dialog.selected_image(), review.images[0])
 
 
 if __name__ == "__main__":

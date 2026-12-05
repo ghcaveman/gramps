@@ -48,6 +48,7 @@ from gramps.gen.gwizard.gwizarddplamatch import (
     is_foreign_only,
     item_years,
     match_text,
+    normalize_state,
     query_names,
     score_candidate,
     search_window,
@@ -229,6 +230,13 @@ class TestGwDplaMatch(unittest.TestCase):
             "Pennsylvania",
         )
         self.assertEqual(dominant_us_state(["Erie, PA", "Salem, Oregon"]), "")
+
+    def test_normalize_state(self) -> None:
+        """Abbreviations and any case become DPLA's full state name."""
+        for text in ("PA", "Pa.", "pa", "pennsylvania", " Pennsylvania "):
+            self.assertEqual(normalize_state(text), "Pennsylvania")
+        self.assertEqual(normalize_state("Lower Saxony"), "Lower Saxony")
+        self.assertEqual(normalize_state(""), "")
 
     def test_is_foreign_only(self) -> None:
         """People with only places outside the U.S. are recognized."""

@@ -83,6 +83,7 @@ __all__ = [
     "item_years",
     "jaro_winkler",
     "match_text",
+    "normalize_state",
     "name_similarity",
     "query_names",
     "search_window",
@@ -236,6 +237,15 @@ def _state_of(place: str) -> str:
         if low in _FOREIGN_COUNTRY:
             return ""
     return ""
+
+
+def normalize_state(text: str) -> str:
+    """
+    Return a U.S. state as DPLA writes it, in full ("PA", "Pa." and
+    "pennsylvania" become "Pennsylvania"); other text is returned as is.
+    """
+    cleaned = text.strip()
+    return STATE_LOOKUP.get(cleaned.casefold().strip(" ."), cleaned)
 
 
 def _is_us_place(place: str) -> bool:

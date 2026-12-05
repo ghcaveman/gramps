@@ -153,6 +153,7 @@ DplaSearchDialog: Any
 SelectableLabel: Any
 _extract_person_search_defaults: Callable[[Any, Any], dict[str, str]]
 _married_surname: Callable[[Any, Any], str]
+_city_name: Callable[[Any, Any], str]
 _without_nicknames: Callable[[str], str]
 
 
@@ -169,6 +170,7 @@ def setUpModule() -> None:
     )
     globals()["_without_nicknames"] = getattr(mod, "_without_nicknames")
     globals()["_married_surname"] = getattr(mod, "_married_surname")
+    globals()["_city_name"] = getattr(mod, "_city_name")
     globals()["DplaSearchDialog"] = getattr(mod, "DplaSearchDialog")
     globals()["SelectableLabel"] = getattr(mod, "SelectableLabel")
 
@@ -196,6 +198,8 @@ from gramps.gen.lib import (
     EventType,
     Date,
     Place,
+    PlaceRef,
+    PlaceType,
     NameType,
 )
 
@@ -262,11 +266,72 @@ class TestGwDplaLauncher(unittest.TestCase):
         self.assertEqual(defaults["first_name"], "Abraham")
         self.assertEqual(defaults["last_name"], "Lincoln")
         self.assertEqual(defaults["birth_year"], "1809")
-        self.assertEqual(defaults["city"], "Hardin County")
+        # A county is not a city: the City box stays empty.
+        self.assertEqual(defaults["city"], "")
         # Searched from birth to a lifespan after it; no state is known.
         self.assertEqual(defaults["start_year"], "1809")
         self.assertEqual(defaults["end_year"], "1904")
         self.assertEqual(defaults["state"], "")
+
+    def _place(self, name: str, ptype: int, parent: str = "") -> str:
+        """Add a place, inside ``parent`` when given; return its handle."""
+        place = Place()
+        place.get_name().set_value(name)
+        place.set_type(PlaceType(ptype))
+        if parent:
+            ref = PlaceRef()
+            ref.ref = parent
+            place.add_placeref(ref)
+        with DbTxn("Add Place", self.db) as trans:
+            return self.db.add_place(place, trans)
+
+    def test_city_name(self) -> None:
+        """Only a city, town or village (or a place inside one) fills City."""
+        county = self._place("Erie County", PlaceType.COUNTY)
+        city = self._place("Erie", PlaceType.CITY, county)
+        street = self._place("State Street", PlaceType.STREET, city)
+        flat = self._place("Erie, Pennsylvania", PlaceType.UNKNOWN)
+        plain = self._place("Springfield", PlaceType.UNKNOWN)
+        named_county = self._place("Erie County", PlaceType.UNKNOWN)
+        state = self._place("Pennsylvania", PlaceType.UNKNOWN)
+        get = self.db.get_place_from_handle
+        self.assertEqual(_city_name(self.db, get(city)), "Erie")
+        self.assertEqual(_city_name(self.db, get(street)), "Erie")
+        self.assertEqual(_city_name(self.db, get(county)), "")
+        self.assertEqual(_city_name(self.db, get(flat)), "")
+        self.assertEqual(_city_name(self.db, get(plain)), "Springfield")
+        self.assertEqual(_city_name(self.db, get(named_county)), "")
+        self.assertEqual(_city_name(self.db, get(state)), "")
+
+    def test_state_filled_without_majority(self) -> None:
+        """The most named state fills the box; a majority ticks it."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Walter")
+        surname = Surname()
+        surname.set_surname("Green")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        with DbTxn("Setup Person", self.db) as trans:
+            for title, year in (("Erie, PA", 1880), ("Salem, Oregon", 1950)):
+                place = Place()
+                place.set_title(title)
+                place.get_name().set_value(title)
+                event = Event()
+                event.set_type(EventType(EventType.RESIDENCE))
+                date = Date()
+                date.set_year(year)
+                event.set_date_object(date)
+                event.set_place_handle(self.db.add_place(place, trans))
+                ref = EventRef()
+                ref.ref = self.db.add_event(event, trans)
+                person.add_event_ref(ref)
+            handle = self.db.add_person(person, trans)
+        defaults = _extract_person_search_defaults(
+            self.db, self.db.get_person_from_handle(handle)
+        )
+        self.assertIn(defaults["state"], ("Oregon", "Pennsylvania"))
+        self.assertEqual(defaults["state_dominant"], "")
 
     def test_married_surname_detection(self) -> None:
         """Test finding married surname for females."""

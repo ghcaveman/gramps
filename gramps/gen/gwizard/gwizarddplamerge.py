@@ -72,7 +72,12 @@ from gramps.gen.lib import (
     UrlType,
 )
 from gramps.gen.datehandler import parser as dateparser
-from gramps.gen.utils.file import create_checksum, media_path, relative_path
+from gramps.gen.utils.file import (
+    create_checksum,
+    media_path,
+    media_path_full,
+    relative_path,
+)
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 
 # -------------------------------------------------------------------------
@@ -464,7 +469,13 @@ class DplaCatalogInterface:
 #
 # ------------------------------------------------------------
 class DplaGWizard(GedGWizard):
-    """Load DPLA records and reuse the GWizard merge workflow."""
+    """
+    Load DPLA records and reuse the GWizard merge workflow.
+
+    ``self.db`` stays the Family Tree being merged into; the records are
+    loaded into an in-memory database kept in ``context["source_db"]``, as
+    GedGWizard and the merge window expect.
+    """
 
     def connect(self, **kwargs: Any) -> bool:
         """Run connect step."""
@@ -475,9 +486,10 @@ class DplaGWizard(GedGWizard):
         return self.run_step("load", **kwargs)
 
     def close(self) -> None:
-        """Close in-memory source database."""
-        if self.db is not None:
-            self.db.close()
+        """Close the in-memory database of loaded records (never the tree)."""
+        source_db = self.context.pop("source_db", None)
+        if source_db is not None:
+            source_db.close()
 
     def _connect(self, **kwargs: Any) -> bool:
         """Configure search parameters or hits for loading."""
@@ -656,7 +668,15 @@ class DplaGWizard(GedGWizard):
                 _("No individuals could be recognized in the selected DPLA records.")
             )
 
-        self.db = source_db
+        old_db = self.context.get("source_db")
+        if old_db is not None:
+            old_db.close()
+        self.context["source_db"] = source_db
+        # Handles copied for earlier records mean nothing for these.
+        self.context["handle_map"] = {}
+        self.context["person_map"] = {}
+        self.context.pop("place_index", None)
+        self.context.pop("media_index", None)
         return people
 
 
@@ -967,22 +987,57 @@ class DplaRecordAttacher:
 
     def download_one(self, parsed: dict[str, Any], image: ImageStatus) -> str:
         """Download one image/file and return its path, or '' on failure."""
-        target_path = self.download_path(parsed, image)
+        return self._fetch(image.url, self.download_path(parsed, image))
+
+    def local_copy(self, image: ImageStatus) -> str:
+        """Return the file of an image the tree already has, or ''."""
+        if not image.media_handle:
+            return ""
+        media = self.db.get_media_from_handle(image.media_handle)
+        if media is None:
+            return ""
+        path = media_path_full(self.db, media.get_path())
+        return path if os.path.isfile(path) else ""
+
+    def preview_path(self, parsed: dict[str, Any], image: ImageStatus) -> str:
+        """
+        Return a file to preview an image with: the tree's copy, an earlier
+        download, or a fresh download into a temporary preview folder (never
+        the media folder, so previewing adds nothing to the tree). '' when
+        the image cannot be had.
+        """
+        found = self.local_copy(image)
+        if found:
+            return found
+        done = self.download_path(parsed, image)
+        if os.path.isfile(done) and os.path.getsize(done) > 0:
+            return done
+        if not image.url:
+            return ""
+        fname = os.path.basename(done)
+        item_id = str(parsed.get("id") or "") or "unknown"
+        target = os.path.join(
+            tempfile.gettempdir(), "GWizardDPLA", "preview", item_id, fname
+        )
+        return self._fetch(image.url, target)
+
+    def _fetch(self, url: str, target_path: str) -> str:
+        """Download a URL to a file (kept if already there); '' on failure."""
         if os.path.isfile(target_path) and os.path.getsize(target_path) > 0:
             return target_path
+        if not url:
+            return ""
         os.makedirs(os.path.dirname(target_path), exist_ok=True)
         part_path = target_path + ".part"
         try:
             resp = self.session.get(
-                image.url,
+                url,
                 stream=True,
                 timeout=self.timeout,
                 headers={"User-Agent": "Gramps-GWizard-DPLA/1.0"},
             )
             if resp.status_code != 200:
-                LOG.warning(
-                    "DPLA download failed (HTTP %s): %s", resp.status_code, image.url
-                )
+                LOG.warning("DPLA download failed (HTTP %s): %s", resp.status_code, url)
                 return ""
             with open(part_path, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=65536):
@@ -994,7 +1049,7 @@ class DplaRecordAttacher:
             os.replace(part_path, target_path)
             return target_path
         except (OSError, requests.RequestException) as err:
-            LOG.warning("Could not download DPLA file %s: %s", image.url, err)
+            LOG.warning("Could not download DPLA file %s: %s", url, err)
             if os.path.exists(part_path):
                 try:
                     os.remove(part_path)
