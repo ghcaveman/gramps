@@ -196,7 +196,8 @@ class RecordSource(abc.ABC):
     tiers: tuple[str, ...] = RECORD_TIERS
     # Extra text columns the scan shows for this source after its scores, as
     # (key, heading) pairs, such as (("state", "State"),). Each cell is
-    # extra_text(key, match) for the person's best match.
+    # extra_text(key, query, best match) for the person, shown before any
+    # scan too (the best match is then None).
     extra_columns: tuple[tuple[str, str], ...] = ()
     # Most online searches (or linked-record lookups) one scan may make on
     # this source; 0 means no limit. People left over are searched by the
@@ -207,10 +208,13 @@ class RecordSource(abc.ABC):
         """Return (whether the source can be used now, why not)."""
         return True, ""
 
-    def extra_text(self, key: str, match: SourceMatch) -> str:
+    def extra_text(
+        self, key: str, query: RecordQuery, match: SourceMatch | None
+    ) -> str:
         """
-        Return the text of one of the source's extra_columns for a match.
-        Uses only the match (its data is cached), not the network.
+        Return the text of one of the source's extra_columns for a person
+        (``query``) and their best match (None before a scan or when nothing
+        was found). Runs on the main thread: no network.
         """
         return ""
 
