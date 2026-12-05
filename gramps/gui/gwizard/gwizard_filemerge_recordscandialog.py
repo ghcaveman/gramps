@@ -37,7 +37,7 @@ import csv
 import logging
 import queue
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 # -------------------------------------------------------------------------
@@ -78,6 +78,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     ScanItem,
     ScoredMatch,
     build_scan_items,
+    has_surname,
     default_cache_path,
     discover_sources,
     matches_for_tier,
@@ -141,6 +142,28 @@ class SourceColumns:
     linked: int  # model column of the Linked text
     # tier -> (text column, sort column, background column)
     tiers: dict[str, tuple[int, int, int]]
+    # extra column key -> model column of its text (see extra_columns)
+    extras: dict[str, int] = field(default_factory=dict)
+
+
+def extra_columns(source: RecordSource) -> tuple[tuple[str, str], ...]:
+    """Return a source's extra columns as (key, heading) pairs."""
+    columns = getattr(source, "extra_columns", ()) or ()
+    return tuple((str(key), str(title)) for key, title in columns)
+
+
+def extra_value(source: RecordSource, key: str, scored: list[ScoredMatch]) -> str:
+    """
+    Return an extra column's text for a person: the source's text for the
+    best match, or "" when there is none (or the source fails on it).
+    """
+    if not scored:
+        return ""
+    try:
+        return str(source.extra_text(key, scored[0].match) or "")
+    except Exception:
+        LOG.warning("%s: extra_text failed", source.title, exc_info=True)
+        return ""
 
 
 def cell_values(
@@ -155,6 +178,7 @@ def cell_values(
 
     * empty: not scanned yet
     * "error": the search failed
+    * "skip": not searched (no surname, or the source passes on the person)
     * "–": scanned, nothing found
     * "n/a": found records, but none can be compared at this level (a middle
       name or birth year is missing on one side; the tooltip says which)
@@ -168,7 +192,7 @@ def cell_values(
     if scan.status == STATUS_ERROR:
         return _("error"), -3.0, None
     if scan.status == STATUS_SKIPPED:
-        return _("n/a"), -2.0, None
+        return _("skip"), -2.0, None
     if scan.status == STATUS_CITED or (not scored and cited):
         return _("cited"), -1.2, None
     if not scored:
@@ -180,6 +204,13 @@ def cell_values(
         return f"0 · {cell.best:.0f}%", cell.best, None
     colour = STRONG_COLOR if cell.best >= STRONG_SCORE else MATCH_COLOR
     return f"{cell.count} · {cell.best:.0f}%", cell.best, colour
+
+
+def skip_text(item: Any, title: str) -> str:
+    """Return the tooltip of a skipped person: why they were not searched."""
+    if item is not None and not has_surname(item.query):
+        return _("Skipped: this person has no surname in the tree.")
+    return _("Skipped: %s has nothing to search with for this person.") % title
 
 
 def tier_gap(query: RecordQuery, scored: list[ScoredMatch], tier: str) -> str:
@@ -540,7 +571,11 @@ class RecordScanDialog(Gtk.Dialog):
             for tier in source_tiers(source):
                 tiers[tier] = (len(types), len(types) + 1, len(types) + 2)
                 types.extend([str, float, str])
-            self.columns.append(SourceColumns(source, linked, tiers))
+            extras: dict[str, int] = {}
+            for key, _title in extra_columns(source):
+                extras[key] = len(types)
+                types.append(str)
+            self.columns.append(SourceColumns(source, linked, tiers, extras))
         self.store = Gtk.ListStore(*types)
         self.filter_model = self.store.filter_new()
         self.filter_model.set_visible_func(self._row_visible)
@@ -602,6 +637,18 @@ class RecordScanDialog(Gtk.Dialog):
                 self._fix_width(view_column, TIER_WIDTH)
                 self.tree_view.append_column(view_column)
                 self.column_map[view_column] = (group.source, tier)
+                self.source_view_columns.setdefault(group.source.source_id, []).append(
+                    view_column
+                )
+            for key, title in extra_columns(group.source):
+                renderer = Gtk.CellRendererText()
+                renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+                view_column = Gtk.TreeViewColumn("", renderer, text=group.extras[key])
+                view_column.set_widget(self._header(group.source.title, title))
+                view_column.set_sort_column_id(group.extras[key])
+                self._fix_width(view_column, LINKED_WIDTH)
+                self.tree_view.append_column(view_column)
+                self.column_map[view_column] = (group.source, None)
                 self.source_view_columns.setdefault(group.source.source_id, []).append(
                     view_column
                 )
@@ -888,6 +935,10 @@ class RecordScanDialog(Gtk.Dialog):
                 text, sort, colour = cell_values(scan, scored, tier, threshold, cited)
                 self.store.set(
                     tree_iter, [text_col, sort_col, bg_col], [text, sort, colour]
+                )
+            for key, column in group.extras.items():
+                self.store.set_value(
+                    tree_iter, column, extra_value(group.source, key, scored)
                 )
 
     def _refresh_all(self) -> None:
@@ -1357,6 +1408,8 @@ class RecordScanDialog(Gtk.Dialog):
             text = _("Not scanned on %s yet.") % source.title
         elif scan.status == STATUS_ERROR:
             text = _("The search failed: %s") % scan.error
+        elif scan.status == STATUS_SKIPPED:
+            text = skip_text(self.items.get(handle), source.title)
         elif scan.status == STATUS_CITED:
             text = (
                 _(
@@ -1432,6 +1485,9 @@ class RecordScanDialog(Gtk.Dialog):
             elif self._cites(group.source):
                 header.append(f"{title} {_('Cited')}")
             header.extend(f"{title} {tier_title(tier)}" for tier in group.tiers)
+            header.extend(
+                f"{title} {name}" for _key, name in extra_columns(group.source)
+            )
             header.extend([f"{title} {_('Best match')}", f"{title} {_('Score')}"])
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
@@ -1454,6 +1510,8 @@ class RecordScanDialog(Gtk.Dialog):
                     cited = self.cited_found.get((sid, item.handle), 0)
                     for tier in group.tiers:
                         row.append(cell_values(scan, scored, tier, threshold, cited)[0])
+                    for key in group.extras:
+                        row.append(extra_value(group.source, key, scored))
                     if scored:
                         best = scored[0]
                         row.extend(

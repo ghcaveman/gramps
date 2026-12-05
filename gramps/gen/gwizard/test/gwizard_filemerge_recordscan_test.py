@@ -89,6 +89,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     discover_sources,
     estimated_birth_year,
     matches_for_tier,
+    has_surname,
     needs_request,
     query_for_person,
     spouse_names,
@@ -711,6 +712,31 @@ class ScanTest(DatabaseTestBase):
         self.assertEqual([i.surname for i in items], ["Abbot", "Pennebaker", "White"])
         self.assertEqual(items[2].links, {"fake": "White-7"})
         self.assertEqual(items[0].display_name(), "Abbot, Ann")
+
+    def test_no_surname_is_skipped(self) -> None:
+        """A person without a surname is skipped on every source, at no cost."""
+        source = FakeSource()
+        query = RecordQuery(given="Oswin", birth_year=1880)
+        item = ScanItem(
+            "h9", "I9", "", "Oswin", 1880, None, 5, query, links={"fake": "X-1"}
+        )
+        self.assertFalse(has_surname(query))
+        self.assertFalse(has_surname(RecordQuery(given="Oswin", surnames=[" "])))
+        self.assertTrue(has_surname(RecordQuery(surnames=["Thackeray"])))
+        self.assertFalse(needs_request(source, item))
+        self.assertEqual(scan_item(source, item).status, STATUS_SKIPPED)
+        self.assertEqual(source.searches, [])
+        self.assertEqual(source.lookups, [])
+
+        # A result saved before the rule is not used.
+        cache = ScanCache(None)
+        cache.put(PersonScan("fake", "h9", STATUS_OK, 5, []))
+        scanner = RecordScanner(cache)
+        self.assertEqual(scanner.cached(source, item).status, STATUS_SKIPPED)
+        statuses: list[str] = []
+        scanner.run([source], [item], lambda _i, scan, _c: statuses.append(scan.status))
+        self.assertEqual(statuses, [STATUS_SKIPPED])
+        self.assertEqual(scanner.searched, {"fake": 0})
 
     def test_scan_item_outcomes(self) -> None:
         """Search, linked lookup, skipped and error outcomes."""
