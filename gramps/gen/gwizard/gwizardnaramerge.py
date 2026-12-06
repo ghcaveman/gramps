@@ -49,6 +49,7 @@ import requests
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
+from gramps.gen.types import MediaGrampsID
 from gramps.gen.lib import (
     Person,
     Name,
@@ -1383,7 +1384,7 @@ def media_fix_filename(
         description,
         ext,
         year=year or "",
-        media_id=media_id,
+        media_id=MediaGrampsID(media_id),
         orig=orig,
         file_path=file_path,
     )
