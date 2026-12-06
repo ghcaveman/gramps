@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -88,7 +88,7 @@ def base_media_path_set(db: Any) -> bool:
     """Return True when the family tree has a base media path of its own."""
     try:
         return bool((db.get_mediapath() or "").strip())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
@@ -163,7 +163,7 @@ def ensure_base_media_path(dbstate: Any, parent: Any, tool_name: str) -> bool:
     try:
         if db is None or not dbstate.is_open():
             return False
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
     if base_media_path_set(db):
         return True
@@ -191,6 +191,6 @@ def ensure_base_media_path_for(uistate: Any, dbstate: Any, tool_name: str) -> bo
         return ensure_base_media_path(
             dbstate, getattr(uistate, "window", None), tool_name
         )
-    except Exception as err:  # pylint: disable=broad-except
+    except Exception as err:
         LOG.warning("Could not check the base media path: %s", err)
         return False

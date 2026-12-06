@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Shared UI widgets and utilities for GWizard tools."""
@@ -42,7 +42,7 @@ from typing import Any, Callable, TypeVar
 # GTK modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk, Pango
+from gi.repository import Gtk
 
 # -------------------------------------------------------------------------
 #
@@ -52,7 +52,14 @@ from gi.repository import Gtk, Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
+from gramps.gen.types import MediaHandle, NoteHandle
 from gramps.gen.utils.file import create_checksum, media_path_full
+
+# SelectableLabel moved to gwizard_filemerge so the merge window can use it;
+# it is still importable from here for existing callers.
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (  # noqa: F401
+    SelectableLabel,
+)
 from gramps.gen.gwizard.gwizard_filemerge_medianaming import (
     numbered_name,
     numbered_variant,
@@ -87,6 +94,7 @@ def reports_apply_errors(method: _Method) -> _Method:
 
     @functools.wraps(method)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run the method, showing any error in a dialog instead of raising it."""
         try:
             return method(self, *args, **kwargs)
         except Exception as error:  # pylint: disable=broad-except
@@ -119,49 +127,6 @@ def escape_markup(text: Any) -> str:
     :returns: The escaped text.
     """
     return html.escape(str(text), quote=False)
-
-
-# ------------------------------------------------------------
-#
-# SelectableLabel
-#
-# ------------------------------------------------------------
-class SelectableLabel(Gtk.Label):
-    """Gtk.Label subclass that is selectable, left-aligned, and wrappable by default."""
-
-    def __init__(
-        self,
-        label: str = "",
-        selectable: bool = True,
-        wrap: bool = True,
-        xalign: float = 0.0,
-        markup: bool = False,
-        can_focus: bool = False,
-        max_width_chars: int | None = None,
-        size_request: tuple[int, int] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """Initialize the selectable label with standard formatting defaults."""
-        super().__init__(**kwargs)
-        if markup:
-            self.set_markup(label)
-        else:
-            self.set_text(label)
-
-        self.set_selectable(selectable)
-        self.set_halign(Gtk.Align.START)
-        self.set_xalign(xalign)
-        self.set_can_focus(can_focus)
-
-        if wrap:
-            self.set_line_wrap(True)
-            self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-
-        if max_width_chars is not None:
-            self.set_max_width_chars(max_width_chars)
-
-        if size_request is not None:
-            self.set_size_request(*size_request)
 
 
 # ------------------------------------------------------------
@@ -335,7 +300,7 @@ def gramps_id_key(gid: str) -> tuple[str, int, str]:
     return (found.group(1), int(found.group(2)), found.group(3))
 
 
-def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
+def import_note_handles(db: DbReadBase | None, media: Any) -> list[NoteHandle]:
     """Return the handles of a media record's GEDCOM-import debris notes.
 
     :param db: The database (``None`` means no notes can be read).
@@ -344,7 +309,7 @@ def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
     """
     if db is None:
         return []
-    handles: list[str] = []
+    handles: list[NoteHandle] = []
     for handle in list(media.get_note_list() or []):
         try:
             note = db.get_note_from_handle(handle)
@@ -355,7 +320,9 @@ def import_note_handles(db: DbReadBase | None, media: Any) -> list[str]:
     return handles
 
 
-def remove_media_with_import_notes(db: DbWriteBase, handle: str, trans: DbTxn) -> None:
+def remove_media_with_import_notes(
+    db: DbWriteBase, handle: MediaHandle, trans: DbTxn
+) -> None:
     """Remove a media record and the import-debris notes only it used.
 
     :param db: The database.
@@ -890,7 +857,7 @@ def commit_object(db: DbWriteBase, obj: Any, txn: Any) -> None:
     """
     commit = getattr(db, "commit_%s" % type(obj).__name__.lower(), None)
     if commit is None:
-        raise TypeError("cannot commit object of type %s" % type(obj).__name__)
+        raise TypeError(_("Cannot commit an object of type %s") % type(obj).__name__)
     commit(obj, txn)
 
 

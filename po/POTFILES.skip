@@ -764,6 +764,15 @@ gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/citationsfixdialog_test.py
 gramps/plugins/tool/test/gwizardcitationfix_test.py
 gramps/plugins/tool/test/sourceconsolidatedialog_test.py
+gramps/plugins/tool/test/gwizard_mediafix_basepath_test.py
+gramps/plugins/tool/test/gwizardmediafix_checksum_test.py
+gramps/plugins/tool/test/gwizardmediafix_contentcheck_test.py
+gramps/plugins/tool/test/gwizardmediafix_folder_test.py
+gramps/plugins/tool/test/gwizardmediafix_idsort_test.py
+gramps/plugins/tool/test/gwizardmediafix_numbered_test.py
+gramps/plugins/tool/test/gwizardmediafix_pickfile_test.py
+gramps/plugins/tool/test/gwizardmediafix_preview_test.py
+gramps/plugins/tool/test/gwizardmediafix_scanlimit_test.py
 gramps/plugins/tool/test/gwizard_mediafix_common_test.py
 gramps/plugins/tool/test/gwizardmediafix_test.py
 gramps/plugins/tool/test/gwizardmediafix_ex_test.py
