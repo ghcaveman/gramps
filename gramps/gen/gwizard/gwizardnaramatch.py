@@ -194,14 +194,14 @@ def _inverted_name(text: str, role: str, source: str) -> Candidate | None:
     surname, rest = text.split(",", 1)
     surname = surname.strip()
     # Only the part before the next comma can be the given names, and not
-    # a nickname or note after it ("White, Annie (Muggins); YOB 1901").
+    # a nickname or note after it ("Smith, Annie (Muggins); YOB 1901").
     given_part = re.split(r"[;(]", rest.split(",", 1)[0], maxsplit=1)[0]
     if any(c.isdigit() for c in _YEARS.sub(" ", given_part)) or any(
         w.casefold() in _NOT_GIVEN_WORDS for w in _clean_words(given_part)
     ):
         return None
-    # The given names end at the next comma ("White, Adelaide Briand, Year:
-    # 1942" gives Adelaide Briand, not Adelaide Briand Year).
+    # The given names end at the next comma ("Brown, Mary Ellen, Year:
+    # 1942" gives Mary Ellen, not Mary Ellen Year).
     given_part = _YEARS.sub(" ", given_part)
     given_words = [w for w in _clean_words(given_part) if not w.startswith("[")]
     if not surname or not re.match(r"^[A-Za-z][A-Za-z'\- ]*$", surname):
@@ -263,7 +263,7 @@ def _service_file_name(text: str, source: str) -> Candidate | None:
 
 
 # A box or folder of index cards titled with the first and last names it
-# holds: "White, Edward - Whitehouse, Leroy S. (2 of 3)", or with a bare
+# holds: "Smith, Edward - Smithers, Leroy S. (2 of 3)", or with a bare
 # surname at one end: "White - White, G. (1 of 3)".
 _RANGE = re.compile(r"^(.+?) - (.+?)(?:\s*\(\d+ of \d+\))?\s*$")
 _BARE_SURNAME = re.compile(r"^[A-Z][A-Za-z'\-]+$")
@@ -288,7 +288,7 @@ def _range_end(text: str) -> Candidate | None:
 def _end_key(end: Candidate) -> str:
     """
     Return a range end's filing key. A bare surname, which only starts a
-    range, files before every given name ("White" before "White, Annie").
+    range, files before every given name ("Smith" before "Smith, Annie").
     """
     return _sort_key(end.surname, end.given)
 
@@ -302,7 +302,7 @@ def _end_text(end: Candidate) -> str:
 def name_range(title: str) -> tuple[Candidate, Candidate] | None:
     """
     Return the first and last person of an index-card range title such as
-    "White, Edward - Whitehouse, Leroy S. (2 of 3)", or None when the
+    "Smith, Edward - Smithers, Leroy S. (2 of 3)", or None when the
     title is not a range (both ends must be names, in alphabetical order).
     """
     match = _RANGE.match(title.strip())
@@ -352,7 +352,7 @@ def prefix_index(title: str) -> str:
     return match.group(1) if match else ""
 
 
-# A court case against a person: "U.S. v. White, Annie", "United States
+# A court case against a person: "U.S. v. Smith, Annie", "United States
 # vs. John Smith".
 _CASE = re.compile(
     r"^(?:u\.?\s?s\.?(?:\s?a\.?)?|united states(?: of america)?)\s+vs?\.?\s+(.+)$",
@@ -361,7 +361,7 @@ _CASE = re.compile(
 
 
 def case_name(title: str) -> Candidate | None:
-    """Return the person a "U.S. v. White, Annie" case title names, or None."""
+    """Return the person a "U.S. v. Smith, Annie" case title names, or None."""
     match = _CASE.match(title.strip())
     if not match:
         return None
@@ -382,7 +382,7 @@ _BIRTH_IN_TITLE = re.compile(
 
 def title_birth_year(title: str) -> int | None:
     """
-    Return the birth year a title gives ("White, Anna - Born: 1904,
+    Return the birth year a title gives ("Smith, Anna - Born: 1904,
     Naturalized: 1953" gives 1904), or None.
     """
     match = _BIRTH_IN_TITLE.search(title)
@@ -442,7 +442,7 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # "Records related to Jacob Devault", "Photograph of Arthur E. Devault",
+    # "Records related to Jacob Pennebaker", "Photograph of Arthur E. Pennebaker",
     # "Petition for Naturalization of Daniel John Mac donald"
     match = re.match(
         r"^(?:records related to|photograph of|petition for naturalization of"
@@ -455,19 +455,19 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # "White, Edward - Whitehouse, Leroy S. (2 of 3)" is a range of index
+    # "Smith, Edward - Smithers, Leroy S. (2 of 3)" is a range of index
     # cards, not one person; best_match checks whether the person files
     # within it.
     if not found and name_range(title):
         return []
 
-    # "U.S. v. White, Annie" (a court case)
+    # "U.S. v. Smith, Annie" (a court case)
     if not found:
         candidate = case_name(title)
         if candidate:
             found.append(candidate)
 
-    # "MacDonald, Lyman Angus - 1942", "Devault, John - State: Tennessee ...",
+    # "MacDonald, Lyman Angus - 1942", "Pennebaker, John - State: Tennessee ...",
     # "Headstone Records - Smith, John"
     if not found and "," in title:
         parts = re.split(r" - | – ", title)
@@ -500,8 +500,8 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         for candidate in found:
             if candidate.birth_year is None and candidate.source != "creator":
                 candidate.birth_year = int(birth.group(1))
-    # "White, Milton - Age 32, Year: 1865 - First Cavalry": born about 1833;
-    # "White, Anna - Born: 1904, Naturalized: 1953"; "White, Annie; YOB 1901".
+    # "Brown, Walter - Age 32, Year: 1865 - First Cavalry": born about 1833;
+    # "Smith, Anna - Born: 1904, Naturalized: 1953"; "Smith, Annie; YOB 1901".
     born = birth_year_from_age(title) or title_birth_year(title)
     if born and found:
         for candidate in found:
@@ -687,7 +687,7 @@ RANGE_SCORE = 50.0
 def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
     """
     Return the best-matching person a record names, or no match. For an
-    index-card range title ("White, Edward - Whitehouse, Leroy S.") or a
+    index-card range title ("Smith, Edward - Smithers, Leroy S.") or a
     surname index volume ("Surnames starting with Whi") the result is the
     range itself, scored RANGE_SCORE, when the person files within it, and
     no one, noted "not in range", when they do not.

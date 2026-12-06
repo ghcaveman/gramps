@@ -1,0 +1,52 @@
+NARA research notes: Milton White (I00092)
+==========================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+(There is a second Milton White in the tree, I00195, born 1855 - see
+notes_MiltonWhite_I00195_nara.txt.)
+
+Person in the tree
+------------------
+- Name: Milton White (no middle name in the tree)
+- Born: 1822
+- Died: 1898
+- Would have been about 39-43 during the Civil War.
+
+Search run
+----------
+First + Last name, birth and death years ticked (records up to 10 years
+after death), with the date-filter and title-parser fixes: 22 records,
+3 more left out as dated outside 1822-1908.
+
+Best leads (not yet checked)
+----------------------------
+Pennsylvania Civil War service, no middle initial; probably the same
+soldier:
+- 162858522 "[Pennsylvania] White, Milton - 213th Infantry, Company ..."
+  (The Adjutant General's Office, series 1899-1927, 1 image)
+- 48360289 "White, Milton - Unit: 213th Infantry, Company: K - E..."
+  (Record and Pension Office, series 1899-1927, 1 image)
+Check the card for an age at enlistment of about 41-43 and a residence
+that fits where he lived.
+
+Only if he had that middle initial
+----------------------------------
+- Milton H White: 162858526 (Pennsylvania, 97th Infantry); 162858524 and
+  48360291 (29th Militia); 52293650 (154th Infantry); 68099989 (Texas,
+  Chevallie's regiment)
+- Milton J White: 162858528 (Pennsylvania, 137th Infantry)
+
+Probably not him
+----------------
+- 42012547 "Age 32, Year: 1865 - First Cavalry": born about 1833.
+- 31978743 "[Missouri] ... Age 23, Year: 1862": born about 1839.
+- 42254362 "Age 35, Year: 1864 - First Cavalry": born about 1829.
+- Other regiments without a state or age (Missouri 7th, Ohio 163rd
+  National Guard, 12th, 59th, 70th Infantry, 48th Infantry): possible but
+  no Pennsylvania link.
+
+To do
+-----
+1. Open 162858522 and 48360289; check age and residence.
+2. If it is him, search with Keywords "pension" for a pension file, and
+   merge the service card.

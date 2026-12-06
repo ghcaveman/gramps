@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tools/Family Tree Processing/GWizard NARA Merge."""
@@ -42,34 +42,15 @@ from gramps.gui.plug import tool
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
-
-def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None:
-    """
-    Before the tool opens: offer to set the family tree's base media path
-    when none is set (GWizard Media Fix's question). The tool opens whatever
-    the answer; without GWizard Media Fix nothing is asked.
-    """
-    # As an addon, Media Fix's modules are in the sibling MediaFix folder,
-    # which Gramps removes from sys.path after loading it.
-    media_fix_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "MediaFix"
-    )
-    if os.path.isdir(media_fix_dir) and media_fix_dir not in sys.path:
-        sys.path.insert(0, media_fix_dir)
-    # pylint: disable=import-outside-toplevel
-    try:
-        from gramps.plugins.tool.gwizard_mediafix_basepath import (
-            ensure_base_media_path_for,
-        )
-    except ImportError:
-        try:
-            from gwizard_mediafix_basepath import (  # type: ignore[import-not-found, no-redef]
-                ensure_base_media_path_for,
-            )
-        except ImportError:
-            LOG.info("GWizard Media Fix not found; the base media path is not checked")
-            return
-    ensure_base_media_path_for(uistate, dbstate, tool_name)
+# As an addon, the shared GWizard start-up module is bundled beside this file,
+# and Gramps removes the addon folder from sys.path after loading it.
+_ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ADDON_DIR not in sys.path:
+    sys.path.insert(0, _ADDON_DIR)
+try:
+    from gwizard_filemerge_toolutil import run_flow  # type: ignore[import-not-found]
+except ImportError:
+    from gramps.plugins.tool.gwizard_filemerge_toolutil import run_flow
 
 
 # ------------------------------------------------------------
@@ -110,24 +91,13 @@ class GWizardNaraMerge(tool.Tool):
         callback: Any = None,
     ) -> None:
         """Initialize the tool and run the shared NARA merge flow."""
-        uistate = user.uistate
         tool.Tool.__init__(self, dbstate, options_class, name)
-
-        import os as _os
-        import sys as _sys
-
-        _addon_dir = _os.path.dirname(_os.path.abspath(__file__))
-        if _addon_dir not in _sys.path:
-            _sys.path.insert(0, _addon_dir)
-        try:
-            # Found on sys.path only when installed as an addon.
-            from gwizardnaralauncher import (  # type: ignore[import-not-found]
-                run_gwizard_nara_flow,
-            )
-        except ImportError:
-            from gramps.gui.gwizard.gwizardnaralauncher import (
-                run_gwizard_nara_flow,
-            )
-
-        _ask_for_base_media_path(uistate, dbstate, _("GWizard NARA Merge"))
-        run_gwizard_nara_flow(uistate, dbstate, parent=uistate.window)
+        run_flow(
+            getattr(user, "uistate", None),
+            dbstate,
+            addon_module="gwizardnaralauncher",
+            core_module="gramps.gui.gwizard.gwizardnaralauncher",
+            func_name="run_gwizard_nara_flow",
+            title=_("GWizard NARA Merge"),
+            check_media_path=True,
+        )

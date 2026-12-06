@@ -1,0 +1,53 @@
+NARA research notes: Anna Laura White (I00289)
+==============================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Anna Laura White
+- Born: 1905
+- Died: 1906 (lived about a year)
+- Death place in the search window: Philadelphia
+
+Search run
+----------
+First + Last name (White), birth and death years ticked, records up to
+10 years after death: 17 records, 8 more left out as dated outside the
+years.
+
+Leads
+-----
+None. She died as an infant, and every record returned is about an
+adult or from another era. NARA is unlikely to hold anything on her;
+a Philadelphia death record or a church burial record is the better
+place to look.
+
+Not her
+-------
+- Naturalization index cards, U.S. District Courts for New York
+  (Eastern and Southern) and Ohio (Cleveland): 147863359, 73926856,
+  73926987, 60756719, 61501397, 73926989, 61501399, 60756715 - adult
+  naturalizations. Titles give dates that rule her out:
+  73926856 "Born: 1904, Naturalized: 1953", 73926987 "Born: 1902,
+  Naturalized: 1957", 73926989 "Born: 1882, Naturalized: 1957".
+- U.S. District Court for the District of Massachusetts (66310961,
+  66308915, 66312432, 66311324) - Massachusetts court files, likely
+  naturalization; scored 72% or lower.
+- Revolutionary War pension and bounty land files (111682967,
+  196172498, 111684033) - no person named; she was born 122 years
+  after that war ended.
+- Bureau of Indian Affairs index volumes "Surnames starting with Munn"
+  (241534436) and "Surnames starting with Goodw" (241533984) - no
+  person named.
+
+Search window issues seen here (fixed 28 Nov 2026)
+--------------------------------------------------
+1. "Born: YYYY, Naturalized: YYYY" titles are now read: the birth year
+   is scored against hers, and the naturalized year is the record's
+   year, so the 1953 and 1957 cards drop out as outside the years.
+2. Pension and bounty land files are now ruled out for anyone born
+   more than 80 years after the war ended (or who died before it).
+3. Naturalization records are now ruled out for anyone who died under
+   16. The Massachusetts cards (no "naturalization" in the title) and
+   147863359 "White, Anna - Hungary" may still show.

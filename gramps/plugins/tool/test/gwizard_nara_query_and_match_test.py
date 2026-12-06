@@ -1,3 +1,23 @@
+#
+# Gramps - a GTK+/GNOME based genealogy program
+#
+# Copyright (C) 2026  Kevin White
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
 import json
 import os
 import unittest
@@ -18,18 +38,18 @@ def _load_fixture_records() -> dict[str, dict]:
                 return json.load(f)
 
     return {
-        "162205316": {
-            "naId": 162205316,
-            "title": "[Pennsylvania] Hellings, Jonathan W - 214th Infantry, Company K",
+        "900000101": {
+            "naId": 900000101,
+            "title": "[Pennsylvania] Hennings, Jonathan W - 214th Infantry, Company K",
             "levelOfDescription": "fileUnit",
             "scopeAndContentNote": (
                 "The volunteer's Enlistment Rank is listed as Pvt, "
                 "and the Discharge Rank is listed as Pvt."
             ),
         },
-        "525749641": {
-            "naId": 525749641,
-            "title": "Enrollee Files: Decristoforo, Mario Edward THRU Dedow, William Clifford",
+        "900000102": {
+            "naId": 900000102,
+            "title": "Enrollee Files: Decarolis, Mario Edward THRU Dedow, William Clifford",
             "levelOfDescription": "fileUnit",
             "scopeAndContentNote": None,
         },
@@ -42,9 +62,9 @@ FIXTURES = _load_fixture_records()
 class TestGWizardNaraQueryAndMatch(unittest.TestCase):
     """Tests for NARA query generation, roll filtering, and ground-truth matches."""
 
-    def test_build_nara_queries_hellings_includes_middle_initial_and_state(self):
+    def test_build_nara_queries_hennings_includes_middle_initial_and_state(self):
         ind = {
-            "names": ["Jonathan William /Hellings/"],
+            "names": ["Jonathan William /Hennings/"],
             "married_surnames": set(),
             "sex": "M",
             "birth_year": 1847,
@@ -55,9 +75,9 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         queries = qb.build_nara_queries(ind)
         q_strings = [q["q"] for q in queries]
 
-        self.assertEqual(q_strings[0], "Jonathan W Hellings Pennsylvania")
-        self.assertIn("Jonathan William Hellings", q_strings)
-        self.assertIn("Jonathan Hellings", q_strings)
+        self.assertEqual(q_strings[0], "Jonathan W Hennings Pennsylvania")
+        self.assertIn("Jonathan William Hennings", q_strings)
+        self.assertIn("Jonathan Hennings", q_strings)
         for q in q_strings:
             self.assertNotIn("(", q)
             self.assertNotIn(")", q)
@@ -65,7 +85,7 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
 
     def test_build_nara_queries_strips_nicknames_and_handles_aka(self):
         ind = {
-            "names": ['Alphonse "Fred" /Altomari/', "Alfonso Fred /Altomari/"],
+            "names": ['Alphonse "Fred" /Altobelli/', "Alfonso Fred /Altobelli/"],
             "married_surnames": set(),
             "sex": "M",
             "birth_year": 1885,
@@ -76,14 +96,14 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         queries = qb.build_nara_queries(ind)
         q_strings = [q["q"] for q in queries]
 
-        self.assertTrue(any("Fred Altomari" in q for q in q_strings))
-        self.assertTrue(any("Alphonse Altomari" in q for q in q_strings))
+        self.assertTrue(any("Fred Altobelli" in q for q in q_strings))
+        self.assertTrue(any("Alphonse Altobelli" in q for q in q_strings))
         for q in q_strings:
             self.assertNotIn('"', q)
 
     def test_build_nara_queries_skips_post_1955_and_foreign_only(self):
         post_1955 = {
-            "names": ["Edoardo /Bagnasco/"],
+            "names": ["Edoardo /Bagnara/"],
             "married_surnames": set(),
             "sex": "M",
             "birth_year": 2022,
@@ -92,7 +112,7 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
             "tags": {"BIRT"},
         }
         foreign_only = {
-            "names": ["Carlo /Pittaluga/"],
+            "names": ["Carlo /Pittorino/"],
             "married_surnames": set(),
             "sex": "M",
             "birth_year": 1910,
@@ -104,8 +124,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         self.assertEqual(qb.build_nara_queries(foreign_only), [])
 
     def test_is_valid_nara_hit_filters_range_folders_and_rolls(self):
-        ind_pittaluga = {
-            "names": ["Luigi /Pittaluga/", "Louis /Pittaluga/"],
+        ind_pittorino = {
+            "names": ["Luigi /Pittorino/", "Louis /Pittorino/"],
             "married_surnames": set(),
             "birth_year": 1898,
             "death_year": 1981,
@@ -113,7 +133,7 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         noise_titles = [
             "Di Pietri, Mariano THRU Polesello, Silvio [2 of 2]",
             "1910-1929: Pitcairn, Raymond THRU Plantin, Paul",
-            "Naturalization Index, 1927-1966, Pittaluga-Pizzuto",
+            "Naturalization Index, 1927-1966, Pittorino-Pizzuto",
             "Morning Reports for October 1943: Roll 599 (3 of 3)",
             "FICHE_655",
             "New York: NEW YORK County, Enumeration District 205, Sheet No. 6B",
@@ -122,32 +142,32 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
             with self.subTest(title=title):
                 self.assertFalse(
                     qb.is_valid_nara_hit(
-                        title, ind_pittaluga, scope_note="Pittaluga, Louis"
+                        title, ind_pittorino, scope_note="Pittorino, Louis"
                     )
                 )
 
     def test_is_valid_nara_hit_rejects_post_death_docket(self):
         ind_mario = {
-            "names": ["Mario E /Decristoforo/"],
+            "names": ["Mario E /Decarolis/"],
             "married_surnames": set(),
             "birth_year": 1922,
             "death_year": 1976,
         }
         self.assertFalse(
             qb.is_valid_nara_hit(
-                "Docket No. 02-2162: In the Matter of Mario Decristoforo "
+                "Docket No. 02-2162: In the Matter of Mario Decarolis "
                 "and the U.S. Postal Service, Post Office: Phoenix, Arizona, "
                 "December 23, 2002",
                 ind_mario,
             )
         )
 
-    def test_ground_truth_naid_162205316_jonathan_hellings(self):
-        raw_rec = FIXTURES["162205316"]
+    def test_ground_truth_naid_900000101_jonathan_hennings(self):
+        raw_rec = FIXTURES["900000101"]
         parsed = NaraCatalogInterface.parse_record({"_source": {"record": raw_rec}})
 
         ind = {
-            "names": ["Jonathan William /Hellings/"],
+            "names": ["Jonathan William /Hennings/"],
             "married_surnames": set(),
             "birth_year": 1847,
             "death_year": 1930,
@@ -163,7 +183,7 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         query = RecordQuery(
             given="Jonathan",
             middle="William",
-            surnames=["Hellings"],
+            surnames=["Hennings"],
             birth_year=1847,
             death_year=1930,
             gender="male",
@@ -174,12 +194,12 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         score = score_record(query, cand).score
         self.assertGreaterEqual(score, 80.0)
 
-    def test_ground_truth_naid_525749641_mario_decristoforo(self):
-        raw_rec = FIXTURES["525749641"]
+    def test_ground_truth_naid_900000102_mario_decarolis(self):
+        raw_rec = FIXTURES["900000102"]
         parsed = NaraCatalogInterface.parse_record({"_source": {"record": raw_rec}})
 
         ind = {
-            "names": ["Mario E /Decristoforo/"],
+            "names": ["Mario E /Decarolis/"],
             "married_surnames": set(),
             "birth_year": 1922,
             "death_year": 1976,

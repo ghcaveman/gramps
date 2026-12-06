@@ -1,3 +1,23 @@
+#
+# Gramps - a GTK+/GNOME based genealogy program
+#
+# Copyright (C) 2026  Kevin White
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
 import os
 import sys
 import requests
@@ -14,15 +34,16 @@ HEADERS = {
     "Accept": "application/json",
 }
 
+# Well-known people with records in the National Archives Catalog, each
+# under the name forms a family tree might hold for them.
 test_queries = {
-    "I500124 - Luigi Pittaluga": "Luigi Pittaluga",
-    "I500124 - Louis Pittaluga": "Louis Pittaluga",
-    "I00297 - Alphonse Altomari": "Alphonse Altomari",
-    "I00297 - Alfonso Altomari": "Alfonso Altomari",
-    "I00017 - Jonathan Hellings": "Jonathan Hellings",
-    "I00116 - Giacento Di Lauro": "Giacento Di Lauro",
-    "I00123 - Sebastian Decristoforo": "Sebastian Decristoforo",
-    "I00434 - Gilbert Warner White": "Gilbert Warner White",
+    "Alvin York": "Alvin York",
+    "Alvin C. York": "Alvin Cullum York",
+    "Ira Hayes": "Ira Hayes",
+    "Ira H. Hayes": "Ira Hamilton Hayes",
+    "Fiorello La Guardia": "Fiorello La Guardia",
+    "Fiorello LaGuardia": "Fiorello LaGuardia",
+    "John Basilone": "John Basilone",
 }
 
 for label, q in test_queries.items():

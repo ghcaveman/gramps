@@ -14,9 +14,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -962,7 +962,7 @@ _YEAR_RE = re.compile(r"\b(1[5-9]\d{2}|20\d{2})\b")
 
 def _record_text(parsed: dict[str, Any], key: str) -> str:
     """
-    Return a record field with any birth year taken out ("White, Anna -
+    Return a record field with any birth year taken out ("Smith, Anna -
     Born: 1904, Naturalized: 1953" keeps only 1953), so the years left
     are the record's own.
     """
@@ -1000,7 +1000,7 @@ def record_date(parsed: dict[str, Any]) -> Date | None:
 # when checking that a record's year fits the person (see year_problem).
 YEAR_SLACK = 5
 
-# Titles of military service records ("White, Milton - 213th Infantry,
+# Titles of military service records ("Brown, Walter - 213th Infantry,
 # Company K", "29th Militia", "163rd National Guard", "First Cavalry").
 _MILITARY = re.compile(
     r"\b(infantry|cavalry|artillery|militia|regiment|national guard"
@@ -1056,7 +1056,7 @@ MIN_SERVICE_AGE = 15
 # after it ended), but not by anyone born more than this many years after.
 PENSION_YEARS_AFTER = 80
 
-# Naturalization records ("White, Anna - Born: 1904, Naturalized: 1953").
+# Naturalization records ("Smith, Anna - Born: 1904, Naturalized: 1953").
 _NATURALIZATION = re.compile(
     r"naturaliz|declaration of intention|petition for citizenship", re.IGNORECASE
 )
@@ -1064,7 +1064,7 @@ _NATURALIZATION = re.compile(
 # own; children were naturalized in a parent's file.
 MIN_NATURALIZATION_AGE = 16
 
-# Draft registration records ("White, Milton - White, Virgil James" in the
+# Draft registration records ("Brown, Walter - Brown, Albert James" in the
 # Selective Service System's World War II cards).
 _DRAFT = re.compile(
     r"selective service|draft registration|draft card|draft board", re.IGNORECASE
@@ -1322,7 +1322,7 @@ def parse_nara_date(date_str: str) -> Date | None:
         return None
     try:
         date_obj = dateparser.parse(text)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return None
     if date_obj.is_empty() or not date_obj.is_valid():
         return None

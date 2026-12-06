@@ -1,0 +1,66 @@
+NARA research notes: Della May White (I00198)
+=============================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+
+Person in the tree
+------------------
+- Name: Della May White
+- Born: 1877, Philadelphia
+- Died: 1931, Philadelphia
+- Married name in the search window: Grime
+
+Search run
+----------
+First + Last name (White), birth and death years ticked, records up to
+10 years after death, Married Name (Grime) not ticked: 22 records, 3
+more left out as dated outside the years.
+
+The phrase "White Della" matches census pages whose machine-read text
+lists a "White, Della" (census sheets list surname first). The titles
+name only the place, so the Match column shows "-" and they keep the
+catalog's order.
+
+Same search with the years unticked: 25 records, nothing left out. The
+3 records the years had removed came back, none of them her: 16703357
+"Don Antonio Argote, Spanish Consul v. The Ship La..." (1825), 106776374
+"Maryland SP Tyrconnell" (National Park Service, 2013-2017) and
+309964464 1950 census, Texas, Fort Worth (after her death). The 1910
+Montgomery County page dropped out of the first 25.
+
+Possible leads (not yet checked)
+--------------------------------
+- 91570414 1910 census, Pennsylvania: PHILADELPHIA County - her home
+  city; she would be about 33. Only useful if she was not yet married:
+  as a wife she would be listed as Grime.
+- Nearby 1910 Pennsylvania pages: 91508339 MONTGOMERY County, 91331695
+  BUCKS County.
+- No 1900 Pennsylvania page came back (the 1900 pages are all Illinois);
+  in 1900 she was about 23 and likely still a White.
+
+Probably not her
+----------------
+- 66312897 "WHITE Della" - U.S. District Court for the District of
+  Massachusetts (series 1900-1991), likely a naturalization card; she
+  was born in Philadelphia.
+- 333323778 "Case Numbers 575-650" - U.S. District Court, Savannah
+  Division, 1846-1974.
+- Census pages outside Pennsylvania: 1900 Illinois (Iroquois, Jackson,
+  Bond, Pulaski, Cook, Henry), 1910 Texas, Alabama, other Pennsylvania
+  counties (Greene, Cambria, Mercer, Bradford), 1920 New York.
+
+To do
+-----
+1. Search again with Married Name (Grime) ticked: the phrase becomes
+   "Grime Della" with White as a further word, which finds census
+   pages after her marriage.
+2. Search with keyword Pennsylvania and Max Records 100, for a 1900
+   Philadelphia census page.
+3. Open 91570414 and look for a Della White aged about 33.
+
+Search window issue seen here
+-----------------------------
+Census pages are ranked in the catalog's order, so the Philadelphia
+page is 21st of 22. Ranking census pages whose county or state matches
+the person's birth or death place (Philadelphia, Pennsylvania) above
+the others would bring it to the top.

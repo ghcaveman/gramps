@@ -1,5 +1,5 @@
 {
-  "162205316": {
+  "900000101": {
     "onlineResources": [
       {
         "note": "This file was scanned as part of a collaboration effort between Fold3 and the National Archives.",
@@ -12,7 +12,7 @@
     "useRestriction": {
       "status": "Unrestricted"
     },
-    "title": "[Pennsylvania] Hellings, Jonathan W - 214th Infantry, Company K",
+    "title": "[Pennsylvania] Hennings, Jonathan W - 214th Infantry, Company K",
     "physicalOccurrences": [
       {
         "referenceUnits": [
@@ -141,9 +141,9 @@
       }
     ],
     "scopeAndContentNote": "The volunteer's Enlistment Rank is listed as Pvt, and the Discharge Rank is listed as Pvt.",
-    "naId": 162205316
+    "naId": 900000101
   },
-  "525749641": {
+  "900000102": {
     "dataControlGroup": {
       "groupName": "National Archives at St. Louis",
       "groupId": "RRP",
@@ -21546,8 +21546,8 @@
         "naId": 12034477
       }
     ],
-    "title": "Enrollee Files: Decristoforo, Mario Edward THRU Dedow, William Clifford",
-    "naId": 525749641,
+    "title": "Enrollee Files: Decarolis, Mario Edward THRU Dedow, William Clifford",
+    "naId": 900000102,
     "physicalOccurrences": [
       {
         "referenceUnits": [
@@ -21578,7 +21578,7 @@
       "status": "Unrestricted"
     }
   },
-  "132721642": {
+  "900000103": {
     "onlineResources": [
       {
         "note": "This file was scanned as part of a collaboration effort between Fold3 and the National Archives.",
@@ -21592,7 +21592,7 @@
       "status": "Unrestricted"
     },
     "audiovisual": "False",
-    "title": "Letter(s) received from Pittaluga, Louis",
+    "title": "Letter(s) received from Pittorino, Louis",
     "physicalOccurrences": [
       {
         "referenceUnits": [
@@ -21716,6 +21716,6 @@
         "naId": 131517563
       }
     ],
-    "naId": 132721642
+    "naId": 900000103
   }
 }

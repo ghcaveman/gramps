@@ -1,0 +1,29 @@
+NARA research notes: Milton "Willet" White (I00295)
+===================================================
+
+Researched: 28 Nov 2026, with the GWizard NARA Merge search window.
+(Other Milton Whites in the tree: I00092, born 1822, and I00195, born
+1855 - see their notes files.)
+
+Person in the tree
+------------------
+- Name: Milton White, nickname "Willet"
+- Born: 1887
+- Died: 1891, about 4 years old
+
+Result
+------
+No NARA record can be his, and none is expected: he died as a small
+child. The 1890 census, the only one in his lifetime, was almost all
+destroyed by fire.
+
+Search run
+----------
+First + Last name, birth and death years ticked (records up to 10 years
+after death): 14 records listed, 11 more left out as dated outside the
+years. All 14 were military service records (Civil War regiments,
+militia, National Guard) for adult Milton Whites, kept only because
+their series date (1899-1927) overlaps 1887-1901.
+
+Since then the search window leaves out military service records for
+anyone who died younger than 15, and says how many it left out.

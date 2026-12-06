@@ -1,3 +1,23 @@
+#
+# Gramps - a GTK+/GNOME based genealogy program
+#
+# Copyright (C) 2026  Kevin White
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
 import os
 import sys
 import requests
@@ -13,7 +33,9 @@ if not API_KEY:
     print("ERROR: NARA_API_KEY is not set.")
     sys.exit(1)
 
-GED_PATH = r"C:\gramps_dev\gramps_gwizard_naramerge_plugin\White-Pittaluga_LegacyImport_Backup_2026-10-16_AfterGoatFix.ged"
+# A GEDCOM file and the IDs of the people to search for, from the command line:
+#   python nara_smoke_test.py family.ged I0001 I0002
+GED_PATH = sys.argv[1] if len(sys.argv) > 1 else "gwizard_data_base.ged"
 URL = "https://" + "catalog.archives.gov" + "/api/v2/records/search"
 HEADERS = {
     "x-api-key": API_KEY,
@@ -23,7 +45,7 @@ HEADERS = {
 
 print("Endpoint:", URL)
 inds = parse_gedcom_individuals(GED_PATH)
-test_ids = ["I00017", "I00125", "I500124", "I00297", "I00434"]
+test_ids = sys.argv[2:]
 
 for pid in test_ids:
     ind = inds[pid]
