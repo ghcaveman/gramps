@@ -226,7 +226,16 @@ class WikiTreeSourceTest(unittest.TestCase):
     def test_failed_search_is_an_error(self) -> None:
         """A failed request is reported as an error (and so not cached)."""
         self.client.search_person.side_effect = RuntimeError("HTTP 503")
-        item = ScanItem(PersonHandle("h"), PersonGrampsID("I1"), "Franklin", "Benjamin", 1706, None, 0, self.query)
+        item = ScanItem(
+            PersonHandle("h"),
+            PersonGrampsID("I1"),
+            "Franklin",
+            "Benjamin",
+            1706,
+            None,
+            0,
+            self.query,
+        )
         scan = scan_item(self.source, item)
         self.assertEqual(scan.status, STATUS_ERROR)
         self.assertIn("503", scan.error)
