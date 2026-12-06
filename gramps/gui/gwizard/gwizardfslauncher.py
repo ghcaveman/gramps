@@ -61,6 +61,7 @@ from gramps.gen.gwizard.gwizardfsmatch import (
     match_text,
     score_result,
 )
+from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
 
@@ -277,8 +278,8 @@ def merge_familysearch_person(
     dialog = FamilySearchMergeDialog(
         dbstate=dbstate,
         gwizard=gwizard,
-        source_handle=source_handle,
-        target_handle=resolved_target,
+        source_handle=PersonHandle(source_handle),
+        target_handle=PersonHandle(resolved_target) if resolved_target else None,
         parent=parent,
     )
 
