@@ -45,6 +45,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationItem,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.types import CitationGrampsID, CitationHandle, PersonHandle
 from gramps.gen.lib import Attribute, Citation, MediaRef
 from gramps.plugins.tool.gwizardnaracitesource import NaraCitationSource, load_on_reg
 
@@ -55,12 +56,12 @@ class NaraCitationSourceTest(unittest.TestCase):
     def setUp(self) -> None:
         """A census citation for John Smith, 1900."""
         self.item = CitationItem(
-            handle="c1",
-            gramps_id="C0001",
+            handle=CitationHandle("c1"),
+            gramps_id=CitationGrampsID("C0001"),
             source_title="1900 United States Census",
             page="Sheet 4A, Kent County",
             year=1900,
-            people=[("p1", "Smith, John")],
+            people=[(PersonHandle("p1"), "Smith, John")],
         )
 
     @staticmethod

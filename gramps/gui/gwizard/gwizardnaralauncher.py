@@ -61,6 +61,7 @@ from gramps.gen.gwizard.gwizardnaramatch import (
     match_text,
     without_birth_years,
 )
+from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardnaramerge import (
     AttachResult,
@@ -1304,8 +1305,8 @@ class NaraSearchDialog(Gtk.Dialog):
                 merge_dialog = GWizardMergeDialog(
                     self.dbstate,
                     gwizard,
-                    source_handle,
-                    target,
+                    PersonHandle(source_handle),
+                    PersonHandle(target),
                     parent=self,
                     hidden_sections=ATTACH_HIDDEN_SECTIONS,
                     incoming_title=_("NARA Record: NAID %s") % parsed.get("naid", ""),
