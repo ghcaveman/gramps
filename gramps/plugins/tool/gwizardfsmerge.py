@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tools/Family Tree Processing/GWizard FamilySearch Merge."""
@@ -26,7 +26,6 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
-import importlib
 import logging
 import os
 import sys
@@ -43,34 +42,15 @@ from gramps.gui.plug import tool
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
-
-def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None:
-    """
-    Before the tool opens: offer to set the family tree's base media path
-    when none is set (GWizard Media Fix's question). The tool opens whatever
-    the answer; without GWizard Media Fix nothing is asked.
-    """
-    # As an addon, Media Fix's modules are in the sibling MediaFix folder,
-    # which Gramps removes from sys.path after loading it.
-    media_fix_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "MediaFix"
-    )
-    if os.path.isdir(media_fix_dir) and media_fix_dir not in sys.path:
-        sys.path.insert(0, media_fix_dir)
-    # pylint: disable=import-outside-toplevel
-    try:
-        from gramps.plugins.tool.gwizard_mediafix_basepath import (
-            ensure_base_media_path_for,
-        )
-    except ImportError:
-        try:
-            from gwizard_mediafix_basepath import (  # type: ignore[import-not-found, no-redef]
-                ensure_base_media_path_for,
-            )
-        except ImportError:
-            LOG.info("GWizard Media Fix not found; the base media path is not checked")
-            return
-    ensure_base_media_path_for(uistate, dbstate, tool_name)
+# As an addon, the shared GWizard start-up module is bundled beside this file,
+# and Gramps removes the addon folder from sys.path after loading it.
+_ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ADDON_DIR not in sys.path:
+    sys.path.insert(0, _ADDON_DIR)
+try:
+    from gwizard_filemerge_toolutil import run_flow  # type: ignore[import-not-found]
+except ImportError:
+    from gramps.plugins.tool.gwizard_filemerge_toolutil import run_flow
 
 
 # ------------------------------------------------------------
@@ -112,26 +92,13 @@ class GWizardFamilySearchMerge(tool.Tool):
         callback: Any = None,
     ) -> None:
         """Initialize the tool and run the FamilySearch merge flow."""
-        uistate = getattr(user, "uistate", None)
         tool.Tool.__init__(self, dbstate, options_class, name)
-
-        addon_dir = os.path.dirname(os.path.abspath(__file__))
-        if addon_dir not in sys.path:
-            sys.path.insert(0, addon_dir)
-
-        try:
-            launcher_module = importlib.import_module("gwizardfslauncher")
-        except ModuleNotFoundError as err:
-            if err.name != "gwizardfslauncher":
-                raise
-            launcher_module = importlib.import_module(
-                "gramps.gui.gwizard.gwizardfslauncher"
-            )
-
-        run_gwizard_familysearch_flow = getattr(
-            launcher_module, "run_gwizard_familysearch_flow"
-        )
-        _ask_for_base_media_path(uistate, dbstate, _("GWizard FamilySearch Merge"))
-        run_gwizard_familysearch_flow(
-            uistate, dbstate, parent=getattr(uistate, "window", None)
+        run_flow(
+            getattr(user, "uistate", None),
+            dbstate,
+            addon_module="gwizardfslauncher",
+            core_module="gramps.gui.gwizard.gwizardfslauncher",
+            func_name="run_gwizard_familysearch_flow",
+            title=_("GWizard FamilySearch Merge"),
+            check_media_path=True,
         )

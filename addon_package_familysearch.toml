@@ -37,6 +37,7 @@ modules = [
     "gramps/plugins/tool/gwizardfscitesource.py",
     "gramps/plugins/tool/gwizard_filemerge_citescan.py",
     "gramps/plugins/tool/gwizard_filemerge_scan.py",
+    "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
 ]
 tests = [
     "gramps/gen/gwizard/test/gwizardfamilysearch_test.py",
