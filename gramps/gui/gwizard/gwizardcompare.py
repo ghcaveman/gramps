@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -64,7 +64,7 @@ from gramps.gen.gwizard.gwizard_base import (
     vital_event_ref,
 )
 from gramps.gen.soundex import soundex
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import AnyHandle, PersonHandle
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 
@@ -137,10 +137,18 @@ CATEGORIES = [
 # Progress meter (no-op when GTK is unavailable)
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _Progress
+#
+# ------------------------------------------------------------
 class _Progress:
     """Show a Gramps progress meter for one pass over ``total`` items."""
 
     def __init__(self, title: str, total: int, parent: Any = None) -> None:
+        """Open the progress meter when a display is available."""
         self.meter: Any = None
         if not has_display():
             return
@@ -153,6 +161,7 @@ class _Progress:
             self.meter = None
 
     def step(self) -> None:
+        """Advance the meter by one."""
         if self.meter is not None:
             try:
                 self.meter.step()
@@ -160,6 +169,7 @@ class _Progress:
                 pass
 
     def close(self) -> None:
+        """Close the meter."""
         if self.meter is not None:
             try:
                 self.meter.close()
@@ -218,10 +228,10 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self.current_category = "person"
         self.diff_list: list[dict[str, Any]] = []
         self.diff_index = -1
-        self.source_index: dict[str, str] = {}
-        self.target_index: dict[str, str] = {}
+        self.source_index: dict[PersonHandle, str] = {}
+        self.target_index: dict[PersonHandle, str] = {}
         self._syncing = False
-        self._rejected: dict[str, set[str]] = {}
+        self._rejected: dict[PersonHandle, set[PersonHandle]] = {}
         # True once the user has resized/maximized the window themselves, so the
         # state handler stops undoing their deliberate maximize. Must be
         # initialised before cb_window_state_changed can read it.
@@ -229,7 +239,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
 
         self.set_title(_("GWizard Compare"))
         # Generous default size. The real size is fitted to the screen once
-        # the window is mapped (see _fit_window_to_screen), which also undoes
+        # the window is mapped (see cb_fit_window_to_screen), which also undoes
         # any maximized state inherited from a maximized parent window.
         self.set_default_size(1600, 810)
         if parent:
@@ -317,7 +327,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         :returns: ``False`` so the signal handler does not stop propagation.
         :rtype: bool
         """
-        GLib.idle_add(self._fit_window_to_screen)
+        GLib.idle_add(self.cb_fit_window_to_screen)
         return False
 
     def cb_window_state_changed(self, _widget: Gtk.Widget, event: Any) -> bool:
@@ -362,10 +372,10 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # Undo the inherited maximize/fullscreen and re-apply our fitted size.
         self.unmaximize()
         self.unfullscreen()
-        self._fit_window_to_screen()
+        self.cb_fit_window_to_screen()
         return False
 
-    def _fit_window_to_screen(self, *_args: Any) -> bool:
+    def cb_fit_window_to_screen(self, *_args: Any) -> bool:
         """
         Fit the window to the monitor's usable area once it has been mapped.
 
@@ -542,7 +552,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         best_path: Gtk.TreePath | None = None
         last_path: Gtk.TreePath | None = None
 
-        def cb(_model: Any, path: Gtk.TreePath, iter_: Gtk.TreeIter) -> bool:
+        def cb_visit(_model: Any, path: Gtk.TreePath, iter_: Gtk.TreeIter) -> bool:
+            """Note the first row that sorts after the new one; keep walking."""
             nonlocal best_path, last_path
             last_path = path.copy()
             key = self._row_sort_key(store, iter_)
@@ -551,7 +562,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                 best_path = path.copy()
             return False
 
-        store.foreach(cb)
+        store.foreach(cb_visit)
         if best_path is None:
             best_path = last_path
         return best_path
@@ -582,7 +593,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     def _select_person_or_position(
         self,
         panel: dict[str, Any],
-        handle: str | None,
+        handle: PersonHandle | None,
         group: str = "",
         name_str: str = "",
     ) -> None:
@@ -684,12 +695,12 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # produces non-matching rows, plus source-only (new) people.
         # The full pairing (including pairs with no differences) is kept
         # so panel mirroring can always find the counterpart person.
-        self._pair_map: dict[str, PersonHandle | None] = {}
-        self._pair_map_rev: dict[PersonHandle, str] = {}
+        self._pair_map: dict[PersonHandle, PersonHandle | None] = {}
+        self._pair_map_rev: dict[PersonHandle, PersonHandle] = {}
         # Greedy one-to-one matching: collect best candidate per source with
         # its score, then assign highest scores first, skipping targets that
         # have already been claimed.
-        candidates: list[tuple[float, str, PersonHandle]] = []
+        candidates: list[tuple[float, PersonHandle, PersonHandle]] = []
         for handle in source_db.iter_person_handles():
             progress.step()
             person = safe_get_person(source_db, handle)
@@ -776,7 +787,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             progress.close()
 
     @staticmethod
-    def _mark_row(store: Gtk.TreeStore, handle: str, value: str = "*") -> None:
+    def _mark_row(store: Gtk.TreeStore, handle: PersonHandle, value: str = "*") -> None:
         """
         Set the Diff column (index 7) of the row with the given handle.
 
@@ -792,6 +803,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                 return
 
         def visit(parent: Gtk.TreeIter | None = None) -> bool:
+            """Mark the row for the handle under ``parent``; return True when found."""
             iter_ = store.iter_children(parent) if parent else store.get_iter_first()
             while iter_:
                 if store.get_value(iter_, 0) == handle:
@@ -910,6 +922,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         return profile
 
     def _best_match(self, matcher: Any, source: Any) -> PersonHandle | None:
+        """Return the handle of the best target match for a source person."""
         handle, _ = self._best_match_with_score(matcher, source)
         return handle
 
@@ -1003,7 +1016,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                     ],
                 )
 
-    def show(self, *args) -> None:
+    def show(self, *args: Any) -> None:
         """
         Show the window and all of its child widgets.
         """
@@ -1184,7 +1197,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     # Helpers
     # ------------------------------------------------------------------
     @staticmethod
-    def _get_object(db: Any, category: str, handle: str) -> Any:
+    def _get_object(db: Any, category: str, handle: AnyHandle) -> Any:
         """
         Fetch an object of the given category from the database by handle.
         """
@@ -1396,7 +1409,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         else:
             self.diff_label.set_text("")
 
-    def select_pair(self, source_handle: str, target_handle: str | None) -> bool:
+    def select_pair(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> bool:
         """
         Pre-select a (source, optional target) person pair.
 
@@ -1488,7 +1503,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         if self._reveal_idle_id is not None:
             GLib.source_remove(self._reveal_idle_id)
 
-        def reveal() -> bool:
+        def cb_reveal() -> bool:
+            """Expand and scroll both panels to their pending rows."""
             self._reveal_idle_id = None
             try:
                 for panel in (self.left_panel, self.right_panel):
@@ -1504,9 +1520,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                 self._suppress_scroll_sync = False
             return False
 
-        self._reveal_idle_id = GLib.idle_add(reveal, priority=GLib.PRIORITY_LOW)
+        self._reveal_idle_id = GLib.idle_add(cb_reveal, priority=GLib.PRIORITY_LOW)
 
-    def _select_handle(self, panel: dict[str, Any], handle: str) -> bool:
+    def _select_handle(self, panel: dict[str, Any], handle: PersonHandle) -> bool:
         """
         Select the row with the given handle in a panel's tree view,
         searching depth-first through any group rows.
@@ -1515,6 +1531,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
 
         def visit(store: Gtk.TreeStore, parent: Gtk.TreeIter | None) -> bool:
+            """Select the row for the handle under ``parent``; return True when found."""
             iter_ = store.iter_children(parent) if parent else store.get_iter_first()
             while iter_:
                 if store.get_value(iter_, 0) == handle:
@@ -1533,7 +1550,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
 
         return visit(panel["store"], None)
 
-    def _get_selected_pair(self) -> tuple[str, str | None] | None:
+    def _get_selected_pair(self) -> tuple[PersonHandle, PersonHandle | None] | None:
         """
         Return (source_handle, target_handle) for the current selection,
         or None if nothing valid is selected. Group header rows carry an
@@ -1610,8 +1627,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self._update_diff_status()
 
     def _get_counterpart(
-        self, handle: str, from_source: bool | None = None
-    ) -> str | None:
+        self, handle: PersonHandle, from_source: bool | None = None
+    ) -> PersonHandle | None:
         """
         Return the handle of the counterpart person in the other panel,
         or None when the person has no matched pair.
@@ -1643,7 +1660,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                     return entry["source_handle"]
         return None
 
-    def _set_detail_sections(self, panel: dict[str, Any], handle: str) -> None:
+    def _set_detail_sections(self, panel: dict[str, Any], handle: PersonHandle) -> None:
         """
         Build and display the detail sections beneath the record lists.
         Lines that differ from the counterpart person in the other panel
@@ -1968,6 +1985,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
 
         def clean(text: str) -> str:
+            """Return text with line breaks and repeated spaces collapsed."""
             # Collapse embedded newlines/extra whitespace into spaces.
             return " ".join(text.split())
 
@@ -2038,6 +2056,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
 
         def sort_key(related: Person) -> tuple[str, str]:
+            """Return the (name, birth year) sort key of a relative."""
             try:
                 birth_year = GWizardCompareWindow._get_event_year(
                     vital_event_ref(db, related, "birth"), db
@@ -2237,7 +2256,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self.select_category("person")
         self.select_pair(selected_source_handle, None)
 
-    def _reject_pair(self, source_handle: str, target_handle: str) -> None:
+    def _reject_pair(
+        self, source_handle: PersonHandle, target_handle: PersonHandle
+    ) -> None:
         """Unpair two people and remember the rejection for this session."""
         target_person_handle = PersonHandle(target_handle)
         self._rejected.setdefault(source_handle, set()).add(target_handle)
@@ -2504,12 +2525,13 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             self._scroll_debounce_id = None
 
         # Schedule a new sync after 200ms of no scroll activity
-        def do_sync() -> bool:
+        def cb_sync() -> bool:
+            """Scroll the other panel to match, once."""
             self._sync_scroll_panel(source_panel, target_panel)
             self._scroll_debounce_id = None
             return False  # Remove the source
 
-        self._scroll_debounce_id = GLib.timeout_add(200, do_sync)
+        self._scroll_debounce_id = GLib.timeout_add(200, cb_sync)
 
     def _sync_scroll_panel(
         self, source_panel: dict[str, Any], target_panel: dict[str, Any]

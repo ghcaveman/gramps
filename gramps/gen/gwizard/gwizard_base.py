@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Base class and interfaces for the GWizard import framework.
@@ -48,7 +48,15 @@ from typing import Any, NamedTuple
 # -------------------------------------------------------------------------
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.errors import HandleError
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import (
+    AnyHandle,
+    EventHandle,
+    FamilyHandle,
+    PersonHandle,
+    PlaceHandle,
+    RepositoryHandle,
+    SourceHandle,
+)
 from gramps.gen.lib import Person, Event, Name
 from gramps.gen.soundex import soundex
 from gramps.gen.utils.db import get_birth_or_fallback
@@ -103,14 +111,17 @@ class GWizardBase(abc.ABC):
     """
 
     def __init__(self, db: DbWriteBase) -> None:
+        """Set up the wizard for the target database."""
         self.db = db
         self.context: dict[str, Any] = {}
         self.current_step: str = ""
 
     def get_steps(self) -> list[str]:
+        """Return the wizard's step names in order."""
         return ["connect", "load", "match", "compare", "apply"]
 
     def get_step_title(self, step: str) -> str:
+        """Return the translated title of a step."""
         titles = {
             "connect": _("Configure Connection"),
             "load": _("Load Data"),
@@ -121,6 +132,7 @@ class GWizardBase(abc.ABC):
         return titles.get(step, step)
 
     def get_step_description(self, step: str) -> str:
+        """Return the translated description of a step."""
         descriptions = {
             "connect": _("Configure file path or authenticate with online service."),
             "load": _("Load/parse the external genealogy data into memory."),
@@ -131,6 +143,7 @@ class GWizardBase(abc.ABC):
         return descriptions.get(step, step)
 
     def run_step(self, step: str, **kwargs: Any) -> Any:
+        """Run one step by name and return its result."""
         self.current_step = step
         LOG.debug("Running GWizard step: %s with args: %s", step, kwargs)
         if step == "connect":
@@ -143,28 +156,38 @@ class GWizardBase(abc.ABC):
             return self._compare(**kwargs)
         if step == "apply":
             return self._apply(**kwargs)
-        raise ValueError(f"Unknown step: {step}")
+        raise ValueError(_("Unknown step: %s") % step)
 
     @abc.abstractmethod
-    def _connect(self, **kwargs: Any) -> bool: ...
+    def _connect(self, **kwargs: Any) -> bool:
+        """Configure the data source; return True on success."""
 
     @abc.abstractmethod
-    def _load(self, **kwargs: Any) -> Any: ...
+    def _load(self, **kwargs: Any) -> Any:
+        """Load the external data into memory."""
 
     @abc.abstractmethod
-    def _match(self, **kwargs: Any) -> list[dict[str, Any]]: ...
+    def _match(self, **kwargs: Any) -> list[dict[str, Any]]:
+        """Return candidate matches in the target database."""
 
     @abc.abstractmethod
-    def _compare(self, **kwargs: Any) -> list[GWizardCompareRow]: ...
+    def _compare(self, **kwargs: Any) -> list[GWizardCompareRow]:
+        """Return the rows comparing a source record with its target."""
 
     @abc.abstractmethod
-    def _apply(self, **kwargs: Any) -> bool: ...
+    def _apply(self, **kwargs: Any) -> bool:
+        """Apply the chosen changes; return True on success."""
 
 
 # ------------------------------------------------------------
-# Safe handle lookups (unchanged from original implementation)
+#
+# Safe handle lookups
+#
 # ------------------------------------------------------------
-def safe_get(db: Any, handle: str | None, getter_name: str, what: str) -> Any | None:
+def safe_get(
+    db: Any, handle: AnyHandle | None, getter_name: str, what: str
+) -> Any | None:
+    """Call a database getter, returning None for a missing or stale handle."""
     if not handle:
         return None
     try:
@@ -174,27 +197,33 @@ def safe_get(db: Any, handle: str | None, getter_name: str, what: str) -> Any | 
         return None
 
 
-def safe_get_person(db: Any, handle: str | None) -> Person | None:
+def safe_get_person(db: Any, handle: PersonHandle | None) -> Person | None:
+    """Return the person for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_person_from_handle", "person")
 
 
-def safe_get_family(db: Any, handle: str | None) -> Any | None:
+def safe_get_family(db: Any, handle: FamilyHandle | None) -> Any | None:
+    """Return the family for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_family_from_handle", "family")
 
 
-def safe_get_event(db: Any, handle: str | None) -> Event | None:
+def safe_get_event(db: Any, handle: EventHandle | None) -> Event | None:
+    """Return the event for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_event_from_handle", "event")
 
 
-def safe_get_place(db: Any, handle: str | None) -> Any | None:
+def safe_get_place(db: Any, handle: PlaceHandle | None) -> Any | None:
+    """Return the place for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_place_from_handle", "place")
 
 
-def safe_get_source(db: Any, handle: str | None) -> Any | None:
+def safe_get_source(db: Any, handle: SourceHandle | None) -> Any | None:
+    """Return the source for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_source_from_handle", "source")
 
 
-def safe_get_repository(db: Any, handle: str | None) -> Any | None:
+def safe_get_repository(db: Any, handle: RepositoryHandle | None) -> Any | None:
+    """Return the repository for a handle, or None when it is missing."""
     return safe_get(db, handle, "get_repository_from_handle", "repository")
 
 
@@ -420,7 +449,9 @@ def vital_event_ref(db: Any, person: Person | None, kind: str) -> Any | None:
 
 
 # ------------------------------------------------------------
-# Source matching helpers (unchanged)
+#
+# Source matching helpers
+#
 # ------------------------------------------------------------
 SOURCE_MATCHED = "matched"
 SOURCE_AMBIGUOUS = "ambiguous"
@@ -430,11 +461,15 @@ _MARKUP_TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
 
 
 def normalize_source_text(text: str | None) -> str:
+    """Return source text without markup, with spaces collapsed and case folded."""
     text = unicodedata.normalize("NFKC", _MARKUP_TAG_RE.sub("", text or ""))
     return " ".join(text.split()).casefold()
 
 
 def source_signature(source: Any) -> tuple[str, str, str] | None:
+    """
+    Return the (title, author, publication) key of a source, or None without a title.
+    """
     title = normalize_source_text(source.get_title())
     if not title:
         return None
@@ -445,14 +480,25 @@ def source_signature(source: Any) -> tuple[str, str, str] | None:
     )
 
 
+# ------------------------------------------------------------
+#
+# SourceMatcher
+#
+# ------------------------------------------------------------
 class SourceMatcher:
-    def __init__(self, db: Any) -> None:
-        self.db = db
-        self._index: dict[tuple[str, str, str], list[str]] | None = None
+    """Find the sources in a database that match an incoming source."""
 
-    def _ensure_index(self) -> dict[tuple[str, str, str], list[str]]:
+    def __init__(self, db: Any) -> None:
+        """Set up the matcher for a database; the index is built on first use."""
+        self.db = db
+        self._index: dict[tuple[str, str, str], list[SourceHandle]] | None = None
+
+    def _ensure_index(self) -> dict[tuple[str, str, str], list[SourceHandle]]:
+        """
+        Build the signature index of the database's sources if needed and return it.
+        """
         if self._index is None:
-            index: dict[tuple[str, str, str], list[str]] = {}
+            index: dict[tuple[str, str, str], list[SourceHandle]] = {}
             for source in self.db.iter_sources():
                 signature = source_signature(source)
                 if signature is not None:
@@ -460,7 +506,8 @@ class SourceMatcher:
             self._index = index
         return self._index
 
-    def find(self, source: Any) -> tuple[str | None, str]:
+    def find(self, source: Any) -> tuple[SourceHandle | None, str]:
+        """Return the matching source handle (or None) and the match status."""
         signature = source_signature(source)
         if signature is None:
             return None, SOURCE_NEW
@@ -472,6 +519,7 @@ class SourceMatcher:
         return None, SOURCE_NEW
 
     def add(self, source: Any) -> None:
+        """Add a newly created source to the index."""
         signature = source_signature(source)
         if signature is None:
             return
@@ -481,6 +529,9 @@ class SourceMatcher:
 
 
 def source_match_report(source_db: Any, target_db: Any) -> list[dict[str, str]]:
+    """
+    Return one row per source in ``source_db`` saying how it matches ``target_db``.
+    """
     matcher = SourceMatcher(target_db)
     rows = []
     for source in source_db.iter_sources():
@@ -498,22 +549,27 @@ def source_match_report(source_db: Any, target_db: Any) -> list[dict[str, str]]:
 
 
 # ------------------------------------------------------------
-# Given‑name matching helpers (unchanged)
+#
+# Given-name matching helpers
+#
 # ------------------------------------------------------------
 _QUOTED_NICK_RE = re.compile(r'"[^"]*"|\([^)]*\)|\'[^\']*\'')
 
 
 def _strip_embedded_nickname(given: str) -> str:
+    """Remove a quoted nickname from a given name."""
     return _QUOTED_NICK_RE.sub(" ", given)
 
 
 def _given_tokens(given: str) -> list[str]:
+    """Return the lower-case words of a given name, without a quoted nickname."""
     cleaned = _strip_embedded_nickname(given)
     cleaned = cleaned.replace("-", " ")
     return [tok.lower() for tok in cleaned.split() if tok]
 
 
 def score_given_names(source_given: str, target_given: str) -> float:
+    """Return how well two given names match, from 0.0 to 1.0."""
     s_raw = (source_given or "").strip()
     t_raw = (target_given or "").strip()
     if not s_raw or not t_raw:
@@ -546,22 +602,28 @@ _cached_given_score = functools.lru_cache(maxsize=1 << 16)(score_given_names)
 
 
 # ------------------------------------------------------------
-# Name part helpers (unchanged)
+#
+# Name part helpers
+#
 # ------------------------------------------------------------
 def surname_text(name: Name) -> str:
+    """Return all the surnames of a name as one string."""
     return " ".join(
         [surn.get_surname() for surn in name.get_surname_list() if surn.get_surname()]
     )
 
 
 def surname_prefix_text(name: Name) -> str:
+    """Return all the surname prefixes of a name as one string."""
     return " ".join(
         [surn.get_prefix() for surn in name.get_surname_list() if surn.get_prefix()]
     )
 
 
 # ------------------------------------------------------------
-# CandidateMatcher (unchanged)
+#
+# PersonProfile
+#
 # ------------------------------------------------------------
 class PersonProfile(NamedTuple):
     """
@@ -580,14 +642,24 @@ class PersonProfile(NamedTuple):
     birth: tuple[int, int, int] | None  # (year, month, day) of the birth
 
 
+# ------------------------------------------------------------
+#
+# CandidateMatcher
+#
+# ------------------------------------------------------------
 class CandidateMatcher:
+    """Score people in the target database against an incoming person."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Set up the matcher for the target database."""
         self.db = db
 
     def get_surnames(self, name: Name) -> str:
+        """Return all the surnames of a name as one string."""
         return surname_text(name)
 
     def get_prefixes(self, name: Name) -> str:
+        """Return all the surname prefixes of a name as one string."""
         return surname_prefix_text(name)
 
     def profile(self, person: Person, db: Any | None = None) -> PersonProfile:
@@ -597,7 +669,7 @@ class CandidateMatcher:
         surnames = self.get_surnames(name).strip().lower()
         try:
             sx: str | None = soundex(surnames) if surnames else None
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             sx = None
         first_surname = ""
         if name.surname_list:
@@ -610,7 +682,7 @@ class CandidateMatcher:
                 if event is not None:
                     date = event.get_date_object()
                     birth = (date.get_year(), date.get_month(), date.get_day())
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             birth = None
         return PersonProfile(
             gender=person.get_gender(),
@@ -671,6 +743,7 @@ class CandidateMatcher:
     def score_match(
         self, source: Person, target: Person, source_db: Any | None = None
     ) -> float:
+        """Return the match score between a source person and a target person."""
         source_lookup_db = source_db if source_db is not None else self.db
         return self.score_profiles(
             self.profile(source, source_lookup_db), self.profile(target, self.db)
@@ -679,6 +752,7 @@ class CandidateMatcher:
     def find_matches(
         self, source: Person, threshold: float = 1.0, source_db: Any | None = None
     ) -> list[tuple[PersonHandle, float]]:
+        """Return target people scoring at least ``threshold``, best first."""
         results: list[tuple[PersonHandle, float]] = []
         for handle in self.db.iter_person_handles():
             try:
@@ -722,7 +796,7 @@ def person_birth_date(db: Any, person: Any) -> Any:
         event = get_birth_or_fallback(db, person)
         if event is not None:
             return event.get_date_object()
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         pass
     return None
 
@@ -776,7 +850,7 @@ def surnames_agree(source: Any, target: Any) -> bool:
                 s_code = soundex(s_name)
                 if s_code and s_code != "Z000" and s_code == soundex(t_name):
                     return True
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 continue
     return False
 
@@ -978,6 +1052,16 @@ class RecordQuery:
     mother_first_name: str = ""
     places: list[str] = field(default_factory=list)
     tags: set[str] = field(default_factory=set)
+    # Fields added later go last, so callers that pass the fields above by
+    # position keep working.
+    # A birth year estimated from relatives, set only when the person has no
+    # dated birth or death. Sources may use it to decide whether and where
+    # to search; it is never scored.
+    estimated_birth_year: int | None = None
+    # (first given name, surname) of each spouse, in family order. Sources
+    # may search on them, e.g. newspapers naming a wife "Mrs. John Smith";
+    # they are not scored.
+    spouses: list[tuple[str, str]] = field(default_factory=list)
 
     def has_name(self) -> bool:
         """Return True when there is a name to match against."""
@@ -1152,7 +1236,7 @@ def _tier_parts(tier: str | None) -> tuple[bool, bool, bool, bool]:
         return False, True, True, False
     if tier == TIER_GMSB:
         return True, True, True, False
-    raise ValueError(f"unknown match tier: {tier}")
+    raise ValueError(_("Unknown match tier: %s") % tier)
 
 
 def score_record(query: RecordQuery, candidate: RecordCandidate) -> RecordScore:

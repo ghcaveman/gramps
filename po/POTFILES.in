@@ -378,6 +378,7 @@ gramps/gen/fs/sync_directions.py
 gramps/gen/fs/tags.py
 gramps/gen/fs/utils/attributes.py
 gramps/gen/fs/utils/linking.py
+gramps/gen/gwizard/gwizard_filemerge_citationscan.py
 gramps/gen/gwizard/gwizard_base.py
 gramps/gen/gwizard/gwizardfamilysearch.py
 gramps/gen/gwizard/gwizardfsprovenance.py
@@ -659,7 +660,9 @@ gramps/gui/glade/tipofday.glade
 gramps/gui/glade/updateaddons.glade
 gramps/gui/grampsgui.py
 gramps/gui/gwizard/gwizardaltcompare.py
+gramps/gui/gwizard/gwizard_filemerge_citationscandialog.py
 gramps/gui/gwizard/gwizardcompare.py
+gramps/gui/gwizard/gwizard_filemerge_widgets.py
 gramps/gui/gwizard/gwizard_filemerge_launcher.py
 gramps/gui/gwizard/gwizardfslauncher.py
 gramps/gui/gwizard/gwizardfsmergedialog.py
@@ -907,6 +910,8 @@ gramps/plugins/tool/gwizardwikitreesource.py
 gramps/plugins/tool/gwizardnara.py
 gramps/plugins/tool/gwizardnarasource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
+gramps/plugins/tool/gwizard_filemerge_citescan.py
+gramps/plugins/tool/gwizard_filemerge_toolutil.py
 gramps/plugins/tool/mediamanager.py
 gramps/plugins/tool/gw_fixmediareferencesdialog.py
 gramps/plugins/tool/gw_mediapreview.py

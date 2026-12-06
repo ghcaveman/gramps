@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -59,7 +59,16 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.errors import HandleError
-from gramps.gui.dialog import ErrorDialog
+from gramps.gen.types import (
+    CitationHandle,
+    EventHandle,
+    MediaHandle,
+    NoteHandle,
+    PersonHandle,
+    RepositoryHandle,
+    SourceHandle,
+)
+from gramps.gui.gwizard.gwizard_filemerge_widgets import show_copyable_error
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -165,7 +174,9 @@ DIFF_CSS_DATA = b"""
 """
 
 
-def missing_relative_names(gwizard: GedGWizard, source_handle: str) -> list[str]:
+def missing_relative_names(
+    gwizard: GedGWizard, source_handle: PersonHandle
+) -> list[str]:
     """
     Return the names of the incoming person's parents, spouses and children
     who have nobody in the tree (those "add missing relatives" would add).
@@ -400,14 +411,14 @@ def pair_relatives(
     return paired + source_only + [(None, t_rel) for t_rel in unused]
 
 
-def person_events_by_type(db: Any, person: Person) -> dict[str, list[str]]:
+def person_events_by_type(db: Any, person: Person) -> dict[str, list[EventHandle]]:
     """
     Return visible event handles grouped by event type, preserving order.
 
     Internal ``_PPEXCLUDE``/``_FSLINK`` markers and empty events (no date,
     place or description) are left out, matching the compare window.
     """
-    groups: dict[str, list[str]] = {}
+    groups: dict[str, list[EventHandle]] = {}
     for event_ref in person.get_event_ref_list():
         try:
             event = safe_get_event(db, event_ref.ref)
@@ -426,7 +437,7 @@ def person_events_by_type(db: Any, person: Person) -> dict[str, list[str]]:
 
 # -------------------------------------------------------------------------
 #
-# GWizardMergeDialog
+# GWizardAddNewDialog
 #
 # -------------------------------------------------------------------------
 class GWizardAddNewDialog(Gtk.Dialog):
@@ -438,7 +449,7 @@ class GWizardAddNewDialog(Gtk.Dialog):
     def __init__(
         self,
         gwizard: GedGWizard,
-        source_handle: str,
+        source_handle: PersonHandle,
         parent: Gtk.Window | None = None,
     ) -> None:
         """
@@ -535,6 +546,11 @@ class GWizardAddNewDialog(Gtk.Dialog):
         )
 
 
+# ------------------------------------------------------------
+#
+# GWizardMergeDialog
+#
+# ------------------------------------------------------------
 class GWizardMergeDialog(Gtk.Dialog):
     """
     Modal dialog to review one source/target person pair and move
@@ -545,8 +561,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         self,
         dbstate: Any,
         gwizard: GedGWizard,
-        source_handle: str,
-        target_handle: str | None,
+        source_handle: PersonHandle,
+        target_handle: PersonHandle | None,
         parent: Gtk.Window | None = None,
         hidden_sections: Iterable[str] = (),
         incoming_title: str | None = None,
@@ -568,7 +584,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("GWizard Merge"))
-        self.set_default_size(620, 850)
+        self.set_default_size(1290, 850)
         self.set_border_width(6)
         ensure_diff_styles_installed()
 
@@ -795,6 +811,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         grid = self._grid
 
         def header(text: str, xalign: float = 0.0) -> Gtk.Label:
+            """Return a bold column-heading label."""
             lab = Gtk.Label()
             lab.set_xalign(xalign)
             lab.set_halign(Gtk.Align.FILL)
@@ -862,6 +879,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj: Any = None,
             right_obj: Any = None,
         ) -> None:
+            """Add a row comparing one field of the two people."""
             if hiding[0]:
                 return
             ls = "" if left_val is None else str(left_val)
@@ -923,6 +941,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             if key is not None:
 
                 def _create_btn() -> Gtk.Button:
+                    """Return the arrow button for a relative row."""
                     if supports_alt:
                         try:
                             return self._make_arrow(
@@ -946,6 +965,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             self._row_index += 1
 
         def rel_items(db: Any, person: Person, role: str) -> list[Person]:
+            """Return a person's relatives in one role, sorted."""
             if role == "spouse":
                 items = self._spouses(db, person)
             elif role == "child":
@@ -1170,7 +1190,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         source_groups = person_events_by_type(sd, left)
         target_groups = person_events_by_type(td, right)
 
-        def event_match_key(db: Any, handle: str) -> tuple[Any, ...]:
+        def event_match_key(db: Any, handle: EventHandle) -> tuple[Any, ...]:
+            """Return the key used to pair up equal events."""
             ev = safe_get_event(db, handle)
             if not ev:
                 return (0, 0, 0, 0, 0, "", "", "")
@@ -1193,7 +1214,8 @@ class GWizardMergeDialog(Gtk.Dialog):
                 " ".join((ev.get_description() or "").split()).casefold(),
             )
 
-        def event_sort_key(db: Any, handle: str) -> tuple[Any, ...]:
+        def event_sort_key(db: Any, handle: EventHandle) -> tuple[Any, ...]:
+            """Return the key used to order events."""
             ev = safe_get_event(db, handle)
             if not ev:
                 return (0, 0, "", "", "", 0)
@@ -1205,8 +1227,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         # Match and order on event data, not rendered text: date quality can
         # change the display string without changing the underlying event.
         for etype in sorted(set(source_groups.keys()) | set(target_groups.keys())):
-            source_by_key: dict[tuple[int, int, str, str, str], list[str]] = {}
-            target_by_key: dict[tuple[int, int, str, str, str], list[str]] = {}
+            source_by_key: dict[tuple[int, int, str, str, str], list[EventHandle]] = {}
+            target_by_key: dict[tuple[int, int, str, str, str], list[EventHandle]] = {}
             for handle in source_groups.get(etype, []):
                 source_by_key.setdefault(event_match_key(sd, handle), []).append(handle)
             for handle in target_groups.get(etype, []):
@@ -1315,7 +1337,7 @@ class GWizardMergeDialog(Gtk.Dialog):
 
     def _event_for(
         self, db: Any, person: Person, kind: str
-    ) -> tuple[str, str | None, str | None]:
+    ) -> tuple[str, str | None, EventHandle | None]:
         """
         Return (date_display, place_name, event_handle) for the person's
         birth/death event, or ('', None, None). ``kind`` is 'birth' or
@@ -1416,6 +1438,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
 
         def sort_key(related: Person) -> tuple[str, bool, str]:
+            """Return the (name, no year, year) sort key of a relative."""
             try:
                 name = name_displayer.display(related).casefold()
             except Exception:
@@ -1426,6 +1449,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         return sorted(persons, key=sort_key)
 
     def _parents(self, db: Any, person: Person, role: str) -> list[Person]:
+        """Return the person's fathers or mothers, depending on role."""
         out = []
         seen = set()
         for fh in person.get_parent_family_handle_list():
@@ -1443,6 +1467,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         return out
 
     def _spouses(self, db: Any, person: Person) -> list[Person]:
+        """Return the person's spouses."""
         out = []
         seen = set()
         for fh in person.get_family_handle_list():
@@ -1460,6 +1485,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         return out
 
     def _children(self, db: Any, person: Person) -> list[Person]:
+        """Return the person's children."""
         out = []
         seen = set()
         for fh in person.get_family_handle_list():
@@ -1663,7 +1689,7 @@ class GWizardMergeDialog(Gtk.Dialog):
 
             # ---- Other events: key is 'event:<source event handle>' ----
             elif key.startswith("event:"):
-                s_evt_h = key.split(":", 1)[1]
+                s_evt_h = EventHandle(key.split(":", 1)[1])
                 s_event = safe_get_event(self.source_db, s_evt_h)
                 if not s_event:
                     continue
@@ -1795,7 +1821,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         source_matcher = SourceMatcher(self.target_db)
         matched_sources: set[str] = set()
         self._matched_sources = matched_sources
-        extra_citations: list[str] = []
+        extra_citations: list[CitationHandle] = []
         # Objects (LDS ordinances, media references) whose own notes and
         # citations are scanned once the helpers below exist.
         scan_later: list[Any] = []
@@ -1842,43 +1868,50 @@ class GWizardMergeDialog(Gtk.Dialog):
                 extra_citations.extend(self.source_person.get_citation_list())
 
         # Helper to check target DB existence
-        def target_has_note(h):
+        def target_has_note(h: NoteHandle) -> bool:
+            """Return True when the target tree has the note."""
             try:
                 return bool(self.target_db.get_note_from_handle(h))
             except Exception:
                 return False
 
-        def target_has_media(h):
+        def target_has_media(h: MediaHandle) -> bool:
+            """Return True when the target tree has the media object."""
             try:
                 return bool(self.target_db.get_media_from_handle(h))
             except Exception:
                 return False
 
-        def target_has_citation(h):
+        def target_has_citation(h: CitationHandle) -> bool:
+            """Return True when the target tree has the citation."""
             try:
                 return bool(self.target_db.get_citation_from_handle(h))
             except Exception:
                 return False
 
-        def target_has_source(h):
+        def target_has_source(h: SourceHandle) -> bool:
+            """Return True when the target tree has the source."""
             try:
                 return bool(safe_get_source(self.target_db, h))
             except Exception:
                 return False
 
-        def target_has_repo(h):
+        def target_has_repo(h: RepositoryHandle) -> bool:
+            """Return True when the target tree has the repository."""
             try:
                 return bool(self.target_db.get_repository_from_handle(h))
             except Exception:
                 return False
 
         # Recursively resolve references
-        def scan_notes(nh_list):
+        def scan_notes(nh_list: list[NoteHandle]) -> None:
+            """Record the notes the target tree lacks."""
             for nh in nh_list:
                 if nh and not target_has_note(nh):
                     missing["note"].add(nh)
 
-        def scan_media(mref_list):
+        def scan_media(mref_list: list[Any]) -> None:
+            """Record the media objects the target tree lacks, with their notes."""
             for mref in mref_list:
                 mh = mref.get_reference_handle()
                 if mh and mh not in missing["media"] and not target_has_media(mh):
@@ -1893,7 +1926,8 @@ class GWizardMergeDialog(Gtk.Dialog):
                     except Exception:
                         pass
 
-        def scan_repository(rh):
+        def scan_repository(rh: RepositoryHandle | None) -> None:
+            """Record a repository the target tree lacks, with its notes."""
             if rh and not target_has_repo(rh):
                 missing["repository"].add(rh)
                 # Scan repo notes
@@ -1904,7 +1938,8 @@ class GWizardMergeDialog(Gtk.Dialog):
                 except Exception:
                     pass
 
-        def scan_source(sh):
+        def scan_source(sh: SourceHandle | None) -> None:
+            """Record a source the target tree lacks, with what it refers to."""
             if not sh or target_has_source(sh):
                 return
             s_src = safe_get_source(self.source_db, sh)
@@ -1922,7 +1957,8 @@ class GWizardMergeDialog(Gtk.Dialog):
             except Exception:
                 pass
 
-        def scan_citation(ch):
+        def scan_citation(ch: CitationHandle | None) -> None:
+            """Record a citation the target tree lacks, with what it refers to."""
             if ch and ch not in missing["citation"] and not target_has_citation(ch):
                 missing["citation"].add(ch)
                 try:
@@ -2069,7 +2105,11 @@ class GWizardMergeDialog(Gtk.Dialog):
                 "missing references?"
             ) % ", ".join(details)
 
-            pictures = media_note(missing["media"], self.source_db, self.target_db)
+            pictures = media_note(
+                [MediaHandle(h) for h in missing["media"]],
+                self.source_db,
+                self.target_db,
+            )
             if pictures:
                 msg += "\n\n" + pictures
 
@@ -2113,14 +2153,14 @@ class GWizardMergeDialog(Gtk.Dialog):
             # The apply runs in one database transaction that is rolled
             # back when an exception escapes, so nothing was changed.
             LOG.exception("Apply failed: %s", e)
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("No changes were made to your family tree.\n\n%s") % e,
                 parent=self,
             )
             return
         if applied is False:
-            ErrorDialog(
+            show_copyable_error(
                 _("Merge failed"),
                 _("The selected person could not be found in your family tree."),
                 parent=self,

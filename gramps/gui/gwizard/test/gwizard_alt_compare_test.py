@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -50,43 +50,70 @@ except (ImportError, ValueError):
     import types
     from unittest.mock import MagicMock
 
+    # ------------------------------------------------------------
+    #
+    # _DummyBase
+    #
+    # ------------------------------------------------------------
     class _DummyBase:
-        pass
+        """Stand-in base class for GTK classes."""
 
+    # ------------------------------------------------------------
+    #
+    # _DummyClass
+    #
+    # ------------------------------------------------------------
     class _DummyClass:
+        """Stand-in for any GTK class, constant or instance."""
+
         FILL = 0
         START = 0
         END = 0
         CENTER = 0
 
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            """Accept any arguments."""
             self._name = ""
 
-        def __call__(self, *args, **kwargs):
+        def __call__(self, *args: Any, **kwargs: Any) -> Any:
+            """Return the stand-in itself."""
             return self
 
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in, or a getter of None for ``get_default``."""
             if name == "get_default":
                 return lambda: None
             return self
 
-        def __int__(self):
+        def __int__(self) -> int:
+            """Return 0."""
             return 0
 
-        def __mro_entries__(self, bases):
+        def __mro_entries__(self, bases: tuple[Any, ...]) -> tuple[type, ...]:
+            """Let the stand-in be used as a base class."""
             return (type(f"_DummyBase_{id(self)}", (), {}),)
 
-        def set_name(self, name):
+        def set_name(self, name: str) -> None:
+            """Remember a widget name."""
             self._name = name
 
-        def get_name(self):
+        def get_name(self) -> str:
+            """Return the widget name."""
             return self._name
 
-        def add_pattern(self, pattern):
-            pass
+        def add_pattern(self, pattern: str) -> None:
+            """Ignore a file-filter pattern."""
 
+    # ------------------------------------------------------------
+    #
+    # _GtkModule
+    #
+    # ------------------------------------------------------------
     class _GtkModule(types.ModuleType):
-        def __getattr__(self, name):
+        """Stand-in for the Gtk module."""
+
+        def __getattr__(self, name: str) -> Any:
+            """Return a stand-in for any Gtk name."""
             return _DummyClass()
 
     _gtk = _GtkModule("gi.repository.Gtk")
@@ -164,63 +191,91 @@ SOURCE_GED = """0 HEAD
 # Fakes
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _Row
+#
+# ------------------------------------------------------------
 class _Row:
+    """One row of FakeStore."""
+
     def __init__(self, parent: Any, values: list[str]) -> None:
+        """Make a row under ``parent`` with these values."""
         self.parent = parent
         self.values = list(values)
         self.children: list[_Row] = []
 
 
+# ------------------------------------------------------------
+#
+# FakeStore
+#
+# ------------------------------------------------------------
 class FakeStore:
     """Just enough of Gtk.TreeStore for the alternate window."""
 
     def __init__(self) -> None:
+        """Start empty."""
         self.roots: list[_Row] = []
         self.live: set[int] = set()
 
     def append(self, parent: _Row | None, values: list[str]) -> _Row:
+        """Add a row under ``parent`` and return it."""
         row = _Row(parent, values)
         (parent.children if parent else self.roots).append(row)
         self.live.add(id(row))
         return row
 
     def clear(self) -> None:
+        """Remove every row."""
         self.roots = []
         self.live = set()
 
     def get_path(self, row: _Row) -> tuple[int, ...]:
+        """Return a row's path as a tuple of indexes."""
         siblings = row.parent.children if row.parent else self.roots
         index = siblings.index(row)
         return (self.get_path(row.parent) if row.parent else ()) + (index,)
 
     def iter_is_valid(self, row: _Row) -> bool:
+        """Return True when the row is still in the store."""
         return id(row) in self.live
 
     def set_value(self, row: _Row, column: int, value: str) -> None:
+        """Set one column of a row."""
         row.values[column] = value
 
     def get_value(self, row: _Row, column: int) -> str:
+        """Return one column of a row."""
         return row.values[column]
 
     def get_iter_first(self) -> _Row | None:
+        """Return the first top-level row, or None."""
         return self.roots[0] if self.roots else None
 
     def iter_children(self, row: _Row) -> _Row | None:
+        """Return a row's first child, or None."""
         return row.children[0] if row.children else None
 
     def iter_next(self, row: _Row) -> _Row | None:
+        """Return the next row at the same level, or None."""
         siblings = row.parent.children if row.parent else self.roots
         index = siblings.index(row)
         return siblings[index + 1] if index + 1 < len(siblings) else None
 
     def set_sort_column_id(self, column: int, order: Any) -> None:
+        """Ignore sorting."""
         pass
 
     def rows(self) -> list[list[str]]:
+        """Return the values of the top-level rows."""
         return [row.values for row in self.roots]
 
 
 def _panel() -> dict[str, Any]:
+    """Return a panel dictionary with a fake store and mocked widgets."""
     return {
         "store": FakeStore(),
         "tree": MagicMock(),
@@ -275,10 +330,18 @@ def make_person(db: Any, given: str, surname: str, gender: int, year: int) -> Pe
 # Tests
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# AltCompareWindowTest
+#
+# ------------------------------------------------------------
 class AltCompareWindowTest(unittest.TestCase):
     """The alternate window's matching and right-panel behaviour."""
 
     def setUp(self) -> None:
+        """Load the test trees."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
         self.t_exact = make_person(self.db, "John", "Smith", Person.MALE, 1900)
@@ -302,14 +365,16 @@ class AltCompareWindowTest(unittest.TestCase):
         self.window = self._window(MatchSettings())
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         os.unlink(self._path)
         try:
             self.source_db.close()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             pass
         self.db.close()
 
     def _window(self, settings: MatchSettings) -> Any:
+        """Return a compare window built without GTK."""
         window = _harness_class()()
         window.dbstate = MagicMock(db=self.db)
         window.gwizard = self.gwizard
@@ -332,12 +397,15 @@ class AltCompareWindowTest(unittest.TestCase):
         return window
 
     def candidates(self) -> list[str]:
+        """Return the handles listed in the candidate panel."""
         return [row[0] for row in self.window.right_panel["store"].rows()]
 
     def diff_sources(self) -> list[str]:
+        """Return the incoming handles in the difference list."""
         return [entry["source_handle"] for entry in self.window.diff_list]
 
     def test_progress_meter_is_skipped_without_a_display(self) -> None:
+        """Progress meter is skipped without a display."""
         from gramps.gui import utils
         from gramps.gui.gwizard import gwizardcompare
 
@@ -352,11 +420,13 @@ class AltCompareWindowTest(unittest.TestCase):
         progress_meter.assert_not_called()
 
     def test_left_panel_lists_every_incoming_person(self) -> None:
+        """Left panel lists every incoming person."""
         self.assertEqual(
             set(self.window._source_order), set(self.source_db.iter_person_handles())
         )
 
     def test_closest_match_is_chosen_and_the_next_one_when_taken(self) -> None:
+        """Closest match is chosen and the next one when taken."""
         pairs = self.window._pair_map
         self.assertEqual(pairs[self.by_name["John"]], self.t_exact.handle)
         self.assertEqual(pairs[self.by_name["Johnny"]], self.t_near.handle)
@@ -364,6 +434,7 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertIs(self.gwizard.context["pair_map"], pairs)
 
     def test_differences_are_listed_in_file_order(self) -> None:
+        """Differences are listed in file order."""
         self.assertIn(self.by_name["Johnny"], self.diff_sources())
         self.assertIn(self.by_name["Mary"], self.diff_sources())
         order = self.window._source_order
@@ -371,6 +442,7 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
 
     def test_right_panel_lists_only_similar_people_closest_first(self) -> None:
+        """Right panel lists only similar people closest first."""
         self.window._show_candidates(self.by_name["John"])
         self.assertEqual(self.candidates(), [self.t_exact.handle, self.t_near.handle])
         texts = [row[7] for row in self.window.right_panel["store"].rows()]
@@ -379,17 +451,20 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertTrue(texts[1].endswith("paired"))
 
     def test_closest_match_is_selected(self) -> None:
+        """Closest match is selected."""
         tree = self.window.right_panel["tree"]
         self.window._show_candidates(self.by_name["John"])
         tree.set_cursor.assert_called_with((0,))
 
     def test_no_similar_people_leaves_nothing_selected(self) -> None:
+        """No similar people leaves nothing selected."""
         tree = self.window.right_panel["tree"]
         self.window._show_candidates(self.by_name["Mary"])
         self.assertEqual(self.candidates(), [])
         tree.set_cursor.assert_not_called()
 
     def test_picking_another_candidate_pairs_with_it(self) -> None:
+        """Picking another candidate pairs with it."""
         john = self.by_name["John"]
         johnny = self.by_name["Johnny"]
         self.window._show_candidates(john)
@@ -408,6 +483,7 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertIsNone(johnny_entry["target_handle"])
 
     def test_clearing_the_choice_leaves_the_person_unmatched(self) -> None:
+        """Clearing the choice leaves the person unmatched."""
         john = self.by_name["John"]
         self.window._show_candidates(john)
         selection = MagicMock()
@@ -418,6 +494,7 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertIn(john, self.diff_sources())
 
     def test_not_a_match_drops_the_candidate(self) -> None:
+        """Not a match drops the candidate."""
         john = self.by_name["John"]
         self.window._show_candidates(john)
         self.window._reject_pair(john, self.t_exact.handle)
@@ -428,6 +505,7 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertIsNone(entry["target_handle"])
 
     def test_a_pair_without_differences_leaves_the_list(self) -> None:
+        """A pair without differences leaves the list."""
         johnny = self.by_name["Johnny"]
         self.window.diff_index = len(self.window.diff_list) - 1
         before = self.window.diff_index
@@ -437,21 +515,29 @@ class AltCompareWindowTest(unittest.TestCase):
         self.assertEqual(self.window.diff_index, before - 1)
 
     def test_birth_window_setting_hides_people_born_too_far_apart(self) -> None:
+        """Birth window setting hides people born too far apart."""
         self.window = self._window(MatchSettings(birth_window=1))
         self.window._show_candidates(self.by_name["John"])
         self.assertEqual(self.candidates(), [self.t_exact.handle])
 
     def test_without_one_to_one_both_get_the_closest(self) -> None:
+        """Without one to one both get the closest."""
         self.window = self._window(MatchSettings(one_to_one=False))
         pairs = self.window._pair_map
         self.assertEqual(pairs[self.by_name["John"]], self.t_exact.handle)
         self.assertEqual(pairs[self.by_name["Johnny"]], self.t_exact.handle)
 
 
+# ------------------------------------------------------------
+#
+# LauncherTest
+#
+# ------------------------------------------------------------
 class LauncherTest(unittest.TestCase):
     """The (Alt) menu entry opens the alternate window."""
 
     def _open(self, alternate: bool) -> tuple[MagicMock, MagicMock]:
+        """Open the compare window with both kinds mocked; return the two mocks."""
         from unittest import mock
 
         from gramps.gui.gwizard import gwizard_filemerge_launcher
@@ -470,12 +556,14 @@ class LauncherTest(unittest.TestCase):
         return alt, standard
 
     def test_alternate_opens_the_alternate_window(self) -> None:
+        """Alternate opens the alternate window."""
         alt, standard = self._open(True)
         alt.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
         alt.return_value.show.assert_called_once_with()
         standard.assert_not_called()
 
     def test_default_opens_the_alternate_window(self) -> None:
+        """Default opens the alternate window."""
         alt, standard = self._open(False)
         alt.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
         standard.assert_not_called()

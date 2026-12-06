@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -50,6 +50,7 @@ from urllib.parse import urlparse
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.types import MediaHandle
 from gramps.gen.utils.file import (
     create_checksum,
     expand_path,
@@ -112,7 +113,7 @@ def _media_dir(db: Any) -> str:
     full = media_path(db)
     try:
         raw = expand_path(db.get_mediapath() or "", False)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return full
     if raw and os.path.isabs(raw):
         cased = os.path.normpath(raw)
@@ -143,7 +144,7 @@ def base_path_configured(db: Any) -> bool:
     """
     try:
         return bool((db.get_mediapath() or "").strip())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
@@ -274,6 +275,13 @@ def same_media(s_media: Any, s_db: Any, t_media: Any, t_db: Any) -> bool:
 # Finding a picture the family tree already has
 #
 # -------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# TargetMediaIndex
+#
+# ------------------------------------------------------------
 class TargetMediaIndex:
     """
     Look up the family tree's media by file, path or checksum.
@@ -284,14 +292,16 @@ class TargetMediaIndex:
     """
 
     def __init__(self, db: Any) -> None:
+        """Set up the index for a database; it is built on first use."""
         self.db = db
         self._built = False
-        self._by_file: dict[str, str] = {}
-        self._by_path: dict[str, str] = {}
-        self._by_checksum: dict[str, str] = {}
-        self._by_size: dict[int, list[tuple[str, str]]] = {}
+        self._by_file: dict[str, MediaHandle] = {}
+        self._by_path: dict[str, MediaHandle] = {}
+        self._by_checksum: dict[str, MediaHandle] = {}
+        self._by_size: dict[int, list[tuple[MediaHandle, str]]] = {}
 
     def _index(self, media: Any, full_path: str | None) -> None:
+        """Add one media object to the lookup tables."""
         handle = media.get_handle()
         if full_path:
             self._by_file.setdefault(_key(full_path), handle)
@@ -309,20 +319,22 @@ class TargetMediaIndex:
             self._by_size.setdefault(size, []).append((handle, full_path))
 
     def _build(self) -> None:
+        """Index every media object in the database, once."""
         if self._built:
             return
         self._built = True
         for media in self.db.iter_media():
             self._index(media, media_full_path(media, self.db))
 
-    def _live(self, handle: str | None) -> str | None:
+    def _live(self, handle: MediaHandle | None) -> MediaHandle | None:
+        """Return the handle if the media object still exists, else None."""
         if handle and self.db.has_media_handle(handle):
             return handle
         return None
 
     def find(
         self, full_path: str | None, checksum: str, recorded_path: str
-    ) -> str | None:
+    ) -> MediaHandle | None:
         """
         Return the handle of the tree's media for this picture, if any.
 
@@ -364,16 +376,18 @@ class TargetMediaIndex:
 # Telling the user
 #
 # -------------------------------------------------------------------------
-def media_handles_of(obj: Any, db: Any) -> list[str]:
+def media_handles_of(obj: Any, db: Any) -> list[MediaHandle]:
     """
     Return the media handles an incoming person refers to: their own and
     those of their events.
     """
-    handles: list[str] = [ref.get_reference_handle() for ref in obj.get_media_list()]
+    handles: list[MediaHandle] = [
+        ref.get_reference_handle() for ref in obj.get_media_list()
+    ]
     for event_ref in getattr(obj, "get_event_ref_list", lambda: [])():
         try:
             event = db.get_event_from_handle(event_ref.ref)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             continue
         if event is not None:
             handles.extend(ref.get_reference_handle() for ref in event.get_media_list())
@@ -381,7 +395,9 @@ def media_handles_of(obj: Any, db: Any) -> list[str]:
     return list(dict.fromkeys(h for h in handles if h))
 
 
-def media_note(media_handles: Iterable[str], source_db: Any, target_db: Any) -> str:
+def media_note(
+    media_handles: Iterable[MediaHandle], source_db: Any, target_db: Any
+) -> str:
     """
     Return what the user should know before incoming media is copied:
     pictures whose file cannot be found, and a family tree without a base
@@ -391,7 +407,7 @@ def media_note(media_handles: Iterable[str], source_db: Any, target_db: Any) -> 
     for handle in media_handles:
         try:
             media = source_db.get_media_from_handle(handle)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             continue
         if media is None or is_url(media.get_path() or ""):
             continue

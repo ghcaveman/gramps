@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -130,15 +130,22 @@ CONFLICTING_BIRTH_TARGET = """0 HEAD
 """
 
 
+# ------------------------------------------------------------
+#
+# GWizardMergeFixesTest
+#
+# ------------------------------------------------------------
 class GWizardMergeFixesTest(unittest.TestCase):
     """Merge keeps both sides of a relationship consistent."""
 
     def setUp(self) -> None:
+        """Prepare the fixtures for each test."""
         self._paths: list[str] = []
         self.db: Any = None
         self.gwizard: GedGWizard
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         gwizard = getattr(self, "gwizard", None)
         if gwizard is not None:
             source_db = gwizard.context.get("source_db")
@@ -154,6 +161,7 @@ class GWizardMergeFixesTest(unittest.TestCase):
     # helpers
     # ------------------------------------------------------------------
     def _write(self, text: str) -> str:
+        """Write GEDCOM text to a temporary file and return its path."""
         with tempfile.NamedTemporaryFile(
             suffix=".ged", mode="w", encoding="utf-8", delete=False
         ) as handle:
@@ -171,15 +179,18 @@ class GWizardMergeFixesTest(unittest.TestCase):
         self.gwizard.run_step("load")
 
     def _person(self, db: Any, first: str) -> Any:
+        """Return the person in ``db`` with this first name."""
         for person in db.iter_people():
             if person.get_primary_name().first_name == first:
                 return person
         raise AssertionError("no person named %s" % first)
 
     def _source(self, first: str) -> Any:
+        """Return the incoming person with this first name."""
         return self._person(self.gwizard.context["source_db"], first)
 
     def _apply(self, target_first: str, resolutions: dict[str, str]) -> None:
+        """Merge the incoming person into the tree person named ``target_first``."""
         assert self.gwizard is not None
         result = self.gwizard.run_step(
             "apply",

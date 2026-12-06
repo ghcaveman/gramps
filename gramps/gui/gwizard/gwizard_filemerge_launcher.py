@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Shared launcher for the GWizard Data Merge flow."""
@@ -92,7 +92,7 @@ def build_source_file_filters() -> list[Gtk.FileFilter]:
         from gramps.gui.pluginmanager import GuiPluginManager
 
         plugins = GuiPluginManager.get_instance().get_import_plugins()
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         plugins = []
     supported = Gtk.FileFilter()
     supported.set_name(_("All supported files"))
@@ -217,7 +217,7 @@ def run_gwizard_merge_flow(
     if parent is None:
         try:
             parent = uistate.window
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             parent = None
     path = ask_source_file(parent)
     if not path:
