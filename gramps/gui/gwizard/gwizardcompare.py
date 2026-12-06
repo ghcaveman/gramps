@@ -1444,8 +1444,51 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         Select the first difference record when available.
         """
         if self.current_category == "person" and self.diff_list:
+            self._order_diff_list()
             self.diff_index = 0
             self._highlight_diff()
+
+    def _order_diff_list(self) -> None:
+        """
+        Put the difference list in the order the left panel shows the
+        incoming people, so Next and Previous step down and up the list as
+        it appears (alphabetically, by surname group, unless the user sorted
+        it another way). The entry that is current stays current.
+
+        The list is built while the database is read, in no useful order,
+        and entries can be added later (Not a Match), so it is ordered again
+        before each step.
+        """
+        if self.current_category != "person" or not self.diff_list:
+            return
+        store = self.left_panel["store"]
+        position: dict[str, int] = {}
+
+        def visit(parent: Gtk.TreeIter | None) -> None:
+            """Number the person rows under ``parent`` in display order."""
+            iter_ = store.iter_children(parent)
+            while iter_:
+                handle = store.get_value(iter_, 0)
+                if handle:
+                    position.setdefault(handle, len(position))
+                visit(iter_)
+                iter_ = store.iter_next(iter_)
+
+        visit(None)
+        current = (
+            self.diff_list[self.diff_index]
+            if 0 <= self.diff_index < len(self.diff_list)
+            else None
+        )
+        unknown = len(position)
+        self.diff_list.sort(
+            key=lambda entry: position.get(entry["source_handle"], unknown)
+        )
+        if current is not None:
+            for index, entry in enumerate(self.diff_list):
+                if entry is current:
+                    self.diff_index = index
+                    break
 
     def _highlight_diff(self) -> None:
         """
@@ -2197,6 +2240,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         if not self.diff_list:
             return
+        self._order_diff_list()
         if self.diff_index <= 0:
             self.diff_index = len(self.diff_list) - 1
         else:
@@ -2209,6 +2253,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         if not self.diff_list:
             return
+        self._order_diff_list()
         self.diff_index = (self.diff_index + 1) % len(self.diff_list)
         self._highlight_diff()
 
