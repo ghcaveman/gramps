@@ -40,6 +40,7 @@ This module is not named ``*_test.py`` and so is not collected as a test.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import importlib.util
 import sys
 from typing import Any
 from unittest.mock import MagicMock
@@ -659,6 +660,64 @@ _MESSAGE_DIALOGS = (
 _dialog_originals: dict[str, Any] = {}
 
 
+# SelectableLabel (and so Media Fix's TableLabel and HeaderLabel) lives in
+# gramps.gui.gwizard.gwizard_filemerge_widgets.  The GWizard window tests in
+# gramps/gui/gwizard/test import that module first, with the real Gtk, so its
+# SelectableLabel subclasses the real Gtk.Label; a label built from it
+# without a display crashes the test run.  install() swaps in a copy of the
+# module loaded while the fakes are on Gtk, whose SelectableLabel subclasses
+# the fake label.
+_WIDGETS_MODULE = "gramps.gui.gwizard.gwizard_filemerge_widgets"
+_fake_widgets: Any = None
+_widget_originals: dict[str, Any] = {}
+
+
+def _fake_widgets_module() -> Any:
+    """
+    Return a private copy of the GWizard widgets module built on the fakes.
+
+    Call only while the fakes are on ``Gtk``.
+
+    :returns: The copy, or None when the module cannot be found.
+    """
+    global _fake_widgets
+    if _fake_widgets is None:
+        spec = importlib.util.find_spec(_WIDGETS_MODULE)
+        if spec is None or spec.loader is None:
+            return None
+        copy_spec = importlib.util.spec_from_file_location(
+            _WIDGETS_MODULE + "_gtk_fakes", spec.origin
+        )
+        if copy_spec is None or copy_spec.loader is None:
+            return None
+        module = importlib.util.module_from_spec(copy_spec)
+        copy_spec.loader.exec_module(module)
+        _fake_widgets = module
+    return _fake_widgets
+
+
+def _install_widgets() -> None:
+    """Point the widgets module's SelectableLabel at the fake-based copy."""
+    try:
+        real = importlib.import_module(_WIDGETS_MODULE)
+    except ImportError:
+        return
+    fake = _fake_widgets_module()
+    if fake is None or real.SelectableLabel is fake.SelectableLabel:
+        return
+    _widget_originals.setdefault("SelectableLabel", real.SelectableLabel)
+    real.SelectableLabel = fake.SelectableLabel
+
+
+def _uninstall_widgets() -> None:
+    """Restore the widgets module's real SelectableLabel."""
+    real = sys.modules.get(_WIDGETS_MODULE)
+    if real is not None:
+        for name, original in _widget_originals.items():
+            setattr(real, name, original)
+    _widget_originals.clear()
+
+
 def install() -> Any:
     """
     Put the fake widgets on ``Gtk`` (idempotent).
@@ -674,6 +733,7 @@ def install() -> Any:
         if current is not fake:
             _originals.setdefault(name, current)
             setattr(module, name, fake)
+    _install_widgets()
     from gramps.gui import dialog
 
     for name in _MESSAGE_DIALOGS:
@@ -689,6 +749,7 @@ def uninstall() -> None:
     for name, original in _originals.items():
         setattr(module, name, original)
     _originals.clear()
+    _uninstall_widgets()
     from gramps.gui import dialog
 
     for name, original in _dialog_originals.items():
