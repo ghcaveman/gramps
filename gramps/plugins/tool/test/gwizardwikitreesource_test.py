@@ -50,6 +50,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     tier_cell,
 )
 from gramps.gen.gwizard.gwizardwikitree import WikiTreeInterface
+from gramps.gen.types import PersonGrampsID, PersonHandle
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.plugins.tool.gwizardwikitreesource import WikiTreeSource, load_on_reg
 
@@ -207,8 +208,8 @@ class WikiTreeSourceTest(unittest.TestCase):
         person.add_attribute(attr)
         self.assertEqual(self.source.linked_key(None, person), "Franklin-1")
         item = ScanItem(
-            "h",
-            "I1",
+            PersonHandle("h"),
+            PersonGrampsID("I1"),
             "Franklin",
             "Benjamin",
             1706,
@@ -225,7 +226,7 @@ class WikiTreeSourceTest(unittest.TestCase):
     def test_failed_search_is_an_error(self) -> None:
         """A failed request is reported as an error (and so not cached)."""
         self.client.search_person.side_effect = RuntimeError("HTTP 503")
-        item = ScanItem("h", "I1", "Franklin", "Benjamin", 1706, None, 0, self.query)
+        item = ScanItem(PersonHandle("h"), PersonGrampsID("I1"), "Franklin", "Benjamin", 1706, None, 0, self.query)
         scan = scan_item(self.source, item)
         self.assertEqual(scan.status, STATUS_ERROR)
         self.assertIn("503", scan.error)
