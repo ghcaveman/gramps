@@ -1,3 +1,6 @@
+GWizard WikiTree Merge search notes
+===================================
+
 The best baseline combination is Given Name + Surname + Birth Year (with a ±2-to-5-year buffer), adding Death Year only when the name is common.
 Searching with every exact field (g/m/s/b/d) usually causes false negatives because historical records and user-contributed trees frequently omit middle names, miscalculate exact days/months, or contain transcription typos.
 
@@ -5,7 +8,7 @@ Ranking of the Five Criteria (g/m/s/b/d)
 
 1. Surname (s) — Essential, but use wildcards/phonetics
 	• Why: It is the primary anchor for family grouping.
-	• Best Practice: Always enable Soundex/phonetic matching or use wildcards (* or ?). Before the 20th century, spelling was fluid (e.g., Smyth vs. Smith, Altomari vs. Altomare). For married women, search both maiden and married surnames separately.
+	• Best Practice: Always enable Soundex/phonetic matching or use wildcards (* or ?). Before the 20th century, spelling was fluid (e.g., Smyth vs. Smith, Altobelli vs. Altobello). For married women, search both maiden and married surnames separately.
 2. Given Name (g) — Essential, with flexibility
 	• Why: Narrows the surname pool immediately.
 	• Best Practice: Watch out for nicknames (Elizabeth vs. Lizzie, William vs. Wm.), swapped first/middle names, and Latin/anglicized variants (e.g., Luigi vs. Louis). If exact searches fail, search by the first initial only.

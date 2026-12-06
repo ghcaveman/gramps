@@ -182,7 +182,7 @@ def candidate_from_profile(profile: dict[str, Any]) -> RecordCandidate:
         and not middle
     ):
         # Lets record_given_similarity's swapped-name check match preferred names
-        # (e.g., FirstName="Giacento", ColloquialName="Jean" or FirstName="Mary", ColloquialName="Mamie")
+        # (e.g., FirstName="Raffaele", ColloquialName="Ralph" or FirstName="Mary", ColloquialName="Mamie")
         middle = real_or_colloquial
 
     if " " in given and not middle:

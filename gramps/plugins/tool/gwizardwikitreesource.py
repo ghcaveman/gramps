@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """
@@ -136,7 +136,7 @@ class WikiTreeSource(RecordSource):
         Progressive search cascade for RecordQuery (worker-thread safe):
         1. Given (+ middle) + birth surname + birth year (±2) + gender
         2. Given alone + birth surname + birth year (±2) (if middle name missed)
-        3. Alternate surnames (married name, collapsed particles like Dilauro)
+        3. Alternate surnames (married name, collapsed particles like Dimarco)
            or inline nicknames (Mamie, King, Buzz) with birth year
         4. Death year (±2), when the person has one and Tiers 1-3 found
            nobody: finds profiles with no or a wrong birth date.
