@@ -136,9 +136,7 @@ class GWizardDiffOrderTest(unittest.TestCase):
     def test_next_and_previous_step_in_panel_order(self) -> None:
         """Next from Baker b1 goes to Baker b2; Previous goes back to Adams."""
         window = _window(["w1", "b1", "a1", "b2"], 1)  # b1 is current
-        window._order_diff_list = lambda: GWizardCompareWindow._order_diff_list(
-            window
-        )
+        window._order_diff_list = lambda: GWizardCompareWindow._order_diff_list(window)
         window._highlight_diff = lambda: None
         GWizardCompareWindow.cb_next(window, None)
         self.assertEqual(window.diff_list[window.diff_index]["source_handle"], "b2")

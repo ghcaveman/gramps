@@ -64,9 +64,7 @@ def _person(first: str, surname: str) -> Person:
     return person
 
 
-def _dialog(
-    resolutions: dict[str, str], source: Person, target: Person | None
-) -> Any:
+def _dialog(resolutions: dict[str, str], source: Person, target: Person | None) -> Any:
     """
     Return a stand-in for the merge dialog holding only what the check reads.
 
