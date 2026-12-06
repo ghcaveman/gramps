@@ -45,7 +45,7 @@ except Exception as err:  # pragma: no cover - depends on the GTK install
     actions = None  # type: ignore[assignment]
     IMPORT_ERROR = err
 
-HEADERS = {"Accept": "application/x-gedcomx-atom+json"}
+HEADERS: dict[str, str] = {"Accept": "application/x-gedcomx-atom+json"}
 
 
 # ------------------------------------------------------------
@@ -57,18 +57,27 @@ HEADERS = {"Accept": "application/x-gedcomx-atom+json"}
 class SearchParamsTest(unittest.TestCase):
     """Free-text search becomes Tree Person Search parameters."""
 
-    def test_given_and_surname(self):
+    def test_given_and_surname(self) -> None:
+        """
+        The last word is the surname; earlier words are given names.
+        """
         self.assertEqual(
             actions._search_params_from_text("John Henry Smith"),
             {"q.givenName": "John Henry", "q.surname": "Smith"},
         )
 
-    def test_surname_only(self):
+    def test_surname_only(self) -> None:
+        """
+        A single word is the surname.
+        """
         self.assertEqual(
             actions._search_params_from_text("Smith"), {"q.surname": "Smith"}
         )
 
-    def test_year_and_place(self):
+    def test_year_and_place(self) -> None:
+        """
+        A four-digit word is the birth year; text after a comma is the place.
+        """
         self.assertEqual(
             actions._search_params_from_text("John Smith 1850, Columbus, Ohio"),
             {
@@ -79,7 +88,10 @@ class SearchParamsTest(unittest.TestCase):
             },
         )
 
-    def test_blank(self):
+    def test_blank(self) -> None:
+        """
+        Blank text gives no parameters.
+        """
         self.assertEqual(actions._search_params_from_text("   "), {})
 
 
@@ -92,7 +104,10 @@ class SearchParamsTest(unittest.TestCase):
 class SearchRequestTest(unittest.TestCase):
     """The search request and its error reporting."""
 
-    def test_sends_q_term_params(self):
+    def test_sends_q_term_params(self) -> None:
+        """
+        The request sends one q.<term> parameter per search term.
+        """
         session = MagicMock()
         session.get_url.return_value = {"entries": []}
 
@@ -111,12 +126,18 @@ class SearchRequestTest(unittest.TestCase):
             },
         )
 
-    def test_blank_query_makes_no_request(self):
+    def test_blank_query_makes_no_request(self) -> None:
+        """
+        A blank query does not contact FamilySearch.
+        """
         session = MagicMock()
         self.assertEqual(actions._search_familysearch_people(session, ""), [])
         session.get_url.assert_not_called()
 
-    def test_reports_familysearch_error_detail(self):
+    def test_reports_familysearch_error_detail(self) -> None:
+        """
+        An HTTP error includes FamilySearch's own error message.
+        """
         response = MagicMock()
         response.status_code = 400
         response.json.return_value = {
