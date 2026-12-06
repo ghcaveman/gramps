@@ -44,6 +44,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     SOURCE_TREE,
     build_citation_items,
 )
+from gramps.gen.types import CitationHandle
 from gramps.gen.lib import Citation, Note, Person, Source
 from gramps.plugins.tool.gwizardwikitreecitesource import (
     WikiTreeCitationSource,
@@ -61,7 +62,7 @@ class WikiTreeCitationSourceTest(unittest.TestCase):
         """
         self.db = make_database("sqlite")
         self.db.load(":memory:")
-        self.handles: dict[str, str] = {}
+        self.handles: dict[str, CitationHandle] = {}
         with DbTxn("tree", self.db) as trans:
             wikitree = Source()
             wikitree.set_title("WikiTree")
@@ -86,7 +87,7 @@ class WikiTreeCitationSourceTest(unittest.TestCase):
                     citation.add_note(handle)
                 self.db.add_citation(citation, trans)
                 person.add_citation(citation.get_handle())
-                self.handles[key] = citation.get_handle()
+                self.handles[key] = CitationHandle(citation.get_handle())
             self.db.add_person(person, trans)
             self.person = person.get_handle()
         self.adapter = WikiTreeCitationSource()

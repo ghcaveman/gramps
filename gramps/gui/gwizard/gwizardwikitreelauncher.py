@@ -48,6 +48,7 @@ from gi.repository import Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
 from gramps.gen.gwizard.gwizardgedcom import format_link_summary
+from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gen.gwizard.gwizardwikitree import (
     WikiTreeGWizard,
@@ -1281,8 +1282,8 @@ def merge_wikitree_profile(
     merge_dialog = WikiTreeMergeDialog(
         dbstate,
         gwizard,
-        source_handle,
-        target_handle,
+        PersonHandle(source_handle),
+        PersonHandle(target_handle) if target_handle else None,
         parent=parent,
     )
     try:

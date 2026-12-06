@@ -47,6 +47,7 @@ from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.config import config
 from gramps.gen.datehandler import parser as dateparser
+from gramps.gen.types import MediaGrampsID
 from gramps.gen.lib import (
     Person,
     Name,
@@ -608,7 +609,7 @@ def media_fix_filename(
         str(media.get_description() or ""),
         ext,
         year=media_year if media_year > 0 else "",
-        media_id=str(media.get_gramps_id() or ""),
+        media_id=MediaGrampsID(str(media.get_gramps_id() or "")),
         orig=os.path.splitext(os.path.basename(urlparse(media.get_path()).path))[0],
         file_path=file_path,
     )
