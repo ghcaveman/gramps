@@ -699,7 +699,7 @@ def _fake_widgets_module() -> Any:
 def _install_widgets() -> None:
     """Point the widgets module's SelectableLabel at the fake-based copy."""
     try:
-        real = importlib.import_module(_WIDGETS_MODULE)
+        real: Any = importlib.import_module(_WIDGETS_MODULE)
     except ImportError:
         return
     fake = _fake_widgets_module()
