@@ -455,7 +455,9 @@ gramps/gui/gwizard/test/__init__.py
 gramps/gui/gwizard/test/gwizard_alt_compare_test.py
 gramps/gui/gwizard/test/gwizard_compare_detail_test.py
 gramps/gui/gwizard/test/gwizard_compare_performance_test.py
+gramps/gui/gwizard/test/gwizard_data_loss_test.py
 gramps/gui/gwizard/test/gwizard_dialog_test.py
+gramps/gui/gwizard/test/gwizard_diff_order_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_citationscandialog_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_recordscandialog_test.py
 gramps/gui/gwizard/test/gwizard_merge_choice_test.py
