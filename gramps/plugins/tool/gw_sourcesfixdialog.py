@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Source-record fix dialog for the GWizard Citation Fix tool."""
@@ -53,6 +53,7 @@ from gramps.plugins.tool.gwizard_mediafix_common import (
 )
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Repository, RepoRef
+from gramps.gen.types import SourceHandle
 from gramps.plugins.tool.gwizardcitationreport import (
     collect_db_stats,
     kind_of_non_title,
@@ -305,10 +306,10 @@ class SourceFixDialog(Gtk.Dialog):
         combo.add_attribute(renderer, "text", 0)
         combo.set_active(0)
         combo._user_target = row["handle"]
-        combo.connect("changed", self._on_combo_changed)
+        combo.connect("changed", self.cb_combo_changed)
         return combo
 
-    def _on_combo_changed(self, combo: Gtk.ComboBox) -> None:
+    def cb_combo_changed(self, combo: Gtk.ComboBox) -> None:
         """Record the user's current selection on the combo object itself."""
         iter_ = combo.get_active_iter()
         if iter_ is not None:
@@ -483,7 +484,7 @@ def _source_display(row: dict[str, Any]) -> str:
     return "%s (%s, %s)" % (title, row.get("gramps_id", "??"), cite_str)
 
 
-def _dedupe_handles(handles: list[str]) -> list[str]:
+def _dedupe_handles(handles: list[SourceHandle]) -> list[SourceHandle]:
     """De-duplicate handles, preserving order."""
     seen = set()
     out = []
@@ -546,7 +547,7 @@ def build_source_fix_rows(
                                 repo_name_by_handle[src_h] = str(
                                     repo.get_name() or ""
                                 ).strip()
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             pass
 
     # 1) Near-duplicate groups -> merge action
@@ -787,7 +788,7 @@ def build_source_fix_rows(
                     author = str(src_obj.get_author() or "")
                     pub = str(src_obj.get_publication_info() or "")
                     abbr = str(src_obj.get_abbreviation() or "")
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 pass
 
         ws_fields = []
@@ -933,7 +934,9 @@ def build_source_fix_rows(
     return rows
 
 
-def _resolve_merge_target(handle: str, merge_targets: dict[str, str]) -> str:
+def _resolve_merge_target(
+    handle: SourceHandle, merge_targets: dict[SourceHandle, SourceHandle]
+) -> SourceHandle:
     """Follow merge chains to find the final target, detecting cycles."""
     visited = set()
     curr = handle
@@ -954,9 +957,9 @@ def plan_source_fixes(
         "quarantine": [],
         "trim": [],
     }
-    merge_targets: dict[str, str] = {}
-    quarantine_handles: set[str] = set()
-    trim_handles: set[str] = set()
+    merge_targets: dict[SourceHandle, SourceHandle] = {}
+    quarantine_handles: set[SourceHandle] = set()
+    trim_handles: set[SourceHandle] = set()
 
     for row in rows:
         if row.get("skip"):
@@ -985,7 +988,7 @@ def plan_source_fixes(
             merge_targets[handle] = chosen
 
     # Follow merge chains (and stop at cycles) so each discard names the final keeper
-    merges_by_keeper: dict[str, set[str]] = defaultdict(set)
+    merges_by_keeper: dict[SourceHandle, set[SourceHandle]] = defaultdict(set)
     for src_h in merge_targets:
         final_keeper = _resolve_merge_target(src_h, merge_targets)
         if final_keeper != src_h:

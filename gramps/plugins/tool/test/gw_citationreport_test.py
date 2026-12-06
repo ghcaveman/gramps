@@ -13,25 +13,24 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Unit tests for GWizardCitationReport (gwizardcitationreport.py)."""
-
-from __future__ import annotations
 
 # -------------------------------------------------------------------------
 #
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+from __future__ import annotations
 import unittest
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -40,12 +39,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -85,14 +84,21 @@ from gramps.plugins.tool.gwizardcitationreport import (
 )
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationReportTest
+#
+# ------------------------------------------------------------
 class GWizardCitationReportTest(unittest.TestCase):
     """Test suite for citation and media reporting."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_collect_stats_empty_db(self) -> None:

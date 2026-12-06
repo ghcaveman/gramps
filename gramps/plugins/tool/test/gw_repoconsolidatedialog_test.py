@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for RepoConsolidateDialog, hint generation, and repository consolidations."""
@@ -33,7 +33,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -42,12 +42,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -59,6 +59,7 @@ def tearDownModule() -> None:  # pylint: disable=invalid-name
 # -------------------------------------------------------------------------
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
+from gramps.gen.types import RepositoryHandle
 from gramps.gen.db.utils import make_database
 from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
@@ -74,20 +75,35 @@ from gramps.plugins.tool.gw_repoconsolidatedialog import (
 )
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# RepoConsolidateDialogTest
+#
+# ------------------------------------------------------------
 class RepoConsolidateDialogTest(unittest.TestCase):
     """Test suite for repository consolidate dialog row building and hints."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_classify_repo_street(self) -> None:
@@ -238,17 +254,25 @@ class RepoConsolidateDialogTest(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# RepoConsolidateSafetyTest
+#
+# ------------------------------------------------------------
 class RepoConsolidateSafetyTest(unittest.TestCase):
     """Only sure duplicates are merged without asking; failures change nothing."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(tempfile.mkdtemp())
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
-    def _add(self, *names: str) -> list[str]:
+    def _add(self, *names: str) -> list[RepositoryHandle]:
+        """Add repositories with these names and return their handles."""
         handles = []
         with DbTxn("Setup", self.db) as trans:
             for name in names:
@@ -258,6 +282,7 @@ class RepoConsolidateSafetyTest(unittest.TestCase):
         return handles
 
     def _names(self) -> list[str]:
+        """Return the sorted names of all repositories."""
         return sorted(r.get_name() for r in self.db.iter_repositories())
 
     def test_similar_names_are_not_merged_automatically(self) -> None:
@@ -311,6 +336,7 @@ class RepoConsolidateSafetyTest(unittest.TestCase):
         calls = []
 
         def merge_then_fail(*args: Any, **kwargs: Any) -> bool:
+            """Merge as usual, but fail on the second merge."""
             calls.append(args)
             if len(calls) == 2:
                 raise RuntimeError("disk full")

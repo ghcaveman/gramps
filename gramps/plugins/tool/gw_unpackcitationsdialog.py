@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Dialog to review and unpack conflated citation data (pages, dates, URLs, notes)."""
@@ -137,7 +137,7 @@ def _citation_has_date(citation: Any) -> bool:
     try:
         date_obj = citation.get_date_object()
         return date_obj is not None and not date_obj.is_empty()
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return False
 
 
@@ -330,6 +330,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
         description: str | None = None,
         transient_for: Gtk.Window | None = None,
     ) -> None:
+        """Build the dialog for the database in ``dbstate``."""
         dialog_title = title or str(_("Unpack Conflated Citation"))
         super().__init__(
             title=dialog_title,

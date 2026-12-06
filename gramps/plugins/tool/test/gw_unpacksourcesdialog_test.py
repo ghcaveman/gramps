@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for UnpackSourcesDialog."""
@@ -30,7 +30,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -39,12 +39,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -65,20 +65,35 @@ from gramps.plugins.tool.gwizardcitationrepairengine import (
 from gramps.plugins.tool.gwizardcitationshared import split_conflated_title
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# UnpackSourcesDialogTest
+#
+# ------------------------------------------------------------
 class UnpackSourcesDialogTest(unittest.TestCase):
     """Test UnpackSourcesDialog column layout, accept hints, and apply logic."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_build_rows_and_accept_hints(self) -> None:
@@ -207,6 +222,11 @@ class UnpackSourcesDialogTest(unittest.TestCase):
             self.assertTrue(merged_footer_found)
 
 
+# ------------------------------------------------------------
+#
+# SplitConflatedTitleTest
+#
+# ------------------------------------------------------------
 class SplitConflatedTitleTest(unittest.TestCase):
     """Splitting a mixed title is complete in one pass and loses nothing."""
 

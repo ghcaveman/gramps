@@ -13,20 +13,19 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Unit tests for GWLinkCitationMediaDialog and related functions."""
-
-from __future__ import annotations
 
 # -------------------------------------------------------------------------
 #
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+from __future__ import annotations
 import os
 import shutil
 import tempfile
@@ -36,7 +35,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -45,12 +44,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -82,17 +81,29 @@ from gramps.plugins.tool.gw_linkcitationmediadialog import (
 )
 
 
+# ------------------------------------------------------------
+#
+# DummyDbState
+#
+# ------------------------------------------------------------
 class DummyDbState:
     """Mock dbstate wrapping a Gramps database."""
 
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# GWLinkCitationMediaDialogTest
+#
+# ------------------------------------------------------------
 class GWLinkCitationMediaDialogTest(unittest.TestCase):
     """Test suite for GWLinkCitationMediaDialog."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = DummyDbState(self.db)
@@ -102,6 +113,7 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
         self.db.set_mediapath(self.base_dir)
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.base_dir, ignore_errors=True)
 
@@ -318,7 +330,6 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
 
     def test_wizard_reports_media_problems(self) -> None:
         """The auto step and the review list both name media that breaks rules."""
-        # pylint: disable=import-outside-toplevel
         from gramps.plugins.tool import gwizardcitationfix as fix
 
         self._add_census_candidate(
@@ -415,6 +426,7 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
         real_find = linkmod.find_promotable_gallery_media
 
         def as_review(db: Any) -> list[dict[str, Any]]:
+            """Return the real candidates, all marked as needing review."""
             items = real_find(db)
             for item in items:
                 item["compatibility"] = dataclasses.replace(

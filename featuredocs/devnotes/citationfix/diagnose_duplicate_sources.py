@@ -52,6 +52,9 @@ from gramps.gen.db.utils import make_database
 
 
 def main() -> int:
+    """
+    Report source Gramps IDs used more than once in a database; return the exit code.
+    """
     parser = argparse.ArgumentParser(
         description="Check for duplicate source Gramps IDs in a database."
     )
@@ -73,7 +76,7 @@ def main() -> int:
         # Open read-only so we don't need a write lock; this works even if
         # Gramps has the database open.
         db.load(args.dbdir, mode=DBMODE_R)
-    except Exception as exc:  # pylint: disable=broad-except
+    except Exception as exc:
         print(f"ERROR: could not open database '{args.dbdir}'")
         print(f"  Exception type: {type(exc).__name__}")
         print(f"  Exception repr: {exc!r}")
@@ -82,7 +85,7 @@ def main() -> int:
 
     try:
         handles = list(db.get_source_handles())
-    except Exception as exc:  # pylint: disable=broad-except
+    except Exception as exc:
         print(f"ERROR: could not read sources: {exc}")
         db.close()
         return 1

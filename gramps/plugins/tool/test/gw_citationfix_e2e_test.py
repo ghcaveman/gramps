@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """End-to-end tests for the GWizard Citation Fix: every step on one tree.
@@ -39,7 +39,7 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -48,12 +48,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -64,6 +64,7 @@ def tearDownModule() -> None:  # pylint: disable=invalid-name
 #
 # -------------------------------------------------------------------------
 from gramps.gen.db import DbTxn
+from gramps.gen.types import CitationHandle, RepositoryHandle, SourceHandle
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
     Address,
@@ -95,6 +96,11 @@ CITATION_FIX_MODULES = (
 )
 
 
+# ------------------------------------------------------------
+#
+# ImportTest
+#
+# ------------------------------------------------------------
 class ImportTest(unittest.TestCase):
     """Every Citation Fix module imports (catches NameErrors at import time)."""
 
@@ -120,16 +126,23 @@ class ImportTest(unittest.TestCase):
                     self.assertNotIn("Gtk.Label(", handle.read())
 
 
+# ------------------------------------------------------------
+#
+# CitationFixEndToEndTest
+#
+# ------------------------------------------------------------
 class CitationFixEndToEndTest(unittest.TestCase):
     """Run every automatic step on a small tree with typical problems."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.tree_dir = tempfile.mkdtemp()
         self.db = make_database("sqlite")
         self.db.load(self.tree_dir)
         self._build_tree()
 
     def tearDown(self) -> None:
+        """Close the databases and delete the temporary files."""
         self.db.close()
         shutil.rmtree(self.tree_dir, ignore_errors=True)
 
@@ -147,7 +160,13 @@ class CitationFixEndToEndTest(unittest.TestCase):
                 "The National Archives and Records Administration (NARA)", trans
             )
 
-            def source(title: str, repo: str = "", author: str = "", pub: str = ""):
+            def source(
+                title: str,
+                repo: RepositoryHandle | None = None,
+                author: str = "",
+                pub: str = "",
+            ) -> SourceHandle:
+                """Add a source, optionally in a repository, and return its handle."""
                 src = Source()
                 src.set_title(title)
                 src.set_author(author)
@@ -158,7 +177,15 @@ class CitationFixEndToEndTest(unittest.TestCase):
                     src.add_repo_reference(ref)
                 return db.add_source(src, trans)
 
-            def citation(src: str, page: str = "", conf: int = 2, notes=()) -> str:
+            def citation(
+                src: SourceHandle,
+                page: str = "",
+                conf: int = 2,
+                notes: list[str] | tuple[str, ...] = (),
+            ) -> CitationHandle:
+                """
+                Add a citation of a source, with optional notes, and return its handle.
+                """
                 cit = Citation()
                 cit.set_reference_handle(src)
                 cit.set_page(page)
@@ -213,7 +240,7 @@ class CitationFixEndToEndTest(unittest.TestCase):
                 "accessed 3 Jan 2020",
                 notes=["https://www.familysearch.org/ark:/61903/1:1:QQQ"],
             )
-            citation(source("LoisWhite - PittalugaFAMILY TREE.jpg", nara), "")
+            citation(source("JaneSmith - MorettiFAMILY TREE.jpg", nara), "")
             for text in (
                 "Records not imported into REPO (repository) Gramps ID "
                 "R00001:ADDR element ignored 'x'",
@@ -224,7 +251,8 @@ class CitationFixEndToEndTest(unittest.TestCase):
                 note.set(text)
                 db.add_note(note, trans)
 
-    def _repository(self, name: str, trans: Any) -> str:
+    def _repository(self, name: str, trans: Any) -> RepositoryHandle:
+        """Add a repository with this name and return its handle."""
         repo = Repository()
         repo.set_name(name)
         address = Address()
@@ -248,6 +276,7 @@ class CitationFixEndToEndTest(unittest.TestCase):
         return out
 
     def _run_all_steps(self) -> list[str]:
+        """Run every automatic step and return their messages."""
         return [fix.run_auto_layer(layer, self.db) for layer in fix.AUTO_STEP_LAYERS]
 
     # -- tests -----------------------------------------------------------

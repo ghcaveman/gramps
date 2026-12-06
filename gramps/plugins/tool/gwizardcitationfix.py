@@ -13,16 +13,15 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tools/Family Tree Processing/GWizard Citation Fix."""
 
 # The step dialogs import this module, so they are imported inside the
 # functions that open them to avoid a circular import.
-# pylint: disable=import-outside-toplevel
 
 # -------------------------------------------------------------------------
 #
@@ -228,7 +227,7 @@ def collect_sources_by_repo(db: DbReadBase) -> dict[str, list[str]]:
             name = str(repo.get_name() or "")
             if handle and name:
                 handle_to_name[handle] = name
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read repository")
 
     sources_by_repo: dict[str, list[str]] = defaultdict(list)
@@ -247,7 +246,7 @@ def collect_sources_by_repo(db: DbReadBase) -> dict[str, list[str]]:
                     sources_by_repo[repo_name].append(title)
                 else:
                     sources_by_repo[UNATTACHED_REPO_KEY].append(title)
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             LOG.exception("Failed to read source")
 
     return {name: sorted(titles) for name, titles in sources_by_repo.items()}
@@ -384,7 +383,7 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
             "Fixed or removed {number_of} notes.",
             count,
         ).format(number_of=count)
-    raise ValueError("Unknown step: %s" % layer)
+    raise ValueError(_("Unknown step: %s") % layer)
 
 
 def _remediation_snapshot(db: DbReadBase) -> dict[str, int]:
@@ -470,10 +469,12 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
     items: list[str] = []
 
     def add(label: str, count: int, why: str) -> None:
+        """Add a bulleted line for a check that found something."""
         if count:
             items.append("  • %s (%d): %s" % (label, count, why))
 
     def failed(label: str, error: Exception) -> None:
+        """Log a check that failed and add a line saying it could not be checked."""
         LOG.exception("Review check failed for %s", label)
         items.append(
             "  • %s: %s"
@@ -492,7 +493,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Repository Consolidate"))
@@ -506,7 +507,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_repo_consolidate_rows(db)),
             str(_("repositories still have ambiguous matches or address problems.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Repositories"))
@@ -530,7 +531,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             orphan_count,
             str(_("sources could not be linked to any known repository.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Sources"))
@@ -543,7 +544,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_source_fix_rows(collect_db_stats(db), db)),
             str(_("sources still need a decision (duplicates or non-sources).")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Unpack Conflated Citation"))
@@ -557,7 +558,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(plan_unpack_conflated_citations(db)),
             str(_("citations still have text that could not be separated.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Citation Attributes"))
@@ -586,7 +587,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Link Citation Media"))
@@ -617,7 +618,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 )
             ),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
 
     label = str(_("Fix Notes"))
@@ -629,7 +630,7 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len(build_note_fix_rows(db)),
             str(_("notes still need manual cleanup.")),
         )
-    except Exception as error:  # pylint: disable=broad-except
+    except Exception as error:
         failed(label, error)
     return items
 
@@ -718,7 +719,6 @@ def _ask_for_base_media_path(uistate: Any, dbstate: Any, tool_name: str) -> None
     )
     if os.path.isdir(media_fix_dir) and media_fix_dir not in sys.path:
         sys.path.insert(0, media_fix_dir)
-    # pylint: disable=import-outside-toplevel
     try:
         from gramps.plugins.tool.gwizard_mediafix_basepath import (
             ensure_base_media_path_for,
@@ -743,6 +743,7 @@ class GWizardCitationFixProgressMeter(ProgressMeter):
     """Wait/hourglass progress dialog for the citation fix report flow."""
 
     def __init__(self, parent: Any = None) -> None:
+        """Open the progress meter shown while Citation Fix loads."""
         ProgressMeter.__init__(
             self,
             str(_("Loading Citation Fix")),
@@ -839,8 +840,16 @@ def get_fix_description(layer: str) -> str:
     return layer
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationFixOptions
+#
+# ------------------------------------------------------------
 class GWizardCitationFixOptions(tool.ToolOptions):
+    """Options for the Citation Fix tool (it has none)."""
+
     def __init__(self, name: str, person_id: str | None = None) -> None:
+        """Set up the tool's (empty) options."""
         tool.ToolOptions.__init__(self, name, person_id)
         self.options_dict = {}
         self.options_help = {}
@@ -862,6 +871,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         name: str,
         callback: Any = None,
     ) -> None:
+        """Open the Citation Fix window from the Tools menu."""
         uistate = user.uistate
         tool.Tool.__init__(self, dbstate, options_class, name)
         ManagedWindow.__init__(self, uistate, [], self.__class__, modal=True)
@@ -873,6 +883,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         self.show()
 
     def _build_window(self, uistate: Any) -> None:
+        """Build and show the Citation Fix window."""
         dialog = Gtk.Dialog(
             title=str(_("GWizard Citation Fix")),
             transient_for=uistate.window,
@@ -908,6 +919,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         dialog.show_all()
 
     def build_menu_names(self, obj: Any) -> tuple[str, str]:
+        """Return the window's name for the Windows menu."""
         return (_("GWizard Citation Fix"), " ")
 
     def cb_close(self, dialog: Gtk.Dialog, response: int) -> None:
@@ -1026,7 +1038,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 transient_for=self.window,
             ).show_dialog()
             return
-        raise ValueError("Unknown step: %s" % layer)
+        raise ValueError(_("Unknown step: %s") % layer)
 
     def cb_auto_all(self) -> None:
         """Run best-guess auto fixes across all cleanup layers in order."""
@@ -1074,7 +1086,7 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         for number, layer in enumerate(AUTO_STEP_LAYERS, 1):
             try:
                 message = run_auto_layer(layer, db)
-            except Exception as error:  # pylint: disable=broad-except
+            except Exception as error:
                 LOG.exception("Auto step %d (%s) failed", number, layer)
                 message = _("FAILED: {error}").format(error=error)
             lines.append("  %d. %s: %s" % (number, titles[layer], message))

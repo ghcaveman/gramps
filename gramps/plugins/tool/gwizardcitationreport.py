@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Database scanning and report text for the GWizard Citation Fix tool."""
@@ -242,6 +242,9 @@ def _page_looks_like_source_text(page: str) -> bool:
 
 
 def _strip_the(text: str) -> str:
+    """
+    Return the text in lower case with spaces collapsed and a leading "the " removed.
+    """
     low = " ".join((text or "").lower().split())
     return low[4:] if low.startswith("the ") else low
 
@@ -274,7 +277,7 @@ def _known_site_names() -> set[str]:
         from gramps.plugins.tool.gw_goldstandardrepos import GoldStandardRepositories
 
         return {name.casefold() for name in GoldStandardRepositories.get_names()}
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return set()
 
 
@@ -297,6 +300,11 @@ def kind_of_non_title(title: str) -> str:
 _kind_of_non_title = kind_of_non_title  # backward-compatible private name
 
 
+# ------------------------------------------------------------
+#
+# _ScanErrors
+#
+# ------------------------------------------------------------
 class _ScanErrors:
     """Collects exceptions raised by Gramps methods during a scan.
 
@@ -306,13 +314,15 @@ class _ScanErrors:
     """
 
     def __init__(self) -> None:
+        """Start with no errors."""
         self._groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
 
     def record(self, where: str, exc: BaseException, obj: Any = None) -> None:
+        """Count an error, grouped by where, function, type and message."""
         try:
             frames = traceback.extract_tb(exc.__traceback__)
             func = frames[-1].name if frames else "?"
-        except Exception:  # pylint: disable=broad-except
+        except Exception:
             func = "?"
         message = " ".join(str(exc).split())[:120]
         key = (where, func, type(exc).__name__, message)
@@ -347,22 +357,30 @@ class _ScanErrors:
                 value = getattr(obj, name)()
                 if value:
                     return str(value)
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 pass
         return ""
 
     def as_list(self) -> list[dict[str, Any]]:
+        """Return the error groups, most frequent first."""
         return sorted(self._groups.values(), key=lambda g: -g["count"])
 
 
+# ------------------------------------------------------------
+#
+# GWizardCitationReport
+#
+# ------------------------------------------------------------
 class GWizardCitationReport:
     """Handles the algorithmic parsing, database scanning, and text generation."""
 
     def __init__(self) -> None:
+        """Start with no scan errors."""
         self._errors = _ScanErrors()
 
     @staticmethod
     def normalize_source_title(title: str) -> str:
+        """Return the normalized form of a source title."""
         return normalize_source_title(title)
 
     @staticmethod
@@ -381,7 +399,7 @@ class GWizardCitationReport:
                     event = db.get_event_from_handle(ref.ref)
                     if event is not None and event.get_citation_list():
                         return True
-        except Exception as exc:  # pylint: disable=broad-except
+        except Exception as exc:
             if errors is not None:
                 errors.record("people: citation check", exc, person)
             else:
@@ -390,6 +408,7 @@ class GWizardCitationReport:
 
     @staticmethod
     def _note_text(note: Any) -> str:
+        """Return the plain text of a note."""
         return note_text(note)
 
     def collect_placement_stats(
@@ -409,6 +428,7 @@ class GWizardCitationReport:
         src_by_handle = {str(s.get_handle()): s for s in sources}
 
         def _label(src: Any) -> str:
+            """Return "ID 'title'" for a source."""
             return "%s '%s'" % (src.get_gramps_id(), str(src.get_title() or ""))
 
         # --- Source field hygiene ---------------------------------------
@@ -444,7 +464,7 @@ class GWizardCitationReport:
                     non_titles.append(dict(row, kind=kind))
                 if low.strip() in _PLACEHOLDER_TITLES:
                     placeholders.append(row)
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("sources: field checks", exc, src)
         out["sources_bad_fields"] = markup_sources
         out["sources_citation_style"] = citation_style
@@ -494,7 +514,7 @@ class GWizardCitationReport:
                 ):
                     empty_cits += 1
                     empty_by_source[label] += 1
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("citations: page/date/empty checks", exc, cit)
                 continue
         out["page_distinct"] = len(distinct_pages)
@@ -518,6 +538,9 @@ class GWizardCitationReport:
             )
 
         def _groups(strip: bool) -> list[list[dict[str, Any]]]:
+            """
+            Return the groups of two or more sources with the same loose title key.
+            """
             buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
             for row in rows:
                 key = _loose_key(row["title"], strip)
@@ -545,7 +568,7 @@ class GWizardCitationReport:
             try:
                 for ref in src.get_reporef_list():
                     used_repos.add(str(ref.ref))
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("sources: repository links", exc, src)
                 continue
         repo_unused, repo_dup_addr, repo_packed_name = [], [], []
@@ -569,7 +592,7 @@ class GWizardCitationReport:
                     ):
                         repo_packed_name.append({"gramps_id": rid, "name": name})
                         break
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("repositories: address checks", exc, repo)
                 continue
         out["repos_unused"] = repo_unused
@@ -600,9 +623,10 @@ class GWizardCitationReport:
         self._errors = _ScanErrors()
 
         def _safe_list(method_name: str) -> list[Any]:
+            """Return all objects from a database iterator, recording any error."""
             try:
                 return list(getattr(db, method_name)())
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("database iteration (%s)" % method_name, exc, None)
                 return []
                 return []
@@ -648,7 +672,7 @@ class GWizardCitationReport:
                     no_page += 1
                 if cit.get_media_list():
                     with_media += 1
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record(
                     "citations: source link/page/media counts", exc, cit
                 )
@@ -686,7 +710,7 @@ class GWizardCitationReport:
                             citation_backlink_examples[citation_handle].append(
                                 object_type
                             )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record(
                     "citations: linkage scan (%s)" % object_type, exc, None
                 )
@@ -720,7 +744,7 @@ class GWizardCitationReport:
                         ):
                             citation_notes_with_urls[source_handle] += 1
                             break
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("citations: evidence placement scan", exc, cit)
         stats["citations_no_page_by_source"] = missing_page_by_source
         stats["citation_notes_with_urls_by_source"] = citation_notes_with_urls
@@ -763,7 +787,7 @@ class GWizardCitationReport:
                     and int(cit.get_confidence_level()) >= 3
                 ):
                     tree_high += 1
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("citations: confidence level", exc, cit)
                 continue
         stats["tree_conf_high"] = tree_high
@@ -809,7 +833,7 @@ class GWizardCitationReport:
                                 "page": page,
                             }
                         )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record(
                     "citations: detail completeness scan", exc, citation
                 )
@@ -833,7 +857,7 @@ class GWizardCitationReport:
                     ] += 1
                 else:
                     unclassified += 1
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("citations: evidence profile scan", exc, citation)
         stats["citation_evidence_profile"] = evidence_profile
         stats["citations_unclassified"] = unclassified
@@ -859,7 +883,7 @@ class GWizardCitationReport:
                     stats["near_duplicates"],
                 )
             )
-        except Exception as exc:  # pylint: disable=broad-except
+        except Exception as exc:
             self._errors.record("new placement checks (all skipped)", exc, None)
 
         # People -------------------------------------------------------
@@ -891,7 +915,7 @@ class GWizardCitationReport:
                                 "description": str(event.get_description() or ""),
                             }
                         )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("events: citation coverage scan", exc, event)
         stats["event_citation_coverage"] = {
             event_type: dict(counts)
@@ -914,7 +938,7 @@ class GWizardCitationReport:
                     marriage_signatures[(date_key, place_key)].append(
                         str(event.get_gramps_id() or "")
                     )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("events: duplicate marriage scan", exc, event)
         stats["duplicate_marriage_events"] = [
             {"date": date, "place": place, "event_ids": ids}
@@ -935,7 +959,7 @@ class GWizardCitationReport:
                         str(citation.get_reference_handle() or ""), ""
                     )
                 )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record(
                     "citations: vital event source index", exc, citation
                 )
@@ -956,7 +980,7 @@ class GWizardCitationReport:
                     try:
                         place = db.get_place_from_handle(place_handle)
                         place_text = str(place.get_title() or "") if place else ""
-                    except Exception as exc:  # pylint: disable=broad-except
+                    except Exception as exc:
                         self._errors.record("events: vital place lookup", exc, event)
                 event_rows[str(event.get_handle() or "")] = {
                     "gramps_id": str(event.get_gramps_id() or ""),
@@ -972,7 +996,7 @@ class GWizardCitationReport:
                     "place": place_text,
                     "has_place": bool(place_handle and place_text),
                 }
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("events: person coverage index", exc, event)
 
         linked_events_by_person: dict[str, set[str]] = defaultdict(set)
@@ -993,7 +1017,7 @@ class GWizardCitationReport:
                         continue
                     linked_events_by_person[person_handle].add(event_handle)
                     citations_by_person[person_handle].update(event["citation_handles"])
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("people: vital event citation index", exc, person)
 
         for family in families:
@@ -1023,7 +1047,7 @@ class GWizardCitationReport:
                         )
                         if event["type"] == "Marriage":
                             linked_events_by_person[person_handle].add(event_handle)
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("families: vital event citation index", exc, family)
 
         # Enrich possible duplicate marriage groups for manual review.
@@ -1207,7 +1231,7 @@ class GWizardCitationReport:
                                 ),
                             }
                         )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("people: vital event coverage scan", exc, person)
         for event_type in person_event_examples:
             person_event_examples[event_type].sort(
@@ -1239,7 +1263,7 @@ class GWizardCitationReport:
                     long_notes.append(
                         {"gramps_id": gid, "length": len(text), "preview": preview}
                     )
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("notes: text scan", exc, note)
                 continue
         stats["notes_debris"] = debris
@@ -1304,7 +1328,7 @@ class GWizardCitationReport:
                             multi_refs += 1
                     except Exception:
                         pass
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("media: path scan", exc, media)
                 continue
 
@@ -1350,7 +1374,7 @@ class GWizardCitationReport:
                 }
                 for s in suspect_links
             ]
-        except Exception as exc:  # pylint: disable=broad-except
+        except Exception as exc:
             self._errors.record("media: citation linking scan", exc, None)
             stats["media_in_galleries_promotable"] = 0
             stats["media_on_sources_unpackable"] = 0
@@ -1366,7 +1390,7 @@ class GWizardCitationReport:
                     and event.get_type().is_custom()
                 ):
                     custom += 1
-            except Exception as exc:  # pylint: disable=broad-except
+            except Exception as exc:
                 self._errors.record("events: custom type scan", exc, event)
                 continue
         stats["custom_events_total"] = custom
@@ -1425,11 +1449,13 @@ class GWizardCitationReport:
         out: list[str] = []
 
         def on_source(number: int, label: str) -> str:
+            """Return an indented "N on source" line."""
             return "  ↳ " + _("{number_of} on {source}").format(
                 number_of=number, source=label
             )
 
         def id_title(row: dict[str, Any], width: int) -> str:
+            """Return "ID 'title'" with the title cut to ``width``."""
             return "%s '%s'" % (row["gramps_id"], row["title"][:width])
 
         # Citation text in the wrong place
@@ -2114,6 +2140,7 @@ class GWizardCitationReport:
         suspect = len(get("suspect_citation_media", []))
 
         def _pct(num: int, denom: int) -> float:
+            """Return ``num`` as a percentage of ``denom`` (0 when ``denom`` is 0)."""
             return (num / denom * 100.0) if denom > 0 else 0.0
 
         # --- Citation Health Highlights ---
@@ -2442,6 +2469,7 @@ class GWizardCitationReport:
         lines.append(_("Where it falls short:"))
 
         def of_total(text: str, number: int, total: int) -> str:
+            """Return a bulleted line with the number and total filled in."""
             return "- " + text.format(number_of=number, total=total)
 
         if total_cits > 0 and without_media > 0:

@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Shared pure-logic helpers for the GWizard Citation Fix tool (no GUI, no DB)."""
@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import difflib
+import functools
 import html
 import re
 from collections import Counter, defaultdict
@@ -144,6 +145,7 @@ def years_compatible(text_a: str, text_b: str, tolerance: int = YEAR_TOLERANCE) 
         return True
 
     def covered(years: list[int], others: list[int]) -> bool:
+        """Return whether every year is within the tolerance of one of the others."""
         return all(any(abs(y - o) <= tolerance for o in others) for y in years)
 
     return covered(years_a, years_b) and covered(years_b, years_a)
@@ -155,7 +157,7 @@ def note_text(note: Any) -> str:
         styled = note.get_styledtext()
         if styled is not None and hasattr(styled, "get_string"):
             return str(styled.get_string())
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         pass
     return str(note.get() or "")
 
@@ -383,15 +385,19 @@ _DOMAIN_RE = re.compile(
     r"(?:com|org|net|gov|edu|info|ie|uk|nl|au|ca|eu|fr|de|il|se))\b",
     re.IGNORECASE,
 )
-_matcher_cache: list[tuple[str, re.Pattern]] | None = None
 
 
 def _flex(text: str) -> str:
+    """Return a regular expression for the text that allows any spacing."""
     return re.escape(text).replace(r"\ ", r"\s+")
 
 
-def _build_matchers() -> list[tuple[str, re.Pattern]]:
-    """Build (golden name, regex) pairs used to spot repository mentions."""
+@functools.cache
+def _build_matchers() -> tuple[tuple[str, re.Pattern], ...]:
+    """
+    Build (golden name, regex) pairs used to spot repository mentions.
+    Built once, on first use.
+    """
     matchers: list[tuple[str, re.Pattern]] = []
     for entry in GoldStandardRepositories.get_all():
         name = entry["name"]
@@ -413,7 +419,7 @@ def _build_matchers() -> list[tuple[str, re.Pattern]]:
             abbr = name.rsplit("(", 1)[1].rstrip(")")
             if len(abbr) >= 3:
                 matchers.append((name, re.compile(r"\b%s\b" % re.escape(abbr))))
-    return matchers
+    return tuple(matchers)
 
 
 def find_repository_mention(text: str) -> tuple[str, int, int] | None:
@@ -422,11 +428,8 @@ def find_repository_mention(text: str) -> tuple[str, int, int] | None:
     Returns ``(repository name, start, end)`` or None. The name is the
     gold-standard name when one matches, otherwise the bare domain name.
     """
-    global _matcher_cache  # pylint: disable=global-statement
-    if _matcher_cache is None:
-        _matcher_cache = _build_matchers()
     best: tuple[str, int, int] | None = None
-    for name, pattern in _matcher_cache:
+    for name, pattern in _build_matchers():
         match = pattern.search(text)
         if match and (
             best is None
@@ -484,6 +487,7 @@ _DANGLING_WORD_RE = re.compile(
 
 
 def _clean_fragment(text: str) -> str:
+    """Return a text fragment with brackets balanced and stray punctuation removed."""
     text = _balance_brackets(text)
     text = re.sub(r"\(\s*\)|\[\s*\]", " ", text)
     text = re.sub(r"\s+", " ", text)
@@ -817,6 +821,9 @@ def suggest_repository(
     current_key = normalize_repo_name(current_repo or "")
 
     def result(name: str | None, reason: str) -> tuple[str, str] | None:
+        """
+        Return (name, reason), or None when there is no name or it is the current one.
+        """
         if not name or normalize_repo_name(name) == current_key:
             return None
         return (name, reason)
@@ -912,6 +919,7 @@ def same_collection_titles(title_a: str, title_b: str) -> bool:
         return False
 
     def words(key: str) -> set[str]:
+        """Return the significant words of a title key, without years."""
         return {
             word
             for word in key.split()
@@ -1072,7 +1080,7 @@ def parse_citation_date(text: str) -> Any:
         from gramps.gen.datehandler import parser as dateparser
 
         date_obj = dateparser.parse(text)
-    except Exception:  # pylint: disable=broad-except
+    except Exception:
         return None
     if date_obj is None or date_obj.get_modifier() == Date.MOD_TEXTONLY:
         return None

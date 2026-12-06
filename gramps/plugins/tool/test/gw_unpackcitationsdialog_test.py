@@ -13,9 +13,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License along
-# with this program; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
 """Tests for UnpackCitationsDialog."""
@@ -31,7 +31,7 @@ from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
-# GTK test doubles (shared with the Media Fix tests)
+# Gramps test modules: GTK test doubles (shared with the Media Fix tests)
 #
 # -------------------------------------------------------------------------
 from gramps.plugins.tool.test import gwizard_gtk_fakes
@@ -40,12 +40,12 @@ from gramps.plugins.tool.test import gwizard_gtk_fakes
 Gtk = gwizard_gtk_fakes.install()
 
 
-def setUpModule() -> None:  # pylint: disable=invalid-name
+def setUpModule() -> None:
     """Put the fake widgets back on Gtk for this module's tests."""
     gwizard_gtk_fakes.install()
 
 
-def tearDownModule() -> None:  # pylint: disable=invalid-name
+def tearDownModule() -> None:
     """Restore Gtk so other Gramps tests see the real widgets."""
     gwizard_gtk_fakes.uninstall()
 
@@ -68,20 +68,35 @@ from gramps.plugins.tool.gw_unpackcitationsdialog import (
 _ = glocale.translation.sgettext
 
 
+# ------------------------------------------------------------
+#
+# FakeDbState
+#
+# ------------------------------------------------------------
 class FakeDbState:
+    """Stand-in for DbState holding only a database."""
+
     def __init__(self, db: DbWriteBase) -> None:
+        """Keep the database."""
         self.db = db
 
 
+# ------------------------------------------------------------
+#
+# UnpackCitationsDialogTest
+#
+# ------------------------------------------------------------
 class UnpackCitationsDialogTest(unittest.TestCase):
     """Test UnpackCitationsDialog planner, column layout, accept hints, and apply logic."""
 
     def setUp(self) -> None:
+        """Open in-memory databases for each test."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.dbstate = FakeDbState(self.db)
 
     def tearDown(self) -> None:
+        """Close the databases."""
         self.db.close()
 
     def test_plan_unpack_conflated_citations(self) -> None:
@@ -180,7 +195,7 @@ class UnpackCitationsDialogTest(unittest.TestCase):
             note.set(
                 '"United States, Census, 1910", FamilySearch '
                 "(https://www.familysearch.org/ark:/61903/1:1:M25S-XWS), "
-                "Entry for Edward C Fuller and Lilly Fuller, 1910."
+                "Entry for Arthur C Hartwell and Nellie Hartwell, 1910."
             )
             note_handle = self.db.add_note(note, trans)
             citation = Citation()
@@ -193,7 +208,7 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         self.assertEqual(plan[0]["citation_handle"], citation_handle)
         self.assertEqual(
             plan[0]["suggested_page"],
-            "Entry for Edward C Fuller and Lilly Fuller, 1910",
+            "Entry for Arthur C Hartwell and Nellie Hartwell, 1910",
         )
         self.assertEqual(plan[0]["suggested_notes"], "")
         self.assertIn("Recoverable from Citation Note", plan[0]["hint_text"])
