@@ -147,7 +147,16 @@ class NaraSourceTest(unittest.TestCase):
     def test_failed_search_is_an_error(self) -> None:
         """A failed catalog request is an error, so it is not cached."""
         self.client.search_records.return_value = None
-        item = ScanItem(PersonHandle("h"), PersonGrampsID("I1"), "Kreizer", "Mary", 1840, None, 0, self.query)
+        item = ScanItem(
+            PersonHandle("h"),
+            PersonGrampsID("I1"),
+            "Kreizer",
+            "Mary",
+            1840,
+            None,
+            0,
+            self.query,
+        )
         self.assertEqual(scan_item(self.source, item).status, STATUS_ERROR)
 
     def test_nothing_to_search(self) -> None:
@@ -157,7 +166,16 @@ class NaraSourceTest(unittest.TestCase):
 
     def test_scan_item_ok(self) -> None:
         """scan_item wraps the search."""
-        item = ScanItem(PersonHandle("h"), PersonGrampsID("I1"), "Kreizer", "Mary", 1840, None, 0, self.query)
+        item = ScanItem(
+            PersonHandle("h"),
+            PersonGrampsID("I1"),
+            "Kreizer",
+            "Mary",
+            1840,
+            None,
+            0,
+            self.query,
+        )
         self.assertEqual(scan_item(self.source, item).status, STATUS_OK)
 
     def test_open_merge_uses_saved_hit(self) -> None:
@@ -468,7 +486,16 @@ class NaraScanBudgetTest(unittest.TestCase):
             usage.record("search", 200)
         query = RecordQuery(given="John", surnames=["Smith"], birth_year=1880)
         items = [
-            ScanItem(PersonHandle(f"h{n}"), PersonGrampsID(f"I{n}"), "Smith", "John", 1880, None, 0, query)
+            ScanItem(
+                PersonHandle(f"h{n}"),
+                PersonGrampsID(f"I{n}"),
+                "Smith",
+                "John",
+                1880,
+                None,
+                0,
+                query,
+            )
             for n in range(5)
         ]
         scanner = RecordScanner()
