@@ -47,7 +47,8 @@ ROOT_DIR = os.path.abspath(
 )
 
 
-def _ensure_test_resources():
+def _ensure_test_resources() -> str:
+    """Return a Gramps resource folder for the tests, making one if needed."""
     resource_path = os.environ.get("GRAMPS_RESOURCES")
     if resource_path and os.path.exists(
         os.path.join(resource_path, "gramps", "authors.xml")
@@ -79,8 +80,14 @@ os.environ["HOME"] = os.environ.get("HOME") or tempfile.mkdtemp(prefix="gramps-h
 # GTK stubbing for headless or non-GTK test environments
 #
 # -------------------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up the fake dialog's widgets and records."""
         self._content_area = MagicMock()
         self._action_area = MagicMock()
         self.default_size: tuple[int, int] | None = None
@@ -91,24 +98,31 @@ class DummyDialog:
         self.stopped_signal: str | None = None
 
     def connect(self, signal: str, handler: Any) -> None:
+        """Record the handler for a signal."""
         self.handlers[signal] = handler
 
     def stop_emission_by_name(self, signal: str) -> None:
+        """Record a stopped signal."""
         self.stopped_signal = signal
 
     def get_content_area(self) -> Any:
+        """Return the fake content area."""
         return self._content_area
 
     def get_action_area(self) -> Any:
+        """Return the fake action area."""
         return self._action_area
 
     def set_default_size(self, w: int, h: int) -> None:
+        """Record the default size."""
         self.default_size = (w, h)
 
     def set_resizable(self, r: bool) -> None:
+        """Record whether the dialog is resizable."""
         self.resizable = r
 
     def add_button(self, text: str, response: int) -> Any:
+        """Add a fake button for this response."""
         button = MagicMock()
         button.label = text
         button.get_style_context.return_value = MagicMock()
@@ -116,16 +130,20 @@ class DummyDialog:
         return button
 
     def show_all(self) -> None:
+        """Do nothing; the fake dialog is never shown."""
         pass
 
     def run(self) -> int:
+        """Return the first custom response."""
         return 1
 
     def destroy(self) -> None:
+        """Record that the dialog was destroyed."""
         self.destroyed = True
 
 
 def _gtk_stub_modules() -> dict[str, Any]:
+    """Return stand-in modules for GTK and the Gramps GUI."""
     gi = MagicMock()
     gi_repo = MagicMock()
 
@@ -136,6 +154,7 @@ def _gtk_stub_modules() -> dict[str, Any]:
     gtk.Dialog = DummyDialog
 
     def _check_button(*_args: Any, **_kwargs: Any) -> Any:
+        """Return a fake check button that remembers its state."""
         button = MagicMock()
         active = {"value": False}
         button.get_active.side_effect = lambda: active["value"]
@@ -182,6 +201,7 @@ def _gtk_stub_modules() -> dict[str, Any]:
 
 
 def _uses_gtk(name: str) -> bool:
+    """Return True if the module needs GTK and must be stubbed."""
     if ".test." in name or name.endswith(".test"):
         return False
     return (
@@ -201,6 +221,7 @@ FamilySearchMergeDialog: Any = None
 
 
 def setUpModule() -> None:
+    """Import the launcher under the GTK stand-ins."""
     global _extract_person_search_defaults, FamilySearchSearchDialog
     global merge_familysearch_person, run_gwizard_familysearch_flow
     global FamilySearchMergeDialog
@@ -222,6 +243,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
+    """Put back the modules the stand-ins replaced."""
     for name in [name for name in sys.modules if _uses_gtk(name)]:
         del sys.modules[name]
     sys.modules.update(_SAVED_MODULES)
@@ -237,13 +259,15 @@ class TestFamilySearchLauncher(unittest.TestCase):
     Tests for person search defaults, search dialog, and merge launcher.
     """
 
-    def test_extract_person_search_defaults_empty(self):
+    def test_extract_person_search_defaults_empty(self) -> None:
+        """Check no person gives empty search terms."""
         defaults = _extract_person_search_defaults(None, None)
         self.assertEqual(defaults["first_name"], "")
         self.assertEqual(defaults["last_name"], "")
         self.assertEqual(defaults["fs_id"], "")
 
-    def test_extract_person_search_defaults_populated(self):
+    def test_extract_person_search_defaults_populated(self) -> None:
+        """Check the search terms are filled in from the person."""
         from gramps.gen.lib import Attribute, Event, EventRef, EventType, Name, Person
 
         p = Person()
@@ -254,19 +278,20 @@ class TestFamilySearchLauncher(unittest.TestCase):
 
         attr = Attribute()
         attr.set_type("_FSFTID")
-        attr.set_value("GSVF-SGV")
+        attr.set_value("ABRA-LNC")
         p.add_attribute(attr)
 
         mock_db = MagicMock()
         defaults = _extract_person_search_defaults(mock_db, p)
         self.assertEqual(defaults["first_name"], "Abraham")
         self.assertEqual(defaults["last_name"], "Lincoln")
-        self.assertEqual(defaults["fs_id"], "GSVF-SGV")
+        self.assertEqual(defaults["fs_id"], "ABRA-LNC")
 
-    def test_search_dialog_init_and_search(self):
+    def test_search_dialog_init_and_search(self) -> None:
+        """Check the search window lists the results."""
         mock_client = MagicMock()
         mock_client.search_person.return_value = [
-            {"fsid": "GSVF-SGV", "name": "Abraham Lincoln", "life": "1809-1865"}
+            {"fsid": "ABRA-LNC", "name": "Abraham Lincoln", "life": "1809-1865"}
         ]
 
         dlg = FamilySearchSearchDialog(
@@ -278,24 +303,25 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertIsNotNone(dlg)
 
         # Trigger search
-        dlg.fs_id_entry.get_text.return_value = "GSVF-SGV"
+        dlg.fs_id_entry.get_text.return_value = "ABRA-LNC"
         dlg.cb_search()
         self.assertIn("1", dlg.status_label.set_text.call_args[0][0])
 
-    def test_search_by_id_shows_profile_and_keeps_dialog_open(self):
+    def test_search_by_id_shows_profile_and_keeps_dialog_open(self) -> None:
+        """Check a search by ID shows the profile and keeps the window open."""
         mock_client = MagicMock()
         mock_client.search_person.return_value = [
-            {"fsid": "GSVF-SGV", "name": "Abraham Lincoln", "life": "1809-1865"}
+            {"fsid": "ABRA-LNC", "name": "Abraham Lincoln", "life": "1809-1865"}
         ]
         dlg = FamilySearchSearchDialog(client=mock_client)
-        dlg.fs_id_entry.get_text.return_value = "GSVF-SGV"
+        dlg.fs_id_entry.get_text.return_value = "ABRA-LNC"
 
         dlg.cb_search()
 
-        mock_client.search_person.assert_called_once_with(query="GSVF-SGV")
+        mock_client.search_person.assert_called_once_with(query="ABRA-LNC")
         dlg.store.append.assert_called_once_with(
             [
-                "GSVF-SGV",
+                "ABRA-LNC",
                 "Abraham Lincoln",
                 "",
                 "",
@@ -309,14 +335,15 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertEqual(len(dlg.buttons), 2)
         dlg.merge_button.set_sensitive.assert_any_call(False)
 
-    def test_search_by_name_still_runs_with_prefilled_id(self):
+    def test_search_by_name_still_runs_with_prefilled_id(self) -> None:
+        """Check a name search still runs when an ID is filled in."""
         mock_client = MagicMock()
         mock_client.search_person.side_effect = [
             [{"fsid": "WALT-SCH", "name": "Walter Schmidt", "life": "1900-1980"}],
-            [{"fsid": "GSVF-SGV", "name": "Abraham Lincoln", "life": "1809-1865"}],
+            [{"fsid": "ABRA-LNC", "name": "Abraham Lincoln", "life": "1809-1865"}],
         ]
         dlg = FamilySearchSearchDialog(client=mock_client)
-        dlg.fs_id_entry.get_text.return_value = "GSVF-SGV"
+        dlg.fs_id_entry.get_text.return_value = "ABRA-LNC"
         dlg.given_name_entry.get_text.return_value = "Walter"
         dlg.surname_entry.get_text.return_value = "Schmidt"
         dlg.birth_year_entry.get_text.return_value = "1900"
@@ -334,10 +361,10 @@ class TestFamilySearchLauncher(unittest.TestCase):
             death_place="",
             limit=25,
         )
-        mock_client.search_person.assert_any_call(query="GSVF-SGV")
+        mock_client.search_person.assert_any_call(query="ABRA-LNC")
         rows = [call.args[0] for call in dlg.store.append.call_args_list]
         # The profile looked up by ID comes first, then the name results.
-        self.assertEqual([row[0] for row in rows], ["GSVF-SGV", "WALT-SCH"])
+        self.assertEqual([row[0] for row in rows], ["ABRA-LNC", "WALT-SCH"])
         self.assertEqual(rows[0][7:], ["100% (FamilySearch ID)", 101.0])
         self.assertEqual(
             rows[1][:7], ["WALT-SCH", "Walter Schmidt", "", "", "", "", ""]
@@ -346,14 +373,15 @@ class TestFamilySearchLauncher(unittest.TestCase):
     def _henry_dialog(self, client: Any) -> Any:
         """Return a search dialog filled in for a Walter Schmidt born 1890."""
         dlg = FamilySearchSearchDialog(client=client)
-        dlg.fs_id_entry.get_text.return_value = "G7LC-JRT"
+        dlg.fs_id_entry.get_text.return_value = "WSCH-890"
         dlg.given_name_entry.get_text.return_value = "Walter"
         dlg.surname_entry.get_text.return_value = "Schmidt"
         dlg.birth_year_entry.get_text.return_value = "1890"
         dlg.term_entries["gender"].get_text.return_value = "Male"
         return dlg
 
-    def test_results_are_listed_best_match_first(self):
+    def test_results_are_listed_best_match_first(self) -> None:
+        """Check results are listed best match first."""
         mock_client = MagicMock()
         mock_client.search_person.side_effect = [
             [
@@ -384,7 +412,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
             ],
             [
                 {
-                    "fsid": "G7LC-JRT",
+                    "fsid": "WSCH-890",
                     "name": "Walter Schmidt",
                     "gender": "Male",
                     "life": "1890-1966",
@@ -398,7 +426,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         rows = [call.args[0] for call in dlg.store.append.call_args_list]
         self.assertEqual(
             [row[0] for row in rows],
-            ["G7LC-JRT", "AAAA-003", "AAAA-004", "AAAA-002", "AAAA-001"],
+            ["WSCH-890", "AAAA-003", "AAAA-004", "AAAA-002", "AAAA-001"],
         )
         self.assertEqual(rows[0][7], "100% (FamilySearch ID)")
         self.assertEqual(rows[1][7:], ["100%", 100.0])
@@ -406,24 +434,26 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertEqual(scores, sorted(scores, reverse=True))
         self.assertIn("best match first", dlg.status_label.set_text.call_args[0][0])
 
-    def test_id_profile_found_by_name_is_still_first(self):
+    def test_id_profile_found_by_name_is_still_first(self) -> None:
+        """Check the ID's profile stays first when the name search finds it too."""
         mock_client = MagicMock()
         mock_client.search_person.side_effect = [
             [
                 {"fsid": "AAAA-003", "name": "Walter Schmidt", "birth_date": "1890"},
-                {"fsid": "G7LC-JRT", "name": "Hank Smith", "birth_date": "1850"},
+                {"fsid": "WSCH-890", "name": "Hank Smith", "birth_date": "1850"},
             ],
-            [{"fsid": "G7LC-JRT", "name": "Hank Smith", "birth_date": "1850"}],
+            [{"fsid": "WSCH-890", "name": "Hank Smith", "birth_date": "1850"}],
         ]
         dlg = self._henry_dialog(mock_client)
 
         dlg.cb_search()
 
         rows = [call.args[0] for call in dlg.store.append.call_args_list]
-        self.assertEqual([row[0] for row in rows], ["G7LC-JRT", "AAAA-003"])
+        self.assertEqual([row[0] for row in rows], ["WSCH-890", "AAAA-003"])
         self.assertEqual(rows[0][7], "100% (FamilySearch ID)")
 
-    def test_match_column_sorts_by_score(self):
+    def test_match_column_sorts_by_score(self) -> None:
+        """Check the Match column sorts by score."""
         from gi.repository import Gtk
 
         Gtk.TreeViewColumn.reset_mock()
@@ -433,11 +463,13 @@ class TestFamilySearchLauncher(unittest.TestCase):
         columns = [call.args[0] for call in dlg.tree_view.append_column.call_args_list]
         columns[2].set_sort_column_id.assert_called_once_with(8)
 
-    def test_gender_is_searched_by_default(self):
+    def test_gender_is_searched_by_default(self) -> None:
+        """Check gender is a search term by default."""
         dlg = FamilySearchSearchDialog(client=MagicMock())
         self.assertTrue(dlg.term_checks["gender"].get_active())
 
-    def test_middle_name_is_included_only_when_checked(self):
+    def test_middle_name_is_included_only_when_checked(self) -> None:
+        """Check the middle name is searched only when checked."""
         mock_client = MagicMock()
         dlg = FamilySearchSearchDialog(client=mock_client)
         dlg.fs_id_entry.get_text.return_value = ""
@@ -472,7 +504,8 @@ class TestFamilySearchLauncher(unittest.TestCase):
             limit=25,
         )
 
-    def test_place_only_search_is_sent_to_familysearch(self):
+    def test_place_only_search_is_sent_to_familysearch(self) -> None:
+        """Check a search with only a place is sent."""
         mock_client = MagicMock()
         dlg = FamilySearchSearchDialog(client=mock_client)
         dlg.fs_id_entry.get_text.return_value = ""
@@ -492,7 +525,8 @@ class TestFamilySearchLauncher(unittest.TestCase):
             limit=25,
         )
 
-    def test_search_requires_familysearch_login(self):
+    def test_search_requires_familysearch_login(self) -> None:
+        """Check searching asks for a FamilySearch login first."""
         mock_client = MagicMock()
         mock_client.is_authenticated.return_value = False
         dlg = FamilySearchSearchDialog(client=mock_client)
@@ -509,7 +543,8 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertIn("FamilySearch Sign in...", error_dialog.call_args.args[1])
         mock_client.search_person.assert_not_called()
 
-    def test_api_authentication_failure_shows_popup(self):
+    def test_api_authentication_failure_shows_popup(self) -> None:
+        """Check an authentication failure shows a message."""
         from gramps.gen.gwizard.gwizardfamilysearch import (
             FamilySearchAuthenticationError,
         )
@@ -531,7 +566,8 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertIn("Failed authentication", error_dialog.call_args.args[1])
         dlg.search_button.set_sensitive.assert_called_with(True)
 
-    def test_compare_without_selection_keeps_dialog_open(self):
+    def test_compare_without_selection_keeps_dialog_open(self) -> None:
+        """Check Compare without a selection keeps the window open."""
         dlg = FamilySearchSearchDialog()
         dlg.tree_view.get_selection.return_value.get_selected.return_value = (
             dlg.store,
@@ -545,7 +581,8 @@ class TestFamilySearchLauncher(unittest.TestCase):
             dlg.status_label.set_text.call_args[0][0].lower(),
         )
 
-    def test_compare_response_is_intercepted(self):
+    def test_compare_response_is_intercepted(self) -> None:
+        """Check the Compare response does not close the window."""
         dlg = FamilySearchSearchDialog()
         with patch.object(dlg, "cb_merge") as merge:
             dlg.cb_response(dlg, 1)
@@ -553,12 +590,14 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertEqual(dlg.stopped_signal, "response")
         merge.assert_called_once_with()
 
-    def test_merge_familysearch_person_invalid_id(self):
+    def test_merge_familysearch_person_invalid_id(self) -> None:
+        """Check an invalid ID is refused."""
         applied, msg = merge_familysearch_person(None, "", None)
         self.assertFalse(applied)
         self.assertIn("valid", msg.lower())
 
-    def test_run_gwizard_familysearch_flow(self):
+    def test_run_gwizard_familysearch_flow(self) -> None:
+        """Check the flow opens the search window for the active person."""
         mock_uistate = MagicMock()
         mock_uistate.get_active.return_value = "handle_123"
         mock_dbstate = MagicMock()

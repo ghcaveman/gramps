@@ -54,17 +54,20 @@ class FamilySearchMatchTest(unittest.TestCase):
     """Turning FamilySearch results into candidates and scoring them."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.query = RecordQuery(
             given="Walter", surnames=["Schmidt"], birth_year=1890, gender="male"
         )
 
-    def test_life_years(self):
+    def test_life_years(self) -> None:
+        """Check life spans are split into birth and death years."""
         self.assertEqual(_life_years("1809 - 1865"), (1809, 1865))
         self.assertEqual(_life_years("1809-"), (1809, None))
         self.assertEqual(_life_years("1900"), (1900, None))
         self.assertEqual(_life_years(""), (None, None))
 
-    def test_candidate_uses_dates_before_lifespan(self):
+    def test_candidate_uses_dates_before_lifespan(self) -> None:
+        """Check full dates are preferred over the life span."""
         cand = candidate_from_result(
             {
                 "name": "George Walter Schmidt",
@@ -80,13 +83,15 @@ class FamilySearchMatchTest(unittest.TestCase):
         self.assertEqual(cand.death_years, (1960, 1960))
         self.assertEqual(cand.gender, "male")
 
-    def test_candidate_single_name(self):
+    def test_candidate_single_name(self) -> None:
+        """Check a single name is taken as the given name."""
         cand = candidate_from_result({"name": "Walter"})
         self.assertEqual(cand.given, "Walter")
         self.assertEqual(cand.surnames, [])
         self.assertIsNone(cand.birth_years)
 
-    def test_exact_match_scores_100(self):
+    def test_exact_match_scores_100(self) -> None:
+        """Check an exact match scores 100."""
         result = score_result(
             self.query,
             {
@@ -98,7 +103,8 @@ class FamilySearchMatchTest(unittest.TestCase):
         self.assertEqual(result.score, 100.0)
         self.assertEqual(match_text(result), "100%")
 
-    def test_differences_lower_the_score(self):
+    def test_differences_lower_the_score(self) -> None:
+        """Check differing years lower the score."""
         exact = score_result(
             self.query, {"name": "Walter Schmidt", "birth_date": "1890"}
         ).score
@@ -116,11 +122,13 @@ class FamilySearchMatchTest(unittest.TestCase):
         self.assertGreater(exact, other_given)
         self.assertLess(female, exact / 2 + 1)
 
-    def test_name_only_match_is_marked(self):
+    def test_name_only_match_is_marked(self) -> None:
+        """Check a match on the name alone is marked as such."""
         result = score_result(self.query, {"name": "Walter Schmidt"})
         self.assertEqual(match_text(result), "100% (name only)")
 
-    def test_id_match_sorts_above_any_score(self):
+    def test_id_match_sorts_above_any_score(self) -> None:
+        """Check an ID match sorts above any scored match."""
         self.assertGreater(ID_MATCH_SORT_SCORE, 100.0)
         self.assertEqual(id_match_text(), "100% (FamilySearch ID)")
 

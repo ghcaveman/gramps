@@ -53,10 +53,15 @@ from gramps.plugins.tool.gwizardfscitesource import (
     load_on_reg,
 )
 
-TREE_URL = "https://www.familysearch.org/tree/person/details/KWCB-QZP"
+TREE_URL = "https://www.familysearch.org/tree/person/details/TREE-123"
 RECORD_URL = "https://www.familysearch.org/ark:/61903/1:1:MXYZ-123"
 
 
+# ------------------------------------------------------------
+#
+# FamilySearchCitationSourceTest
+#
+# ------------------------------------------------------------
 class FamilySearchCitationSourceTest(unittest.TestCase):
     """Tree persons, historical records, the checks, opening a person."""
 
@@ -78,7 +83,7 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
             self.db.add_source(census, trans)
             person = Person()
             for key, source, page, url in (
-                ("tree", fstree, "KWCB-QZP", ""),
+                ("tree", fstree, "TREE-123", ""),
                 ("treelink", census, "Sheet 4A, line 12", TREE_URL),
                 ("record", census, "Sheet 4A, line 13", RECORD_URL),
                 ("years", fstree, "1900-1910", ""),
@@ -119,9 +124,9 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
 
     def test_record_keys(self) -> None:
         """Tree person IDs only; a year range and a record ARK are not."""
-        self.assertEqual(self._item("tree").record_keys, {"familysearch": ["KWCB-QZP"]})
+        self.assertEqual(self._item("tree").record_keys, {"familysearch": ["TREE-123"]})
         self.assertEqual(
-            self._item("treelink").record_keys, {"familysearch": ["KWCB-QZP"]}
+            self._item("treelink").record_keys, {"familysearch": ["TREE-123"]}
         )
         self.assertEqual(self._item("record").record_keys, {})
         self.assertEqual(self._item("years").record_keys, {})
@@ -136,7 +141,7 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
         self.assertEqual(tree.count(SOURCE_TREE), 1)
         self.assertNotIn(NO_MEDIA, tree)
         self.assertIn(SOURCE_TREE, self._codes("treelink"))
-        self.assertIn("KWCB-QZP", self._item("treelink").issue_summary())
+        self.assertIn("TREE-123", self._item("treelink").issue_summary())
 
     def test_record_ark_without_image(self) -> None:
         """A historical record without an image may have one."""
@@ -153,10 +158,10 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
             return_value=False,
         ) as open_merge:
             self.assertFalse(
-                self.adapter.open_record(None, None, self.person, "KWCB-QZP")
+                self.adapter.open_record(None, None, self.person, "TREE-123")
             )
         self.assertEqual(open_merge.call_args.args[2], self.person)
-        self.assertEqual(open_merge.call_args.args[3].key, "KWCB-QZP")
+        self.assertEqual(open_merge.call_args.args[3].key, "TREE-123")
 
     def test_registration(self) -> None:
         """load_on_reg offers one adapter for the "familysearch" source."""

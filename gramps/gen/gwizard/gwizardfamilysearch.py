@@ -51,6 +51,7 @@ from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
 from gramps.gen.fs.session import GLOBAL_SESSION, SESSION, Session
 from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.types import PersonHandle
 
 # -------------------------------------------------------------------------
 #
@@ -263,7 +264,7 @@ def is_familysearch_id(value: str | None) -> bool:
     """
     Check if a string matches the standard FamilySearch person ID pattern.
 
-    :param value: String to test (e.g. 'GSVF-SGV' or 'KWCR-1234').
+    :param value: String to test (e.g. 'ABRA-LNC' or 'KWCR-1234').
     :returns: True if value matches '<4 alphanumeric>-<3 to 4 alphanumeric>'.
     :rtype: bool
     """
@@ -593,7 +594,7 @@ class FamilySearchGWizard(GedGWizard):
         """
         return is_familysearch_id(value)
 
-    def match(self, source_person_handle: str) -> list[dict[str, Any]]:
+    def match(self, source_person_handle: PersonHandle) -> list[dict[str, Any]]:
         """
         Find potential matching persons in the target database.
 
