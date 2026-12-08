@@ -296,7 +296,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         self,
         uistate: Any = None,
         dbstate: Any = None,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         default_query: str = "",
         default_ancestors: int = 0,
@@ -757,9 +757,11 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         """
 
         def text(key: str) -> str:
+            """Return the stripped text of a search term entry."""
             return str(self.term_entries[key].get_text()).strip()
 
         def year(key: str) -> int | None:
+            """Return the four-digit year typed in a term entry, or None."""
             value = text(key)[:4]
             return int(value) if len(value) == 4 and value.isdigit() else None
 
@@ -1217,7 +1219,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 def merge_wikitree_profile(
     dbstate: Any,
     wt_id: str,
-    target_handle: str | None,
+    target_handle: PersonHandle | None,
     parent: Any = None,
     client: Any = None,
     app_id: str = WikiTreeInterface.DEFAULT_APP_ID,
@@ -1233,6 +1235,7 @@ def merge_wikitree_profile(
     """
 
     def show(text: str) -> None:
+        """Pass a status message to the caller, if it asked for them."""
         if status is not None:
             status(text)
 
@@ -1283,7 +1286,7 @@ def merge_wikitree_profile(
         dbstate,
         gwizard,
         PersonHandle(source_handle),
-        PersonHandle(target_handle) if target_handle else None,
+        target_handle,
         parent=parent,
     )
     try:

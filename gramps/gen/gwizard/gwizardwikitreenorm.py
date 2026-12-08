@@ -194,6 +194,7 @@ def expand_surname_variants(raw_surnames: list[str]) -> list[str]:
     variants: list[str] = []
 
     def add_variant(value: str) -> None:
+        """Add a surname variant unless it is empty, a placeholder or a repeat."""
         variant = value.strip()
         if (
             variant

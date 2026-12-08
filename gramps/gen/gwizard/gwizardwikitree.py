@@ -47,7 +47,7 @@ from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.config import config
 from gramps.gen.datehandler import parser as dateparser
-from gramps.gen.types import MediaGrampsID
+from gramps.gen.types import MediaGrampsID, PersonHandle
 from gramps.gen.lib import (
     Person,
     Name,
@@ -198,10 +198,12 @@ def repository_for_url(url: str) -> tuple[str, tuple[str, ...]]:
 
 
 def _is_initial(token: str) -> bool:
+    """Return True if the token is one or more initials like "J." or "J.R."."""
     return bool(re.fullmatch(r"(?:[A-Z]\.)+", token))
 
 
 def _is_name_token(token: str) -> bool:
+    """Return True if the token looks like part of a person's name."""
     if token.casefold() in _NAME_CONNECTORS:
         return True
     core = token.rstrip(".,")
@@ -738,7 +740,7 @@ class WikiTreeInterface:
                 LOG.warning("WikiTree API getPerson returned %d", response.status_code)
                 if raise_errors:
                     raise RuntimeError(
-                        f"WikiTree getPerson returned HTTP {response.status_code}"
+                        _("WikiTree getPerson returned HTTP %d") % response.status_code
                     )
         except Exception as err:
             LOG.error("WikiTree getPerson failed for %s: %s", key, err)
@@ -881,7 +883,8 @@ class WikiTreeInterface:
                 LOG.warning("WikiTree searchPerson returned %d", response.status_code)
                 if raise_errors:
                     raise RuntimeError(
-                        f"WikiTree searchPerson returned HTTP {response.status_code}"
+                        _("WikiTree searchPerson returned HTTP %d")
+                        % response.status_code
                     )
         except Exception as err:
             search_desc = " / ".join(
@@ -1995,6 +1998,7 @@ class WikiTreeGWizard(GedGWizard):
         person_handle_map: dict[str, str] = {}  # wt_id or str(Id) -> person_handle
 
         def get_or_create_place(title: str, trans: DbTxn) -> str:
+            """Return the handle of the place with this title, adding it if needed."""
             clean = title.strip()
             if not clean:
                 return ""
@@ -2989,7 +2993,7 @@ class WikiTreeGWizard(GedGWizard):
 
         return people
 
-    def download_person_media(self, person_handle: str) -> dict[str, Any]:
+    def download_person_media(self, person_handle: PersonHandle) -> dict[str, Any]:
         """
         Download a person's WikiTree photos (media still linked by a
         wikitree.com address) and name them like Media Fix does.

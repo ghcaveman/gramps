@@ -121,6 +121,7 @@ class WikiTreeSourceTest(unittest.TestCase):
         far = dict(FRANKLIN, Name="Franklin-30", BirthDate="1650-01-01")
 
         def search_person(**kwargs: object) -> list[dict[str, object]]:
+            """Return canned search results for these terms."""
             return [] if kwargs["birth_date"] else [FRANKLIN, near, undated, far]
 
         self.client.search_person.side_effect = search_person
@@ -141,6 +142,7 @@ class WikiTreeSourceTest(unittest.TestCase):
         )
 
         def search_person(**kwargs: object) -> list[dict[str, object]]:
+            """Return canned search results for these terms."""
             return [FRANKLIN] if kwargs.get("death_date") else []
 
         self.client.search_person.side_effect = search_person
@@ -247,7 +249,9 @@ class WikiTreeSourceTest(unittest.TestCase):
             "gramps.gui.gwizard.gwizardwikitreelauncher.merge_wikitree_profile",
             return_value=(True, "done"),
         ) as merge:
-            changed = self.source.open_merge("dbstate", None, "h1", match, parent=None)
+            changed = self.source.open_merge(
+                "dbstate", None, PersonHandle("h1"), match, parent=None
+            )
         self.assertTrue(changed)
         args, kwargs = merge.call_args
         self.assertEqual(args, ("dbstate", "Franklin-1", "h1"))
@@ -296,6 +300,7 @@ class WikiTreeParentsTest(unittest.TestCase):
     }
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.client = Mock()
         self.source = WikiTreeSource(client=self.client)
         self.query = RecordQuery(

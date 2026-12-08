@@ -65,6 +65,7 @@ IMAGE_BYTES = b"\xff\xd8\xff photo of Thomas"
 
 
 def _profile() -> dict[str, Any]:
+    """Return a WikiTree profile with a photo and a gallery."""
     return {
         "Id": 101,
         "Name": "Baker-101",
@@ -93,10 +94,16 @@ def _fake_download(url: str, path: str, timeout: int = 60) -> bool:
     return True
 
 
+# ------------------------------------------------------------
+#
+# WikiTreeImageUrlTest
+#
+# ------------------------------------------------------------
 class WikiTreeImageUrlTest(unittest.TestCase):
     """The full-size image address follows WikiTree's MediaWiki layout."""
 
     def test_documented_example(self) -> None:
+        """Check the full-size URL of WikiTree's documented example."""
         # WikiTree's getPhotos documentation lists the 300px thumbnail
         # /photo.php/thumb/f/f1/1860-_Clemens.jpg/300px-1860-_Clemens.jpg.
         self.assertEqual(
@@ -105,6 +112,7 @@ class WikiTreeImageUrlTest(unittest.TestCase):
         )
 
     def test_spaces_and_first_letter(self) -> None:
+        """Check spaces and a lower-case first letter give the same URL."""
         self.assertEqual(
             wikitree_image_url("mill on creek.jpg"),
             wikitree_image_url("Mill_on_creek.jpg"),
@@ -112,10 +120,16 @@ class WikiTreeImageUrlTest(unittest.TestCase):
         self.assertEqual(wikitree_image_url(""), "")
 
 
+# ------------------------------------------------------------
+#
+# WikiTreePhotoTest
+#
+# ------------------------------------------------------------
 class WikiTreePhotoTest(unittest.TestCase):
     """Loading, downloading and reusing WikiTree photos."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.media_dir = tempfile.mkdtemp(prefix="wikitree-media-")
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
@@ -144,10 +158,12 @@ class WikiTreePhotoTest(unittest.TestCase):
         self.client.download_image.side_effect = _fake_download
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
         shutil.rmtree(self.media_dir, ignore_errors=True)
 
     def _load(self, download: bool = True) -> tuple[WikiTreeGWizard, Any, Person]:
+        """Load the test profile, optionally downloading its photos."""
         gw = WikiTreeGWizard(self.db)
         gw.run_step(
             "connect",
@@ -160,6 +176,7 @@ class WikiTreePhotoTest(unittest.TestCase):
         return gw, gw.context["source_db"], person
 
     def _merge(self, gw: WikiTreeGWizard, person: Person) -> None:
+        """Merge the incoming person, with all of its media, into the target."""
         resolutions = {"person_sources": "source"}
         for index in range(len(person.get_media_list())):
             resolutions["media:%d" % index] = "source"
@@ -173,10 +190,12 @@ class WikiTreePhotoTest(unittest.TestCase):
         )
 
     def _tree_media(self) -> list[Any]:
+        """Return the media objects linked to the target person."""
         person = self.db.get_person_from_handle(self.target.handle)
         return [self.db.get_media_from_handle(r.ref) for r in person.get_media_list()]
 
     def test_load_full_size_photo_and_gallery(self) -> None:
+        """Check the profile photo and gallery load at full size."""
         _gw, source_db, person = self._load()
         media = [
             source_db.get_media_from_handle(r.ref) for r in person.get_media_list()
@@ -192,6 +211,7 @@ class WikiTreePhotoTest(unittest.TestCase):
         self.assertEqual(gallery.get_description(), "Baker, Thomas - Mill on the creek")
 
     def test_merge_downloads_under_media_fix_names(self) -> None:
+        """Check merged photos are downloaded and named as Media Fix names them."""
         gw, _source_db, person = self._load()
         self._merge(gw, person)
         self.assertEqual(gw.context["media_download"]["downloaded"], 2)
@@ -214,6 +234,7 @@ class WikiTreePhotoTest(unittest.TestCase):
         )
 
     def test_failed_download_keeps_web_address(self) -> None:
+        """Check a failed download keeps the photo's web address."""
         self.client.download_image.side_effect = None
         self.client.download_image.return_value = False
         gw, _source_db, person = self._load()
@@ -222,6 +243,7 @@ class WikiTreePhotoTest(unittest.TestCase):
         self.assertIn(PHOTO_URL, [m.get_path() for m in self._tree_media()])
 
     def test_second_merge_reuses_the_photo(self) -> None:
+        """Check merging again reuses the downloaded photo."""
         gw, _source_db, person = self._load()
         self._merge(gw, person)
         gw2, _source_db2, person2 = self._load()
@@ -268,6 +290,7 @@ class WikiTreePhotoTest(unittest.TestCase):
         )
 
     def test_offline_profile_data_does_not_download(self) -> None:
+        """Check profiles passed in as data download no photos."""
         gw = WikiTreeGWizard(self.db)
         gw.run_step("connect", query="Baker-101", people_data=[_profile()])
         (person,) = gw.run_step("load")
@@ -276,17 +299,25 @@ class WikiTreePhotoTest(unittest.TestCase):
         self.client.download_image.assert_not_called()
 
 
+# ------------------------------------------------------------
+#
+# DownloadImageTest
+#
+# ------------------------------------------------------------
 class DownloadImageTest(unittest.TestCase):
     """WikiTreeInterface.download_image saves only image replies."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.folder = tempfile.mkdtemp(prefix="wikitree-dl-")
         self.path = os.path.join(self.folder, "sub", "photo.jpg")
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def _reply(self, content_type: str, status: int = 200) -> Mock:
+        """Return a fake HTTP reply with this content type and status."""
         reply = Mock()
         reply.status_code = status
         reply.headers = {"Content-Type": content_type}
@@ -294,17 +325,20 @@ class DownloadImageTest(unittest.TestCase):
         return reply
 
     def test_image_is_saved(self) -> None:
+        """Check an image reply is saved."""
         with patch("requests.get", return_value=self._reply("image/jpeg")):
             self.assertTrue(WikiTreeInterface().download_image(PHOTO_URL, self.path))
         with open(self.path, "rb") as saved:
             self.assertEqual(saved.read(), b"data")
 
     def test_web_page_is_refused(self) -> None:
+        """Check a web page reply is not saved as an image."""
         with patch("requests.get", return_value=self._reply("text/html")):
             self.assertFalse(WikiTreeInterface().download_image(PHOTO_URL, self.path))
         self.assertFalse(os.path.exists(self.path))
 
     def test_http_error_is_refused(self) -> None:
+        """Check an HTTP error reply is not saved."""
         with patch("requests.get", return_value=self._reply("image/jpeg", 404)):
             self.assertFalse(WikiTreeInterface().download_image(PHOTO_URL, self.path))
 

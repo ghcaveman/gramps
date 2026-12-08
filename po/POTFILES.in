@@ -908,6 +908,7 @@ gramps/plugins/tool/gwizardwikitreemerge.py
 gramps/plugins/tool/gwizardwikitreesource.py
 gramps/plugins/tool/gwizardnara.py
 gramps/plugins/tool/gwizardnarasource.py
+gramps/plugins/tool/gwizardwikitreecitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
 gramps/plugins/tool/gwizard_filemerge_citescan.py
 gramps/plugins/tool/gwizard_filemerge_toolutil.py
