@@ -897,6 +897,7 @@ gramps/plugins/tool/findloop.py
 gramps/plugins/tool/gwizardmerge.py
 gramps/plugins/tool/gwizardwikitreemerge.py
 gramps/plugins/tool/gwizardwikitreesource.py
+gramps/plugins/tool/gwizardwikitreecitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
 gramps/plugins/tool/gwizard_filemerge_citescan.py
 gramps/plugins/tool/gwizard_filemerge_toolutil.py

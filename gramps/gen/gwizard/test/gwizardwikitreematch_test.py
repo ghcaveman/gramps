@@ -50,6 +50,11 @@ FRANKLIN = {
 }
 
 
+# ------------------------------------------------------------
+#
+# TestWikiTreeMatch
+#
+# ------------------------------------------------------------
 class TestWikiTreeMatch(unittest.TestCase):
     """Test the Match column score."""
 
@@ -146,6 +151,11 @@ class TestWikiTreeMatch(unittest.TestCase):
         self.assertFalse(MatchQuery().has_name())
 
 
+# ------------------------------------------------------------
+#
+# ParentNamesTest
+#
+# ------------------------------------------------------------
 class ParentNamesTest(unittest.TestCase):
     """Reading the parents' given names from a profile."""
 

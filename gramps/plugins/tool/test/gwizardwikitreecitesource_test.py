@@ -52,6 +52,11 @@ from gramps.plugins.tool.gwizardwikitreecitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# WikiTreeCitationSourceTest
+#
+# ------------------------------------------------------------
 class WikiTreeCitationSourceTest(unittest.TestCase):
     """Finding cited profiles, the checks, and opening a profile."""
 

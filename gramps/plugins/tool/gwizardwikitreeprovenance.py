@@ -79,7 +79,7 @@ SITE_URL = "https://www.wikitree.com"
 ID_ATTRIBUTE = "WikiTree ID"
 URL_DESCRIPTION = "WikiTree profile"
 
-# WikiTree IDs look like "White-94900": a last-name part, a hyphen, digits.
+# WikiTree IDs look like "Grant-48213": a last-name part, a hyphen, digits.
 # Names may contain apostrophes, hyphens or non-ASCII letters, so match
 # any non-space, non-slash text before the final "-digits".
 _ID_RE = re.compile(r"^[^\s/?#]+-\d+$")
@@ -165,6 +165,11 @@ def wikitree_date_to_gramps(value: str | None, status: str | None = None) -> Dat
 # ------------------------------------------------------------
 #
 # Result record
+#
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# ProvenanceResult
 #
 # ------------------------------------------------------------
 @dataclass
@@ -363,10 +368,10 @@ def ensure_provenance(
 # ------------------------------------------------------------
 def migrate_legacy_sources(db: Any, trans: Any) -> int:
     """
-    Fold per-profile sources ("WikiTree - White-94900") into the shared one.
+    Fold per-profile sources ("WikiTree - Grant-48213") into the shared one.
 
     Citations are repointed at the shared source, their PAGE is reduced to
-    the bare ID ("WikiTree: White-94900" -> "White-94900"), and the emptied
+    the bare ID ("WikiTree: Grant-48213" -> "Grant-48213"), and the emptied
     legacy source is removed.  A legacy source is removed only when no
     object other than its own citations still refers to it.  Returns the
     number of legacy sources folded in.

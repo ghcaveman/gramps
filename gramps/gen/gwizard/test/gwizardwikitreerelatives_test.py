@@ -42,6 +42,7 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
+from gramps.gen.types import PersonHandle
 
 # -------------------------------------------------------------------------
 #
@@ -90,28 +91,42 @@ def _profiles(spouses: Any) -> list[dict[str, Any]]:
 SPOUSES_BY_ID = {"102": {"Id": 102, "Name": "Smith-102", "MarriageDate": "1777-11-18"}}
 
 
+# ------------------------------------------------------------
+#
+# RelativeItemsTest
+#
+# ------------------------------------------------------------
 class RelativeItemsTest(unittest.TestCase):
     """Parents, Children and Spouses in either shape."""
 
     def test_object_keyed_by_id(self) -> None:
+        """Check relatives keyed by ID become a list with the ID filled in."""
         self.assertEqual(
             relative_items({"7": {"Name": "Doe-7"}}), [{"Name": "Doe-7", "Id": 7}]
         )
 
     def test_list_and_nothing(self) -> None:
+        """Check a list keeps only profiles and nothing gives an empty list."""
         self.assertEqual(relative_items([{"Id": 7}, "x"]), [{"Id": 7}])
         self.assertEqual(relative_items(None), [])
 
     def test_requests_birth_surname_field(self) -> None:
+        """Check the API is asked for LastNameAtBirth."""
         fields = gwizardwikitree._DEFAULT_FIELDS.split(",")
         self.assertIn("LastNameAtBirth", fields)
         self.assertNotIn("LastNameBirth", fields)
 
 
+# ------------------------------------------------------------
+#
+# _WikiTreeFixture
+#
+# ------------------------------------------------------------
 class _WikiTreeFixture(unittest.TestCase):
     """A tree with Thomas, Ann and William (no tests of its own)."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
         self.handles = {}
@@ -143,25 +158,34 @@ class _WikiTreeFixture(unittest.TestCase):
                 self.handles[given] = person.handle
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
 
     def _load(self, spouses: Any) -> tuple[WikiTreeGWizard, Any]:
+        """Load a profile and its relatives into a scratch database."""
         gw = WikiTreeGWizard(self.db)
         gw.run_step("connect", query="Baker-101", people_data=_profiles(spouses))
         gw.run_step("load")
         return gw, gw.context["source_db"]
 
     def _incoming(self, source_db: Any, given: str) -> Any:
+        """Return the incoming person with this given name."""
         for person in source_db.iter_people():
             if person.get_primary_name().get_first_name() == given:
                 return person
         raise AssertionError(given)
 
 
+# ------------------------------------------------------------
+#
+# WikiTreeWifeTest
+#
+# ------------------------------------------------------------
 class WikiTreeWifeTest(_WikiTreeFixture):
     """The wife's birth surname, and linking her to the tree's wife."""
 
     def test_wife_has_her_birth_surname(self) -> None:
+        """Check the wife is loaded with her birth surname."""
         _gw, source_db = self._load(SPOUSES_BY_ID)
         ann = self._incoming(source_db, "Ann")
         self.assertEqual(ann.get_primary_name().get_surname(), "Smith")
@@ -169,6 +193,7 @@ class WikiTreeWifeTest(_WikiTreeFixture):
         self.assertIn("Baker", married)
 
     def test_spouses_keyed_by_id_make_a_family(self) -> None:
+        """Check spouses keyed by ID make a family."""
         _gw, source_db = self._load(SPOUSES_BY_ID)
         thomas = self._incoming(source_db, "Thomas")
         (family_handle,) = thomas.get_family_handle_list()
@@ -178,6 +203,7 @@ class WikiTreeWifeTest(_WikiTreeFixture):
         )
 
     def test_merge_links_the_trees_wife(self) -> None:
+        """Check the merge links the wife already in the tree."""
         gw, source_db = self._load(SPOUSES_BY_ID)
         self.assertTrue(
             gw.run_step(
@@ -196,10 +222,16 @@ class WikiTreeWifeTest(_WikiTreeFixture):
         )
 
 
+# ------------------------------------------------------------
+#
+# WikiTreeAddedRelativesTest
+#
+# ------------------------------------------------------------
 class WikiTreeAddedRelativesTest(_WikiTreeFixture):
     """Relatives the tree lacks, added as new people, with their photos."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         _WikiTreeFixture.setUp(self)
         # A tree with Thomas only.
         with DbTxn("trim", self.db) as trans:
@@ -207,11 +239,13 @@ class WikiTreeAddedRelativesTest(_WikiTreeFixture):
                 self.db.remove_person(self.handles.pop(given), trans)
 
     def test_wife_and_son_are_added_and_their_photos_fetched(self) -> None:
+        """Check added relatives have their photos fetched."""
         gw, source_db = self._load(SPOUSES_BY_ID)
         gw.context["download_media"] = True
         fetched: list[str] = []
 
-        def fake_download(handle: str) -> dict[str, Any]:
+        def fake_download(handle: PersonHandle) -> dict[str, Any]:
+            """Record the person whose photos would be downloaded."""
             fetched.append(handle)
             return {"downloaded": 1, "failed": [], "no_base_path": 0}
 
@@ -238,15 +272,22 @@ class WikiTreeAddedRelativesTest(_WikiTreeFixture):
         self.assertEqual(gw.context["media_download"]["downloaded"], 3)
 
 
+# ------------------------------------------------------------
+#
+# _FakeClient
+#
+# ------------------------------------------------------------
 class _FakeClient:
     """Stands in for WikiTreeInterface: answers from a dict of profiles."""
 
     def __init__(self, people: dict[str, dict[str, Any]]) -> None:
+        """Keep the profiles to serve and record the calls made."""
         self.people = people
         self.calls: list[list[str]] = []
         self.person_calls: list[str] = []
 
     def get_person(self, key: str, **_kwargs: Any) -> dict[str, Any] | None:
+        """Return the profile with this WikiTree ID or numeric ID."""
         self.person_calls.append(key)
         for data in self.people.values():
             if data["Name"] == key or str(data["Id"]) == key:
@@ -254,6 +295,7 @@ class _FakeClient:
         return None
 
     def get_people(self, keys: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
+        """Return the profiles for these keys, keyed by numeric ID."""
         keys = list(keys) if isinstance(keys, list) else [keys]
         self.calls.append(keys)
         return {
@@ -263,20 +305,28 @@ class _FakeClient:
         }
 
 
+# ------------------------------------------------------------
+#
+# ParentsMarriageTest
+#
+# ------------------------------------------------------------
 class ParentsMarriageTest(unittest.TestCase):
     """The marriage of the person's parents comes in with them."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
 
     @staticmethod
     def _parent(
         pid: int, name: str, first: str, last: str, gender: str
     ) -> dict[str, Any]:
+        """Return a parent profile with a spouse list."""
         return {
             "Id": pid,
             "Name": name,
@@ -287,6 +337,7 @@ class ParentsMarriageTest(unittest.TestCase):
         }
 
     def _thomas(self) -> dict[str, Any]:
+        """Return the profile of the child whose parents are fetched."""
         return {
             "Id": 1,
             "Name": "Baker-1",
@@ -324,6 +375,7 @@ class ParentsMarriageTest(unittest.TestCase):
         return {"2": joseph, "3": ruth}
 
     def _load(self, client: _FakeClient, thomas: dict[str, Any]) -> Any:
+        """Load a profile and its relatives into a scratch database."""
         gw = WikiTreeGWizard(self.db)
         gw.run_step(
             "connect",
@@ -337,6 +389,7 @@ class ParentsMarriageTest(unittest.TestCase):
         return gw.context["source_db"]
 
     def _parents_family(self, source_db: Any) -> Any:
+        """Return the family of the child's parents."""
         (thomas,) = [
             p
             for p in source_db.iter_people()
@@ -346,12 +399,14 @@ class ParentsMarriageTest(unittest.TestCase):
         return source_db.get_family_from_handle(handle)
 
     def _marriages(self, source_db: Any, family: Any) -> list[Any]:
+        """Return the marriage events of a family."""
         events = [
             source_db.get_event_from_handle(r.ref) for r in family.get_event_ref_list()
         ]
         return [e for e in events if e.get_type() == EventType.MARRIAGE]
 
     def test_parents_marriage_is_fetched(self) -> None:
+        """Check the parents' marriage is fetched."""
         client = _FakeClient(self._full_parents())
         source_db = self._load(client, self._thomas())
         family = self._parents_family(source_db)
@@ -368,6 +423,7 @@ class ParentsMarriageTest(unittest.TestCase):
         self.assertEqual(source_db.get_number_of_families(), 1)
 
     def test_no_marriage_recorded_adds_none(self) -> None:
+        """Check no marriage event is added when none is recorded."""
         parents = self._full_parents()
         for data in parents.values():
             for spouse in data["Spouses"].values():
@@ -392,6 +448,7 @@ class ParentsMarriageTest(unittest.TestCase):
         self.assertEqual(len(self._marriages(source_db, family)), 1)
 
     def test_the_mother_is_asked_when_the_father_lists_no_spouse(self) -> None:
+        """Check the mother is fetched when the father lists no spouse."""
         parents = self._full_parents()
         parents["2"]["Spouses"] = {}
         client = _FakeClient(parents)
@@ -401,6 +458,7 @@ class ParentsMarriageTest(unittest.TestCase):
         self.assertEqual(len(self._marriages(source_db, family)), 1)
 
     def test_parents_with_spouse_lists_are_not_fetched_again(self) -> None:
+        """Check parents that list their spouses are not fetched again."""
         thomas = self._thomas()
         for pid, data in self._full_parents().items():
             thomas["Parents"][pid]["Spouses"] = data["Spouses"]

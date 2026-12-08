@@ -77,6 +77,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.lib import Citation
+from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardwikitreeprovenance import (
     SOURCE_TITLE,
     normalize_profile_id,
@@ -99,6 +100,7 @@ def profile_ids(db: Any, citation: Citation) -> list[str]:
     found: list[str] = []
 
     def add(value: str) -> None:
+        """Add a cited profile ID once, skipping values that are not IDs."""
         try:
             profile_id = normalize_profile_id(value)
         except ValueError:
@@ -151,7 +153,7 @@ class WikiTreeCitationSource(CitationSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         key: str,
         parent: Any = None,
     ) -> bool:

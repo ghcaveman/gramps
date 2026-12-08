@@ -62,6 +62,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
 )
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -166,6 +167,7 @@ class WikiTreeSource(RecordSource):
             last_name_match: str = "all",
             death_yr: int | None = None,
         ) -> list[dict[str, Any]]:
+            """Return the profiles one WikiTree search finds."""
             kwargs: dict[str, Any] = {
                 "first_name": fn,
                 "last_name": ln,
@@ -358,7 +360,7 @@ class WikiTreeSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -379,7 +381,11 @@ class WikiTreeSource(RecordSource):
         return merged
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Open the WikiTree search window with this person as the target."""
         from gramps.gui.gwizard.gwizardwikitreelauncher import WikiTreeSearchDialog

@@ -20,34 +20,51 @@
 
 """Tests for gwizardwikitreeprovenance (run with: python -m unittest)."""
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import os
 import shutil
 import tempfile
 import unittest
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, Name, Person, Source, Citation, Surname
-
 from gramps.plugins.tool import gwizardwikitreeprovenance as prov
 
 
+# ------------------------------------------------------------
+#
+# ProvenanceTest
+#
+# ------------------------------------------------------------
 class ProvenanceTest(unittest.TestCase):
     """Run against a real, throw-away SQLite Gramps database."""
 
-    def setUp(self):
+    def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.tmp = tempfile.mkdtemp()
         self.db = make_database("sqlite")
         path = os.path.join(self.tmp, "t")
         os.makedirs(path)
         self.db.load(path)
-        self.person = self._add_person("Kevin Winters", "White")
+        self.person = self._add_person("Daniel Foster", "Grant")
 
-    def tearDown(self):
+    def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _add_person(self, given, surname):
+    def _add_person(self, given: str, surname: str) -> Person:
+        """Add a person with this name and return it."""
         person = Person()
         name = Name()
         name.set_first_name(given)
@@ -59,12 +76,16 @@ class ProvenanceTest(unittest.TestCase):
             self.db.add_person(person, trans)
         return self.db.get_person_from_handle(person.handle)
 
-    def _ensure(self, person=None, pid="White-94900"):
+    def _ensure(
+        self, person: Person | None = None, pid: str = "Grant-48213"
+    ) -> prov.ProvenanceResult:
+        """Attach WikiTree provenance to a person in its own transaction."""
         person = self.db.get_person_from_handle((person or self.person).handle)
         with DbTxn("wt", self.db) as trans:
             return prov.ensure_provenance(self.db, trans, person, pid)
 
-    def test_first_run_creates_everything(self):
+    def test_first_run_creates_everything(self) -> None:
+        """Check the first run creates the repository, source, citation, ID and link."""
         res = self._ensure()
         self.assertEqual(
             set(res.created),
@@ -84,15 +105,16 @@ class ProvenanceTest(unittest.TestCase):
                 for a in person.get_attribute_list()
                 if str(a.get_type()) == "WikiTree ID"
             ],
-            ["White-94900"],
+            ["Grant-48213"],
         )
         self.assertEqual(
             [u.get_path() for u in person.get_url_list()],
-            ["https://www.wikitree.com/wiki/White-94900"],
+            ["https://www.wikitree.com/wiki/Grant-48213"],
         )
         self.assertEqual(len(person.get_citation_list()), 1)
 
-    def test_idempotent(self):
+    def test_idempotent(self) -> None:
+        """Check a second run changes nothing."""
         self._ensure()
         res = self._ensure()
         self.assertEqual(res.created, [])
@@ -105,33 +127,38 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(len(person.get_url_list()), 1)
         self.assertEqual(len(person.get_citation_list()), 1)
 
-    def test_shared_source_across_profiles(self):
-        other = self._add_person("Corinne", "White")
+    def test_shared_source_across_profiles(self) -> None:
+        """Check profiles share one source."""
+        other = self._add_person("Celeste", "Grant")
         self._ensure()
-        self._ensure(other, "White-12345")
+        self._ensure(other, "Grant-12345")
         self.assertEqual(self.db.get_number_of_sources(), 1)
         self.assertEqual(self.db.get_number_of_repositories(), 1)
         self.assertEqual(self.db.get_number_of_citations(), 2)
 
-    def test_citation_has_retrieval_date_and_bare_page(self):
+    def test_citation_has_retrieval_date_and_bare_page(self) -> None:
+        """Check the citation has a retrieval date and the bare ID as page."""
         res = self._ensure()
+        assert res.citation is not None
         citation = self.db.get_citation_from_handle(res.citation.handle)
-        self.assertEqual(citation.get_page(), "White-94900")
+        self.assertEqual(citation.get_page(), "Grant-48213")
         self.assertFalse(citation.get_date_object().is_empty())
 
-    def test_conflicting_id_is_reported_not_overwritten(self):
+    def test_conflicting_id_is_reported_not_overwritten(self) -> None:
+        """Check a conflicting ID is reported, not overwritten."""
         self._ensure()
-        res = self._ensure(pid="White-99999")
+        res = self._ensure(pid="Grant-99999")
         self.assertEqual(len(res.conflicts), 1)
         person = self.db.get_person_from_handle(self.person.handle)
         values = [a.get_value() for a in person.get_attribute_list()]
-        self.assertEqual(values, ["White-94900"])
+        self.assertEqual(values, ["Grant-48213"])
 
-    def test_existing_link_variants_not_duplicated(self):
+    def test_existing_link_variants_not_duplicated(self) -> None:
+        """Check existing variants of the profile link are not duplicated."""
         from gramps.gen.lib import Url, UrlType
 
         url = Url()
-        url.set_path("http://wikitree.com/wiki/White-94900/")
+        url.set_path("http://wikitree.com/wiki/Grant-48213/")
         url.set_type(UrlType.WEB_HOME)
         person = self.db.get_person_from_handle(self.person.handle)
         person.add_url(url)
@@ -141,23 +168,27 @@ class ProvenanceTest(unittest.TestCase):
         person = self.db.get_person_from_handle(self.person.handle)
         self.assertEqual(len(person.get_url_list()), 1)
 
-    def test_bad_id_rejected_before_any_write(self):
+    def test_bad_id_rejected_before_any_write(self) -> None:
+        """Check a bad ID is rejected before anything is written."""
         with self.assertRaises(ValueError):
             self._ensure(pid="not an id")
         self.assertEqual(self.db.get_number_of_sources(), 0)
 
-    def test_normalize_forms(self):
+    def test_normalize_forms(self) -> None:
+        """Check the forms of a profile ID that are normalized."""
         for raw in (
-            "White-94900",
-            "WikiTree: White-94900",
-            "https://www.wikitree.com/wiki/White-94900",
-            "http://wikitree.com/wiki/White-94900?x=1",
+            "Grant-48213",
+            "WikiTree: Grant-48213",
+            "https://www.wikitree.com/wiki/Grant-48213",
+            "http://wikitree.com/wiki/Grant-48213?x=1",
         ):
-            self.assertEqual(prov.normalize_profile_id(raw), "White-94900")
+            self.assertEqual(prov.normalize_profile_id(raw), "Grant-48213")
         self.assertEqual(prov.normalize_profile_id("O'Brien-12"), "O'Brien-12")
 
-    def test_event_level_citation(self):
+    def test_event_level_citation(self) -> None:
+        """Check an event is cited once."""
         res = self._ensure()
+        assert res.citation is not None
         event = Event()
         with DbTxn("e", self.db) as trans:
             self.db.add_event(event, trans)
@@ -165,15 +196,16 @@ class ProvenanceTest(unittest.TestCase):
         self.assertFalse(prov.cite(event, res.citation))
         self.assertEqual(event.get_citation_list(), [res.citation.handle])
 
-    def test_dates(self):
-        d = prov.wikitree_date_to_gramps("1965-11-21", "certain")
-        self.assertEqual(d.get_dmy(), (21, 11, 1965))
+    def test_dates(self) -> None:
+        """Check WikiTree dates and their certainty become Gramps dates."""
+        d = prov.wikitree_date_to_gramps("1972-08-14", "certain")
+        self.assertEqual(d.get_dmy(), (14, 8, 1972))
         self.assertEqual(d.get_modifier(), Date.MOD_NONE)
-        d = prov.wikitree_date_to_gramps("1965-00-00", "guess")
-        self.assertEqual(d.get_dmy(), (0, 0, 1965))
+        d = prov.wikitree_date_to_gramps("1972-00-00", "guess")
+        self.assertEqual(d.get_dmy(), (0, 0, 1972))
         self.assertEqual(d.get_modifier(), Date.MOD_ABOUT)
-        d = prov.wikitree_date_to_gramps("1965-11-00", "before")
-        self.assertEqual(d.get_dmy(), (0, 11, 1965))
+        d = prov.wikitree_date_to_gramps("1972-08-00", "before")
+        self.assertEqual(d.get_dmy(), (0, 8, 1972))
         self.assertEqual(d.get_modifier(), Date.MOD_BEFORE)
         self.assertEqual(
             prov.wikitree_date_to_gramps("after", "").get_modifier(), Date.MOD_NONE
@@ -185,12 +217,13 @@ class ProvenanceTest(unittest.TestCase):
             Date.MOD_AFTER,
         )
 
-    def test_migrate_legacy_per_profile_sources(self):
+    def test_migrate_legacy_per_profile_sources(self) -> None:
+        """Check per-profile sources are folded into the shared one."""
         # Rebuild what the first version produced.
         with DbTxn("r", self.db) as trans:
             repo = prov.find_or_create_repository(self.db, trans)
         legacy_handles = []
-        for pid in ("White-94900", "White-12345"):
+        for pid in ("Grant-48213", "Grant-12345"):
             with DbTxn("legacy", self.db) as trans:
                 src = Source()
                 src.set_title(f"WikiTree - {pid}")
@@ -211,7 +244,7 @@ class ProvenanceTest(unittest.TestCase):
         titles = [s.get_title() for s in self.db.iter_sources()]
         self.assertEqual(titles, ["WikiTree"])
         pages = sorted(c.get_page() for c in self.db.iter_citations())
-        self.assertEqual(pages, ["White-12345", "White-94900"])
+        self.assertEqual(pages, ["Grant-12345", "Grant-48213"])
         shared = next(self.db.iter_sources())
         for _src, cit in legacy_handles:
             self.assertEqual(
