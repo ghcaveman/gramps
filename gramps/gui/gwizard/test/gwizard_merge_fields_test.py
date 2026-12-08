@@ -581,6 +581,10 @@ class GWizardEventGroupingTest(unittest.TestCase):
         window.right_panel = {"name": "right"}
         flags_during_select = []
 
+        window._place_pair.side_effect = lambda source, target: (
+            GWizardCompareWindow._place_pair(window, source, target)
+        )
+
         def select(panel: dict, handle: PersonHandle) -> bool:
             """Record the sync flag at each selection."""
             flags_during_select.append(
