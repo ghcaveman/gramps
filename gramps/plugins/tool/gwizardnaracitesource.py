@@ -68,6 +68,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     make_issue,
     text_relevance,
 )
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -151,7 +152,7 @@ class NaraCitationSource(CitationSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         key: str,
         parent: Any = None,
     ) -> bool:

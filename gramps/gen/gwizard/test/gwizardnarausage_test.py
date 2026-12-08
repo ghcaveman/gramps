@@ -34,11 +34,16 @@ from unittest.mock import Mock, patch
 
 # -------------------------------------------------------------------------
 #
-# Gramps modules
+# Third-party modules
 #
 # -------------------------------------------------------------------------
 import requests
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
 from gramps.gen.gwizard.gwizardnarausage import (
     KIND_RECORD,
@@ -53,13 +58,20 @@ from gramps.gen.gwizard.gwizardnarausage import (
 _UTC = datetime.timezone.utc
 
 
+# ------------------------------------------------------------
+#
+# _Clock
+#
+# ------------------------------------------------------------
 class _Clock:
     """A settable clock for NaraUsage."""
 
     def __init__(self, when: datetime.datetime) -> None:
+        """Keep the time the fake clock reports."""
         self.when = when
 
     def __call__(self) -> datetime.datetime:
+        """Return the fake clock's time."""
         return self.when
 
 
@@ -81,12 +93,14 @@ class NaraUsageTest(unittest.TestCase):
     """Counting requests by month in the usage file."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "nara", "usage.json")
         self.clock = _Clock(datetime.datetime(2026, 11, 26, 15, 0, tzinfo=_UTC))
         self.usage = NaraUsage(self.path, clock=self.clock)
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.tmp.cleanup()
 
     def test_month_helpers(self) -> None:
@@ -174,6 +188,7 @@ class NaraClientCountingTest(unittest.TestCase):
     """The catalog client counts the requests NARA answers."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.usage = NaraUsage(None)
         self.client = NaraCatalogInterface(api_key="key", usage=self.usage)
 

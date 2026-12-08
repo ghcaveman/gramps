@@ -314,8 +314,8 @@ def build_nara_query(terms: dict[str, str], exact: bool = False) -> str:
     loose words match any page that has them anywhere, and it has no OR (a
     probe on Nov 28 found "OR" and "|" both read as AND; brackets fail). So
     with a first and a last name, the name is one exact phrase, surname
-    first as catalog titles have it: ``"White Harold"``, or with a middle
-    name ``"White Harold Kensington"``. With a married name too, the phrase
+    first as catalog titles have it: ``"Grant Harold"``, or with a middle
+    name ``"Grant Harold Kensington"``. With a married name too, the phrase
     uses the married surname and the birth surname is a further word
     (``"Smith Mary" Kreizer``). Places and keywords are further words, all
     of which a record must have.
@@ -325,7 +325,7 @@ def build_nara_query(terms: dict[str, str], exact: bool = False) -> str:
         'death_place', 'keywords'); empty or missing terms are skipped. Years
         are not part of the query; they filter by record date.
     :param exact: Search the name in the order written ("Harold Kensington
-        White") instead of surname first.
+        Grant") instead of surname first.
     :returns: The query, for example '"Smith Mary" Kreizer pension'.
         Keywords that are a NAID on their own are returned alone, to find
         that record.
@@ -390,7 +390,7 @@ class NaraSearchDialog(Gtk.Dialog):
         self,
         uistate: Any = None,
         dbstate: Any = None,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         default_query: str = "",
         client: Any = None,
@@ -844,6 +844,7 @@ class NaraSearchDialog(Gtk.Dialog):
         """
 
         def year(key: str) -> int | None:
+            """Return the four-digit year typed in a term entry, or None."""
             text = self._term_value(key)
             return int(text) if len(text) == 4 and text.isdigit() else None
 
@@ -1099,11 +1100,11 @@ class NaraSearchDialog(Gtk.Dialog):
             "• <b>Keywords:</b> Other words such as pension, naturalization or a "
             "regiment, or a National Archives Identifier (NAID) on its own.\n"
             "• <b>Names:</b> Searched as one exact phrase, surname first as "
-            'catalog titles have it ("White Harold"), so records that only have '
+            'catalog titles have it ("Grant Harold"), so records that only have '
             "the words somewhere apart are left out. With Married Name checked, "
             "the married surname is used and the birth surname must also appear.\n"
             "• <b>Exact name:</b> Searches the name in the order written "
-            '("Harold White").\n'
+            '("Harold Grant").\n'
             "• <b>Birth and Death Year:</b> Filter by the records' dates, not the "
             "person's: from the birth year, and up to the chosen number of years after "
             "the death year (ten by default). Checked years also leave out military, "
@@ -1142,9 +1143,11 @@ class NaraSearchDialog(Gtk.Dialog):
         """
 
         def text(key: str) -> str:
+            """Return the stripped text of a search term entry."""
             return str(self.term_entries[key].get_text()).strip()
 
         def year(key: str) -> int | None:
+            """Return the four-digit year typed in a term entry, or None."""
             value = self._term_value(key)
             return int(value) if len(value) == 4 and value.isdigit() else None
 
@@ -1220,7 +1223,7 @@ class NaraSearchDialog(Gtk.Dialog):
         self._update_merge_button(model, tree_iter)
 
     def _page_details(
-        self, person_handle: str, parsed: dict[str, Any]
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
     ) -> tuple[dict[int, str], dict[int, str]]:
         """
         Read the record's page text from NARA (one API call) and return a
@@ -1330,7 +1333,9 @@ class NaraSearchDialog(Gtk.Dialog):
             return
         self.status_label.set_text(self._finish_attach(target, parsed))
 
-    def _finish_attach(self, person_handle: str, parsed: dict[str, Any]) -> str:
+    def _finish_attach(
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
+    ) -> str:
         """
         After the merge window copied a record over, offer to download the
         new images, link them to the record's citation, and return the
@@ -1353,6 +1358,7 @@ class NaraSearchDialog(Gtk.Dialog):
             )
 
         def progress(_done: int, _total: int) -> bool:
+            """Step the progress meter; return False once the user cancels."""
             if meter is None:
                 return True
             meter.step()
@@ -1524,7 +1530,7 @@ def _show_nara_api_error(parent: Any, message: str) -> None:
 def open_nara_record(
     uistate: Any,
     dbstate: Any,
-    person_handle: str,
+    person_handle: PersonHandle,
     hit: dict[str, Any],
     parent: Any = None,
     client: Any = None,
@@ -1549,6 +1555,7 @@ def open_nara_record(
     dialog._show_hits([hit], str(parsed.get("naid") or ""))
 
     def cb_open() -> bool:
+        """Attach the record once the dialog has opened, if it can be attached."""
         if dialog.btn_attach.get_sensitive():
             dialog.cb_attach()
         return False

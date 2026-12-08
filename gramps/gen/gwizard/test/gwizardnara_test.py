@@ -33,6 +33,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from collections.abc import Iterator
 from unittest.mock import Mock, patch
 from typing import Any
 
@@ -100,6 +101,7 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, EventRef, EventType, Person, Name, Surname
+from gramps.gen.types import PersonHandle
 from gramps.gen.utils.file import media_path
 
 # -------------------------------------------------------------------------
@@ -735,18 +737,29 @@ if __name__ == "__main__":
 # TestNaraRecordAttacher
 #
 # ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# _FakeReply
+#
+# ------------------------------------------------------------
 class _FakeReply:
     """A requests-style reply with fixed content."""
 
     def __init__(self, status_code: int = 200, content: bytes = b"jpegdata") -> None:
+        """Keep the status code and content of the fake reply."""
         self.status_code = status_code
         self.content = content
 
-    def iter_content(self, chunk_size: int = 65536):
+    def iter_content(self, chunk_size: int = 65536) -> Iterator[bytes]:
         """Yield the content in one chunk."""
         yield self.content
 
 
+# ------------------------------------------------------------
+#
+# TestNaraRecordAttacher
+#
+# ------------------------------------------------------------
 class TestNaraRecordAttacher(unittest.TestCase):
     """Test attaching real NARA records to an existing person."""
 
@@ -764,7 +777,7 @@ class TestNaraRecordAttacher(unittest.TestCase):
         name.add_surname(surname)
         person.set_primary_name(name)
         with DbTxn("Add person", self.db) as trans:
-            self.person_handle = self.db.add_person(person, trans)
+            self.person_handle = PersonHandle(self.db.add_person(person, trans))
         hits = NaraCatalogInterface.extract_hits(
             _load_sample("nara_record_naturalization.json")
         )
@@ -1077,6 +1090,11 @@ class TestNaraRecordAttacher(unittest.TestCase):
         self.assertTrue(any(n.get_type() == NoteType.TRANSCRIPT for n in cit_notes))
 
 
+# ------------------------------------------------------------
+#
+# TestNaraMergeWindowFlow
+#
+# ------------------------------------------------------------
 class TestNaraMergeWindowFlow(unittest.TestCase):
     """
     Test attaching a record through the GWizard merge window: an incoming
@@ -1087,7 +1105,7 @@ class TestNaraMergeWindowFlow(unittest.TestCase):
     # Borrowing its setUp hides the attributes from mypy, so name them here.
     media_dir: str
     db: DbWriteBase
-    person_handle: str
+    person_handle: PersonHandle
     parsed: dict[str, Any]
     session: Mock
 
@@ -1202,6 +1220,11 @@ class TestNaraMergeWindowFlow(unittest.TestCase):
         self.assertEqual(len(person.get_media_list()), 2)
 
 
+# ------------------------------------------------------------
+#
+# TestNaraMergeWindowEvent
+#
+# ------------------------------------------------------------
 class TestNaraMergeWindowEvent(unittest.TestCase):
     """
     The event a record documents (Naturalization, Military Service, ...)
@@ -1211,7 +1234,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
 
     media_dir: str
     db: DbWriteBase
-    person_handle: str
+    person_handle: PersonHandle
     parsed: dict[str, Any]
     session: Mock
 
@@ -1227,6 +1250,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
     }
 
     def _incoming_events(self, parsed: dict[str, Any]) -> list[Event]:
+        """Return the events of the incoming person built from this record."""
         attacher = NaraRecordAttacher(self.db, session=self.session)
         source_db, handle = attacher.build_incoming(self.person_handle, parsed)
         self.addCleanup(source_db.close)
@@ -1239,6 +1263,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         return events
 
     def _merge(self, with_event: bool) -> None:
+        """Merge the record into the person, with or without its event row."""
         gwizard = NaraGWizard(self.db)
         handle = gwizard.load_for_person(self.person_handle, self.parsed)
         source_db = gwizard.context["source_db"]
@@ -1260,6 +1285,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
             source_db.close()
 
     def _events(self, event_type: int) -> list[Event]:
+        """Return the person's events of this type."""
         person = self.db.get_person_from_handle(self.person_handle)
         events = [
             self.db.get_event_from_handle(r.ref) for r in person.get_event_ref_list()
@@ -1267,6 +1293,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         return [e for e in events if e.get_type() == event_type]
 
     def _add_tree_event(self, event_type: int) -> str:
+        """Add an event of this type to the person and return its handle."""
         with DbTxn("Add event", self.db) as trans:
             event = Event()
             event.set_type(EventType(event_type))
@@ -1279,6 +1306,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         return handle
 
     def test_incoming_person_has_the_records_event(self) -> None:
+        """Check the incoming person has the record's event."""
         (event,) = self._incoming_events(self.parsed)
         self.assertEqual(event.get_type(), EventType.NATURALIZATION)
         self.assertEqual(event.get_date_object().get_year(), 1942)
@@ -1286,6 +1314,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         self.assertEqual(event.get_description(), "")
 
     def test_military_card_event_is_not_dated_by_the_series(self) -> None:
+        """Check a military card's event is not dated by its series dates."""
         parsed = dict(self.parsed, **self.MILITARY)
         (event,) = self._incoming_events(parsed)
         self.assertEqual(event.get_type(), EventType.MILITARY_SERV)
@@ -1297,10 +1326,12 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         self.assertEqual(date.get_year(), 1899)
 
     def test_an_event_the_person_has_is_not_offered(self) -> None:
+        """Check an event the person already has is not offered."""
         self._add_tree_event(EventType.NATURALIZATION)
         self.assertEqual(self._incoming_events(self.parsed), [])
 
     def test_merging_the_event_row_adds_it_with_the_records_citation(self) -> None:
+        """Check merging the event row adds it with the record's citation."""
         self._merge(with_event=True)
         (event,) = self._events(EventType.NATURALIZATION)
         person = self.db.get_person_from_handle(self.person_handle)
@@ -1313,6 +1344,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         self.assertEqual(len(self._events(EventType.NATURALIZATION)), 1)
 
     def test_finish_merge_cites_the_event_the_person_has(self) -> None:
+        """Check finishing the merge cites the event the person has."""
         handle = self._add_tree_event(EventType.NATURALIZATION)
         self._merge(with_event=False)
         result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
@@ -1325,6 +1357,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         self.assertEqual(len(self._events(EventType.NATURALIZATION)), 1)
 
     def test_no_citation_merged_leaves_the_event_alone(self) -> None:
+        """Check the event is left alone when no citation is merged."""
         handle = self._add_tree_event(EventType.NATURALIZATION)
         result = NaraRecordAttacher(self.db, session=self.session).finish_merge(
             self.person_handle, self.parsed
@@ -1333,6 +1366,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         self.assertEqual(self.db.get_event_from_handle(handle).get_citation_list(), [])
 
     def test_event_helpers(self) -> None:
+        """Check the event date and description helpers."""
         self.assertIsNone(event_date({"title": "Doe, John - 214th Infantry"}))
         date = event_date({"title": "Doe, John - 1942", "date_str": "1899-1927"})
         assert date is not None
@@ -1347,6 +1381,7 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         )
 
     def test_custom_event_types_match_by_name(self) -> None:
+        """Check custom event types match by name."""
         pension = EventType((EventType.CUSTOM, "Pension"))
         self.assertTrue(
             _same_event_type(pension, EventType((EventType.CUSTOM, "Pension")))
@@ -1359,11 +1394,17 @@ class TestNaraMergeWindowEvent(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# TestNaraPageOrder
+#
+# ------------------------------------------------------------
 class TestNaraPageOrder(unittest.TestCase):
     """A record's images are put in page order when it is read."""
 
     @staticmethod
     def _hit(filenames: list[str]) -> dict[str, Any]:
+        """Return a search hit whose record has these image files."""
         return {
             "_id": "999",
             "_source": {
@@ -1383,6 +1424,7 @@ class TestNaraPageOrder(unittest.TestCase):
         }
 
     def test_images_sorted_by_page_number(self) -> None:
+        """Check images are sorted by page number."""
         names = ["ed_%05d.tif" % page for page in (1, 2, 9, 10, 8, 11, 3)]
         parsed = NaraCatalogInterface.parse_record(self._hit(names))
         self.assertEqual(
@@ -1391,6 +1433,7 @@ class TestNaraPageOrder(unittest.TestCase):
         )
 
     def test_names_without_page_numbers_keep_their_order(self) -> None:
+        """Check image names without page numbers keep their order."""
         names = ["2480.jpg", "2477.jpg", "2479.jpg"]
         parsed = NaraCatalogInterface.parse_record(self._hit(names))
         self.assertEqual(
@@ -1398,12 +1441,17 @@ class TestNaraPageOrder(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# TestNaraYearProblem
+#
+# ------------------------------------------------------------
 class TestNaraYearProblem(unittest.TestCase):
     """A record dated before the person was born is not theirs."""
 
     media_dir: str
     db: DbWriteBase
-    person_handle: str
+    person_handle: PersonHandle
     parsed: dict[str, Any]
     session: Mock
 
@@ -1417,6 +1465,7 @@ class TestNaraYearProblem(unittest.TestCase):
     }
 
     def _event(self, event_type: int, date_text: str) -> None:
+        """Add a dated event of this type to the person."""
         with DbTxn("Add event", self.db) as trans:
             event = Event()
             event.set_type(EventType(event_type))
@@ -1440,12 +1489,14 @@ class TestNaraYearProblem(unittest.TestCase):
             self.db.commit_person(person, trans)
 
     def _problem(self, **fields: str) -> str:
+        """Return the year problem for the record with these fields changed."""
         parsed = dict(self.parsed, **fields)
         return NaraRecordAttacher(self.db, session=self.session).year_problem(
             self.person_handle, parsed
         )
 
     def test_census_before_the_birth(self) -> None:
+        """Check a census from before the birth is a problem."""
         self._event(EventType.BIRTH, "1953")
         self.assertEqual(
             self._problem(**self.CENSUS),
@@ -1453,10 +1504,12 @@ class TestNaraYearProblem(unittest.TestCase):
         )
 
     def test_record_after_the_birth_is_fine(self) -> None:
+        """Check a record from after the birth is fine."""
         self._event(EventType.BIRTH, "1900")
         self.assertEqual(self._problem(**self.CENSUS), "")
 
     def test_estimated_birth_allows_five_years(self) -> None:
+        """Check an estimated birth year allows five years either way."""
         self._event(EventType.BIRTH, "abt 1953")
         self.assertEqual(self._problem(**self.CENSUS), "")
         self._event(EventType.DEATH, "1940")
@@ -1635,6 +1688,7 @@ class TestNaraYearProblem(unittest.TestCase):
         )
 
     def test_census_after_the_death(self) -> None:
+        """Check a census from after the death is a problem."""
         self._event(EventType.BIRTH, "1880")
         self._event(EventType.DEATH, "1940")
         self.assertEqual(
@@ -1658,9 +1712,15 @@ class TestNaraYearProblem(unittest.TestCase):
         self.assertEqual(problem, "")
 
     def test_no_dates_no_problem(self) -> None:
+        """Check a person without dates has no year problem."""
         self.assertEqual(self._problem(**self.CENSUS), "")
 
 
+# ------------------------------------------------------------
+#
+# TestNaraRecordText
+#
+# ------------------------------------------------------------
 class TestNaraRecordText(unittest.TestCase):
     """Test fetching a record's machine-read page text."""
 
@@ -1741,10 +1801,16 @@ def _card_record() -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------
+#
+# TestNaraMediaFixNaming
+#
+# ------------------------------------------------------------
 class TestNaraMediaFixNaming(unittest.TestCase):
     """NARA images, dates and repository references follow Media Fix."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.media_dir = tempfile.mkdtemp(prefix="nara-media-")
         self.db: DbWriteBase = make_database("sqlite")
         self.db.load(":memory:")
@@ -1757,16 +1823,18 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         name.add_surname(surname)
         person.set_primary_name(name)
         with DbTxn("Add person", self.db) as trans:
-            self.person_handle = self.db.add_person(person, trans)
+            self.person_handle = PersonHandle(self.db.add_person(person, trans))
         self.parsed = _card_record()
         self.session = Mock()
         self.session.get.return_value = _FakeReply(content=b"card image")
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
         shutil.rmtree(self.media_dir, ignore_errors=True)
 
     def test_record_helpers(self) -> None:
+        """Check the record type, year and date helpers."""
         self.assertEqual(record_doc_type(self.parsed), "Military")
         self.assertEqual(record_year(self.parsed), 1899)
         self.assertEqual(nara_date_text("1899-1927"), "from 1899 to 1927")
@@ -1782,6 +1850,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         self.assertEqual(dated_date.get_year(), 1942)
 
     def test_media_fix_filename(self) -> None:
+        """Check the Media Fix file name for a record image."""
         person = self.db.get_person_from_handle(self.person_handle)
         self.assertEqual(
             media_fix_filename(person, "Doe, John Quincy - Military 1899", 0, ".jpg"),
@@ -1789,6 +1858,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         )
 
     def test_single_image_is_named_and_dated(self) -> None:
+        """Check a single image is named and dated."""
         attacher = NaraRecordAttacher(self.db, session=self.session)
         result = attacher.attach(
             self.person_handle,
@@ -1812,6 +1882,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         )
 
     def test_different_file_with_same_name_is_kept(self) -> None:
+        """Check a different file with the same name is kept."""
         with open(
             os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
             "wb",
@@ -1829,6 +1900,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
             self.assertEqual(kept.read(), b"another card")
 
     def test_identical_file_with_same_name_is_reused(self) -> None:
+        """Check an identical file with the same name is reused."""
         with open(
             os.path.join(self.media_dir, "I00000_Doe_John_Quincy-Military-1899.jpg"),
             "wb",
@@ -1842,6 +1914,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         self.assertEqual(os.listdir(self.media_dir), [media.get_path()])
 
     def test_merge_window_names_download_and_cites_transcript(self) -> None:
+        """Check the merge window names the download and cites the transcript."""
         from gramps.gen.lib import NoteType
 
         gwizard = NaraGWizard(self.db)
@@ -1892,6 +1965,7 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         self.assertEqual(media.get_path(), "https://example.org/1234.jpg")
 
     def test_no_base_path_finish_merge_skips_download(self) -> None:
+        """Check finishing a merge without a base media path skips the download."""
         gwizard = NaraGWizard(self.db)
         handle = gwizard.load_for_person(self.person_handle, self.parsed, {}, {})
         try:
@@ -1913,11 +1987,13 @@ class TestNaraMediaFixNaming(unittest.TestCase):
         self.assertEqual(media.get_path(), "https://example.org/1234.jpg")
 
     def test_no_base_path_preview_uses_temporary_folder(self) -> None:
+        """Check a preview without a base media path uses a temporary folder."""
         self.db.set_mediapath("")
         folder = NaraRecordAttacher(self.db).download_folder("100000001")
         self.assertTrue(folder.startswith(tempfile.gettempdir()))
 
     def test_final_path_uses_media_base_path(self) -> None:
+        """Check the final path is under the base media path."""
         attacher = NaraRecordAttacher(self.db)
         person = self.db.get_person_from_handle(self.person_handle)
         image = ImageStatus(0, "1", "1234.jpg", 1, "https://example.org/1234.jpg", "")

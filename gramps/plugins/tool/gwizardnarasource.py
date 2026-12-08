@@ -45,6 +45,7 @@ _NICK_RE = re.compile(r'["\'].*?["\']|\(.*?\)')
 
 
 def _clean_given_variants(given: str, middle: str) -> list[str]:
+    """Return the given-name forms to search, nicknames included."""
     variants = set()
     for raw in (given, f"{given} {middle}".strip()):
         cleaned = re.sub(r"\s+", " ", _NICK_RE.sub("", raw)).strip()
@@ -126,6 +127,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
 )
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -364,7 +366,7 @@ class NaraSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -386,7 +388,11 @@ class NaraSource(RecordSource):
         )
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Open the NARA search window with this person as the target."""
         from gramps.gui.gwizard.gwizardnaralauncher import NaraSearchDialog
