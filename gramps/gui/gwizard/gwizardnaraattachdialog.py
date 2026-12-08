@@ -68,6 +68,7 @@ from gramps.gen.gwizard.gwizardnarapages import (
     classify_pages,
     page_number,
 )
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -178,7 +179,7 @@ class NaraAttachDialog(Gtk.Dialog):
         parent: Any,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         attacher: NaraRecordAttacher | None = None,
         client: Any = None,
@@ -617,6 +618,7 @@ class NaraAttachDialog(Gtk.Dialog):
             )
 
         def progress(_done: int, _total: int) -> bool:
+            """Step the progress meter; return False once the user cancels."""
             if meter is None:
                 return True
             meter.step()

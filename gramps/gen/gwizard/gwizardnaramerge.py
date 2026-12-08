@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Gramps - a GTK+/GNOME based genealogy program
 #
@@ -39,6 +38,11 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -49,7 +53,12 @@ import requests
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.types import MediaGrampsID
+from gramps.gen.types import (
+    CitationHandle,
+    MediaGrampsID,
+    PersonHandle,
+    RepositoryHandle,
+)
 from gramps.gen.lib import (
     Person,
     Name,
@@ -294,6 +303,7 @@ class NaraCatalogInterface:
             return False
 
         def name_words(text: str, allow_org_words: bool) -> bool:
+            """Return True if the text reads as a person's name of one to four words."""
             words = text.split()
             if not 1 <= len(words) <= 4:
                 return False
@@ -328,6 +338,7 @@ class NaraCatalogInterface:
         end_year: str = "",
         level_of_description: str = "",
     ) -> dict[str, Any] | None:
+        """Search the NARA catalog and return the raw reply, or None on failure."""
         params: dict[str, str | int] = {"q": query, "limit": rows}
         if material_type:
             params["generalRecordsTypes"] = material_type
@@ -337,7 +348,6 @@ class NaraCatalogInterface:
             params["levelOfDescription"] = level_of_description
         if start_year or end_year:
             params["dateRange"] = f"{start_year or '*'} TO {end_year or '*'}"
-        # ... rest of search_records unchanged ...
 
         request_options: dict[str, Any] = {
             "params": params,
@@ -513,6 +523,7 @@ class NaraCatalogInterface:
         """
 
         def year(value: Any) -> str:
+            """Return the four-digit year of a NARA date value, or ""."""
             if isinstance(value, dict):
                 value = value.get("year") or value.get("logicalDate") or ""
             match = re.match(r"\s*(\d{4})", str(value or ""))
@@ -701,7 +712,7 @@ class NaraGWizard(GedGWizard):
         """Load selected NARA records into an in-memory Gramps database."""
         client = self.context.get("client")
         if client is None:
-            raise RuntimeError("NARA connection has not been configured.")
+            raise RuntimeError(_("NARA connection has not been configured."))
 
         hits = self.context.get("hits")
         if hits is None:
@@ -714,12 +725,12 @@ class NaraGWizard(GedGWizard):
                 end_year=self.context.get("end_year", ""),
             )
             if response is None:
-                raise RuntimeError("NARA catalog search failed.")
+                raise RuntimeError(_("NARA catalog search failed."))
             hits = NaraCatalogInterface.extract_hits(response)
         elif isinstance(hits, dict):
             hits = NaraCatalogInterface.extract_hits(hits)
         if not isinstance(hits, list):
-            raise RuntimeError("NARA catalog returned an invalid result list.")
+            raise RuntimeError(_("NARA catalog returned an invalid result list."))
 
         source_db = make_database("sqlite")
         source_db.load(":memory:")
@@ -843,7 +854,7 @@ class NaraGWizard(GedGWizard):
 
     def load_for_person(
         self,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         descriptions: dict[int, str] | None = None,
         page_texts: dict[int, str] | None = None,
@@ -1402,6 +1413,11 @@ IMAGE_IN_TREE = "in_tree"
 IMAGE_LINKED = "linked"
 
 
+# ------------------------------------------------------------
+#
+# ImageStatus
+#
+# ------------------------------------------------------------
 @dataclass
 class ImageStatus:
     """One image of a NARA record, and whether the tree already has it."""
@@ -1417,6 +1433,11 @@ class ImageStatus:
     media_path: str = ""
 
 
+# ------------------------------------------------------------
+#
+# ExistingCitation
+#
+# ------------------------------------------------------------
 @dataclass
 class ExistingCitation:
     """A NARA citation the person already has."""
@@ -1429,6 +1450,11 @@ class ExistingCitation:
     is_this_record: bool = False
 
 
+# ------------------------------------------------------------
+#
+# RecordReview
+#
+# ------------------------------------------------------------
 @dataclass
 class RecordReview:
     """How a NARA record compares with what is already in the tree."""
@@ -1444,6 +1470,11 @@ class RecordReview:
         return [image for image in self.images if image.status == IMAGE_NEW]
 
 
+# ------------------------------------------------------------
+#
+# AttachResult
+#
+# ------------------------------------------------------------
 @dataclass
 class AttachResult:
     """What attaching one NARA record to a person did."""
@@ -1466,6 +1497,11 @@ class AttachResult:
     no_base_path: bool = False
 
 
+# ------------------------------------------------------------
+#
+# NaraRecordAttacher
+#
+# ------------------------------------------------------------
 class NaraRecordAttacher:
     """
     Compare a NARA catalog record with what an existing person already has,
@@ -1488,7 +1524,7 @@ class NaraRecordAttacher:
     cancelled download never leaves a half-written transaction.
     """
 
-    def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60):
+    def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
         :param db: The open family tree.
         :param session: Object with a requests-style get() for downloads;
@@ -1521,7 +1557,9 @@ class NaraRecordAttacher:
         name = image.filename or f"image_{image.index + 1}"
         return os.path.join(self.download_folder(str(parsed.get("naid") or "")), name)
 
-    def review(self, person_handle: str, parsed: dict[str, Any]) -> RecordReview:
+    def review(
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
+    ) -> RecordReview:
         """
         Compare a parsed NARA record with the tree and the person.
 
@@ -1563,7 +1601,7 @@ class NaraRecordAttacher:
 
         if person is not None:
             review.person_citations = self._person_nara_citations(
-                person, review.citation_handle
+                person, CitationHandle(review.citation_handle)
             )
         return review
 
@@ -1610,7 +1648,7 @@ class NaraRecordAttacher:
         return None
 
     def _person_nara_citations(
-        self, person: Person, this_handle: str
+        self, person: Person, this_handle: CitationHandle
     ) -> list[ExistingCitation]:
         """Return the person's citations whose source is held by NARA."""
         nara_repos = {
@@ -1650,7 +1688,7 @@ class NaraRecordAttacher:
     # ------------------------------------------------------------------
     def attach(
         self,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         download: bool = True,
         max_images: int = 0,
@@ -1748,7 +1786,7 @@ class NaraRecordAttacher:
     # ------------------------------------------------------------------
     # Checking the record fits the person
     # ------------------------------------------------------------------
-    def year_problem(self, person_handle: str, parsed: dict[str, Any]) -> str:
+    def year_problem(self, person_handle: PersonHandle, parsed: dict[str, Any]) -> str:
         """
         Return a warning when the record cannot be about the person by its
         year, or '' when it can.
@@ -1795,7 +1833,9 @@ class NaraRecordAttacher:
                     ) % {"year": year, "name": name, "death": death.get_year()}
         return self.service_problem(person_handle, parsed)
 
-    def service_problem(self, person_handle: str, parsed: dict[str, Any]) -> str:
+    def service_problem(
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
+    ) -> str:
         """
         Return a warning when a military service record cannot be the
         person's by their birth and death years (see service_problem, the
@@ -1822,7 +1862,7 @@ class NaraRecordAttacher:
     # ------------------------------------------------------------------
     def build_incoming(
         self,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         descriptions: dict[int, str] | None = None,
         page_texts: dict[int, str] | None = None,
@@ -1970,7 +2010,7 @@ class NaraRecordAttacher:
         return duplicate
 
     def merged_images(
-        self, person_handle: str, parsed: dict[str, Any]
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
     ) -> tuple[list[ImageStatus], list[ImageStatus]]:
         """
         Return the record's images in the person's gallery, and those of
@@ -1991,7 +2031,7 @@ class NaraRecordAttacher:
 
     def finish_merge(
         self,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         download: bool = False,
         progress: Callable[[int, int], bool] | None = None,
@@ -2307,7 +2347,9 @@ class NaraRecordAttacher:
                 return repository
         return None
 
-    def _find_source(self, parsed: dict[str, Any], repo_handle: str) -> Source | None:
+    def _find_source(
+        self, parsed: dict[str, Any], repo_handle: RepositoryHandle
+    ) -> Source | None:
         """Return the tree's source for the record's series, or None."""
         title = parsed.get("series_title") or parsed.get("title") or ""
         for source in self.db.iter_sources():
@@ -2509,7 +2551,7 @@ class NaraRecordAttacher:
 
     @staticmethod
     def _record_event(
-        event_type: EventType, parsed: dict[str, Any], citation_handle: str
+        event_type: EventType, parsed: dict[str, Any], citation_handle: CitationHandle
     ) -> Event:
         """Return a new event of ``event_type`` for this record, citing it."""
         event = Event()

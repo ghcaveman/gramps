@@ -91,6 +91,11 @@ __all__ = [
 # People named by a record
 #
 # ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# Candidate
+#
+# ------------------------------------------------------------
 @dataclass
 class Candidate:
     """A person a NARA record names."""
@@ -264,13 +269,13 @@ def _service_file_name(text: str, source: str) -> Candidate | None:
 
 # A box or folder of index cards titled with the first and last names it
 # holds: "Smith, Edward - Smithers, Leroy S. (2 of 3)", or with a bare
-# surname at one end: "White - White, G. (1 of 3)".
+# surname at one end: "Grant - Grant, G. (1 of 3)".
 _RANGE = re.compile(r"^(.+?) - (.+?)(?:\s*\(\d+ of \d+\))?\s*$")
 _BARE_SURNAME = re.compile(r"^[A-Z][A-Za-z'\-]+$")
 
 
 def _sort_key(surname: str, given: str) -> str:
-    """Return a name's alphabetical filing key, "white, mary"."""
+    """Return a name's alphabetical filing key, "grant, mary"."""
     return f"{surname.strip()}, {given.strip()}".casefold()
 
 
@@ -311,7 +316,7 @@ def name_range(title: str) -> tuple[Candidate, Candidate] | None:
     first = _range_end(match.group(1))
     last = _range_end(match.group(2))
     # Both ends must be names. Only the first may be a bare surname, and
-    # then both start with the same letter: "White - White, G." is a range,
+    # then both start with the same letter: "Grant - Grant, G." is a range,
     # "Smith, John - Tennessee" and "Ohio - Smith, John" are not.
     if not first or not last or not last.given:
         return None
@@ -442,7 +447,7 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # "Records related to Jacob Pennebaker", "Photograph of Arthur E. Pennebaker",
+    # "Records related to Jacob Vanderhoff", "Photograph of Arthur E. Vanderhoff",
     # "Petition for Naturalization of Daniel John Mac donald"
     match = re.match(
         r"^(?:records related to|photograph of|petition for naturalization of"
@@ -467,7 +472,7 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
         if candidate:
             found.append(candidate)
 
-    # "MacDonald, Lyman Angus - 1942", "Pennebaker, John - State: Tennessee ...",
+    # "MacDonald, Lyman Angus - 1942", "Vanderhoff, John - State: Tennessee ...",
     # "Headstone Records - Smith, John"
     if not found and "," in title:
         parts = re.split(r" - | – ", title)
@@ -639,6 +644,11 @@ def census_place_match(title: str, places: list[str]) -> str:
 # Scoring
 #
 # ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# MatchResult
+#
+# ------------------------------------------------------------
 @dataclass
 class MatchResult:
     """How well the best-matching person in a record fits the target."""
@@ -676,7 +686,7 @@ def score_candidate(query: RecordQuery, candidate: Candidate) -> tuple[float, bo
 
 
 # The Match column text for an index volume or box of cards the person
-# does not file within ("Surnames starting with McKi" for White).
+# does not file within ("Surnames starting with McKi" for Grant).
 NOT_IN_RANGE = "not in range"
 
 # The score given to a range of index cards the person files within: below

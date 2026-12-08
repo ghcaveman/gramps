@@ -18,8 +18,13 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import re
-from typing import Dict, List, Optional, Any
+from typing import Any
 
 # Standard U.S. State names and abbreviations for location extraction
 US_STATES = {
@@ -98,14 +103,14 @@ _BULK_ROLL_PREFIXES = (
 )
 
 
-def parse_gedcom_individuals(ged_path: str) -> Dict[str, Dict[str, Any]]:
+def parse_gedcom_individuals(ged_path: str) -> dict[str, dict[str, Any]]:
     """Lightweight GEDCOM parser extracting names, events, places, and family links."""
-    individuals: Dict[str, Dict[str, Any]] = {}
-    families: Dict[str, Dict[str, Any]] = {}
+    individuals: dict[str, dict[str, Any]] = {}
+    families: dict[str, dict[str, Any]] = {}
 
-    curr_id: Optional[str] = None
-    curr_type: Optional[str] = None
-    curr_tag: Optional[str] = None
+    curr_id: str | None = None
+    curr_type: str | None = None
+    curr_tag: str | None = None
 
     with open(ged_path, "r", encoding="utf-8-sig", errors="replace") as f:
         for raw_line in f:
@@ -188,8 +193,8 @@ def parse_gedcom_individuals(ged_path: str) -> Dict[str, Dict[str, Any]]:
 
 
 def _extract_name_parts(
-    raw_names: List[str], married_surnames: set
-) -> tuple[List[str], List[str]]:
+    raw_names: list[str], married_surnames: set
+) -> tuple[list[str], list[str]]:
     """
     Return (cleaned_given_variants, cleaned_surnames) without embedded quotes,
     parenthetical notes, or placeholder strings.
@@ -198,6 +203,7 @@ def _extract_name_parts(
     surnames: list[str] = []
 
     def add_given(val: str) -> None:
+        """Add a given name unless it is empty, a placeholder or a repeat."""
         cleaned = re.sub(r"\s+", " ", val).strip(" .,")
         if (
             cleaned
@@ -207,6 +213,7 @@ def _extract_name_parts(
             given_names.append(cleaned)
 
     def add_surname(val: str) -> None:
+        """Add a surname unless it is empty, unknown or a repeat."""
         cleaned = re.sub(r"\(.*?\)|\?", "", val).strip(" .,")
         if cleaned and cleaned.lower() != "unknown" and cleaned not in surnames:
             surnames.append(cleaned)
@@ -238,7 +245,7 @@ def _extract_name_parts(
     return given_names, surnames
 
 
-def _extract_us_states(places: List[str]) -> List[str]:
+def _extract_us_states(places: list[str]) -> list[str]:
     """Maps GEDCOM place strings to standardized U.S. State names."""
     found_states = set()
     for place in places:
@@ -250,7 +257,7 @@ def _extract_us_states(places: List[str]) -> List[str]:
     return sorted(found_states)
 
 
-def build_nara_queries(ind: Dict[str, Any]) -> List[Dict[str, Any]]:
+def build_nara_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Return an ordered list of clean, WAF-safe NARA API v2 query parameter dicts
     for an individual (from most specific to broadest), or [] if skipped.
@@ -273,10 +280,11 @@ def build_nara_queries(ind: Dict[str, Any]) -> List[Dict[str, Any]]:
         return []
 
     primary_state = states[0] if len(states) == 1 else ""
-    queries: List[Dict[str, Any]] = []
+    queries: list[dict[str, Any]] = []
     seen_q: set[str] = set()
 
     def push_query(q_str: str) -> None:
+        """Add a query unless it is empty or already queued."""
         q_clean = re.sub(r"\s+", " ", q_str).strip()
         if q_clean and q_clean not in seen_q:
             seen_q.add(q_clean)
@@ -297,8 +305,8 @@ PRIMARY_QUERY_SURNAMES = 3
 
 
 def primary_name_parts(
-    ind: Dict[str, Any],
-) -> Optional[tuple[str, List[str], List[str]]]:
+    ind: dict[str, Any],
+) -> tuple[str, list[str], list[str]] | None:
     """
     Return (given name, middle names, surnames) the primary query is built
     from, or None when the person is skipped (see build_nara_queries).
@@ -325,7 +333,7 @@ def primary_name_parts(
     return given, middles, surnames[:PRIMARY_QUERY_SURNAMES]
 
 
-def build_primary_nara_query(ind: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def build_primary_nara_query(ind: dict[str, Any]) -> dict[str, Any] | None:
     """
     Return the one query to send when only one request per person is
     allowed, or None when the person is skipped (see build_nara_queries).
@@ -347,7 +355,7 @@ def build_primary_nara_query(ind: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"q": f'"{surnames[0]} {given}"', "limit": 20}
 
 
-def build_nara_query(ind: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def build_nara_query(ind: dict[str, Any]) -> dict[str, Any] | None:
     """Backward-compatible helper returning the primary NARA API query dict, or None."""
     queries = build_nara_queries(ind)
     return queries[0] if queries else None
@@ -355,7 +363,7 @@ def build_nara_query(ind: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def is_valid_nara_hit(
     nara_title: str,
-    ind: Dict[str, Any],
+    ind: dict[str, Any],
     scope_note: str = "",
     max_years_after_death: int = 5,
 ) -> bool:

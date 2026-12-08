@@ -43,8 +43,14 @@ from typing import TYPE_CHECKING, Any
 # GTK stubbing for headless or non-GTK test environments
 #
 # -------------------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up the fake dialog's widgets and records."""
         self._content_area = MagicMock()
         self._action_area = MagicMock()
         self.default_size: tuple[int, int] | None = None
@@ -56,36 +62,46 @@ class DummyDialog:
         self.stopped: list[str] = []
 
     def connect(self, signal: str, handler: Any) -> None:
+        """Record the handler for a signal."""
         self.handlers[signal] = handler
 
     def stop_emission_by_name(self, signal: str) -> None:
+        """Record a stopped signal."""
         self.stopped.append(signal)
 
     def get_content_area(self) -> Any:
+        """Return the fake content area."""
         return self._content_area
 
     def get_action_area(self) -> Any:
+        """Return the fake action area."""
         return self._action_area
 
     def set_default_size(self, w: int, h: int) -> None:
+        """Record the default size."""
         self.default_size = (w, h)
 
     def set_resizable(self, r: bool) -> None:
+        """Record whether the dialog is resizable."""
         self.resizable = r
 
     def set_title(self, title: str) -> None:
+        """Record the title."""
         self.title = title
 
     def set_border_width(self, width: int) -> None:
+        """Record the border width."""
         self.border_width = width
 
     def add_button(self, text: str, response: int) -> Any:
+        """Add a fake button for this response."""
         button = MagicMock()
         button.label = text
         self.buttons[response] = button
         return button
 
     def show_all(self) -> None:
+        """Do nothing; the fake is never shown."""
         pass
 
 
@@ -224,6 +240,7 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     NaraGWizard,
     NaraRecordAttacher,
 )
+from gramps.gen.types import PersonHandle
 
 # Imported by setUpModule, under this module's GTK stand-ins.
 if TYPE_CHECKING:
@@ -304,6 +321,11 @@ def _use_terms(
     dialog.after_death_spin.get_value_as_int.return_value = after_death
 
 
+# ------------------------------------------------------------
+#
+# TestNaraLauncher
+#
+# ------------------------------------------------------------
 class TestNaraLauncher(unittest.TestCase):
     """Test suite for NARA search dialog and launcher utilities."""
 
@@ -754,6 +776,7 @@ class TestNaraLauncher(unittest.TestCase):
         """Verify records dated outside the checked years are not listed."""
 
         def hit(naid: str, title: str) -> dict[str, Any]:
+            """Return a search hit with this NAID and title."""
             return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
 
         hits = [
@@ -794,6 +817,7 @@ class TestNaraLauncher(unittest.TestCase):
         """Verify a child who died young gets no military service records."""
 
         def hit(naid: str, title: str) -> dict[str, Any]:
+            """Return a search hit with this NAID and title."""
             return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
 
         mock_client = Mock()
@@ -838,6 +862,7 @@ class TestNaraLauncher(unittest.TestCase):
         """
 
         def hit(naid: str, title: str) -> dict[str, Any]:
+            """Return a search hit with this NAID and title."""
             return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
 
         mock_client = Mock()
@@ -874,6 +899,7 @@ class TestNaraLauncher(unittest.TestCase):
         """Verify census pages in the person's county, then state, come first."""
 
         def hit(naid: str, title: str) -> dict[str, Any]:
+            """Return a search hit with this NAID and title."""
             return {"_id": naid, "_source": {"naId": naid, "record": {"title": title}}}
 
         mock_client = Mock()
@@ -1147,7 +1173,7 @@ class TestNaraLauncher(unittest.TestCase):
         selection = Mock()
         selection.get_selected.return_value = (model, Mock())
 
-        dialog.target_handle = "I_handle"
+        dialog.target_handle = PersonHandle("I_handle")
         dialog.cb_selection_changed(selection)
         dialog.btn_attach.set_sensitive.assert_called_with(True)
 
@@ -1216,7 +1242,7 @@ class TestNaraLauncher(unittest.TestCase):
         client = Mock()
         client.fetch_record_text.return_value = {}
         dialog = NaraSearchDialog(dbstate=dbstate, client=client)
-        dialog.target_handle = target
+        dialog.target_handle = PersonHandle(target) if target else None
         hit = NaraCatalogInterface.extract_hits(_load_sample_response())[0]
         model = Mock()
         model.get_value.side_effect = lambda _it, col: {7: hit, 8: False}.get(col, "")
@@ -1243,7 +1269,10 @@ class TestNaraLauncher(unittest.TestCase):
         window.run.return_value = _gtk.ResponseType.OK
         seen: dict[str, int] = {}
 
-        def open_window(_dbstate, gwizard, handle, _target, **_kwargs):
+        def open_window(
+            _dbstate: Any, gwizard: Any, handle: Any, _target: Any, **_kwargs: Any
+        ) -> Any:
+            """Record how many images the incoming person has and return the window."""
             # The incoming database is closed once the window closes.
             incoming = gwizard.context["source_db"].get_person_from_handle(handle)
             seen["images"] = len(incoming.get_media_list())
@@ -1308,7 +1337,8 @@ class TestNaraLauncher(unittest.TestCase):
         window._sorted_relatives = lambda db, persons: persons
         headings: list[str] = []
 
-        def label(*_args, **_kwargs):
+        def label(*_args: Any, **_kwargs: Any) -> Mock:
+            """Return a fake label that records its markup."""
             widget = Mock()
             widget.set_markup.side_effect = headings.append
             return widget

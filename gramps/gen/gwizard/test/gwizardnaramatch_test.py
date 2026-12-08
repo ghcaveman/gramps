@@ -64,6 +64,11 @@ def _names(title: str, note: str = "") -> list[str]:
     ]
 
 
+# ------------------------------------------------------------
+#
+# TestSimilarity
+#
+# ------------------------------------------------------------
 class TestSimilarity(unittest.TestCase):
     """Test the name similarity measures."""
 
@@ -86,6 +91,11 @@ class TestSimilarity(unittest.TestCase):
         self.assertEqual(name_similarity("Mac donald", "MacDonald"), 1.0)
 
 
+# ------------------------------------------------------------
+#
+# TestCandidates
+#
+# ------------------------------------------------------------
 class TestCandidates(unittest.TestCase):
     """Test finding names in real NARA titles and descriptions."""
 
@@ -109,14 +119,14 @@ class TestCandidates(unittest.TestCase):
             _names("MacDonald, Lyman Angus - 1942"), ["MacDonald, Lyman Angus"]
         )
         self.assertEqual(
-            _names("Pennebaker, John - State: Tennessee - Year: 1865"),
-            ["Pennebaker, John"],
+            _names("Vanderhoff, John - State: Tennessee - Year: 1865"),
+            ["Vanderhoff, John"],
         )
         self.assertEqual(
-            _names("Records related to Jacob Pennebaker"), ["Pennebaker, Jacob"]
+            _names("Records related to Jacob Vanderhoff"), ["Vanderhoff, Jacob"]
         )
         self.assertEqual(
-            _names("Photograph of Arthur E. Pennebaker"), ["Pennebaker, Arthur E"]
+            _names("Photograph of Arthur E. Vanderhoff"), ["Vanderhoff, Arthur E"]
         )
         self.assertEqual(
             _names("[Connecticut] Hine, Lewis - 27th Infantry, Company C"),
@@ -151,7 +161,7 @@ class TestCandidates(unittest.TestCase):
 
     def test_titles_without_people(self) -> None:
         """Verify titles that name no person give no candidates."""
-        self.assertEqual(_names("Tennessee SP Pennebaker Tavern"), [])
+        self.assertEqual(_names("Tennessee SP Vanderhoff Tavern"), [])
         self.assertEqual(_names("Von Steuben (SSBN-632) - December 1978"), [])
 
     def test_draft_register_titles_name_nobody(self) -> None:
@@ -349,6 +359,11 @@ class TestCandidates(unittest.TestCase):
         self.assertEqual((found[0].birth_year, found[0].death_year), (1809, 1865))
 
 
+# ------------------------------------------------------------
+#
+# TestCensusPages
+#
+# ------------------------------------------------------------
 class TestCensusPages(unittest.TestCase):
     """Census pages are ranked by the person's county and state."""
 
@@ -392,6 +407,11 @@ class TestCensusPages(unittest.TestCase):
         self.assertEqual(census_place_match(self.PAGE, []), "")
 
 
+# ------------------------------------------------------------
+#
+# TestScoring
+#
+# ------------------------------------------------------------
 class TestScoring(unittest.TestCase):
     """Test match scores."""
 
@@ -444,7 +464,7 @@ class TestScoring(unittest.TestCase):
         assert result.candidate is not None
         self.assertEqual(result.candidate.display(), "Smith, John A")
         self.assertEqual(match_text(result), "100% (name only)")
-        none = best_match(query, {"title": "Tennessee SP Pennebaker Tavern"})
+        none = best_match(query, {"title": "Tennessee SP Vanderhoff Tavern"})
         self.assertIsNone(none.candidate)
         self.assertEqual(match_text(none), "-")
         self.assertEqual(

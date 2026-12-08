@@ -18,15 +18,26 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
 import json
 import os
 import unittest
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-from gramps.plugins.tool import gwizardnaraquerybuilder as qb
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
 from gramps.gen.gwizard.gwizardnaramatch import best_match, record_candidate
 from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
+from gramps.plugins.tool import gwizardnaraquerybuilder as qb
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def _load_fixture_records() -> dict[str, dict]:
@@ -59,10 +70,18 @@ def _load_fixture_records() -> dict[str, dict]:
 FIXTURES = _load_fixture_records()
 
 
+# ------------------------------------------------------------
+#
+# TestGWizardNaraQueryAndMatch
+#
+# ------------------------------------------------------------
 class TestGWizardNaraQueryAndMatch(unittest.TestCase):
     """Tests for NARA query generation, roll filtering, and ground-truth matches."""
 
-    def test_build_nara_queries_hennings_includes_middle_initial_and_state(self):
+    def test_build_nara_queries_hennings_includes_middle_initial_and_state(
+        self,
+    ) -> None:
+        """Check the queries include the middle initial and the state."""
         ind = {
             "names": ["Jonathan William /Hennings/"],
             "married_surnames": set(),
@@ -83,7 +102,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
             self.assertNotIn(")", q)
             self.assertNotIn('"', q)
 
-    def test_build_nara_queries_strips_nicknames_and_handles_aka(self):
+    def test_build_nara_queries_strips_nicknames_and_handles_aka(self) -> None:
+        """Check the queries drop nicknames and search a.k.a. names."""
         ind = {
             "names": ['Alphonse "Fred" /Altobelli/', "Alfonso Fred /Altobelli/"],
             "married_surnames": set(),
@@ -101,7 +121,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         for q in q_strings:
             self.assertNotIn('"', q)
 
-    def test_build_nara_queries_skips_post_1955_and_foreign_only(self):
+    def test_build_nara_queries_skips_post_1955_and_foreign_only(self) -> None:
+        """Check people born after 1955 or only abroad get no queries."""
         post_1955 = {
             "names": ["Edoardo /Bagnara/"],
             "married_surnames": set(),
@@ -123,7 +144,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         self.assertEqual(qb.build_nara_queries(post_1955), [])
         self.assertEqual(qb.build_nara_queries(foreign_only), [])
 
-    def test_is_valid_nara_hit_filters_range_folders_and_rolls(self):
+    def test_is_valid_nara_hit_filters_range_folders_and_rolls(self) -> None:
+        """Check range folders and microfilm rolls are not valid hits."""
         ind_pittorino = {
             "names": ["Luigi /Pittorino/", "Louis /Pittorino/"],
             "married_surnames": set(),
@@ -146,7 +168,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
                     )
                 )
 
-    def test_is_valid_nara_hit_rejects_post_death_docket(self):
+    def test_is_valid_nara_hit_rejects_post_death_docket(self) -> None:
+        """Check a docket from after the death is not a valid hit."""
         ind_mario = {
             "names": ["Mario E /Decarolis/"],
             "married_surnames": set(),
@@ -162,7 +185,8 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
             )
         )
 
-    def test_ground_truth_naid_900000101_jonathan_hennings(self):
+    def test_ground_truth_naid_900000101_jonathan_hennings(self) -> None:
+        """Check the known match for a Civil War soldier's record."""
         raw_rec = FIXTURES["900000101"]
         parsed = NaraCatalogInterface.parse_record({"_source": {"record": raw_rec}})
 
@@ -190,11 +214,13 @@ class TestGWizardNaraQueryAndMatch(unittest.TestCase):
         )
         best = best_match(query, parsed)
         self.assertIsNotNone(best.candidate)
+        assert best.candidate is not None
         cand = record_candidate(best.candidate)
         score = score_record(query, cand).score
         self.assertGreaterEqual(score, 80.0)
 
-    def test_ground_truth_naid_900000102_mario_decarolis(self):
+    def test_ground_truth_naid_900000102_mario_decarolis(self) -> None:
+        """Check the known match for an enrollee file record."""
         raw_rec = FIXTURES["900000102"]
         parsed = NaraCatalogInterface.parse_record({"_source": {"record": raw_rec}})
 

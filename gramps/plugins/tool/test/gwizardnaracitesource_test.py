@@ -50,6 +50,11 @@ from gramps.gen.lib import Attribute, Citation, MediaRef
 from gramps.plugins.tool.gwizardnaracitesource import NaraCitationSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# NaraCitationSourceTest
+#
+# ------------------------------------------------------------
 class NaraCitationSourceTest(unittest.TestCase):
     """Reading NAIDs, the images check and judging NARA records."""
 
@@ -122,6 +127,11 @@ class NaraCitationSourceTest(unittest.TestCase):
 # NaraCatalogInterface.fetch_record
 #
 # ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# FetchRecordTest
+#
+# ------------------------------------------------------------
 class FetchRecordTest(unittest.TestCase):
     """Fetching one NARA record by its NAID (used to open a cited record)."""
 
@@ -132,11 +142,17 @@ class FetchRecordTest(unittest.TestCase):
         from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
         from gramps.gen.gwizard.gwizardnarausage import NaraUsage
 
+        # ------------------------------------------------------------
+        #
+        # Response
+        #
+        # ------------------------------------------------------------
         class Response:
             status_code = 200
             headers: dict[str, str] = {}
 
             def json(self) -> dict[str, Any]:
+                """Return two search hits."""
                 return {
                     "body": {
                         "hits": {

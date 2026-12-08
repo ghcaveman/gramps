@@ -39,6 +39,7 @@ import importlib
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, Mock, patch
 
@@ -48,61 +49,86 @@ from unittest.mock import MagicMock, Mock, patch
 # GTK stubbing for headless test environments
 #
 # -------------------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
     """Stand-in for Gtk.Dialog."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up the fake's widgets and records."""
         self._content_area = MagicMock()
         self.buttons: dict[int, Any] = {}
 
     def get_content_area(self) -> Any:
+        """Return the fake content area."""
         return self._content_area
 
     def set_title(self, title: str) -> None:
+        """Record the title."""
         self.title = title
 
     def set_default_size(self, width: int, height: int) -> None:
+        """Record the default size."""
         pass
 
     def set_resizable(self, resizable: bool) -> None:
+        """Record whether the dialog is resizable."""
         pass
 
     def set_border_width(self, width: int) -> None:
+        """Record the border width."""
         pass
 
     def add_button(self, text: str, response: int) -> Any:
+        """Add a fake button for this response."""
         button = MagicMock()
         self.buttons[response] = button
         return button
 
     def show_all(self) -> None:
+        """Do nothing; the fake is never shown."""
         pass
 
 
+# ------------------------------------------------------------
+#
+# FakeListStore
+#
+# ------------------------------------------------------------
 class FakeListStore:
     """A list-backed stand-in for Gtk.ListStore (iters are row numbers),
     used only while a test opens the window."""
 
     def __init__(self, *types: Any) -> None:
+        """Set up the fake's widgets and records."""
         self.rows: list[list[Any]] = []
 
     def append(self, row: list[Any]) -> int:
+        """Add a row and return its iter."""
         self.rows.append(list(row))
         return len(self.rows) - 1
 
     def get_iter_first(self) -> int | None:
+        """Return the first row's iter, or None."""
         return 0 if self.rows else None
 
     def iter_next(self, tree_iter: int) -> int | None:
+        """Return the next row's iter, or None."""
         return tree_iter + 1 if tree_iter + 1 < len(self.rows) else None
 
     def get_iter(self, path: str) -> int:
+        """Return the iter for a path."""
         return int(path)
 
     def get_value(self, tree_iter: int, column: int) -> Any:
+        """Return a cell's value."""
         return self.rows[tree_iter][column]
 
     def set_value(self, tree_iter: int, column: int, value: Any) -> None:
+        """Set a cell's value."""
         self.rows[tree_iter][column] = value
 
 
@@ -273,12 +299,18 @@ def _load_parsed() -> dict[str, Any]:
     return NaraCatalogInterface.parse_record(hits[0])
 
 
+# ------------------------------------------------------------
+#
+# _FakeReply
+#
+# ------------------------------------------------------------
 class _FakeReply:
     """A requests-style reply with fixed content."""
 
     status_code = 200
 
-    def iter_content(self, chunk_size: int = 65536):
+    def iter_content(self, chunk_size: int = 65536) -> Iterator[bytes]:
+        """Yield the fake image data."""
         yield b"jpegdata"
 
 
@@ -287,10 +319,16 @@ class _FakeReply:
 # Tests
 #
 # ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# TestReviewText
+#
+# ------------------------------------------------------------
 class TestReviewText(unittest.TestCase):
     """Test the window's text helpers."""
 
     def _review(self, statuses: list[str], **kwargs: Any) -> RecordReview:
+        """Return a record review with images in these states."""
         images = [
             ImageStatus(
                 index=i,
@@ -340,6 +378,11 @@ class TestReviewText(unittest.TestCase):
         self.assertTrue(has_work(self._review([]), set()))
 
 
+# ------------------------------------------------------------
+#
+# _ReviewWindowBase
+#
+# ------------------------------------------------------------
 class _ReviewWindowBase(unittest.TestCase):
     """A real record, an in-memory tree and a helper to open the window."""
 
@@ -394,6 +437,11 @@ class _ReviewWindowBase(unittest.TestCase):
         return client
 
 
+# ------------------------------------------------------------
+#
+# TestNaraAttachDialog
+#
+# ------------------------------------------------------------
 class TestNaraAttachDialog(_ReviewWindowBase):
     """Test the review window's selection, attach and preview."""
 
@@ -480,6 +528,11 @@ class TestNaraAttachDialog(_ReviewWindowBase):
         )
 
 
+# ------------------------------------------------------------
+#
+# TestReviewPageText
+#
+# ------------------------------------------------------------
 class TestReviewPageText(_ReviewWindowBase):
     """Test page types, mentions and text in the review window."""
 

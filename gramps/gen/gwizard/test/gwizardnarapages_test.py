@@ -66,6 +66,11 @@ def _objects() -> list[dict[str, Any]]:
     return response["body"]["hits"]["hits"][0]["_source"]["record"]["digitalObjects"]
 
 
+# ------------------------------------------------------------
+#
+# TestNaraPages
+#
+# ------------------------------------------------------------
 class TestNaraPages(unittest.TestCase):
     """Test page numbers, page types and name mentions."""
 
@@ -133,6 +138,7 @@ class TestNaraPages(unittest.TestCase):
         self.assertNotEqual(classify_page(text), "Pension Bureau form")
 
     def test_pension_forms_from_interior(self) -> None:
+        """Check Interior Department pension forms are classified."""
         self.assertEqual(
             classify_page(
                 "Department of the Interior, Bureau of Pensions, Washington. "

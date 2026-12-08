@@ -187,7 +187,9 @@ class NaraSourceTest(unittest.TestCase):
             "sys.modules",
             {"gramps.gui.gwizard.gwizardnaralauncher": mock_launcher},
         ):
-            self.assertTrue(self.source.open_merge("dbs", "uis", "h1", match))
+            self.assertTrue(
+                self.source.open_merge("dbs", "uis", PersonHandle("h1"), match)
+            )
         args, kwargs = mock_launcher.open_nara_record.call_args
         self.assertEqual(args[:3], ("uis", "dbs", "h1"))
         self.assertEqual(args[3], match.data["hit"])
@@ -201,7 +203,9 @@ class NaraSourceTest(unittest.TestCase):
             "sys.modules",
             {"gramps.gui.dialog": mock_dialog},
         ):
-            self.assertFalse(self.source.open_merge("dbs", "uis", "h1", match))
+            self.assertFalse(
+                self.source.open_merge("dbs", "uis", PersonHandle("h1"), match)
+            )
         mock_dialog.ErrorDialog.assert_called_once()
 
 
@@ -263,6 +267,7 @@ class NaraQueryBudgetTest(unittest.TestCase):
         """The single query uses the real given name, not a nickname."""
 
         def ind(name: str) -> dict:
+            """Return a person to search for, with this name."""
             return {
                 "names": [name],
                 "married_surnames": {"Jones"},
@@ -274,6 +279,7 @@ class NaraQueryBudgetTest(unittest.TestCase):
             }
 
         def query_text(name: str) -> str:
+            """Return the primary query text for this name."""
             query = build_primary_nara_query(ind(name))
             assert query is not None
             return query["q"]
@@ -320,15 +326,17 @@ class NaraCitedKeysTest(unittest.TestCase):
     """NaraSource.cited_keys reads the NAIDs a person already cites."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         from gramps.gen.db.utils import make_database
 
         self.db = make_database("sqlite")
         self.db.load(":memory:")
 
     def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
 
-    def _citation(self, trans, naid: str = "") -> str:
+    def _citation(self, trans: Any, naid: str = "") -> str:
         """Add a citation, with a NAID attribute when given."""
         from gramps.gen.lib import Citation, Source, SrcAttribute
 
@@ -478,6 +486,7 @@ class NaraScanBudgetTest(unittest.TestCase):
         usage = self.client.usage
 
         def counted(**_kwargs: Any) -> dict:
+            """Record a search in the usage log and return no hits."""
             usage.record("search", 200)
             return {"body": {"hits": {"hits": []}}}
 
