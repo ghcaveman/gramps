@@ -287,7 +287,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
     # ------------------------------------------------------------------
     # Data population
     # ------------------------------------------------------------------
-    def select_category(self, category: str) -> None:
+    def select_category(self, category: str, select_first: bool = True) -> None:
         """
         Rebuild the panels (see GWizardCompareWindow.select_category).
 
@@ -303,7 +303,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             self.right_panel["store"].clear()
         finally:
             self._syncing = False
-        GWizardCompareWindow.select_category(self, category)
+        GWizardCompareWindow.select_category(self, category, select_first)
 
     def _populate_people(
         self, left_store: Gtk.TreeStore, right_store: Gtk.TreeStore
@@ -726,6 +726,20 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         self.diff_index = index
         self._schedule_reveal()
         self._update_diff_status()
+
+    def _return_to_person(self, source_handle: PersonHandle) -> bool:
+        """
+        Select an incoming person again after the panels were rebuilt
+        (see GWizardCompareWindow._return_to_person).
+        """
+        if safe_get_person(self.source_db, source_handle) is None:
+            return False
+        self.left_panel["reveal_path"] = None
+        found = self.select_pair(source_handle, None)
+        self._sync_diff_index(source_handle)
+        self._schedule_reveal()
+        self._update_diff_status()
+        return found
 
     def select_pair(
         self, source_handle: PersonHandle, target_handle: PersonHandle | None
