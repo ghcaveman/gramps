@@ -35,6 +35,7 @@ from unittest.mock import MagicMock, patch
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.lib import Attribute, Person
+from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardfssource import (
     FamilySearchSource,
     candidate_from_fs_result,
@@ -51,10 +52,11 @@ class FamilySearchSourceTest(unittest.TestCase):
     """Searching, looking up, and opening merges through FamilySearchSource."""
 
     def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.mock_client = MagicMock()
         self.mock_client.search_person.return_value = [
             {
-                "fsid": "GSVF-SGV",
+                "fsid": "ABRA-LNC",
                 "name": "Abraham Lincoln",
                 "life": "1809 - 1865",
             }
@@ -62,16 +64,18 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.source = FamilySearchSource(client=self.mock_client)
         self.query = RecordQuery(given="Abraham", surnames=["Lincoln"], birth_year=1809)
 
-    def test_load_on_reg_returns_source(self):
+    def test_load_on_reg_returns_source(self) -> None:
+        """Check registration returns one FamilySearch source."""
         sources = load_on_reg(None, None, None)
         self.assertEqual(len(sources), 1)
         self.assertIsInstance(sources[0], FamilySearchSource)
         self.assertEqual(sources[0].source_id, "familysearch")
 
-    def test_candidate_from_fs_result(self):
+    def test_candidate_from_fs_result(self) -> None:
+        """Check a search result becomes a match candidate."""
         cand = candidate_from_fs_result(
             {
-                "fsid": "GSVF-SGV",
+                "fsid": "ABRA-LNC",
                 "name": "Abraham Lincoln",
                 "life": "1809 - 1865",
             }
@@ -81,27 +85,29 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual(cand.birth_years, (1809, 1809))
         self.assertEqual(cand.death_years, (1865, 1865))
 
-    def test_linked_key(self):
+    def test_linked_key(self) -> None:
+        """Check a person's linked FamilySearch ID is found."""
         p = Person()
         self.assertEqual(self.source.linked_key(None, p), "")
 
         attr = Attribute()
         attr.set_type("_FSFTID")
-        attr.set_value("GSVF-SGV")
+        attr.set_value("ABRA-LNC")
         p.add_attribute(attr)
-        self.assertEqual(self.source.linked_key(None, p), "GSVF-SGV")
+        self.assertEqual(self.source.linked_key(None, p), "ABRA-LNC")
 
-    def test_search(self):
+    def test_search(self) -> None:
+        """Check a search returns the match."""
         matches = self.source.search(self.query)
         self.assertEqual(len(matches), 1)
         m = matches[0]
-        self.assertEqual(m.key, "GSVF-SGV")
+        self.assertEqual(m.key, "ABRA-LNC")
         self.assertIn("Abraham Lincoln", m.label)
         self.assertIn(
-            "https://www.familysearch.org/tree/person/details/GSVF-SGV", m.url
+            "https://www.familysearch.org/tree/person/details/ABRA-LNC", m.url
         )
 
-    def test_search_sends_every_known_part(self):
+    def test_search_sends_every_known_part(self) -> None:
         """Birth and death years and gender go into the search."""
         query = RecordQuery(
             given="John",
@@ -116,7 +122,7 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual((kwargs["birth_date"], kwargs["death_date"]), ("1850", "1920"))
         self.assertEqual(kwargs["gender"], "male")
 
-    def test_search_leaves_unknown_parts_out(self):
+    def test_search_leaves_unknown_parts_out(self) -> None:
         """Unknown years and gender are sent empty (left out of the search)."""
         self.source.search(RecordQuery(given="John", surnames=["Smith"]))
         kwargs = self.mock_client.search_person.call_args.kwargs
@@ -125,23 +131,27 @@ class FamilySearchSourceTest(unittest.TestCase):
             ("", "", ""),
         )
 
-    def test_lookup(self):
-        m = self.source.lookup("GSVF-SGV")
+    def test_lookup(self) -> None:
+        """Check looking up an ID returns its match."""
+        m = self.source.lookup("ABRA-LNC")
         self.assertIsNotNone(m)
-        self.assertEqual(m.key, "GSVF-SGV")
+        assert m is not None
+        self.assertEqual(m.key, "ABRA-LNC")
         self.assertEqual(
-            m.url, "https://www.familysearch.org/tree/person/details/GSVF-SGV"
+            m.url, "https://www.familysearch.org/tree/person/details/ABRA-LNC"
         )
 
-    def test_open_merge(self):
+    def test_open_merge(self) -> None:
+        """Check Open Merge hands the person to the launcher."""
         mock_launcher = MagicMock()
         mock_launcher.merge_familysearch_person.return_value = (True, "Merged")
         with patch.dict(
             "sys.modules",
             {"gramps.gui.gwizard.gwizardfslauncher": mock_launcher},
         ):
-            m = self.source.lookup("GSVF-SGV")
-            result = self.source.open_merge(None, None, "handle_123", m)
+            m = self.source.lookup("ABRA-LNC")
+            assert m is not None
+            result = self.source.open_merge(None, None, PersonHandle("handle_123"), m)
             self.assertTrue(result)
             mock_launcher.merge_familysearch_person.assert_called_once()
 

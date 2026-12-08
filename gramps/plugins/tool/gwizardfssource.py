@@ -56,6 +56,7 @@ from gramps.gen.gwizard.gwizardfamilysearch import (
 )
 from gramps.gen.gwizard.gwizardfsmatch import candidate_from_result
 from gramps.gen.gwizard.gwizardfsprovenance import profile_url
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -164,7 +165,7 @@ class FamilySearchSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -188,7 +189,11 @@ class FamilySearchSource(RecordSource):
         return merged
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Open the FamilySearch search dialog for this person."""
         from gramps.gui.gwizard.gwizardfslauncher import FamilySearchSearchDialog

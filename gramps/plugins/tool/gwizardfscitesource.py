@@ -26,7 +26,7 @@ in gwizard_filemerge).
 Registered as a GENERAL plugin in category "GWizardCitationSource".
 FamilySearch has two kinds of page a citation can point at:
 
-* a Family Tree person (ID like "KWCB-QZP"): the page of a citation of the
+* a Family Tree person (ID like "TREE-123"): the page of a citation of the
   "FamilySearch Family Tree" source the FamilySearch Merge creates, or a
   familysearch.org/tree/person/... address. These are the record source's
   keys: such a citation is flagged as citing a family tree (unless its
@@ -86,6 +86,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.gwizard.gwizardfsprovenance import SOURCE_TITLE
 from gramps.gen.lib import Citation
+from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -117,6 +118,7 @@ def tree_person_ids(db: Any, citation: Citation) -> list[str]:
     found: list[str] = []
 
     def add(value: str) -> None:
+        """Add a person ID once, in upper case."""
         value = value.upper()
         if value not in found:
             found.append(value)
@@ -202,7 +204,7 @@ class FamilySearchCitationSource(CitationSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         key: str,
         parent: Any = None,
     ) -> bool:

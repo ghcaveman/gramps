@@ -64,6 +64,7 @@ from gramps.gen.gwizard.gwizardfsmatch import (
 from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
+from gramps.gui.fs.manager import get_session
 
 # -------------------------------------------------------------------------
 #
@@ -71,8 +72,6 @@ from gramps.gui.dialog import ErrorDialog
 #
 # -------------------------------------------------------------------------
 from .gwizardfsmergedialog import FamilySearchMergeDialog
-
-from gramps.gui.fs.manager import get_session
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -190,7 +189,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
 def merge_familysearch_person(
     dbstate: Any,
     fsid: str,
-    target_handle: str | None,
+    target_handle: PersonHandle | None,
     parent: Any = None,
     client: Any = None,
     session: Any = None,
@@ -210,6 +209,7 @@ def merge_familysearch_person(
     """
 
     def show(text: str) -> None:
+        """Pass a status message to the caller, if it asked for them."""
         if status is not None:
             status(text)
 
@@ -271,7 +271,7 @@ def merge_familysearch_person(
             resolved_target = None
 
     if not resolved_target:
-        matches = gwizard.match(source_handle)
+        matches = gwizard.match(PersonHandle(source_handle))
         if matches:
             resolved_target = matches[0].get("handle")
 
@@ -317,7 +317,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         self,
         uistate: Any = None,
         dbstate: Any = None,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         default_query: str = "",
         client: Any = None,
@@ -586,9 +586,11 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         """
 
         def text(key: str) -> str:
+            """Return the stripped text of a search term entry."""
             return str(self.term_entries[key].get_text()).strip()
 
         def year(key: str) -> int | None:
+            """Return the four-digit year typed in a term entry, or None."""
             value = text(key)[:4]
             return int(value) if len(value) == 4 and value.isdigit() else None
 
@@ -778,7 +780,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         self.store.clear()
         self.merge_button.set_sensitive(False)
 
-        def _pump():
+        def _pump() -> None:
+            """Let GTK redraw the window while the search runs."""
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
 

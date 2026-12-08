@@ -32,6 +32,7 @@ import shutil
 import tempfile
 import types
 import unittest
+from typing import Any
 from unittest.mock import MagicMock
 
 # -------------------------------------------------------------------------
@@ -44,7 +45,8 @@ ROOT_DIR = os.path.abspath(
 )
 
 
-def _ensure_test_resources():
+def _ensure_test_resources() -> str:
+    """Return a Gramps resource folder for the tests, making one if needed."""
     resource_path = os.environ.get("GRAMPS_RESOURCES")
     if resource_path and os.path.exists(
         os.path.join(resource_path, "gramps", "authors.xml")
@@ -114,8 +116,9 @@ class TestFamilySearchUtilities(unittest.TestCase):
     Tests for identifier extraction, validation, and URLs.
     """
 
-    def test_is_familysearch_id(self):
-        self.assertTrue(is_familysearch_id("GSVF-SGV"))
+    def test_is_familysearch_id(self) -> None:
+        """Check which strings are FamilySearch person IDs."""
+        self.assertTrue(is_familysearch_id("ABRA-LNC"))
         self.assertTrue(is_familysearch_id("KWCR-123"))
         self.assertTrue(is_familysearch_id("kwcr-1234"))
         self.assertFalse(is_familysearch_id(""))
@@ -123,8 +126,9 @@ class TestFamilySearchUtilities(unittest.TestCase):
         self.assertFalse(is_familysearch_id("John Doe"))
         self.assertFalse(is_familysearch_id("12345"))
 
-    def test_extract_familysearch_id(self):
-        self.assertEqual(extract_familysearch_id("GSVF-SGV"), "GSVF-SGV")
+    def test_extract_familysearch_id(self) -> None:
+        """Check an ID is found in plain text and in profile URLs."""
+        self.assertEqual(extract_familysearch_id("ABRA-LNC"), "ABRA-LNC")
         self.assertEqual(extract_familysearch_id("id: kwcr-1234"), "KWCR-1234")
         url = "https://www.familysearch.org/tree/person/details/L123-ABC"
         self.assertEqual(extract_familysearch_id(url), "L123-ABC")
@@ -132,21 +136,23 @@ class TestFamilySearchUtilities(unittest.TestCase):
         self.assertEqual(extract_familysearch_id(platform_url), "M987-654")
         self.assertEqual(extract_familysearch_id("no id here"), "")
 
-    def test_get_familysearch_id_from_person(self):
+    def test_get_familysearch_id_from_person(self) -> None:
+        """Check a person's FamilySearch ID is read from its attribute."""
         p = Person()
         self.assertEqual(get_familysearch_id(p), "")
 
         attr = Attribute()
         attr.set_type("_FSFTID")
-        attr.set_value("GSVF-SGV")
+        attr.set_value("ABRA-LNC")
         p.add_attribute(attr)
-        self.assertEqual(get_familysearch_id(p), "GSVF-SGV")
+        self.assertEqual(get_familysearch_id(p), "ABRA-LNC")
 
-    def test_normalize_fs_id_and_url(self):
-        self.assertEqual(normalize_fs_id("gsvf-sgv"), "GSVF-SGV")
+    def test_normalize_fs_id_and_url(self) -> None:
+        """Check IDs are normalized and turned into profile URLs."""
+        self.assertEqual(normalize_fs_id("abra-lnc"), "ABRA-LNC")
         self.assertEqual(
-            profile_url("gsvf-sgv"),
-            "https://www.familysearch.org/tree/person/details/GSVF-SGV",
+            profile_url("abra-lnc"),
+            "https://www.familysearch.org/tree/person/details/ABRA-LNC",
         )
         with self.assertRaises(ValueError):
             normalize_fs_id("invalid-format")
@@ -162,14 +168,17 @@ class TestFamilySearchProvenance(unittest.TestCase):
     Tests for FamilySearch repository, source, and citation provenance.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
 
-    def tearDown(self):
+    def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
 
-    def test_ensure_provenance_creates_and_links(self):
+    def test_ensure_provenance_creates_and_links(self) -> None:
+        """Check provenance is created once and linked to the person."""
         p = Person()
         name = Name()
         name.set_first_name("Thomas")
@@ -208,20 +217,26 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
     Tests for FamilySearchGWizard connect, load, match, and apply.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
+        """Set up the test fixtures."""
         self.db = make_database("sqlite")
         self.db.load(":memory:")
 
-    def tearDown(self):
+    def tearDown(self) -> None:
+        """Clean up the test fixtures."""
         self.db.close()
 
-    def _create_mock_tree(self, fsid="GSVF-SGV", name_str="Abraham Lincoln"):
+    def _create_mock_tree(
+        self, fsid: str = "ABRA-LNC", name_str: str = "Abraham Lincoln"
+    ) -> Tree:
+        """Return a FamilySearch tree holding one person with this ID and name."""
         tree = Tree()
-        fs_p = deserialize.Person()
+        # Plain values stand in for the deserializer's own types.
+        fs_p: Any = deserialize.Person()
         fs_p.id = fsid
 
-        name = deserialize.Name()
-        name_form = deserialize.NameForm()
+        name: Any = deserialize.Name()
+        name_form: Any = deserialize.NameForm()
         parts = name_str.split(" ", 1)
         p1 = deserialize.NamePart()
         p1.type = "http://gedcomx.org/Given"
@@ -241,7 +256,7 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         # Add birth fact
         fact = deserialize.Fact()
         fact.type = "http://gedcomx.org/Birth"
-        date_obj = deserialize.Date()
+        date_obj: Any = deserialize.Date()
         date_obj.original = "12 February 1809"
         formal = types.SimpleNamespace()
         formal.start_date = types.SimpleNamespace(year=1809, month=2, day=12)
@@ -259,14 +274,16 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         tree._persons[fsid] = fs_p
         return tree
 
-    def test_connect_validation(self):
+    def test_connect_validation(self) -> None:
+        """Check connecting needs a query."""
         wizard = FamilySearchGWizard(self.db)
         self.assertFalse(wizard._connect(query=""))
-        self.assertTrue(wizard._connect(query="GSVF-SGV"))
-        self.assertEqual(wizard.context["fsid"], "GSVF-SGV")
+        self.assertTrue(wizard._connect(query="ABRA-LNC"))
+        self.assertEqual(wizard.context["fsid"], "ABRA-LNC")
 
-    def test_load_and_match_flow(self):
-        fsid = "GSVF-SGV"
+    def test_load_and_match_flow(self) -> None:
+        """Check a loaded profile is matched to the target person."""
+        fsid = "ABRA-LNC"
         mock_tree = self._create_mock_tree(fsid, "Abraham Lincoln")
 
         # Create target person in self.db
@@ -292,8 +309,9 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         top_match = matches[0]
         self.assertEqual(top_match["handle"], target_p.handle)
 
-    def test_compare_and_apply_merge(self):
-        fsid = "GSVF-SGV"
+    def test_compare_and_apply_merge(self) -> None:
+        """Check comparing and merging fills in the target person."""
+        fsid = "ABRA-LNC"
         mock_tree = self._create_mock_tree(fsid, "Abraham Lincoln")
 
         # Create target person in self.db with no birth event and no FSID
@@ -333,8 +351,9 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         )
         self.assertEqual(birth_evt.get_date_object().get_year(), 1809)
 
-    def test_apply_add_new_person(self):
-        fsid = "GSVF-SGV"
+    def test_apply_add_new_person(self) -> None:
+        """Check an unmatched profile is added as a new person."""
+        fsid = "ABRA-LNC"
         mock_tree = self._create_mock_tree(fsid, "Abraham Lincoln")
 
         wizard = FamilySearchGWizard(self.db)
@@ -358,7 +377,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         self.assertEqual(get_familysearch_id(new_p), fsid)
         self.assertEqual(len(new_p.get_citation_list()), 1)
 
-    def test_interface_search_person(self):
+    def test_interface_search_person(self) -> None:
+        """Check a name search returns the found people."""
         mock_session = MagicMock()
         mock_session.get_url.return_value = {
             "entries": [
@@ -367,7 +387,7 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
                         "gedcomx": {
                             "persons": [
                                 {
-                                    "id": "GSVF-SGV",
+                                    "id": "ABRA-LNC",
                                     "display": {
                                         "name": "Abraham Lincoln",
                                         "lifespan": "1809-1865",
@@ -387,7 +407,7 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         client = FamilySearchInterface(session=mock_session)
         results = client.search_person(query="Abraham Lincoln")
         self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["fsid"], "GSVF-SGV")
+        self.assertEqual(results[0]["fsid"], "ABRA-LNC")
         self.assertEqual(results[0]["name"], "Abraham Lincoln")
         self.assertEqual(results[0]["life"], "1809-1865")
         self.assertEqual(results[0]["gender"], "Male")
@@ -396,12 +416,13 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         self.assertEqual(results[0]["death_date"], "15 April 1865")
         self.assertEqual(results[0]["death_place"], "Springfield, Illinois")
 
-    def test_interface_search_person_by_id(self):
+    def test_interface_search_person_by_id(self) -> None:
+        """Check a search by ID returns that person."""
         mock_session = MagicMock()
         mock_session.get_url.return_value = {
             "persons": [
                 {
-                    "id": "GSVF-SGV",
+                    "id": "ABRA-LNC",
                     "display": {
                         "name": "Abraham Lincoln",
                         "birthDate": "12 February 1809",
@@ -414,14 +435,14 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         }
         client = FamilySearchInterface(session=mock_session)
 
-        results = client.search_person(query="GSVF-SGV")
+        results = client.search_person(query="ABRA-LNC")
 
-        mock_session.get_url.assert_called_once_with("/platform/tree/persons/GSVF-SGV")
+        mock_session.get_url.assert_called_once_with("/platform/tree/persons/ABRA-LNC")
         self.assertEqual(
             results,
             [
                 {
-                    "fsid": "GSVF-SGV",
+                    "fsid": "ABRA-LNC",
                     "name": "Abraham Lincoln",
                     "life": "12 February 1809 - 15 April 1865",
                     "gender": "",
@@ -433,7 +454,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             ],
         )
 
-    def test_interface_search_person_with_vital_filters(self):
+    def test_interface_search_person_with_vital_filters(self) -> None:
+        """Check birth and death terms are sent with the search."""
         mock_session = MagicMock()
         mock_session.get_url.return_value = {"entries": []}
         client = FamilySearchInterface(session=mock_session)
@@ -464,7 +486,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             },
         )
 
-    def test_interface_search_person_by_surname(self):
+    def test_interface_search_person_by_surname(self) -> None:
+        """Check a surname-only search is sent."""
         mock_session = MagicMock()
         mock_session.get_url.return_value = {"entries": []}
         client = FamilySearchInterface(session=mock_session)
@@ -477,7 +500,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             params={"q.surname": "Schmidt", "count": "25"},
         )
 
-    def test_interface_search_person_free_text_splits_name(self):
+    def test_interface_search_person_free_text_splits_name(self) -> None:
+        """Check free text is split into given name and surname."""
         mock_session = MagicMock()
         mock_session.get_url.return_value = {"entries": []}
         client = FamilySearchInterface(session=mock_session)
@@ -494,7 +518,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             },
         )
 
-    def test_interface_search_person_reports_error_detail(self):
+    def test_interface_search_person_reports_error_detail(self) -> None:
+        """Check FamilySearch's error message is reported."""
         mock_response = MagicMock()
         mock_response.status_code = 400
         mock_response.json.return_value = {
@@ -509,7 +534,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         ):
             client.search_person(last_name="Smith")
 
-    def test_interface_search_person_reports_http_errors(self):
+    def test_interface_search_person_reports_http_errors(self) -> None:
+        """Check an HTTP error is reported."""
         mock_response = MagicMock()
         mock_response.status_code = 401
         mock_session = MagicMock()
@@ -521,7 +547,8 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         ):
             client.search_person(last_name="Schmidt")
 
-    def test_interface_is_authenticated(self):
+    def test_interface_is_authenticated(self) -> None:
+        """Check the login state is read from the session."""
         mock_session = MagicMock()
         mock_session.access_token = "valid_token"
         mock_session.connected = True

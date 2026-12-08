@@ -47,6 +47,7 @@ from typing import Any
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.lib import (
     Attribute,
     Citation,
@@ -60,6 +61,7 @@ from gramps.gen.lib import (
 )
 from gramps.gen.lib.date import Today
 
+_ = glocale.translation.gettext
 LOG = logging.getLogger(__name__)
 
 REPO_NAME = "FamilySearch"
@@ -96,7 +98,7 @@ def normalize_fs_id(value: str | None) -> str:
     match = _FS_ID_RE.search(text)
     if match:
         return match.group(1).upper()
-    raise ValueError(f"Not a FamilySearch person ID: {value!r}")
+    raise ValueError(_("Not a FamilySearch person ID: %r") % value)
 
 
 def profile_url(fs_id: str) -> str:
@@ -121,6 +123,11 @@ def _url_key(path: str) -> str:
 # ------------------------------------------------------------
 #
 # Result record
+#
+# ------------------------------------------------------------
+# ------------------------------------------------------------
+#
+# ProvenanceResult
 #
 # ------------------------------------------------------------
 @dataclass
