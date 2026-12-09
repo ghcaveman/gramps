@@ -819,7 +819,8 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         self.destroy()
 
     def show_dialog(self) -> None:
-        """Show dialog and clean up on completion."""
+        """Keep the dialog open for non-closing actions and clean up on completion."""
         self.show_all()
-        self.run()
+        while self.run() == Gtk.ResponseType.NONE:
+            pass
         self.destroy()
