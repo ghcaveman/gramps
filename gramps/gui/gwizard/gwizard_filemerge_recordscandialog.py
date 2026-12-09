@@ -213,6 +213,78 @@ def cell_values(
     return f"{cell.count} · {cell.best:.0f}%", cell.best, colour
 
 
+def help_text() -> str:
+    """Return the Help window text: what the columns and cell values mean."""
+    return "\n".join(
+        [
+            _(
+                "Each record source has a Linked (or Cited) column and one or "
+                "more score columns. Hover over a cell to see the records "
+                "behind it, or why it has no score."
+            ),
+            "",
+            _(
+                "Linked: the record ID already stored on the person (such as a "
+                "FamilySearch ID). A linked record is looked up, not searched "
+                'for. "(not found)" means the source no longer has it.'
+            ),
+            _("Cited: how many of the source's records the person already " "cites."),
+            "",
+            _(
+                "Score columns compare a record with the person on different "
+                "parts of the name and dates: Match uses everything both sides "
+                "have; g/m/s/b needs given name, middle name, surname and birth "
+                "year on both sides; g/s/b needs given name, surname and birth "
+                "year; g/s needs given name and surname."
+            ),
+            "",
+            _("What a score cell can show:"),
+            _("  (empty)  not scanned on this source yet."),
+            _(
+                "  2 · 94%  two records reach the match threshold; the best "
+                "scores 94%. Highlighted when a record reaches the threshold."
+            ),
+            _(
+                "  0 · 61%  records were found, but none reaches the threshold; "
+                "the best scores 61%."
+            ),
+            _("  –  searched, and the source found nothing."),
+            _(
+                "  n/a  records were found, but none has what this column "
+                "compares (for example no middle name or birth year on one "
+                "side), so it cannot be scored here. Other columns may still "
+                "have a score."
+            ),
+            _(
+                "  skip  not searched at all: the person has no surname, or "
+                "the source has nothing to search with for this person. No "
+                "request was sent."
+            ),
+            _(
+                "  cited  every record found is already cited by the person, or "
+                "the source passed over a person who already cites its "
+                "records."
+            ),
+            _(
+                "  error  the search was sent but failed (for example not "
+                "signed in, or the site did not answer). The tooltip shows the "
+                "reason. Errors are not saved, so the next scan tries again."
+            ),
+            "",
+            _(
+                "A Scan button is greyed out when its source cannot be used "
+                "right now; its tooltip says why."
+            ),
+            "",
+            _(
+                "Reuse saved results skips people scanned before and unchanged "
+                "since. Changing the threshold rescores without searching "
+                "again."
+            ),
+        ]
+    )
+
+
 def skip_text(item: Any, title: str) -> str:
     """Return the tooltip of a skipped person: why they were not searched."""
     if item is not None and not has_surname(item.query):
@@ -732,6 +804,11 @@ class RecordScanDialog(Gtk.Dialog):
         (gtk-alternative-button-order); cb_response handles the ones that
         keep the window open.
         """
+        self.btn_help = self.add_button(_("_Help"), Gtk.ResponseType.HELP)
+        self.btn_help.set_tooltip_text(
+            _("Explain the columns and what each cell value means.")
+        )
+
         self.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
 
         self.btn_export = self.add_button(_("_Export CSV..."), RESPONSE_EXPORT)
@@ -859,8 +936,15 @@ class RecordScanDialog(Gtk.Dialog):
                 button.set_sensitive(False)
         if not busy:
             for source in self.sources:
-                self.scan_buttons[source.source_id].set_sensitive(
-                    self.shown(source) and self._available(source)[0]
+                # Re-checked each time: a source can become usable (or stop
+                # being usable) with the window open, such as by signing in.
+                ok, reason = self._available(source)
+                button = self.scan_buttons[source.source_id]
+                button.set_sensitive(self.shown(source) and ok)
+                button.set_tooltip_text(
+                    reason
+                    if not ok
+                    else _("Search %s for every person in scope.") % source.title
                 )
             if "" in self.scan_buttons:
                 self.scan_buttons[""].set_sensitive(
@@ -1024,10 +1108,14 @@ class RecordScanDialog(Gtk.Dialog):
         """Scan the people in scope on one source (or all available)."""
         if self.scanning:
             return
-        chosen = [s for s in (sources or self.shown_sources()) if self._available(s)[0]]
+        wanted = sources or self.shown_sources()
+        chosen = [s for s in wanted if self._available(s)[0]]
         handles = self._scope_handles()
         if not chosen or not handles:
-            self.status_label.set_text(_("Nothing to scan."))
+            reasons = [self._available(s)[1] for s in wanted]
+            reason = next((r for r in reasons if r), "") if not chosen else ""
+            self.status_label.set_text(reason or _("Nothing to scan."))
+            self._update_buttons()
             return
         items = [self.items[h] for h in handles]
         self.run_scan(chosen, items, self.cache_check.get_active())
@@ -1458,6 +1546,12 @@ class RecordScanDialog(Gtk.Dialog):
         tree.set_tooltip_cell(tooltip, path, hit[1], None)
         return True
 
+    def cb_help(self, _button: Gtk.Button) -> None:
+        """Show what the columns and cell values mean."""
+        from gramps.gui.dialog import InfoDialog
+
+        InfoDialog(_("Multi-Archive Record Scan Help"), help_text(), parent=self)
+
     def cb_export(self, _button: Gtk.Button) -> None:
         """Save the list as CSV."""
         path = choose_report_save_path(
@@ -1537,6 +1631,7 @@ class RecordScanDialog(Gtk.Dialog):
             RESPONSE_EXPORT: (self.cb_export, self.btn_export),
             RESPONSE_SEARCH: (self.cb_open_search, self.btn_search),
             RESPONSE_MERGE: (self.cb_open_merge, self.btn_merge),
+            Gtk.ResponseType.HELP: (self.cb_help, self.btn_help),
         }
         if response in actions:
             # Keep Gtk.Dialog.run() going: these buttons are not closing ones.

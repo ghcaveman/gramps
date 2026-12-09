@@ -235,6 +235,16 @@ class CellValuesTest(unittest.TestCase):
         skipped = PersonScan("fake", PersonHandle("h"), STATUS_SKIPPED)
         self.assertEqual(cell_values(skipped, [], TIER_GS, 80)[0], "skip")
 
+    def test_help_explains_every_cell(self) -> None:
+        """The Help text explains each value a score cell can show."""
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            help_text,
+        )
+
+        text = help_text()
+        for word in ("n/a", "skip", "error", "cited", "Linked", "g/m/s/b"):
+            self.assertIn(word, text)
+
     def test_extra_columns(self) -> None:
         """A source's extra columns show its text for the person and match."""
         from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
@@ -634,6 +644,38 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertEqual(dialog.run(), Gtk.ResponseType.CLOSE)
         self.assertEqual(self.source.searched, [self.handles["Pennebaker"]])
         self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
+
+    def test_help_button(self) -> None:
+        """Help is a dialog response button that keeps the window open."""
+        from gi.repository import Gtk
+
+        dialog = self._dialog()
+        self.assertIs(
+            dialog.get_widget_for_response(Gtk.ResponseType.HELP), dialog.btn_help
+        )
+        shown: list[bool] = []
+        dialog.cb_help = lambda _button: shown.append(True)
+        dialog.response(Gtk.ResponseType.HELP)
+        self.assertEqual(shown, [True])
+
+    def test_unavailable_source_says_why(self) -> None:
+        """
+        A source that cannot be used greys out its Scan button with the
+        reason, and says it if a scan is asked for anyway; once usable, the
+        button comes back.
+        """
+        reason = "Sign in first."
+        state = {"ok": False}
+        self.source.available = lambda: (state["ok"], "" if state["ok"] else reason)
+        dialog = self._dialog()
+        button = dialog.scan_buttons[self.source.source_id]
+        self.assertFalse(button.get_sensitive())
+        self.assertEqual(button.get_tooltip_text(), reason)
+        dialog.cb_scan(button, [self.source])
+        self.assertEqual(dialog.status_label.get_text(), reason)
+        state["ok"] = True
+        dialog._update_buttons()
+        self.assertTrue(button.get_sensitive())
 
     def test_export_csv(self) -> None:
         """The CSV has a header and one row per person."""
