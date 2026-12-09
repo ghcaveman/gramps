@@ -141,6 +141,41 @@ class FamilySearchSourceTest(unittest.TestCase):
             m.url, "https://www.familysearch.org/tree/person/details/ABRA-LNC"
         )
 
+    def test_lookup_reads_the_profile(self) -> None:
+        """The linked profile is read, so it has a name and years to score."""
+        m = self.source.lookup("abra-lnc")
+        assert m is not None
+        self.mock_client.search_person.assert_called_once_with(query="ABRA-LNC")
+        self.assertEqual(m.candidate.given, "Abraham")
+        self.assertEqual(m.candidate.surnames, ["Lincoln"])
+        self.assertEqual(m.candidate.birth_years, (1809, 1809))
+
+    def test_lookup_missing_profile(self) -> None:
+        """A linked ID FamilySearch does not return gives no match."""
+        self.mock_client.search_person.return_value = []
+        self.assertIsNone(self.source.lookup("ABRA-LNC"))
+
+    def test_available_when_signed_in(self) -> None:
+        """A signed-in session can be scanned."""
+        self.mock_client.is_authenticated.return_value = True
+        self.assertEqual(self.source.available(), (True, ""))
+
+    def test_unavailable_when_signed_out(self) -> None:
+        """A signed-out session says to sign in instead of failing per person."""
+        self.mock_client.is_authenticated.return_value = False
+        ok, reason = self.source.available()
+        self.assertFalse(ok)
+        self.assertIn("Sign in", reason)
+
+    def test_client_uses_the_signed_in_session(self) -> None:
+        """The scan's client uses the session the search window uses."""
+        session = MagicMock()
+        manager = MagicMock()
+        manager.get_session.return_value = session
+        with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
+            client = FamilySearchSource().client()
+        self.assertIs(client.session, session)
+
     def test_open_merge(self) -> None:
         """Check Open Merge hands the person to the launcher."""
         mock_launcher = MagicMock()
