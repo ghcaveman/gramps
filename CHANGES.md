@@ -344,6 +344,12 @@ Other fixes
   from being deleted. Both now use `try/finally`. This is a latent upstream
   bug and is a candidate for an upstream contribution.
 
+* **GEDCOM export skips missing citations.** If a person, family, event or
+  other record cites a citation that no longer exists in the Family Tree,
+  the GEDCOM export leaves that citation out and carries on, instead of
+  stopping with an error. This is a latent upstream bug and is a candidate
+  for an upstream contribution.
+
 
 Tracking conventions
 --------------------
