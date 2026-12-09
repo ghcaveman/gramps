@@ -57,6 +57,10 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.types import PersonHandle
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    SelectableLabel,
+    choose_report_save_path,
+)
 from gramps.gen.gwizard.gwizard_base import (
     PARENT_TIERS,
     TIER_GMSB,
@@ -366,9 +370,8 @@ class RecordScanDialog(Gtk.Dialog):
         content.pack_start(self._build_source_bar(), False, False, 0)
         content.pack_start(self._build_show_bar(), False, False, 0)
 
-        self.status_label = Gtk.Label()
-        self.status_label.set_xalign(0.0)
-        self.status_label.set_line_wrap(True)
+        # Selectable so the saved path and other status text can be copied.
+        self.status_label = SelectableLabel()
         content.pack_start(self.status_label, False, False, 0)
 
         self._build_model()
@@ -453,7 +456,8 @@ class RecordScanDialog(Gtk.Dialog):
             self.scan_buttons[source.source_id] = button
             box.pack_start(button, False, False, 0)
             if type(source).usage_text is not RecordSource.usage_text:
-                usage = Gtk.Label()
+                # Selectable so the query count can be copied.
+                usage = SelectableLabel(wrap=False)
                 usage.get_style_context().add_class("dim-label")
                 self.usage_labels[source.source_id] = usage
                 box.pack_start(usage, False, False, 0)
@@ -1456,22 +1460,11 @@ class RecordScanDialog(Gtk.Dialog):
 
     def cb_export(self, _button: Gtk.Button) -> None:
         """Save the list as CSV."""
-        chooser = Gtk.FileChooserDialog(
-            title=_("Export Multi-Archive Record Scan"),
-            transient_for=self,
-            action=Gtk.FileChooserAction.SAVE,
+        path = choose_report_save_path(
+            _("Export Multi-Archive Record Scan"), "record_scan.csv", parent=self
         )
-        chooser.add_buttons(
-            _("_Cancel"), Gtk.ResponseType.CANCEL, _("_Save"), Gtk.ResponseType.OK
-        )
-        chooser.set_do_overwrite_confirmation(True)
-        chooser.set_current_name("record_scan.csv")
-        try:
-            if chooser.run() != Gtk.ResponseType.OK:
-                return
-            path = chooser.get_filename()
-        finally:
-            chooser.destroy()
+        if not path:
+            return
         try:
             count = self.export_csv(path)
         except OSError as err:
