@@ -36,6 +36,7 @@ import tempfile
 import time
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
@@ -653,10 +654,9 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertIs(
             dialog.get_widget_for_response(Gtk.ResponseType.HELP), dialog.btn_help
         )
-        shown: list[bool] = []
-        dialog.cb_help = lambda _button: shown.append(True)
-        dialog.response(Gtk.ResponseType.HELP)
-        self.assertEqual(shown, [True])
+        with patch.object(dialog, "cb_help") as cb_help:
+            dialog.response(Gtk.ResponseType.HELP)
+        cb_help.assert_called_once_with(dialog.btn_help)
 
     def test_unavailable_source_says_why(self) -> None:
         """
@@ -666,7 +666,13 @@ class RecordScanDialogTest(unittest.TestCase):
         """
         reason = "Sign in first."
         state = {"ok": False}
-        self.source.available = lambda: (state["ok"], "" if state["ok"] else reason)
+        patcher = patch.object(
+            self.source,
+            "available",
+            side_effect=lambda: (state["ok"], "" if state["ok"] else reason),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         dialog = self._dialog()
         button = dialog.scan_buttons[self.source.source_id]
         self.assertFalse(button.get_sensitive())
