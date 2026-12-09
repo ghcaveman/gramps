@@ -41,10 +41,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_base import (
-    RecordCandidate,
-    RecordQuery,
-)
+from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -86,14 +83,38 @@ class FamilySearchSource(RecordSource):
         self._client = client
 
     def client(self) -> FamilySearchInterface:
-        """Return the FamilySearch API client."""
+        """
+        Return the FamilySearch API client, on the same session the
+        FamilySearch search window uses (the one signed in through the
+        Family Trees menu).
+        """
         if self._client is None:
-            self._client = FamilySearchInterface()
+            session = None
+            try:
+                from gramps.gui.fs.manager import get_session
+
+                session = get_session()
+            except Exception:
+                LOG.warning("Could not get the FamilySearch session", exc_info=True)
+            self._client = FamilySearchInterface(session=session)
         return self._client
 
     def available(self) -> tuple[bool, str]:
-        """FamilySearch is available when configured."""
-        return True, ""
+        """
+        FamilySearch can be scanned once signed in. Checking first means a
+        signed-out scan does not send one failing request per person.
+        """
+        try:
+            if self.client().is_authenticated():
+                return True, ""
+        except Exception:
+            LOG.warning("FamilySearch sign-in check failed", exc_info=True)
+        # Ask again next time: the person may sign in with this window open.
+        self._client = None
+        return False, _(
+            "Sign in to FamilySearch first: in the Family Trees menu, choose "
+            "FamilySearch Sign in..., then scan again."
+        )
 
     def linked_key(self, db: Any, person: Any) -> str:
         """Return the FamilySearch ID stored on the person, if any."""
@@ -134,16 +155,19 @@ class FamilySearchSource(RecordSource):
         return list(matches.values())
 
     def lookup(self, key: str) -> SourceMatch | None:
-        """Return the profile the person is linked to."""
+        """
+        Return the profile the person is linked to, read from FamilySearch
+        so it can be scored like any other match. (An empty candidate has
+        nothing to compare, which showed every linked person as "n/a".)
+        Returns None when FamilySearch has no such profile.
+        """
         clean_key = extract_familysearch_id(key) or key.strip().upper()
         if not clean_key:
             return None
-        return SourceMatch(
-            key=clean_key,
-            label=f"{clean_key} [{clean_key}]",
-            candidate=RecordCandidate(),
-            url=profile_url(clean_key),
-        )
+        for res in self.client().search_person(query=clean_key):
+            if str(res.get("fsid") or "").strip().upper() == clean_key:
+                return self.to_match(res)
+        return None
 
     @staticmethod
     def to_match(res: dict[str, Any]) -> SourceMatch:

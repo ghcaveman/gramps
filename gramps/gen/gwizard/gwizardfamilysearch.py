@@ -49,7 +49,7 @@ from gramps.gen.fs import utils as fs_utilities
 from gramps.gen.fs.fs_import import deserializer as deserialize
 from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
-from gramps.gen.fs.session import GLOBAL_SESSION, SESSION, Session
+from gramps.gen.fs.session import Session, get_active_session
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 
@@ -340,18 +340,26 @@ class FamilySearchInterface:
     @property
     def session(self) -> Session | None:
         """
-        Return the FamilySearch session instance.
+        Return the FamilySearch session instance: the one given, else the
+        session signed in through Family Trees > FamilySearch Sign in.
+
+        The active session is looked up on every call, not imported: a
+        ``from ... import GLOBAL_SESSION`` copies the value at import time
+        (None), so a later sign-in was never seen and every call built a
+        fresh, signed-out session from the config instead.
         """
         if self._session is not None:
             return self._session
-        if GLOBAL_SESSION is not None:
-            return GLOBAL_SESSION
-        if SESSION is not None:
-            return SESSION
+        active = get_active_session()
+        if active is not None:
+            return active
         try:
-            return Session.from_config()
+            # Remember it: Session() replaces the active session, so a new
+            # one per call would throw away any sign-in made on it.
+            self._session = Session.from_config()
         except Exception:
             return None
+        return self._session
 
     def is_authenticated(self) -> bool:
         """

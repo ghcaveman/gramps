@@ -157,6 +157,21 @@ class TestFamilySearchUtilities(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_fs_id("invalid-format")
 
+    def test_session_sees_a_later_sign_in(self) -> None:
+        """
+        The client finds the session signed in after this module was
+        imported (it used to keep the None it imported and so 401'd).
+        """
+        from gramps.gen.fs import session as fs_session
+
+        signed_in = MagicMock()
+        saved = fs_session.GLOBAL_SESSION
+        fs_session.GLOBAL_SESSION = signed_in
+        try:
+            self.assertIs(FamilySearchInterface().session, signed_in)
+        finally:
+            fs_session.GLOBAL_SESSION = saved
+
 
 # ------------------------------------------------------------
 #
