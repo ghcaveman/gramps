@@ -33,6 +33,7 @@ window and every branch above can use them.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import os
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -49,7 +50,8 @@ from gi.repository import Pango
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.config import config
+from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME
 from gramps.gui.dialog import ICON
 
 _ = glocale.translation.sgettext
@@ -182,3 +184,47 @@ def ask_copyable_question(title: str, message: str, parent: Any = None) -> bool:
         if parent_modal:
             parent.set_modal(True)
     return bool(response == Gtk.ResponseType.YES)
+
+
+# ------------------------------------------------------------
+#
+# choose_report_save_path
+#
+# ------------------------------------------------------------
+def choose_report_save_path(
+    title: str, default_name: str, parent: Any = None
+) -> str | None:
+    """
+    Ask where to save a report-style file (CSV export and the like).
+
+    The chooser starts in the Gramps report directory
+    (paths.report-directory, the folder Gramps reports save to) and
+    remembers the folder picked, so every GWizard export and the Gramps
+    reports keep using the same place. Returns the chosen path, or None
+    if the user cancels.
+    """
+    folder = config.get("paths.report-directory")
+    if not folder or not os.path.isdir(folder):
+        folder = USER_HOME
+    chooser = Gtk.FileChooserDialog(
+        title=title,
+        transient_for=parent,
+        action=Gtk.FileChooserAction.SAVE,
+    )
+    chooser.add_buttons(
+        _("_Cancel"), Gtk.ResponseType.CANCEL, _("_Save"), Gtk.ResponseType.OK
+    )
+    chooser.set_do_overwrite_confirmation(True)
+    chooser.set_current_folder(folder)
+    chooser.set_current_name(default_name)
+    try:
+        if chooser.run() != Gtk.ResponseType.OK:
+            return None
+        path = chooser.get_filename()
+    finally:
+        chooser.destroy()
+    if path:
+        chosen = os.path.dirname(path)
+        if os.path.isdir(chosen):
+            config.set("paths.report-directory", chosen)
+    return path
