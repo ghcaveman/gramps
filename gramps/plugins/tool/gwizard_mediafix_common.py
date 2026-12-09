@@ -97,8 +97,9 @@ def reports_apply_errors(method: _Method) -> _Method:
         """Run the method, showing any error in a dialog instead of raising it."""
         try:
             return method(self, *args, **kwargs)
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-except
             LOG.exception("Apply failed in %s", type(self).__name__)
+            # pylint: disable-next=import-outside-toplevel
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(
