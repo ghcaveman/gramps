@@ -76,6 +76,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_LINKED,
     STATUS_SKIPPED,
     STOP_ALLOWANCE,
+    STOP_THROTTLED,
     PersonScan,
     RecordScanner,
     RecordSource,
@@ -94,6 +95,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
 )
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Fixed model columns.
@@ -281,6 +283,15 @@ def help_text() -> str:
                 "since. Changing the threshold rescores without searching "
                 "again."
             ),
+            "",
+            _(
+                "When a site refuses requests for coming too fast (such as "
+                "FamilySearch), the scan waits as long as the site asks, then "
+                "carries on with the same person; the progress window counts "
+                "down. You can leave a long scan running. Cancel stops it at "
+                "any time and keeps everything found so far; the next scan "
+                "continues from there."
+            ),
         ]
     )
 
@@ -324,10 +335,72 @@ def tier_gap(query: RecordQuery, scored: list[ScoredMatch], tier: str) -> str:
     return _("No record found has every part this level compares.")
 
 
+def wait_header(title: str, seconds: float) -> str:
+    """
+    Return the progress-window line shown while a scan waits out a site
+    that said too many requests. Shared with the Multi-Archive Citation Scan.
+    """
+    secs = max(0, int(round(seconds)))
+    return _(
+        "%(source)s is refusing requests for now (too many in a short time). "
+        "Asking again in %(time)s. Cancel stops the scan and keeps what was "
+        "found."
+    ) % {"source": title, "time": "%d:%02d" % (secs // 60, secs % 60)}
+
+
+def waits_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
+    """
+    Return a note on how often a scan waited out sites that said too many
+    requests (see RecordScanner.waits), or ''. Shared with the Multi-Archive
+    Citation Scan.
+    """
+    notes = []
+    for source in sources:
+        count = scanner.waits.get(source.source_id, 0)
+        if count:
+            notes.append(
+                ngettext(
+                    "%(source)s: waited once for the site to accept requests again.",
+                    "%(source)s: waited %(count)d times for the site to accept "
+                    "requests again.",
+                    count,
+                )
+                % {"source": source.title, "count": count}
+            )
+    return " ".join(notes)
+
+
+class WaitState:
+    """
+    The wait a scan is in, if any: set from the worker thread (on_wait),
+    read by the GUI thread to show a countdown.
+    """
+
+    def __init__(self) -> None:
+        """No wait yet."""
+        self._lock = threading.Lock()
+        self._title = ""
+        self._seconds = 0.0
+
+    def set(self, source: RecordSource, seconds: float) -> None:
+        """Record the wait for ``source`` (0 seconds: the wait is over)."""
+        with self._lock:
+            self._title = source.title if seconds > 0 else ""
+            self._seconds = seconds
+
+    def header(self) -> str:
+        """Return the countdown line, or '' when not waiting."""
+        with self._lock:
+            if not self._title:
+                return ""
+            return wait_header(self._title, self._seconds)
+
+
 def deferred_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
     """
     Return a note on the sources a scan stopped searching because their
-    request allowance ran out (see RecordScanner.deferred), or ''.
+    request allowance ran out or the site said too many requests (see
+    RecordScanner.deferred), or ''.
     Shared with the Multi-Archive Citation Scan.
     """
     notes: list[str] = []
@@ -335,7 +408,33 @@ def deferred_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
         left = scanner.deferred.get(source.source_id, 0)
         if not left:
             continue
-        if scanner.stopped.get(source.source_id) == STOP_ALLOWANCE:
+        stopped = scanner.stopped.get(source.source_id)
+        if stopped == STOP_THROTTLED:
+            wait = scanner.retry_after.get(source.source_id)
+            if wait:
+                minutes = max(1, int(round(wait / 60.0)))
+                notes.append(
+                    ngettext(
+                        "%(source)s: stopped with %(left)d people left, as the "
+                        "site is refusing requests for now (too many in a short "
+                        "time). Wait %(minutes)d minute, then scan again.",
+                        "%(source)s: stopped with %(left)d people left, as the "
+                        "site is refusing requests for now (too many in a short "
+                        "time). Wait %(minutes)d minutes, then scan again.",
+                        minutes,
+                    )
+                    % {"source": source.title, "left": left, "minutes": minutes}
+                )
+            else:
+                notes.append(
+                    _(
+                        "%(source)s: stopped with %(left)d people left, as the "
+                        "site is refusing requests for now (too many in a short "
+                        "time). Wait a while, then scan again."
+                    )
+                    % {"source": source.title, "left": left}
+                )
+        elif stopped == STOP_ALLOWANCE:
             notes.append(
                 _(
                     "%(source)s: stopped with %(left)d people left, as this "
@@ -1145,6 +1244,7 @@ class RecordScanDialog(Gtk.Dialog):
         results: queue.Queue[tuple[ScanItem, PersonScan, bool]] = queue.Queue()
         cancel = threading.Event()
         finished = threading.Event()
+        waiting = WaitState()
 
         def cb_result(item: ScanItem, scan: PersonScan, cached: bool) -> None:
             """Queue one person's result for the GUI thread."""
@@ -1153,7 +1253,9 @@ class RecordScanDialog(Gtk.Dialog):
         def work() -> None:
             """Run the scan in the worker thread and signal when it ends."""
             try:
-                self.scanner.run(sources, items, cb_result, use_cache, cancel)
+                self.scanner.run(
+                    sources, items, cb_result, use_cache, cancel, on_wait=waiting.set
+                )
             except Exception:
                 LOG.exception("Record scan failed")
             finally:
@@ -1165,6 +1267,7 @@ class RecordScanDialog(Gtk.Dialog):
         worker.start()
         done = searched = errors = 0
         titles_by_id = {s.source_id: s.title for s in sources}
+        shown_wait = ""
         try:
             while True:
                 try:
@@ -1172,6 +1275,10 @@ class RecordScanDialog(Gtk.Dialog):
                 except queue.Empty:
                     if finished.is_set() and results.empty():
                         break
+                    header = waiting.header()
+                    if header != shown_wait:
+                        shown_wait = header
+                        meter.set_header(header)
                     while Gtk.events_pending():
                         Gtk.main_iteration_do(False)
                     if meter.get_cancelled():
@@ -1212,6 +1319,9 @@ class RecordScanDialog(Gtk.Dialog):
         ) % {"done": done, "total": total, "new": searched, "saved": done - searched}
         if errors:
             message += " " + _("%d searches failed; scan again to retry them.") % errors
+        waited = waits_text(self.scanner, sources)
+        if waited:
+            message += " " + waited
         deferred = sum(self.scanner.deferred.values())
         if deferred:
             message += " " + deferred_text(self.scanner, sources)
