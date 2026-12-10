@@ -1679,6 +1679,7 @@ def _resolve_media_reference_context_uncached(
     if not media_handle:
         context["doc_type"] = context["desc"] or "media"
         context["assoc"] = _("Top-Level / Global (Unreferenced)")
+        context["unlinked"] = "1"
         return context
 
     backlinks = _order_backlinks(
@@ -1956,6 +1957,11 @@ def _resolve_media_reference_context_uncached(
 
     if not context["assoc"]:
         context["assoc"] = _("Top-Level / Global (Unreferenced)")
+        # Nothing links the file to anyone and its description names no
+        # one, so the standard name could only start with the media's own
+        # ID ("O00060-Census-1950"): keep the name it has instead.
+        if not context["surname"] and not context["given"]:
+            context["unlinked"] = "1"
 
     if not context["doc_type"]:
         context["doc_type"] = "Photo" if context["surname"] else "Media"
@@ -1984,7 +1990,12 @@ def sanitize_standard_filename(
     template: str | None = None,
     cache: dict[str, dict[str, str]] | None = None,
 ) -> str:
-    """Return a sanitized standard filename adhering to platform-safe naming templates."""
+    """Return a sanitized standard filename adhering to platform-safe naming templates.
+
+    A media record that is linked to no one and whose description names no
+    one keeps its file name: the standard name could only start with the
+    media's own ID. The report lists it under the unreferenced media records.
+    """
     dirname, basename = os.path.split(path)
     name, ext = os.path.splitext(basename)
     ext_clean = ext.lstrip(".").lower()
@@ -1992,6 +2003,11 @@ def sanitize_standard_filename(
     if db is not None and media is not None:
         tmpl = template or config.get(CONFIG_TEMPLATE_KEY) or DEFAULT_FILENAME_TEMPLATE
         ctx = resolve_media_reference_context(db, media, cache)
+        if ctx.get("unlinked"):
+            # The file's own name; a Windows path read on another system
+            # still splits at its backslashes.
+            own_name = re.split(r"[\\/]", basename)[-1]
+            return os.path.join(dirname, own_name) if dirname else own_name
         ctx["orig"] = name
         ctx["ext"] = ext_clean
         if "{hash}" in tmpl:
@@ -4988,6 +5004,16 @@ def generate_media_fix_report(
         % len(zero_ref_media)
     )
     if zero_ref_media:
+        lines.append(
+            "  "
+            + _(
+                "Files of records not linked to anyone keep their names "
+                '(unless the description starts "Surname, Given - ..."): '
+                "link a record to a person, event or citation to give its "
+                "file a standard name."
+            )
+        )
+        lines.append("")
         for gid, desc, path in zero_ref_media:
             lines.append(f"  [{gid}] {desc or unnamed}")
             lines.append(field(_("Path:"), path))
