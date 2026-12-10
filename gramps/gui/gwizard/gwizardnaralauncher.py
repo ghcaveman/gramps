@@ -72,6 +72,7 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     service_problem,
     wars_of,
 )
+from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -97,6 +98,9 @@ RECORD_YEARS_AFTER_DEATH = 10
 
 # Response id of the Merge button (a non-closing action button).
 RESPONSE_MERGE = 1
+
+# Response id of the Save as CSV button (a non-closing action button).
+RESPONSE_SAVE_CSV = 2
 
 # Merge window sections left out when attaching a record to a person: the
 # record's incoming copy of the person has no family.
@@ -650,6 +654,10 @@ class NaraSearchDialog(Gtk.Dialog):
             )
         )
         self.btn_attach.set_sensitive(False)
+
+        # Save as CSV: save the results table as shown (cb_save_csv).
+        self.btn_save_csv = self.add_button(_("Save as _CSV..."), RESPONSE_SAVE_CSV)
+        self.btn_save_csv.set_tooltip_text(_("Save the results table as a CSV file."))
         self.connect("response", self.cb_response)
 
         # Pre-populate search entries from target person or default query
@@ -1078,6 +1086,20 @@ class NaraSearchDialog(Gtk.Dialog):
         elif response == RESPONSE_MERGE:
             self.stop_emission_by_name("response")
             self.cb_attach()
+        elif response == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
+            self.cb_save_csv()
+
+    def cb_save_csv(self, _widget: Any = None) -> None:
+        """Save the results table as a CSV file."""
+        message = save_tree_as_csv(
+            self.tree_view,
+            _("Save NARA Results as CSV"),
+            "nara_results.csv",
+            parent=self,
+        )
+        if message:
+            self.status_label.set_text(message)
 
     def cb_help(self, _widget: Any = None) -> None:
         """
