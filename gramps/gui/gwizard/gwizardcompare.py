@@ -468,11 +468,15 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     # ------------------------------------------------------------------
     # Data population
     # ------------------------------------------------------------------
-    def select_category(self, category: str) -> None:
+    def select_category(self, category: str, select_first: bool = True) -> None:
         """
         Switch both panels to the given category and repopulate them.
 
         :param category: One of the category keys in CATEGORIES.
+        :param select_first: Select the first difference afterwards. A
+            caller that selects a row of its own right after the rebuild
+            passes False, so the lists do not jump to the first difference
+            on the way.
         """
         self.current_category = category
         self.diff_list = []
@@ -496,7 +500,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # Select and scroll to the first difference. The mirror logic in
         # _highlight_diff also positions the other panel (matched person,
         # or its alphabetical insertion point when missing).
-        self._select_first_diff()
+        if select_first:
+            self._select_first_diff()
 
     def _scroll_trees_top(self) -> bool:
         """
@@ -1444,8 +1449,51 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         Select the first difference record when available.
         """
         if self.current_category == "person" and self.diff_list:
+            self._order_diff_list()
             self.diff_index = 0
             self._highlight_diff()
+
+    def _order_diff_list(self) -> None:
+        """
+        Put the difference list in the order the left panel shows the
+        incoming people, so Next and Previous step down and up the list as
+        it appears (alphabetically, by surname group, unless the user sorted
+        it another way). The entry that is current stays current.
+
+        The list is built while the database is read, in no useful order,
+        and entries can be added later (Not a Match), so it is ordered again
+        before each step.
+        """
+        if self.current_category != "person" or not self.diff_list:
+            return
+        store = self.left_panel["store"]
+        position: dict[str, int] = {}
+
+        def visit(parent: Gtk.TreeIter | None) -> None:
+            """Number the person rows under ``parent`` in display order."""
+            iter_ = store.iter_children(parent)
+            while iter_:
+                handle = store.get_value(iter_, 0)
+                if handle:
+                    position.setdefault(handle, len(position))
+                visit(iter_)
+                iter_ = store.iter_next(iter_)
+
+        visit(None)
+        current = (
+            self.diff_list[self.diff_index]
+            if 0 <= self.diff_index < len(self.diff_list)
+            else None
+        )
+        unknown = len(position)
+        self.diff_list.sort(
+            key=lambda entry: position.get(entry["source_handle"], unknown)
+        )
+        if current is not None:
+            for index, entry in enumerate(self.diff_list):
+                if entry is current:
+                    self.diff_index = index
+                    break
 
     def _highlight_diff(self) -> None:
         """
@@ -1457,6 +1505,41 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         if not (0 <= self.diff_index < len(self.diff_list)):
             return
         entry = self.diff_list[self.diff_index]
+        self._place_pair(entry["source_handle"], entry["target_handle"])
+
+    def _return_to_person(self, source_handle: PersonHandle) -> bool:
+        """
+        Select an incoming person again after the panels were rebuilt (after
+        a merge or an Add as New), with its counterpart in the right panel.
+
+        When the person is still a difference, it becomes the current one,
+        so Next and Previous carry on from it. When it no longer differs
+        from the tree (just added, say), it is selected all the same and
+        the Differences counter starts again from the top.
+
+        :returns: True when the person's row was found and selected.
+        """
+        if safe_get_person(self.source_db, source_handle) is None:
+            return False
+        self._order_diff_list()
+        for index, entry in enumerate(self.diff_list):
+            if entry["source_handle"] == source_handle:
+                self.diff_index = index
+                self._highlight_diff()
+                return True
+        self.diff_index = -1
+        return self._place_pair(source_handle, self._pair_map.get(source_handle))
+
+    def _place_pair(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> bool:
+        """
+        Select an incoming person in the left panel and its counterpart
+        (or the place it would go) in the right panel, then bring both
+        rows into view once the lists are laid out.
+
+        :returns: True when the incoming person's row was found.
+        """
         # Both panels are placed here, explicitly. The selection mirroring
         # (cb_record_selected, cb_*_selection_changed) and the debounced
         # scroll sync would otherwise react to each programmatic change and
@@ -1469,11 +1552,11 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self._syncing = True
         self._syncing_selection = True
         try:
-            self._select_handle(self.left_panel, entry["source_handle"])
-            if entry["target_handle"]:
-                self._select_handle(self.right_panel, entry["target_handle"])
+            found = self._select_handle(self.left_panel, source_handle)
+            if target_handle:
+                self._select_handle(self.right_panel, target_handle)
             else:
-                person = safe_get_person(self.source_db, entry["source_handle"])
+                person = safe_get_person(self.source_db, source_handle)
                 if person:
                     self._scroll_to_position(
                         self.right_panel,
@@ -1488,6 +1571,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # the counterpart panel is deselected (e.g., unmatched person). This
         # refreshes the "Merge..." and "Add as New..." sensitivities.
         self._update_diff_status()
+        return found
 
     def _schedule_reveal(self) -> None:
         """
@@ -2197,6 +2281,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         if not self.diff_list:
             return
+        self._order_diff_list()
         if self.diff_index <= 0:
             self.diff_index = len(self.diff_list) - 1
         else:
@@ -2209,6 +2294,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         if not self.diff_list:
             return
+        self._order_diff_list()
         self.diff_index = (self.diff_index + 1) % len(self.diff_list)
         self._highlight_diff()
 
@@ -2250,11 +2336,11 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # models is necessary because the tree-side match and diff state may
         # have changed. Preserve the incoming person that initiated the merge
         # so the refresh does not jump back to the first row.
-        selected_source_handle = source_handle
         # Rebuild both panels so the merged data and the diff list
         # reflect the new state.
-        self.select_category("person")
-        self.select_pair(selected_source_handle, None)
+        self.select_category("person", select_first=False)
+        if not self._return_to_person(source_handle):
+            self._select_first_diff()
 
     def _reject_pair(
         self, source_handle: PersonHandle, target_handle: PersonHandle
@@ -2340,7 +2426,11 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             ErrorDialog(_("Add as New failed"), str(exc), parent=self)
             return
         self.present()
-        self.select_category("person")
+        # Rebuild, then come back to the person just added (now matched
+        # to the new person in the tree) instead of the first difference.
+        self.select_category("person", select_first=False)
+        if not self._return_to_person(source_handle):
+            self._select_first_diff()
         problems = format_link_summary(self.gwizard.context.get("link_summary", []))
         if problems:
             WarningDialog(

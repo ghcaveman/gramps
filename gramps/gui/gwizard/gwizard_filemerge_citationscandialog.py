@@ -74,9 +74,15 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     default_cache_path,
     discover_sources,
 )
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    SelectableLabel,
+    choose_report_save_path,
+)
 from gramps.gen.utils.string import conf_strings
 from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+    WaitState,
     deferred_text,
+    waits_text,
     skip_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
@@ -289,9 +295,8 @@ class CitationScanDialog(Gtk.Dialog):
         content.pack_start(self._build_source_bar(), False, False, 0)
         content.pack_start(self._build_show_bar(), False, False, 0)
 
-        self.status_label = Gtk.Label()
-        self.status_label.set_xalign(0.0)
-        self.status_label.set_line_wrap(True)
+        # Selectable so the saved path and other status text can be copied.
+        self.status_label = SelectableLabel()
         content.pack_start(self.status_label, False, False, 0)
 
         self._build_model()
@@ -382,7 +387,8 @@ class CitationScanDialog(Gtk.Dialog):
             self.scan_buttons[source.source_id] = button
             box.pack_start(button, False, False, 0)
             if type(source).usage_text is not RecordSource.usage_text:
-                usage = Gtk.Label()
+                # Selectable so the query count can be copied.
+                usage = SelectableLabel(wrap=False)
                 usage.get_style_context().add_class("dim-label")
                 self.usage_labels[source.source_id] = usage
                 box.pack_start(usage, False, False, 0)
@@ -1075,6 +1081,7 @@ class CitationScanDialog(Gtk.Dialog):
         results: queue.Queue[tuple[ScanItem, PersonScan, bool]] = queue.Queue()
         cancel = threading.Event()
         finished = threading.Event()
+        waiting = WaitState()
 
         def cb_result(person: ScanItem, scan: PersonScan, cached: bool) -> None:
             """Queue one person's result for the GUI thread."""
@@ -1083,7 +1090,9 @@ class CitationScanDialog(Gtk.Dialog):
         def work() -> None:
             """Run the scan in the worker thread and signal when it ends."""
             try:
-                self.scanner.run(sources, people, cb_result, use_cache, cancel)
+                self.scanner.run(
+                    sources, people, cb_result, use_cache, cancel, on_wait=waiting.set
+                )
             except Exception:
                 LOG.exception("Multi-Archive Citation Scan failed")
             finally:
@@ -1094,6 +1103,7 @@ class CitationScanDialog(Gtk.Dialog):
         worker = threading.Thread(target=work, name="gwizard-cite-scan", daemon=True)
         worker.start()
         done = searched = errors = 0
+        shown_wait = ""
         try:
             while True:
                 try:
@@ -1101,6 +1111,10 @@ class CitationScanDialog(Gtk.Dialog):
                 except queue.Empty:
                     if finished.is_set() and results.empty():
                         break
+                    header = waiting.header()
+                    if header != shown_wait:
+                        shown_wait = header
+                        meter.set_header(header)
                     while Gtk.events_pending():
                         Gtk.main_iteration_do(False)
                     if meter.get_cancelled():
@@ -1140,6 +1154,9 @@ class CitationScanDialog(Gtk.Dialog):
             )
         if errors:
             message += " " + _("%d searches failed; scan again to retry them.") % errors
+        waited = waits_text(self.scanner, sources)
+        if waited:
+            message += " " + waited
         deferred = sum(self.scanner.deferred.values())
         if deferred:
             message += " " + deferred_text(self.scanner, sources)
@@ -1521,22 +1538,11 @@ class CitationScanDialog(Gtk.Dialog):
 
     def cb_export(self, _button: Gtk.Button) -> None:
         """Save the list as CSV."""
-        chooser = Gtk.FileChooserDialog(
-            title=_("Export Multi-Archive Citation Scan"),
-            transient_for=self,
-            action=Gtk.FileChooserAction.SAVE,
+        path = choose_report_save_path(
+            _("Export Multi-Archive Citation Scan"), "citation_scan.csv", parent=self
         )
-        chooser.add_buttons(
-            _("_Cancel"), Gtk.ResponseType.CANCEL, _("_Save"), Gtk.ResponseType.OK
-        )
-        chooser.set_do_overwrite_confirmation(True)
-        chooser.set_current_name("citation_scan.csv")
-        try:
-            if chooser.run() != Gtk.ResponseType.OK:
-                return
-            path = chooser.get_filename()
-        finally:
-            chooser.destroy()
+        if not path:
+            return
         try:
             count = self.export_csv(path)
         except OSError as err:
