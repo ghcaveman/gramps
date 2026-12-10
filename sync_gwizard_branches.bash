@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 #
-# Sync every GWizard branch clone with GitHub, lowest branch first, then
-# goatgramps/core:
+# Sync every branch clone that makes up goatgramps/core with GitHub, lowest
+# branch first, then goatgramps/core:
 #
+#   standalone fixes (extracolumns, buttonswap, checkandrepair_checksumfix,
+#     gedcomexport_danglingcitationfix, familysearchloginfix, attributefix,
+#     and the awaiting_merge clones)
 #   gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix
 #     -> the record-source branches (WikiTree, NARA, FamilySearch, DPLA, ...)
 #       -> goatgramps/core
@@ -39,6 +42,20 @@ set -uo pipefail
 # ------------------------------------------------------------
 DEV="${GRAMPS_DEV:-/c/gramps_dev}"
 REPOS=(
+    # Standalone branches (no parent) merged into goatgramps/core
+    "$DEV/gramps_extracolumns|extracolumns|"
+    "$DEV/gramps_buttonswap|buttonswap|"
+    "$DEV/gramps_checkandrepair_checksumfix|checkandrepair_checksumfix|"
+    "$DEV/gramps_gedcomexport_danglingcitationfix|gedcomexport_danglingcitationfix|"
+    "$DEV/gramps_familysearchloginfix|familysearchloginfix|"
+    "$DEV/gramps_attributefix|attributefix|"
+    # Standalone branches awaiting upstream merge
+    "$DEV/awaiting_merge/gramps_descendantview|descendantview|"
+    "$DEV/awaiting_merge/gramps_display_age|display_age|"
+    "$DEV/awaiting_merge/gramps_gedcom_warning_improvements|gedcom_warning_improvements|"
+    "$DEV/awaiting_merge/gramps_legacy_import|legacy_import|"
+    "$DEV/awaiting_merge/gramps_thumbnail_reports|thumbnail_reports|"
+    # GWizard branches
     "$DEV/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge|gwizard_filemerge|"
     "$DEV/gramps_gwizard_mediafix_plugin/gramps_gwizard_mediafix|gwizard_mediafix|gwizard_filemerge"
     "$DEV/gramps_gwizard_citationfix_plugin/gramps_gwizard_citationfix|gwizard_citationfix|gwizard_mediafix"
@@ -50,7 +67,7 @@ REPOS=(
     "$DEV/gramps_gwizard_geni_merge_plugin/gramps_gwizard_geni_merge|gwizard_geni_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_internetarchive_merge_plugin/gramps_gwizard_internetarchive_merge|gwizard_internetarchive_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_libraryofcongress_merge_plugin/gramps_gwizard_libraryofcongress_merge|gwizard_libraryofcongress_merge|gwizard_citationfix"
-    "$DEV/GoatGramps/gramps_core|goatgramps/core|gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge"
+    "$DEV/GoatGramps/gramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge"
 )
 
 # ------------------------------------------------------------
@@ -183,5 +200,5 @@ for entry in "${REPOS[@]}"; do
 done
 
 echo
-echo "All GWizard branches and goatgramps/core are in sync."
+echo "All branches and goatgramps/core are in sync."
 popd > /dev/null
