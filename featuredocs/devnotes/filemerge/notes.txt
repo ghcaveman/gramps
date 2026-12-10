@@ -80,6 +80,34 @@ one scan may make (max_searches_per_scan) and report requests_left; people
 left over are counted as deferred to the next scan. Results are cached, so
 a person searched by either scan costs no second request.
 
+Looking for images (Citation Scan)
+----------------------------------
+gwizard_filemerge_citeids.py      gap of each citation (missing file, no
+                                  image, thin), record identifiers found in
+                                  its text and image paths, record type,
+                                  and which archives it is routed to.
+gwizard_filemerge_citesearch.py   CitationQuery (date, places, everyone on
+                                  the citation), citation searches and
+                                  record fetches (CitationSource
+                                  search_citation / fetch_record, both
+                                  optional), their own cache with
+                                  "nothing found" and an age limit, image
+                                  availability and the download/link policy.
+gwizard_filemerge_imagefetch.py   staging folder outside the tree, download,
+                                  duplicate check (checksum + 64-bit
+                                  difference hash), attaching with
+                                  provenance attributes ("GWizard Source",
+                                  ...), filling a missing file's media object
+                                  in place.
+gwizard_filemerge_citereport.py   wanted list of missing files by original
+                                  folder; baseline snapshot and progress.
+gramps/gui/gwizard/gwizard_filemerge_imagereview.py  the review window.
+
+Archive branches add value by implementing, in their citation adapter:
+route() (optional), search_citation() and fetch_record(), and by putting
+"image" / "image_url(s)" / "download" in SourceMatch.data. Without them the
+scan still classifies, routes, extracts identifiers and searches people.
+
 Shared UI and start-up
 ----------------------
 gramps/gui/gwizard/gwizard_filemerge_widgets.py
