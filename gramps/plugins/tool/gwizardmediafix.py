@@ -189,6 +189,7 @@ from gramps.gen.gwizard.gwizard_filemerge_medianaming import (  # noqa: F401
     file_content_hash,
     format_standard_filename,
     person_year as get_person_year,
+    person_other_names,
 )
 
 try:
@@ -1668,8 +1669,7 @@ def _resolve_media_reference_context_uncached(
         )
         if extracted_year:
             context["year"] = extracted_year
-        if clean_dt:
-            context["doc_type"] = clean_dt
+        context["doc_type"] = clean_dt
         if not context["doc_type"]:
             context["doc_type"] = "Photo" if context["surname"] else "Media"
         context["assoc"] = _("Top-Level / Global (Unreferenced)")
@@ -1690,12 +1690,15 @@ def _resolve_media_reference_context_uncached(
 
     # Text that may name the person the file is of ("Surname, Given - ...")
     name_text = context["desc"] or context["orig"]
+    # The person the file is of, once found (for their other names).
+    chosen: Any = None
 
     # Priority 1: Person backlink
     for cname, handle in backlinks:
         if cname == "Person":
             person = db.get_person_from_handle(handle)
             if person:
+                chosen = person
                 context["ref_id"] = str(person.get_gramps_id() or context["ref_id"])
                 pname = person.get_primary_name()
                 if pname:
@@ -1748,6 +1751,7 @@ def _resolve_media_reference_context_uncached(
                         key=_gid_of,
                     )
                     if person is not None:
+                        chosen = person
                         context["ref_id"] = str(person.get_gramps_id() or event_gid)
                         pname = person.get_primary_name()
                         if pname:
@@ -1873,6 +1877,7 @@ def _resolve_media_reference_context_uncached(
                         p_name_str = ""
                         p = event_person
                         if p is not None:
+                            chosen = p
                             context["ref_id"] = str(p.get_gramps_id() or event_gid)
                             pname = p.get_primary_name()
                             if pname:
@@ -1894,6 +1899,7 @@ def _resolve_media_reference_context_uncached(
                     )
 
                     if found_person:
+                        chosen = found_person
                         context["ref_id"] = str(found_person.get_gramps_id() or cit_gid)
                         pname = found_person.get_primary_name()
                         if pname:
@@ -1949,11 +1955,13 @@ def _resolve_media_reference_context_uncached(
         context["doc_type"] or context["desc"] or context["orig"] or "Photo",
         context["surname"],
         context["given"],
+        person_other_names(db, chosen),
     )
     if extracted_year:
         context["year"] = extracted_year
-    if clean_dt:
-        context["doc_type"] = clean_dt
+    # Empty when the description is only the person's name ("RandyPittaluga"):
+    # the default document type below is used then.
+    context["doc_type"] = clean_dt
 
     if not context["assoc"]:
         context["assoc"] = _("Top-Level / Global (Unreferenced)")
