@@ -65,6 +65,8 @@ from gramps.gen.lib import (
     Date,
     Citation,
     Source,
+    Family,
+    NameType,
 )
 from gramps.plugins.tool.gwizardmediafix import (
     GWizardMediaFix,
@@ -402,6 +404,125 @@ class GWizardMediaFixTest(unittest.TestCase):
             os.path.join(
                 "scans",
                 f"{person.get_gramps_id()}_Smith_John_William-Census-1910.jpg",
+            ),
+        )
+
+    def test_description_of_only_the_name_is_a_photo(self) -> None:
+        """A description that is only the person's name ("JohnSmith") gives
+        the default document type, not the name again."""
+        with DbTxn("Create person media", self.db) as trans:
+            m = Media()
+            m.set_description("JohnSmith")
+            m.set_path("scans/portrait.jpg")
+            m_handle = self.db.add_media(m, trans)
+
+            p = Person()
+            n = Name()
+            s = Surname()
+            s.set_surname("Smith")
+            n.add_surname(s)
+            n.set_first_name("John")
+            p.set_primary_name(n)
+            mref = MediaRef()
+            mref.set_reference_handle(m_handle)
+            p.add_media_reference(mref)
+            self.db.add_person(p, trans)
+
+        media = self.db.get_media_from_handle(m_handle)
+        person = self.db.get_person_from_handle(p.get_handle())
+        self.assertEqual(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media),
+            os.path.join("scans", f"{person.get_gramps_id()}_Smith_John-Photo.jpg"),
+        )
+
+    def _person(self, trans: DbTxn, surname: str, given: str) -> Person:
+        """Add a person with one name and return them."""
+        p = Person()
+        n = Name()
+        s = Surname()
+        s.set_surname(surname)
+        n.add_surname(s)
+        n.set_first_name(given)
+        p.set_primary_name(n)
+        self.db.add_person(p, trans)
+        return p
+
+    def _media_of(self, trans: DbTxn, person: Person, desc: str) -> Media:
+        """Add a media record of person, with a description."""
+        m = Media()
+        m.set_description(desc)
+        m.set_path("scans/portrait.png")
+        self.db.add_media(m, trans)
+        mref = MediaRef()
+        mref.set_reference_handle(m.get_handle())
+        person.add_media_reference(mref)
+        self.db.commit_person(person, trans)
+        return m
+
+    def test_married_name_in_description_not_repeated(self) -> None:
+        """A wife's married name (her husband's surname, or an alternate
+        name) is taken out of the document type like her own name."""
+        with DbTxn("Create family", self.db) as trans:
+            wife = self._person(trans, "Jones", "Mary Ann")
+            husband = self._person(trans, "Smith", "John")
+            fam = Family()
+            fam.set_father_handle(husband.get_handle())
+            fam.set_mother_handle(wife.get_handle())
+            self.db.add_family(fam, trans)
+            wife.add_family_handle(fam.get_handle())
+            husband.add_family_handle(fam.get_handle())
+            self.db.commit_person(husband, trans)
+            from_husband = self._media_of(trans, wife, "MarySmith_portrait")
+
+            other = self._person(trans, "Brown", "Jane")
+            alt = Name()
+            alt_s = Surname()
+            alt_s.set_surname("Green")
+            alt.add_surname(alt_s)
+            alt.set_type(NameType.MARRIED)
+            other.add_alternate_name(alt)
+            from_alternate = self._media_of(trans, other, "Jane Green portrait")
+
+        for media, person in ((from_husband, wife), (from_alternate, other)):
+            media = self.db.get_media_from_handle(media.get_handle())
+            person = self.db.get_person_from_handle(person.get_handle())
+            name = person.get_primary_name()
+            with self.subTest(media=media.get_description()):
+                self.assertEqual(
+                    sanitize_standard_filename(
+                        media.get_path(), db=self.db, media=media
+                    ),
+                    os.path.join(
+                        "scans",
+                        "%s_%s_%s-portrait.png"
+                        % (
+                            person.get_gramps_id(),
+                            name.get_surname(),
+                            name.get_first_name().replace(" ", "_"),
+                        ),
+                    ),
+                )
+
+    def test_husband_keeps_his_name_only(self) -> None:
+        """A husband's own name is stripped, not his wife's maiden name."""
+        with DbTxn("Create family", self.db) as trans:
+            wife = self._person(trans, "Jones", "Mary")
+            husband = self._person(trans, "Smith", "John")
+            fam = Family()
+            fam.set_father_handle(husband.get_handle())
+            fam.set_mother_handle(wife.get_handle())
+            self.db.add_family(fam, trans)
+            wife.add_family_handle(fam.get_handle())
+            husband.add_family_handle(fam.get_handle())
+            self.db.commit_person(wife, trans)
+            media = self._media_of(trans, husband, "JohnJones letter")
+
+        media = self.db.get_media_from_handle(media.get_handle())
+        husband = self.db.get_person_from_handle(husband.get_handle())
+        self.assertEqual(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media),
+            os.path.join(
+                "scans", f"{husband.get_gramps_id()}_Smith_John-JohnJones_letter.png"
             ),
         )
 
