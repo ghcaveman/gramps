@@ -55,7 +55,9 @@ REPOS=(
     "$DEV/awaiting_merge/gramps_gedcom_warning_improvements|gedcom_warning_improvements|"
     "$DEV/awaiting_merge/gramps_legacy_import|legacy_import|"
     "$DEV/awaiting_merge/gramps_thumbnail_reports|thumbnail_reports|"
-    # GWizard branches
+    # GWizard branches. The archive branches from DPLA on are synced but not
+    # yet merged into goatgramps/core (still in testing); add them to core's
+    # list below when they are ready.
     "$DEV/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge|gwizard_filemerge|"
     "$DEV/gramps_gwizard_mediafix_plugin/gramps_gwizard_mediafix|gwizard_mediafix|gwizard_filemerge"
     "$DEV/gramps_gwizard_citationfix_plugin/gramps_gwizard_citationfix|gwizard_citationfix|gwizard_mediafix"
@@ -67,7 +69,7 @@ REPOS=(
     "$DEV/gramps_gwizard_geni_merge_plugin/gramps_gwizard_geni_merge|gwizard_geni_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_internetarchive_merge_plugin/gramps_gwizard_internetarchive_merge|gwizard_internetarchive_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_libraryofcongress_merge_plugin/gramps_gwizard_libraryofcongress_merge|gwizard_libraryofcongress_merge|gwizard_citationfix"
-    "$DEV/GoatGramps/gramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge"
+    "$DEV/GoatGramps/gramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge"
 )
 
 # ------------------------------------------------------------
