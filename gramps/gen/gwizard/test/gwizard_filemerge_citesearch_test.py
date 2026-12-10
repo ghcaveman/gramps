@@ -100,7 +100,7 @@ from gramps.gen.lib import (
     Source,
     Surname,
 )
-from gramps.gen.types import CitationHandle, PersonHandle
+from gramps.gen.types import CitationGrampsID, CitationHandle, PersonHandle
 
 
 def _match(key: str, label: str, given: str = "John", data: Any = None) -> SourceMatch:
@@ -117,7 +117,9 @@ def _match(key: str, label: str, given: str = "John", data: Any = None) -> Sourc
 
 def _item(handle: str = "c1", work: int = 50, **kwargs: Any) -> CitationItem:
     """Return a citation item about John Smith."""
-    item = CitationItem(CitationHandle(handle), handle.upper(), **kwargs)
+    item = CitationItem(
+        CitationHandle(handle), CitationGrampsID(handle.upper()), **kwargs
+    )
     item.people = [(PersonHandle("p1"), "Smith, John")]
     from gramps.gen.gwizard.gwizard_filemerge_citationscan import Issue
 
@@ -206,7 +208,8 @@ class QueryTest(unittest.TestCase):
                     person.add_event_ref(ref)
                     db.add_person(person, trans)
                     people.append(person)
-            item = read_citation(db, citation.get_handle())
+            item = read_citation(db, CitationHandle(citation.get_handle()))
+            assert item is not None
             query = build_citation_query(db, item)
             self.assertEqual(query.date, "1880-06-02")
             self.assertEqual(query.places, ["Springfield"])
@@ -358,10 +361,16 @@ class CacheAndScannerTest(unittest.TestCase):
             cache.put(result)
             cache.save()
             again = CitationCache(path)
-            self.assertIsNotNone(again.get("test", "c1", KIND_SEARCH, "", "f1", 90))
-            self.assertIsNone(again.get("test", "c1", KIND_SEARCH, "", "f2", 90))
-            self.assertIsNone(again.get("test", "c1", KIND_SEARCH, "", "f1", 5))
-            self.assertEqual(len(again.results_for("test", "c1")), 1)
+            self.assertIsNotNone(
+                again.get("test", CitationHandle("c1"), KIND_SEARCH, "", "f1", 90)
+            )
+            self.assertIsNone(
+                again.get("test", CitationHandle("c1"), KIND_SEARCH, "", "f2", 90)
+            )
+            self.assertIsNone(
+                again.get("test", CitationHandle("c1"), KIND_SEARCH, "", "f1", 5)
+            )
+            self.assertEqual(len(again.results_for("test", CitationHandle("c1"))), 1)
         self.assertFalse(is_stale(0, 30))
         self.assertTrue(is_stale(1.0, 30, now=31 * 86400.0))
 
