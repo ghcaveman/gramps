@@ -74,7 +74,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     file_name,
     gap_text,
 )
-from gramps.gen.types import MediaHandle
+from gramps.gen.types import CitationHandle, MediaHandle
 from gramps.gen.utils.file import media_path
 
 _ = glocale.translation.sgettext
@@ -141,7 +141,7 @@ def _people_of(db: Any, obj_class: str, handle: str) -> list[str]:
             names.extend(_people_of(db, cls, ref))
         return names
     if obj_class == "Citation":
-        return [name for _h, name in citation_people(db, handle)]
+        return [name for _h, name in citation_people(db, CitationHandle(handle))]
     return []
 
 
