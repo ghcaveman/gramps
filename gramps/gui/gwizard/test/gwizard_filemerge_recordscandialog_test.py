@@ -36,6 +36,7 @@ import tempfile
 import time
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
@@ -358,6 +359,30 @@ class DeferredTextTest(unittest.TestCase):
         self.assertIn("Metered: stopped with 4 people left", text)
         self.assertNotIn("Fake", text)
 
+    def test_wait_countdown_texts(self) -> None:
+        """The countdown line and the summary note of waits."""
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordScanner
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            WaitState,
+            waits_text,
+        )
+
+        source = FakeSource()
+        state = WaitState()
+        self.assertEqual(state.header(), "")
+        state.set(source, 125.4)
+        header = state.header()
+        self.assertIn(source.title, header)
+        self.assertIn("2:05", header)
+        self.assertIn("Cancel", header)
+        state.set(source, 0.0)
+        self.assertEqual(state.header(), "")
+
+        scanner = RecordScanner()
+        self.assertEqual(waits_text(scanner, [source]), "")
+        scanner.waits = {source.source_id: 3}
+        self.assertIn("3 times", waits_text(scanner, [source]))
+
 
 # ------------------------------------------------------------
 #
@@ -653,10 +678,9 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertIs(
             dialog.get_widget_for_response(Gtk.ResponseType.HELP), dialog.btn_help
         )
-        shown: list[bool] = []
-        dialog.cb_help = lambda _button: shown.append(True)
-        dialog.response(Gtk.ResponseType.HELP)
-        self.assertEqual(shown, [True])
+        with patch.object(dialog, "cb_help") as cb_help:
+            dialog.response(Gtk.ResponseType.HELP)
+        cb_help.assert_called_once_with(dialog.btn_help)
 
     def test_unavailable_source_says_why(self) -> None:
         """
@@ -666,7 +690,13 @@ class RecordScanDialogTest(unittest.TestCase):
         """
         reason = "Sign in first."
         state = {"ok": False}
-        self.source.available = lambda: (state["ok"], "" if state["ok"] else reason)
+        patcher = patch.object(
+            self.source,
+            "available",
+            side_effect=lambda: (state["ok"], "" if state["ok"] else reason),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         dialog = self._dialog()
         button = dialog.scan_buttons[self.source.source_id]
         self.assertFalse(button.get_sensitive())

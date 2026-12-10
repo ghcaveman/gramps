@@ -114,6 +114,14 @@ REQUEST_STATUSES = (STATUS_OK, STATUS_LINKED, STATUS_ERROR)
 # Why the scanner stopped searching a source (RecordScanner.stopped).
 STOP_SCAN_LIMIT = "scan_limit"  # max_searches_per_scan reached
 STOP_ALLOWANCE = "allowance"  # requests_left() ran out
+STOP_THROTTLED = "throttled"  # the site said too many requests (HTTP 429)
+
+# Waiting out a site that said too many requests: the wait used when the
+# site gives none (doubled after each refusal in a row, up to the most),
+# and the longest single wait, whatever the site asks.
+THROTTLE_FIRST_WAIT = 60.0
+THROTTLE_MAX_BACKOFF = 15 * 60.0
+THROTTLE_MAX_WAIT = 60 * 60.0
 
 _CACHE_VERSION = 1
 
@@ -169,6 +177,26 @@ class SourceMatch:
 
 # ------------------------------------------------------------
 #
+# RecordSourceThrottled
+#
+# ------------------------------------------------------------
+class RecordSourceThrottled(RuntimeError):
+    """
+    Raised by a source's ``search`` or ``lookup`` when the site refuses
+    requests for being sent too many (HTTP 429). The scan then stops
+    searching that source, instead of sending every remaining person a
+    request that is refused too (which can keep the site refusing longer).
+
+    ``retry_after`` is how many seconds the site asked to wait, or None.
+    """
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+# ------------------------------------------------------------
+#
 # RecordSource
 #
 # ------------------------------------------------------------
@@ -204,6 +232,10 @@ class RecordSource(abc.ABC):
     # this source; 0 means no limit. People left over are searched by the
     # next scan, as the ones already searched are then saved results.
     max_searches_per_scan: int = 0
+    # Raise this when a change to search or lookup makes results saved by
+    # earlier versions wrong; those are then searched again, while other
+    # sources keep theirs.
+    results_version: int = 0
 
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
@@ -673,6 +705,10 @@ class PersonScan:
     linked_key: str = ""
     error: str = ""
     scanned_at: float = 0.0
+    # Set when the site refused the request for too many requests (see
+    # RecordSourceThrottled). Not saved: such a scan is never cached.
+    throttled: bool = False
+    retry_after: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form for the cache."""
@@ -819,6 +855,20 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
                 scanned_at=now,
             )
         matches = source.search(item.query)
+    except RecordSourceThrottled as err:
+        LOG.warning(
+            "%s refused a request for %s: %s", source.title, item.display_name(), err
+        )
+        return PersonScan(
+            source.source_id,
+            item.handle,
+            STATUS_ERROR,
+            item.change,
+            error=str(err),
+            scanned_at=now,
+            throttled=True,
+            retry_after=err.retry_after,
+        )
     except Exception as err:
         LOG.warning("%s scan failed for %s: %s", source.title, item.display_name(), err)
         return PersonScan(
@@ -998,10 +1048,17 @@ class ScanCache:
             except (OSError, ValueError, AttributeError) as err:
                 LOG.warning("Ignoring unreadable record scan cache %s: %s", path, err)
 
-    def get(self, source_id: str, item: ScanItem) -> PersonScan | None:
-        """Return the stored scan of an unchanged person, else None."""
+    def get(
+        self, source_id: str, item: ScanItem, results_version: int = 0
+    ) -> PersonScan | None:
+        """
+        Return the stored scan of an unchanged person, else None. A scan
+        stored by an older ``results_version`` of the source is not used.
+        """
         raw = self._data.get(source_id, {}).get(item.handle)
         if not raw or int(raw.get("change") or 0) != item.change:
+            return None
+        if int(raw.get("results_version") or 0) != results_version:
             return None
         # A person linked (or unlinked) since the scan is scanned again.
         if str(raw.get("linked_key") or "") != item.links.get(source_id, ""):
@@ -1011,11 +1068,17 @@ class ScanCache:
         except (TypeError, ValueError, KeyError):
             return None
 
-    def put(self, scan: PersonScan) -> None:
-        """Store a scan (errors are not stored, so they are retried)."""
+    def put(self, scan: PersonScan, results_version: int = 0) -> None:
+        """
+        Store a scan (errors are not stored, so they are retried), marked
+        with the source's ``results_version``.
+        """
         if scan.status == STATUS_ERROR:
             return
-        self._data.setdefault(scan.source_id, {})[scan.handle] = scan.to_dict()
+        raw = scan.to_dict()
+        if results_version:
+            raw["results_version"] = results_version
+        self._data.setdefault(scan.source_id, {})[scan.handle] = raw
         self.dirty = True
 
     def forget(self, source_id: str, handle: PersonHandle) -> None:
@@ -1063,16 +1126,71 @@ class RecordScanner:
     and requests_left) stops being searched when it runs out: ``on_result``
     is not called for the people it skipped, and after ``run``
     ``deferred[source_id]`` says how many there were and
-    ``stopped[source_id]`` why (STOP_SCAN_LIMIT or STOP_ALLOWANCE).
+    ``stopped[source_id]`` why (STOP_SCAN_LIMIT, STOP_ALLOWANCE, or
+    STOP_THROTTLED when the site said too many requests; the person that
+    happened on counts as deferred too, and ``retry_after[source_id]`` is
+    the wait the site asked for, if it said).
+
+    A site that says too many requests (RecordSourceThrottled) is waited
+    out: the scan pauses for the wait the site asks for (or a growing wait
+    when it gives none), then asks again for the same person, for as long
+    as it takes. ``on_wait(source, seconds_left)`` is called about once a
+    second meanwhile, and with 0 when the wait is over; ``waits[source_id]``
+    counts the waits. Cancelling during a wait stops the scan, keeping what
+    was found. With ``wait_when_throttled`` False the source is stopped at
+    once instead (STOP_THROTTLED).
     """
 
-    def __init__(self, cache: ScanCache | None = None) -> None:
+    def __init__(
+        self, cache: ScanCache | None = None, wait_when_throttled: bool = True
+    ) -> None:
         """Set up a scanner; with no cache nothing is kept."""
         self.cache = cache if cache is not None else ScanCache(None)
+        self.wait_when_throttled = wait_when_throttled
         self._lock = threading.Lock()
+        self._clock: Callable[[], float] = time.monotonic
         self.searched: dict[str, int] = {}
         self.deferred: dict[str, int] = {}
         self.stopped: dict[str, str] = {}
+        self.retry_after: dict[str, float | None] = {}
+        self.waits: dict[str, int] = {}
+
+    def _wait_out(
+        self,
+        source: RecordSource,
+        scan: PersonScan,
+        refusals: int,
+        cancel: threading.Event | None,
+        on_wait: Callable[[RecordSource, float], None] | None,
+    ) -> bool:
+        """
+        Wait as a throttled site asked (see the class docstring). Return
+        True to ask again, False when the scan was cancelled meanwhile.
+        """
+        if scan.retry_after:
+            delay = float(scan.retry_after)
+        else:
+            delay = min(
+                THROTTLE_FIRST_WAIT * 2 ** max(0, refusals - 1), THROTTLE_MAX_BACKOFF
+            )
+        delay = min(max(delay, 0.0), THROTTLE_MAX_WAIT)
+        LOG.info("%s said too many requests; waiting %d s", source.title, int(delay))
+        self.waits[source.source_id] = self.waits.get(source.source_id, 0) + 1
+        end = self._clock() + delay
+        try:
+            while True:
+                left = end - self._clock()
+                if left <= 0:
+                    return True
+                if on_wait is not None:
+                    on_wait(source, left)
+                if cancel is None:
+                    time.sleep(min(1.0, left))
+                elif cancel.wait(min(1.0, left)):
+                    return False
+        finally:
+            if on_wait is not None:
+                on_wait(source, 0.0)
 
     @staticmethod
     def _out_of_requests(source: RecordSource, searched: int) -> str:
@@ -1100,7 +1218,9 @@ class RecordScanner:
         if not has_surname(item.query):
             return skipped_scan(source.source_id, item)
         with self._lock:
-            return self.cache.get(source.source_id, item)
+            return self.cache.get(
+                source.source_id, item, int(getattr(source, "results_version", 0))
+            )
 
     def run(
         self,
@@ -1110,12 +1230,14 @@ class RecordScanner:
         use_cache: bool = True,
         cancel: threading.Event | None = None,
         limiters: dict[str, RateLimiter] | None = None,
+        on_wait: Callable[[RecordSource, float], None] | None = None,
     ) -> int:
         """
         Scan each person on each source and return how many were scanned
         (cached results count). ``on_result(item, scan, from_cache)`` is
-        called for each one; ``cancel`` stops the scan between people.
-        People a source has no requests left for are skipped (see the class
+        called for each one; ``cancel`` stops the scan between people (and
+        during a wait). People a source has no requests left for are
+        skipped, and a throttled site is waited out (see the class
         docstring).
         """
         sources = list(sources)
@@ -1125,6 +1247,8 @@ class RecordScanner:
         self.searched = {source.source_id: 0 for source in sources}
         self.deferred = {}
         self.stopped = {}
+        self.retry_after = {}
+        self.waits = {}
         done = 0
         for item in items:
             if cancel is not None and cancel.is_set():
@@ -1148,10 +1272,26 @@ class RecordScanner:
                         if cancel is not None and cancel.is_set():
                             break
                     scan = scan_item(source, item)
+                    refusals = 0
+                    while scan.throttled and self.wait_when_throttled:
+                        refusals += 1
+                        if not self._wait_out(source, scan, refusals, cancel, on_wait):
+                            break
+                        limiters[sid].wait(cancel)
+                        if cancel is not None and cancel.is_set():
+                            break
+                        scan = scan_item(source, item)
+                    if scan.throttled:
+                        # Leave this person (and everyone after) for the
+                        # next scan; nothing is cached or reported.
+                        self.stopped[sid] = STOP_THROTTLED
+                        self.retry_after[sid] = scan.retry_after
+                        self.deferred[sid] = self.deferred.get(sid, 0) + 1
+                        continue
                     if scan.status in REQUEST_STATUSES:
                         self.searched[sid] += 1
                     with self._lock:
-                        self.cache.put(scan)
+                        self.cache.put(scan, int(getattr(source, "results_version", 0)))
                 on_result(item, scan, from_cache)
             done += 1
         return done
