@@ -130,6 +130,57 @@ class FormatTest(unittest.TestCase):
             ("Census", "1920"),
         )
 
+    def test_given_surname_order_is_taken_out(self) -> None:
+        """The "Given Surname" order is taken out with only the first given name, or
+        with middle names or initials."""
+        for text in (
+            "John Smith 1910 Census",
+            "John William Smith 1910 Census",
+            "John W. Smith 1910 Census",
+            "1910 Census - John Smith",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    extract_year_and_clean_doctype(text, "Smith", "John William"),
+                    ("Census", "1910"),
+                )
+
+    def test_names_run_together_are_taken_out(self) -> None:
+        """Names run together in CamelCase ("JohnSmith") are taken out."""
+        self.assertEqual(
+            extract_year_and_clean_doctype("JohnSmith_portrait", "Smith", "John"),
+            ("portrait", ""),
+        )
+        self.assertEqual(
+            extract_year_and_clean_doctype("JohnSmith", "Smith", "John William"),
+            ("", ""),
+        )
+        # Without a capital the words could be anything: left alone.
+        self.assertEqual(
+            extract_year_and_clean_doctype("Rosewood box", "Wood", "Rose"),
+            ("Rosewood_box", ""),
+        )
+
+    def test_other_names_are_taken_out(self) -> None:
+        """Other names of the person (a married name) are taken out too."""
+        self.assertEqual(
+            extract_year_and_clean_doctype(
+                "MarySmith_portrait 1913", "Jones", "Mary Ann", [("Smith", "Mary Ann")]
+            ),
+            ("portrait", "1913"),
+        )
+
+    def test_name_only_matches_whole_words(self) -> None:
+        """A surname inside a longer word is left alone."""
+        self.assertEqual(
+            extract_year_and_clean_doctype("Smithfield deed 1900", "Smith", "John"),
+            ("Smithfield_deed", "1900"),
+        )
+        self.assertEqual(
+            extract_year_and_clean_doctype("John Street Census", "Smith", "John"),
+            ("John_Street_Census", ""),
+        )
+
     def test_template_setting(self) -> None:
         """Template setting."""
         old = config.get(FILENAME_TEMPLATE_KEY)

@@ -96,10 +96,111 @@ def clean_token(val: Any) -> str:
     return clean.strip("_-")
 
 
+def _person_name_patterns(surname: str, given: str) -> list[str]:
+    """
+    Return the patterns that strip a person's name from a document type.
+
+    The name is already in the file name ({surname}_{given}), so a
+    description that repeats it ("Gilbert White 1910 Census" for Gilbert
+    Warner White) should not repeat it again. A description often gives
+    only the first given name, or adds middle names or initials, so
+    "Gilbert White", "Gilbert Warner White" and "Gilbert W. White" all
+    match, and so do names run together in CamelCase ("GilbertWhite",
+    "RandyPittaluga"). A name only matches as whole words ("White" does
+    not match "Whitehall", "Rose Wood" does not match "Rosewood").
+
+    :param surname: The person's surname.
+    :param given: The person's given names (may be empty).
+    :returns: Regular expressions, applied in order.
+    """
+    sur = re.escape(surname)
+    end = r"(?![^\W_])"  # the name ends at a word boundary ("_" counts as one)
+    sep = r"\s*[-_:]*\s*"
+    if not given:
+        return [rf"(?i)^\s*{sur}{end}{sep}"]
+    giv = re.escape(given)
+    first = re.escape(given.split()[0])
+    # Up to two middle names or initials between the first given name and
+    # the surname ("Warner", "W.").
+    middle = r"(?:\s+[^\W\d_][\w'.\-]*){0,2}?"
+    # Between the given names and the surname: a space, or nothing when the
+    # surname starts with a capital ("RandyPittaluga").
+    join = r"(?:\s+|(?-i:(?=[A-Z\u00c0-\u00d6\u00d8-\u00de])))"
+    return [
+        rf"(?i)^\s*{sur}\s*,\s*{giv}{end}{sep}",
+        rf"(?i)^\s*{sur}\s*,\s*{first}{end}{sep}",
+        rf"(?i)^\s*{first}{middle}{join}{sur}{end}{sep}",
+        rf"(?i)^\s*{sur}{end}{sep}",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*,\s*{giv}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*,\s*{first}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){first}{middle}{join}{sur}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*$",
+    ]
+
+
+def person_other_names(db: Any, person: Any) -> list[tuple[str, str]]:
+    """
+    Return the other names a person's files may be described by.
+
+    These are the person's alternate names (a married name, "also known
+    as", ...) and, for a wife, her husband's surname with her own given
+    names, since a married name is often not entered as an alternate name
+    ("EdnaWhite_portrait" for Edna Dorothy Schmid, wife of Gilbert White).
+
+    :param db: The database, for the person's families; may be None.
+    :param person: The person; may be None.
+    :returns: (surname, given names) pairs, without the primary name and
+        without repeats.
+    """
+    if person is None:
+        return []
+    primary = person.get_primary_name()
+    own_given = str(primary.get_first_name() or "")
+    seen = {(str(primary.get_surname() or "").lower(), own_given.lower())}
+    names: list[tuple[str, str]] = []
+
+    def add(surname: str, given: str) -> None:
+        """Add a name not seen yet."""
+        key = (surname.lower(), given.lower())
+        if surname and key not in seen:
+            seen.add(key)
+            names.append((surname, given))
+
+    # getattr: callers may pass a stand-in with only a primary name.
+    for alt in getattr(person, "get_alternate_names", list)():
+        add(str(alt.get_surname() or ""), str(alt.get_first_name() or "") or own_given)
+    if db is not None:
+        person_handle = person.get_handle()
+        for family_handle in getattr(person, "get_family_handle_list", list)():
+            try:
+                family = db.get_family_from_handle(family_handle)
+            except Exception:
+                continue
+            if family is None or family.get_mother_handle() != person_handle:
+                continue
+            father_handle = family.get_father_handle()
+            try:
+                husband = (
+                    db.get_person_from_handle(father_handle) if father_handle else None
+                )
+            except Exception:
+                husband = None
+            if husband is not None:
+                add(str(husband.get_primary_name().get_surname() or ""), own_given)
+    return names
+
+
 def extract_year_and_clean_doctype(
-    doc_type: str, surname: str = "", given: str = ""
+    doc_type: str,
+    surname: str = "",
+    given: str = "",
+    other_names: list[tuple[str, str]] | None = None,
 ) -> tuple[str, str]:
-    """Extract 4-digit document year and strip redundant person names from doc_type."""
+    """Extract 4-digit document year and strip redundant person names from doc_type.
+
+    :param other_names: More (surname, given) names of the same person to
+        strip, e.g. from :func:`person_other_names`.
+    """
     if not doc_type:
         return "", ""
 
@@ -117,19 +218,10 @@ def extract_year_and_clean_doctype(
     if sur_giv_m:
         doc_type = sur_giv_m.group(1)
 
-    if surname:
-        pats = (
-            [
-                rf"(?i)^\s*{re.escape(surname)}\s*,\s*{re.escape(given)}\s*[-_:]*\s*",
-                rf"(?i)^\s*{re.escape(given)}\s+{re.escape(surname)}\s*[-_:]*\s*",
-                rf"(?i)^\s*{re.escape(surname)}\s*[-_:]*\s*",
-                rf"(?i)[-_:]*\s*{re.escape(surname)}\s*,\s*{re.escape(given)}\s*$",
-                rf"(?i)[-_:]*\s*{re.escape(surname)}\s*$",
-            ]
-            if given
-            else [rf"(?i)^\s*{re.escape(surname)}\s*[-_:]*\s*"]
-        )
-        for pat in pats:
+    for name_sur, name_giv in [(surname, given)] + list(other_names or []):
+        if not name_sur:
+            continue
+        for pat in _person_name_patterns(name_sur, name_giv):
             doc_type = re.sub(pat, "", doc_type)
 
     clean = re.sub(r"[^\w\-]+", "_", doc_type)
@@ -271,7 +363,7 @@ def person_media_filename(
         given = str(name.get_first_name() or "")
         ref_id = str(person.get_gramps_id() or "")
     doc_type, found_year = extract_year_and_clean_doctype(
-        description or "Photo", surname, given
+        description or "Photo", surname, given, person_other_names(db, person)
     )
     the_year = found_year or (str(year) if year and str(year) != "0" else "")
     if not the_year:
