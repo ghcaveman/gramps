@@ -89,6 +89,19 @@ from typing import Any, Callable, Iterable, Mapping
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.gwizard.gwizard_base import score_record
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    GAP_NONE,
+    ID_FS_PERSON,
+    ID_GENI,
+    ID_WIKITREE,
+    TYPE_OTHER,
+    RecordId,
+    cited_keys,
+    extract_ids,
+    gap_kind,
+    merge_ids,
+    record_type,
+)
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     PersonScan,
     RecordSource,
@@ -99,6 +112,8 @@ from gramps.gen.types import (
     CitationGrampsID,
     CitationHandle,
     FamilyHandle,
+    MediaGrampsID,
+    MediaHandle,
     PersonHandle,
     SourceGrampsID,
     SourceHandle,
@@ -328,6 +343,21 @@ def issue_text(code: str) -> str:
 
 # ------------------------------------------------------------
 #
+# MissingMedia
+#
+# ------------------------------------------------------------
+@dataclass
+class MissingMedia:
+    """An image a citation has whose file is missing on disk."""
+
+    handle: MediaHandle
+    gramps_id: MediaGrampsID
+    path: str
+    description: str = ""
+
+
+# ------------------------------------------------------------
+#
 # CitationItem
 #
 # ------------------------------------------------------------
@@ -350,6 +380,16 @@ class CitationItem:
     issues: list[Issue] = field(default_factory=list)
     # record source id -> keys of that source's records this citation cites
     record_keys: dict[str, list[str]] = field(default_factory=dict)
+    # dangling, bare, thin or none (gwizard_filemerge_citeids.gap_kind)
+    gap: str = GAP_NONE
+    # record identifiers found in the citation (any site, installed or not)
+    ids: list[RecordId] = field(default_factory=list)
+    # census, military, newspaper, ... (gwizard_filemerge_citeids.record_type)
+    record_type: str = TYPE_OTHER
+    # images whose file is missing on disk
+    missing_media: list[MissingMedia] = field(default_factory=list)
+    # the descriptions and paths of the citation's images
+    media_text: str = ""
 
     @property
     def work(self) -> int:
@@ -449,29 +489,60 @@ def _is_web_path(path: str) -> bool:
     return path.lower().startswith(("http://", "https://", "www."))
 
 
-def _media_issues(db: Any, citation: Citation, base: str) -> list[Issue]:
-    """Return the image problems of a citation."""
+def media_file_missing(path: str, base: str) -> bool:
+    """Whether a media path (not a web address) names no file on disk."""
+    path = (path or "").strip()
+    if not path:
+        return True
+    if _is_web_path(path):
+        return False
+    full = path if os.path.isabs(path) else os.path.join(base, path)
+    return not os.path.exists(full)
+
+
+def citation_media(
+    db: Any, citation: Citation, base: str
+) -> tuple[list[Issue], list[MissingMedia], list[str]]:
+    """
+    Return a citation's image problems, its images whose file is missing,
+    and the description and path of each image (where record identifiers
+    and the record type may be written).
+    """
     refs = citation.get_media_list()
     if not refs:
-        return [make_issue(NO_MEDIA, PART_MEDIA)]
-    missing = web = 0
+        return [make_issue(NO_MEDIA, PART_MEDIA)], [], []
+    missing: list[MissingMedia] = []
+    texts: list[str] = []
+    empty = web = 0
     for ref in refs:
         media = db.get_media_from_handle(ref.ref)
         path = str(media.get_path() or "").strip() if media else ""
-        if not path:
-            missing += 1
+        desc = str(media.get_description() or "").strip() if media else ""
+        texts.extend(t for t in (desc, path) if t)
+        if media is None:
+            empty += 1
         elif _is_web_path(path):
             web += 1
-        else:
-            full = path if os.path.isabs(path) else os.path.join(base, path)
-            if not os.path.exists(full):
-                missing += 1
+        elif media_file_missing(path, base):
+            missing.append(
+                MissingMedia(
+                    MediaHandle(str(ref.ref)),
+                    MediaGrampsID(str(media.get_gramps_id() or "")),
+                    path,
+                    desc,
+                )
+            )
     issues: list[Issue] = []
-    if missing:
+    if missing or empty:
         issues.append(make_issue(MEDIA_MISSING, PART_MEDIA))
     if web and web == len(refs):
         issues.append(make_issue(MEDIA_WEB_ONLY, PART_MEDIA))
-    return issues
+    return issues, missing, texts
+
+
+def _media_issues(db: Any, citation: Citation, base: str) -> list[Issue]:
+    """Return the image problems of a citation."""
+    return citation_media(db, citation, base)[0]
 
 
 def _source_issues(db: Any, source: Any) -> list[Issue]:
@@ -514,7 +585,7 @@ def check_citation(
             issues.append(make_issue(PAGE_SOURCE_TEXT, PART_CITATION))
     if citation.get_date_object().is_empty():
         issues.append(make_issue(NO_DATE, PART_CITATION))
-    issues.extend(_media_issues(db, citation, media_base))
+    issues.extend(citation_media(db, citation, media_base)[0])
     if not citation.get_note_list():
         issues.append(make_issue(NO_NOTE, PART_CITATION))
     if int(citation.get_confidence_level()) <= _CONF_LOW:
@@ -548,6 +619,8 @@ def read_citation(
     source = db.get_source_from_handle(source_handle) if source_handle else None
     date = citation.get_date_object()
     year = date.get_year() if not date.is_empty() else 0
+    _issues, missing, media_texts = citation_media(db, citation, media_base)
+    ids = citation_ids(db, citation, source, media_texts)
     item = CitationItem(
         handle=CitationHandle(str(handle)),
         gramps_id=CitationGrampsID(str(citation.get_gramps_id() or "")),
@@ -561,15 +634,22 @@ def read_citation(
         media_count=len(citation.get_media_list()),
         people=citation_people(db, handle),
         issues=check_citation(db, citation, source, media_base),
+        ids=ids,
+        missing_media=missing,
+        media_text="\n".join(media_texts),
     )
     if not item.people and not _is_cited_elsewhere(db, handle):
         item.issues.append(make_issue(NOT_USED, PART_CITATION))
+    found_keys = cited_keys(ids)
     for source_id, adapter in (adapters or {}).items():
         try:
             keys = [str(k) for k in adapter.record_keys(db, citation) or [] if k]
         except Exception:
             LOG.warning("%s: could not read record keys", source_id, exc_info=True)
             keys = []
+        for key in found_keys.get(source_id, []):
+            if key not in keys:
+                keys.append(key)
         if keys:
             item.record_keys[source_id] = keys
         try:
@@ -583,10 +663,62 @@ def read_citation(
             waived = set()
         if waived:
             item.issues = [i for i in item.issues if i.code not in waived]
+    # A record named in the citation (an Ancestry record, a FamilySearch
+    # ARK, ...) may have an image even when no installed source knows it.
+    records = [rid for rid in ids if rid.kind not in _PROFILE_KINDS]
+    if (
+        records
+        and not item.media_count
+        and any(issue.code == NO_MEDIA for issue in item.issues)
+        and not any(issue.code == RECORD_NO_MEDIA for issue in item.issues)
+    ):
+        item.issues.append(
+            make_issue(
+                RECORD_NO_MEDIA,
+                PART_RECORD,
+                _("No image is attached, but the citation names %s.")
+                % ", ".join(rid.label() for rid in records[:3]),
+            )
+        )
     # An adapter's more specific "record has images" replaces "no image".
     if any(issue.code == RECORD_NO_MEDIA for issue in item.issues):
         item.issues = [issue for issue in item.issues if issue.code != NO_MEDIA]
+    item.gap = gap_kind((issue.code for issue in item.issues), item.media_count)
+    item.record_type = record_type(
+        "\n".join((item.source_title, item.page, item.media_text)), ids
+    )
     return item
+
+
+# Identifiers of online family-tree profiles, which need no image.
+_PROFILE_KINDS = frozenset({ID_FS_PERSON, ID_WIKITREE, ID_GENI})
+
+
+def citation_ids(
+    db: Any, citation: Citation, source: Any, media_texts: Iterable[str] = ()
+) -> list[RecordId]:
+    """
+    Return the record identifiers written in a citation: its page, notes
+    and attributes, its source's title, author, publication facts and
+    notes, and its images' descriptions and paths.
+    """
+    groups = [extract_ids(citation_text(db, citation), "citation")]
+    if source is not None:
+        parts = [
+            str(source.get_title() or ""),
+            str(source.get_author() or ""),
+            str(source.get_publication_info() or ""),
+        ]
+        for note_handle in source.get_note_list():
+            try:
+                note = db.get_note_from_handle(note_handle)
+            except Exception:
+                note = None
+            if note is not None:
+                parts.append(str(note.get() or ""))
+        groups.append(extract_ids("\n".join(parts), "source"))
+    groups.append(extract_ids("\n".join(media_texts), "media"))
+    return merge_ids(*groups)
 
 
 def citation_text(db: Any, citation: Citation) -> str:
@@ -731,6 +863,39 @@ class CitationSource(abc.ABC):
     def relevance(self, item: CitationItem, match: SourceMatch) -> float:
         """Return how well a record fits a citation, from -1 to 1."""
         return text_relevance(item, match.label)
+
+    def route(self, item: CitationItem) -> str | None:
+        """
+        Return whether this source is worth searching for a citation
+        (ROUTE_YES, ROUTE_MAYBE or ROUTE_NO from gwizard_filemerge_citeids),
+        or None to go by the record type (citeids.ROUTES). Main thread; no
+        network.
+        """
+        return None
+
+    def search_citation(
+        self, source: RecordSource, query: Any
+    ) -> list[SourceMatch] | None:
+        """
+        Search the site for the record a citation is about, with everything
+        the citation says (a gwizard_filemerge_citesearch.CitationQuery: the
+        record type, date, places and all the people on it), or return None
+        when this source only searches for people. Runs in a worker thread:
+        no database. May raise RecordSourceThrottled.
+        """
+        return None
+
+    def fetch_record(self, source: RecordSource, key: str) -> SourceMatch | None:
+        """
+        Fetch a record the citation names by its key (a NAID, a Chronicling
+        America page, ...), so its images can be offered without a search;
+        None when the source cannot. The default asks the record source's
+        ``lookup``. Runs in a worker thread: no database.
+        """
+        try:
+            return source.lookup(key)
+        except NotImplementedError:
+            return None
 
     def open_record(
         self,
