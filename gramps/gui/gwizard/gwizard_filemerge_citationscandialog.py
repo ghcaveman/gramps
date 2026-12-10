@@ -28,6 +28,21 @@ The engine (checks, work score, confidence) is in
 gramps/gen/gwizard/gwizard_filemerge_citationscan.py;
 the record searches are the Multi-Archive Record Scan's
 (gwizard_filemerge_recordscan), sharing its saved results.
+
+Looking for images
+------------------
+Each citation shows its gap (missing file, no image, thin), the kind of
+record it is and the record identifiers it names
+(gwizard_filemerge_citeids). A scan searches each source only for the
+citations routed to it, fetches records the citations name, and runs the
+sources' own citation searches (gwizard_filemerge_citesearch); every answer
+is saved, "nothing found" too, and asked again only after the chosen number
+of days. Each source's Image column says whether its best record has an
+image, and whether it would be downloaded or only linked. Fetch Images
+stages the images; Review Images attaches them after a look
+(gwizard_filemerge_imagefetch, gwizard_filemerge_imagereview). Wanted List
+saves the missing files by the folder they were in, and Progress compares
+the citations with a baseline (gwizard_filemerge_citereport).
 """
 
 # -------------------------------------------------------------------------
@@ -37,10 +52,12 @@ the record searches are the Multi-Archive Record Scan's
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import csv
+import dataclasses
 import functools
 import logging
 import queue
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -64,6 +81,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     DEFAULT_THRESHOLD,
     STATUS_ERROR,
+    STATUS_OK,
     STATUS_SKIPPED,
     PersonScan,
     RecordScanner,
@@ -93,11 +111,66 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
     build_citation_items,
     discover_citation_sources,
-    match_citation,
-    people_to_search,
     read_citation,
     work_band,
 )
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    GAP_BARE,
+    GAP_DANGLING,
+    GAP_NONE,
+    GAP_THIN,
+    ROUTE_NO,
+    TYPE_OTHER,
+    gap_text,
+    route_text,
+    type_text,
+)
+from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
+    DEFAULT_MAX_AGE_DAYS,
+    DOWNLOAD_FILE,
+    DOWNLOAD_LINK,
+    DOWNLOAD_NO,
+    IMAGE_YES,
+    KIND_FETCH,
+    CitationCache,
+    CitationJob,
+    CitationQuery,
+    CitationScanner,
+    CitationSearch,
+    ImagePolicy,
+    build_citation_query,
+    citation_cache_path,
+    citation_route,
+    image_cell,
+    image_state,
+    image_urls,
+    is_stale,
+    judge_citation,
+    plan_citation_jobs,
+    result_age_text,
+    routed_people,
+    settings_path,
+)
+from gramps.gen.gwizard.gwizard_filemerge_citereport import (
+    BaselineStore,
+    baseline_path,
+    progress_lines,
+    snapshot,
+    wanted_files,
+    write_wanted_list,
+)
+from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
+    KIND_FILE,
+    KIND_LINK,
+    DownloadError,
+    StagedImage,
+    StagingIndex,
+    attached_by_source,
+    download,
+    staged_id,
+    staging_dir,
+)
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RateLimiter
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -119,7 +192,10 @@ COL_CONF_SORT = 10
 COL_MEDIA = 11
 COL_ISSUES = 12
 COL_PERSON_HANDLE = 13
-FIXED_COLUMNS = 14
+COL_GAP = 14
+COL_TYPE = 15
+COL_IDS = 16
+FIXED_COLUMNS = 17
 
 # Work score backgrounds, by work_band().
 WORK_COLORS = {
@@ -146,6 +222,10 @@ MEDIA_WIDTH = 50
 ISSUES_WIDTH = 260
 RECORD_WIDTH = 90
 MATCH_WIDTH = 90
+GAP_WIDTH = 85
+TYPE_WIDTH = 85
+IDS_WIDTH = 160
+IMAGE_WIDTH = 55
 MAX_SCREEN_FRACTION = 0.92
 
 # Response ids of the action buttons that keep the window open.
@@ -156,6 +236,12 @@ RESPONSE_MERGE = 4
 
 SCOPE_ALL = "all"
 SCOPE_ACTIVE = "active"
+
+# Gap filter choices ("" shows every citation).
+GAP_ANY = ""
+GAP_IMAGES = "images"  # missing file or no image
+# Most images fetched per click, by default (0: no limit).
+DEFAULT_MAX_FETCH = 25
 
 
 # ------------------------------------------------------------
@@ -173,6 +259,7 @@ class SourceColumns:
     text: int  # the confidence cell
     sort: int
     background: int
+    image: int = -1  # whether the best record has an image
 
 
 def confidence_cell(
@@ -240,6 +327,10 @@ class CitationScanDialog(Gtk.Dialog):
         sources: list[RecordSource] | None = None,
         adapters: dict[str, CitationSource] | None = None,
         cache: ScanCache | None = None,
+        citation_cache: CitationCache | None = None,
+        policy: ImagePolicy | None = None,
+        staging: StagingIndex | None = None,
+        baseline: BaselineStore | None = None,
     ) -> None:
         """
         Build the window and list the citations with any saved results.
@@ -249,6 +340,13 @@ class CitationScanDialog(Gtk.Dialog):
             (or generic ones) when None.
         :param cache: Scan cache; the Family Tree's Multi-Archive Record Scan
             cache when None, so both windows share results.
+        :param citation_cache: Citation searches and record fetches; the
+            Family Tree's own when None.
+        :param policy: Which sources' images are downloaded or only linked;
+            the saved settings when None.
+        :param staging: Images waiting for review; the Family Tree's staging
+            folder when None.
+        :param baseline: The progress baseline; the Family Tree's when None.
         """
         super().__init__(
             title=str(_(TITLE)),
@@ -271,6 +369,23 @@ class CitationScanDialog(Gtk.Dialog):
             cache if cache is not None else ScanCache(default_cache_path(self.db))
         )
         self.scanner = RecordScanner(self.cache)
+        self.citation_cache = (
+            citation_cache
+            if citation_cache is not None
+            else CitationCache(citation_cache_path(self.db))
+        )
+        self.citation_scanner = CitationScanner(self.citation_cache)
+        self.policy = policy if policy is not None else ImagePolicy(settings_path())
+        self.staging = (
+            staging if staging is not None else StagingIndex(staging_dir(self.db))
+        )
+        self.baseline = (
+            baseline if baseline is not None else BaselineStore(baseline_path(self.db))
+        )
+        # (source id, citation) -> citation searches and record fetches kept
+        self.found: dict[tuple[str, CitationHandle], list[CitationSearch]] = {}
+        # citation -> its search query, built when first needed
+        self.queries: dict[CitationHandle, CitationQuery] = {}
         self.items: dict[CitationHandle, CitationItem] = {}
         self.rows: dict[CitationHandle, Gtk.TreeIter] = {}
         self.people: dict[PersonHandle, ScanItem] = {}
@@ -292,8 +407,10 @@ class CitationScanDialog(Gtk.Dialog):
         content.set_spacing(8)
         content.set_border_width(12)
         content.pack_start(self._build_options(), False, False, 0)
+        content.pack_start(self._build_filter_bar(), False, False, 0)
         content.pack_start(self._build_source_bar(), False, False, 0)
         content.pack_start(self._build_show_bar(), False, False, 0)
+        content.pack_start(self._build_image_bar(), False, False, 0)
 
         # Selectable so the saved path and other status text can be copied.
         self.status_label = SelectableLabel()
@@ -366,6 +483,44 @@ class CitationScanDialog(Gtk.Dialog):
         box.pack_start(self.found_only_check, False, False, 12)
         return box
 
+    def _build_filter_bar(self) -> Gtk.Widget:
+        """Gap and record type filters."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.pack_start(Gtk.Label(label=_("Gap:")), False, False, 0)
+        self.gap_combo = Gtk.ComboBoxText()
+        self.gap_combo.append(GAP_ANY, _("Any"))
+        self.gap_combo.append(GAP_IMAGES, _("Missing file or no image"))
+        for gap in (GAP_DANGLING, GAP_BARE, GAP_THIN, GAP_NONE):
+            self.gap_combo.append(gap, gap_text(gap) or _("None"))
+        self.gap_combo.set_active_id(GAP_ANY)
+        self.gap_combo.set_tooltip_text(
+            _(
+                "Missing file: the citation has an image whose file is not on "
+                "this computer. No image: it has none. Thin: it has an image, "
+                "but a vague page, date or source."
+            )
+        )
+        self.gap_combo.connect("changed", self.cb_filter_changed)
+        box.pack_start(self.gap_combo, False, False, 0)
+        box.pack_start(Gtk.Label(label=_("Record type:")), False, False, 12)
+        self.type_combo = Gtk.ComboBoxText()
+        self.type_combo.append("", _("Any"))
+        self.type_combo.set_active_id("")
+        self.type_combo.connect("changed", self.cb_filter_changed)
+        box.pack_start(self.type_combo, False, False, 0)
+        self.ids_only_check = Gtk.CheckButton(
+            label=_("Only citations naming a _record"), use_underline=True
+        )
+        self.ids_only_check.set_tooltip_text(
+            _(
+                "Show only citations whose page, notes, source or image names a "
+                "record (a NAID, a FamilySearch ARK, an Ancestry record, ...)."
+            )
+        )
+        self.ids_only_check.connect("toggled", self.cb_filter_changed)
+        box.pack_start(self.ids_only_check, False, False, 12)
+        return box
+
     def _build_source_bar(self) -> Gtk.Widget:
         """Scan buttons, the request limit and the reuse option."""
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -430,6 +585,30 @@ class CitationScanDialog(Gtk.Dialog):
             )
         )
         box.pack_start(self.cache_check, False, False, 12)
+        box.pack_start(Gtk.Label(label=_("Search again after:")), False, False, 0)
+        self.age_spin = Gtk.SpinButton.new_with_range(0, 3650, 15)
+        self.age_spin.set_value(DEFAULT_MAX_AGE_DAYS)
+        self.age_spin.set_tooltip_text(
+            _(
+                'Saved results ("nothing found" too) older than this many days '
+                "are searched again; 0 keeps them for ever."
+            )
+        )
+        box.pack_start(self.age_spin, False, False, 0)
+        box.pack_start(Gtk.Label(label=_("days")), False, False, 0)
+        self.routed_check = Gtk.CheckButton(
+            label=_("Only _likely archives"), use_underline=True
+        )
+        self.routed_check.set_active(True)
+        self.routed_check.set_tooltip_text(
+            _(
+                "Search each archive only for the kinds of record it is likely "
+                "to have (newspapers on Chronicling America, census on "
+                "FamilySearch, ...), to save its requests. Uncheck to search "
+                "every archive for every citation."
+            )
+        )
+        box.pack_start(self.routed_check, False, False, 12)
         self._refresh_usage()
         return box
 
@@ -454,6 +633,69 @@ class CitationScanDialog(Gtk.Dialog):
             self.show_checks[source.source_id] = check
             box.pack_start(check, False, False, 0)
         return box
+
+    def _build_image_bar(self) -> Gtk.Widget:
+        """Fetch, review, wanted list, progress and download settings."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.pack_start(Gtk.Label(label=_("Images:")), False, False, 0)
+        self.btn_fetch = Gtk.Button(label=_("_Fetch Images"), use_underline=True)
+        self.btn_fetch.set_tooltip_text(
+            _(
+                "For the citations shown with a missing file or no image, "
+                "download (or link) the image of the best record each archive "
+                "found, to review before anything is attached. Uses no "
+                "searches; scan first."
+            )
+        )
+        self.btn_fetch.connect("clicked", self.cb_fetch_images)
+        box.pack_start(self.btn_fetch, False, False, 0)
+        box.pack_start(Gtk.Label(label=_("at most")), False, False, 0)
+        self.max_fetch_spin = Gtk.SpinButton.new_with_range(0, 1000, 5)
+        self.max_fetch_spin.set_value(DEFAULT_MAX_FETCH)
+        self.max_fetch_spin.set_tooltip_text(
+            _("Images fetched per click (0: no limit).")
+        )
+        box.pack_start(self.max_fetch_spin, False, False, 0)
+        self.btn_review = Gtk.Button(use_underline=True)
+        self.btn_review.set_tooltip_text(
+            _("Look at the fetched images and attach the right ones.")
+        )
+        self.btn_review.connect("clicked", self.cb_review_images)
+        box.pack_start(self.btn_review, False, False, 0)
+        self.btn_downloads = Gtk.Button(label=_("_Downloads..."), use_underline=True)
+        self.btn_downloads.set_tooltip_text(
+            _(
+                "Choose, per archive, whether its images are downloaded or only "
+                "linked. Check each site's terms: some do not allow saving "
+                "their images automatically."
+            )
+        )
+        self.btn_downloads.connect("clicked", self.cb_downloads)
+        box.pack_start(self.btn_downloads, False, False, 0)
+        self.btn_wanted = Gtk.Button(label=_("_Wanted List..."), use_underline=True)
+        self.btn_wanted.set_tooltip_text(
+            _(
+                "Save every image file the tree names that is not on this "
+                "computer, by the folder it was in, to ask whoever shared the "
+                "tree for them."
+            )
+        )
+        self.btn_wanted.connect("clicked", self.cb_wanted_list)
+        box.pack_start(self.btn_wanted, False, False, 12)
+        self.btn_progress = Gtk.Button(label=_("_Progress..."), use_underline=True)
+        self.btn_progress.set_tooltip_text(
+            _("Compare the citations now with a baseline taken earlier.")
+        )
+        self.btn_progress.connect("clicked", self.cb_progress)
+        box.pack_start(self.btn_progress, False, False, 0)
+        self._refresh_review_button()
+        return box
+
+    def _refresh_review_button(self) -> None:
+        """Show how many images wait for review."""
+        count = len(self.staging.pending())
+        self.btn_review.set_label(_("_Review Images (%d)...") % count)
+        self.btn_review.set_sensitive(bool(count) and not self.scanning)
 
     def shown(self, source: RecordSource) -> bool:
         """Whether a source's check box is on."""
@@ -494,10 +736,13 @@ class CitationScanDialog(Gtk.Dialog):
             int,
             str,
             str,
+            str,
+            str,
+            str,
         ]
         for source in self.sources:
             base = len(types)
-            types.extend([str, str, float, str])
+            types.extend([str, str, float, str, str])
             self.columns.append(
                 SourceColumns(
                     source,
@@ -506,6 +751,7 @@ class CitationScanDialog(Gtk.Dialog):
                     base + 1,
                     base + 2,
                     base + 3,
+                    base + 4,
                 )
             )
         self.store = Gtk.ListStore(*types)
@@ -538,11 +784,14 @@ class CitationScanDialog(Gtk.Dialog):
             (_("ID"), COL_ID, COL_ID, ID_WIDTH),
             (_("Person"), COL_PERSON, COL_PERSON, PERSON_WIDTH),
             (_("Source"), COL_SOURCE, COL_SOURCE, SOURCE_WIDTH),
+            (_("Record\ntype"), COL_TYPE, COL_TYPE, TYPE_WIDTH),
             (_("Page"), COL_PAGE, COL_PAGE, PAGE_WIDTH),
             (_("Date"), COL_DATE, COL_YEAR, DATE_WIDTH),
             (_("Citation\nconfidence"), COL_CONF, COL_CONF_SORT, CONF_WIDTH),
             (_("Images"), COL_MEDIA, COL_MEDIA, MEDIA_WIDTH),
+            (_("Gap"), COL_GAP, COL_GAP, GAP_WIDTH),
             (_("Needs"), COL_ISSUES, COL_ISSUES, ISSUES_WIDTH),
+            (_("Names record"), COL_IDS, COL_IDS, IDS_WIDTH),
         ):
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -572,6 +821,19 @@ class CitationScanDialog(Gtk.Dialog):
             column.set_sort_column_id(group.sort)
             column.set_alignment(0.5)
             self._fix_width(column, MATCH_WIDTH)
+            self.tree_view.append_column(column)
+            self.column_map[column] = group
+            self.source_view_columns.setdefault(group.source.source_id, []).append(
+                column
+            )
+
+            renderer = Gtk.CellRendererText()
+            renderer.set_property("xalign", 0.5)
+            column = Gtk.TreeViewColumn("", renderer, text=group.image)
+            column.set_widget(self._header(group.source.title, _("Image")))
+            column.set_sort_column_id(group.image)
+            column.set_alignment(0.5)
+            self._fix_width(column, IMAGE_WIDTH)
             self.tree_view.append_column(column)
             self.column_map[column] = group
             self.source_view_columns.setdefault(group.source.source_id, []).append(
@@ -718,13 +980,13 @@ class CitationScanDialog(Gtk.Dialog):
     def _row_visible(
         self, model: Gtk.TreeModel, tree_iter: Gtk.TreeIter, _data: Any
     ) -> bool:
-        """Apply the work, scope and "only with records found" filters."""
+        """Apply the work, scope, gap, type and "records found" filters."""
         item = self.items.get(model.get_value(tree_iter, COL_HANDLE))
         if item is None:
             return True
         if self.hide_check.get_active() and item.work < self.min_work():
             return False
-        if not self._in_scope(item):
+        if not self._in_filters(item):
             return False
         if self.found_only_check.get_active():
             return any(
@@ -732,6 +994,26 @@ class CitationScanDialog(Gtk.Dialog):
                 or item.record_keys.get(g.source.source_id)
                 for g in self.shown_groups()
             )
+        return True
+
+    def _in_filters(self, item: CitationItem) -> bool:
+        """
+        Whether a citation is in the scope and passes the gap, record type
+        and "names a record" filters: the citations a scan or a fetch works
+        on.
+        """
+        if not self._in_scope(item):
+            return False
+        gap = self.gap_combo.get_active_id() or GAP_ANY
+        if gap == GAP_IMAGES and item.gap not in (GAP_DANGLING, GAP_BARE):
+            return False
+        if gap not in (GAP_ANY, GAP_IMAGES) and item.gap != gap:
+            return False
+        kind = self.type_combo.get_active_id() or ""
+        if kind and item.record_type != kind:
+            return False
+        if self.ids_only_check.get_active() and not item.ids:
+            return False
         return True
 
     def _selected(self) -> tuple[CitationHandle | None, Gtk.TreeViewColumn | None]:
@@ -750,6 +1032,35 @@ class CitationScanDialog(Gtk.Dialog):
             if item.record_keys.get(g.source.source_id)
             or self.judged.get((g.source.source_id, item.handle))
         ]
+
+    def max_age(self) -> float:
+        """Return how many days saved results are used (0: for ever)."""
+        return float(self.age_spin.get_value())
+
+    def routed_only(self) -> bool:
+        """Whether each archive is searched only for its likely citations."""
+        return self.routed_check.get_active()
+
+    def query_for(self, item: CitationItem) -> CitationQuery:
+        """Return a citation's search query (read once, main thread)."""
+        query = self.queries.get(item.handle)
+        if query is None:
+            known = {h: p.query for h, p in self.people.items()}
+            query = build_citation_query(self.db, item, known)
+            self.queries[item.handle] = query
+        return query
+
+    def _load_found(self, item: CitationItem) -> None:
+        """Read a citation's saved searches and fetches, per source."""
+        for group in self.columns:
+            sid = group.source.source_id
+            kept = self.citation_cache.results_for(
+                sid, item.handle, item.record_keys.get(sid, [])
+            )
+            if kept:
+                self.found[(sid, item.handle)] = kept
+            else:
+                self.found.pop((sid, item.handle), None)
 
     def _update_buttons(self) -> None:
         """Enable the action buttons for the selection."""
@@ -781,6 +1092,14 @@ class CitationScanDialog(Gtk.Dialog):
             self.scan_buttons[""].set_sensitive(
                 not busy and any(self._available(s)[0] for s in self.shown_sources())
             )
+        for button in (
+            self.btn_fetch,
+            self.btn_downloads,
+            self.btn_wanted,
+            self.btn_progress,
+        ):
+            button.set_sensitive(not busy)
+        self._refresh_review_button()
 
     # -----------------------------------------------------------------
     # Filling the list
@@ -803,6 +1122,8 @@ class CitationScanDialog(Gtk.Dialog):
         }
         for item in items:
             self.rows[item.handle] = self.store.append(self._row_values(item))
+            self._load_found(item)
+        self._fill_type_combo()
         for person in self.people.values():
             for group in self.columns:
                 scan = self.scanner.cached(group.source, person)
@@ -822,6 +1143,20 @@ class CitationScanDialog(Gtk.Dialog):
             % len(items)
         )
 
+    def _fill_type_combo(self) -> None:
+        """List the record types the citations have."""
+        chosen = self.type_combo.get_active_id() or ""
+        kinds = sorted(
+            {item.record_type for item in self.items.values()},
+            key=lambda k: (k == TYPE_OTHER, type_text(k)),
+        )
+        self.type_combo.remove_all()
+        self.type_combo.append("", _("Any"))
+        for kind in kinds:
+            count = sum(1 for i in self.items.values() if i.record_type == kind)
+            self.type_combo.append(kind, f"{type_text(kind)} ({count})")
+        self.type_combo.set_active_id(chosen if chosen in kinds else "")
+
     def _row_values(self, item: CitationItem) -> list[Any]:
         """Return the fixed and (empty) source cells of a row."""
         row: list[Any] = [
@@ -839,22 +1174,36 @@ class CitationScanDialog(Gtk.Dialog):
             item.media_count,
             item.issue_summary(),
             item.person_handle,
+            gap_text(item.gap),
+            type_text(item.record_type),
+            ", ".join(rid.label() for rid in item.ids),
         ]
         for _group in self.columns:
-            row.extend(["", "", -4.0, None])
+            row.extend(["", "", -4.0, None, ""])
         return row
 
     def _judge(self, item: CitationItem) -> None:
-        """Judge the records found for a citation's person, per source."""
+        """
+        Judge the records found for a citation, per source: those its
+        person scan found, and its own searches and fetches.
+        """
         person = self.people.get(item.person_handle)
         for group in self.columns:
             sid = group.source.source_id
-            scan = self.scans.get((sid, item.person_handle))
-            if scan is None or person is None:
+            scan = self.scans.get((sid, item.person_handle)) if person else None
+            found = self.found.get((sid, item.handle), [])
+            if scan is None and not found:
                 self.judged.pop((sid, item.handle), None)
                 continue
-            self.judged[(sid, item.handle)] = match_citation(
-                item, scan, person.query, group.adapter, person.cited.get(sid, [])
+            has_matches = bool(found) or bool(scan is not None and scan.matches)
+            self.judged[(sid, item.handle)] = judge_citation(
+                item,
+                group.adapter,
+                scan,
+                person.query if person is not None else None,
+                person.cited.get(sid, []) if person is not None else [],
+                found,
+                self.query_for(item) if has_matches else None,
             )
 
     def _refresh_row(self, handle: CitationHandle) -> None:
@@ -867,12 +1216,27 @@ class CitationScanDialog(Gtk.Dialog):
         for group in self.columns:
             sid = group.source.source_id
             scan = self.scans.get((sid, item.person_handle))
+            found = self.found.get((sid, item.handle), [])
+            if scan is None and found:
+                # Searched for the citation itself, not (yet) for its person.
+                scan = PersonScan(sid, item.person_handle, STATUS_OK)
             judged = self.judged.get((sid, item.handle), [])
-            text, sort, colour = confidence_cell(item, sid, scan, judged, threshold)
+            shown = item
+            if found and not item.person_handle:
+                # Found for the citation itself: show it as if searched.
+                shown = dataclasses.replace(item, people=[(PersonHandle("-"), "")])
+            text, sort, colour = confidence_cell(shown, sid, scan, judged, threshold)
+            if (
+                not text
+                and self.routed_only()
+                and citation_route(item, sid, group.adapter) == ROUTE_NO
+            ):
+                text, sort = "·", -4.5
+            image = image_cell(judged, self.policy.mode(sid), threshold)
             self.store.set(
                 tree_iter,
-                [group.record, group.text, group.sort, group.background],
-                [", ".join(item.record_keys.get(sid, [])), text, sort, colour],
+                [group.record, group.text, group.sort, group.background, group.image],
+                [", ".join(item.record_keys.get(sid, [])), text, sort, colour, image],
             )
 
     def _refresh_all(self) -> None:
@@ -887,17 +1251,32 @@ class CitationScanDialog(Gtk.Dialog):
         bands = {"high": 0, "medium": 0, "low": 0, "none": 0}
         for item in self.items.values():
             bands[work_band(item.work)] += 1
+        gaps = {gap: 0 for gap in (GAP_DANGLING, GAP_BARE, GAP_THIN, GAP_NONE)}
+        for item in self.items.values():
+            gaps[item.gap] = gaps.get(item.gap, 0) + 1
+        named = sum(1 for item in self.items.values() if item.ids)
         lines = [
             _(
                 "Work needed: %(high)d high (60+), %(medium)d medium (35-59), "
                 "%(low)d low (15-34), %(none)d little or none."
             )
-            % bands
+            % bands,
+            _(
+                "Gaps: %(dangling)d with a missing file, %(bare)d with no image, "
+                "%(thin)d thin · %(named)d citations name a record"
+            )
+            % {
+                "dangling": gaps[GAP_DANGLING],
+                "bare": gaps[GAP_BARE],
+                "thin": gaps[GAP_THIN],
+                "named": named,
+            },
         ]
         threshold = self.threshold()
         for group in self.shown_groups():
             sid = group.source.source_id
             searched = sum(1 for h in self.people if (sid, h) in self.scans)
+            asked = sum(1 for (s, _h) in self.found if s == sid)
             likely = sum(
                 1
                 for (s, _h), judged in self.judged.items()
@@ -918,6 +1297,11 @@ class CitationScanDialog(Gtk.Dialog):
                     "t": int(threshold),
                     "cited": cited,
                 }
+                + (
+                    " · " + _("%d citations searched or fetched") % asked
+                    if asked
+                    else ""
+                )
             )
         self.summary_label.set_text("\n".join(lines))
 
@@ -933,6 +1317,8 @@ class CitationScanDialog(Gtk.Dialog):
             self._refresh_summary()
             return
         self.items[handle] = item
+        self.queries.pop(handle, None)
+        self._load_found(item)
         if item.person_handle and item.person_handle not in self.people:
             for person in build_scan_items(
                 self.db, [item.person_handle], sources=self.sources
@@ -1016,46 +1402,124 @@ class CitationScanDialog(Gtk.Dialog):
                 pass
         self._signal_keys = []
         self.cache.save()
+        self.citation_cache.save()
+        self.staging.save()
 
     # -----------------------------------------------------------------
     # Scanning
     # -----------------------------------------------------------------
-    def scan_plan(self, sources: list[RecordSource]) -> tuple[list[ScanItem], int]:
+    def _fresh_scan(self, source: RecordSource, person: ScanItem) -> bool:
+        """Whether a person has a saved result on a source, not too old."""
+        scan = self.scanner.cached(source, person)
+        return scan is not None and not is_stale(scan.scanned_at, self.max_age())
+
+    def source_plan(
+        self, sources: list[RecordSource]
+    ) -> tuple[dict[str, list[ScanItem]], int]:
         """
-        Return the people to search for (worst citations first) and how many
-        were left out by the "new people per scan" limit.
+        Return, per source, the people to search for (worst citations first,
+        only the citations routed to the source when "Only likely archives"
+        is on), and the most people any source left out by the "new people
+        per scan" limit. Saved results older than "Search again after" are
+        dropped, so those people are searched again.
         """
         use_cache = self.cache_check.get_active()
+        items = [i for i in self.items.values() if self._in_filters(i)]
+        plan: dict[str, list[ScanItem]] = {}
+        skipped = 0
+        for source in sources:
+            sid = source.source_id
 
-        def is_cached(handle: PersonHandle) -> bool:
-            """
-            Return True when every chosen archive has a cached result for the person.
-            """
-            person = self.people.get(handle)
-            return (
-                use_cache
-                and person is not None
-                and all(self.scanner.cached(s, person) is not None for s in sources)
+            def is_cached(handle: PersonHandle, source: RecordSource = source) -> bool:
+                """Whether the person's saved result can be used."""
+                person = self.people.get(handle)
+                return (
+                    use_cache
+                    and person is not None
+                    and self._fresh_scan(source, person)
+                )
+
+            handles, left = routed_people(
+                items,
+                sid,
+                self.adapters[sid],
+                self.min_work(),
+                int(self.max_people_spin.get_value()),
+                is_cached,
+                self.routed_only(),
             )
+            people = [self.people[h] for h in handles if h in self.people]
+            for person in people:
+                old = self.scanner.cached(source, person)
+                if old is not None and is_stale(old.scanned_at, self.max_age()):
+                    with self.scanner._lock:
+                        self.cache.forget(sid, person.handle)
+            plan[sid] = people
+            skipped = max(skipped, left)
+        return plan, skipped
 
-        items = [i for i in self.items.values() if self._in_scope(i)]
-        handles, skipped = people_to_search(
-            items, self.min_work(), int(self.max_people_spin.get_value()), is_cached
+    def scan_plan(self, sources: list[RecordSource]) -> tuple[list[ScanItem], int]:
+        """
+        Return the people to search for on any of the sources (worst
+        citations first) and how many were left out by the "new people per
+        scan" limit.
+        """
+        plan, skipped = self.source_plan(sources)
+        people: dict[PersonHandle, ScanItem] = {}
+        for listed in plan.values():
+            for person in listed:
+                people.setdefault(person.handle, person)
+        return list(people.values()), skipped
+
+    def citation_plan(
+        self, sources: list[RecordSource]
+    ) -> tuple[list[CitationJob], int]:
+        """
+        Return the record fetches and citation searches to make on the
+        sources (only those whose adapters can), and how many were left out
+        by the "new people per scan" limit.
+        """
+        items = [i for i in self.items.values() if self._in_filters(i)]
+        return plan_citation_jobs(
+            items,
+            sources,
+            self.adapters,
+            self.query_for,
+            self.citation_cache,
+            self.min_work(),
+            int(self.max_people_spin.get_value()),
+            self.max_age(),
+            self.routed_only(),
+            self.cache_check.get_active(),
         )
-        return [self.people[h] for h in handles if h in self.people], skipped
 
     def cb_scan(self, _button: Gtk.Button, sources: list[RecordSource] | None) -> None:
         """Scan one source (or all available) for the worst citations."""
         if self.scanning:
             return
         chosen = [s for s in (sources or self.shown_sources()) if self._available(s)[0]]
-        people, skipped = self.scan_plan(chosen)
-        if not chosen or not people:
+        plan, skipped = self.source_plan(chosen)
+        jobs, job_skipped = self.citation_plan(chosen)
+        people: dict[PersonHandle, ScanItem] = {}
+        for listed in plan.values():
+            for person in listed:
+                people.setdefault(person.handle, person)
+        if not chosen or (not people and not jobs):
             self.status_label.set_text(
-                _("No citation with a person needs that much work.")
+                _(
+                    "No citation needs that much work, or none is routed to "
+                    "these archives (see 'Only likely archives')."
+                )
             )
             return
-        self.run_scan(chosen, people, self.cache_check.get_active(), skipped=skipped)
+        self.run_scan(
+            chosen,
+            list(people.values()),
+            self.cache_check.get_active(),
+            skipped=max(skipped, job_skipped),
+            plan=plan,
+            jobs=jobs,
+        )
 
     def run_scan(
         self,
@@ -1064,35 +1528,81 @@ class CitationScanDialog(Gtk.Dialog):
         use_cache: bool,
         meter_factory: Callable[..., Any] | None = None,
         skipped: int = 0,
+        plan: dict[str, list[ScanItem]] | None = None,
+        jobs: list[CitationJob] | None = None,
     ) -> int:
         """
-        Search the sources for people with a progress window, in a worker
-        thread; rows update as results arrive. Return how many
-        (person, source) pairs were done.
+        Search the sources for people (each source for its own people in
+        ``plan``, or all for ``people``), then make the citation searches
+        and record fetches in ``jobs``, with a progress window, in a worker
+        thread; rows update as results arrive. Return how many (person,
+        source) pairs and citation jobs were done.
         """
         if meter_factory is None:
             from gramps.gui.utils import ProgressMeter
 
             meter_factory = ProgressMeter
+        if plan is None:
+            plan = {source.source_id: list(people) for source in sources}
+        jobs = list(jobs or [])
         titles = ", ".join(s.title for s in sources)
         meter = meter_factory(_(TITLE), can_cancel=True, parent=self)
-        total = len(people) * len(sources)
+        total = sum(len(plan.get(s.source_id, [])) for s in sources) + len(jobs)
         meter.set_pass(_("Searching %s...") % titles, total)
-        results: queue.Queue[tuple[ScanItem, PersonScan, bool]] = queue.Queue()
+        results: queue.Queue[tuple[Any, ...]] = queue.Queue()
         cancel = threading.Event()
         finished = threading.Event()
         waiting = WaitState()
+        totals: dict[str, dict[str, Any]] = {
+            "waits": {},
+            "deferred": {},
+            "stopped": {},
+            "retry_after": {},
+        }
 
         def cb_result(person: ScanItem, scan: PersonScan, cached: bool) -> None:
             """Queue one person's result for the GUI thread."""
-            results.put((person, scan, cached))
+            results.put(("person", person, scan, cached))
+
+        def cb_cite(job: CitationJob, result: CitationSearch, cached: bool) -> None:
+            """Queue one citation job's result for the GUI thread."""
+            results.put(("cite", job, result, cached))
+
+        def add_totals(scanner: Any) -> None:
+            """Keep a run's waits and stops (each run starts afresh)."""
+            for name in ("waits", "deferred"):
+                for sid, count in getattr(scanner, name, {}).items():
+                    totals[name][sid] = totals[name].get(sid, 0) + count
+            totals["stopped"].update(getattr(scanner, "stopped", {}))
+            totals["retry_after"].update(getattr(scanner, "retry_after", {}))
 
         def work() -> None:
             """Run the scan in the worker thread and signal when it ends."""
             try:
-                self.scanner.run(
-                    sources, people, cb_result, use_cache, cancel, on_wait=waiting.set
-                )
+                for source in sources:
+                    if cancel.is_set():
+                        break
+                    listed = plan.get(source.source_id, [])
+                    if listed:
+                        self.scanner.run(
+                            [source],
+                            listed,
+                            cb_result,
+                            use_cache,
+                            cancel,
+                            on_wait=waiting.set,
+                        )
+                        add_totals(self.scanner)
+                if jobs and not cancel.is_set():
+                    self.citation_scanner.run(
+                        jobs,
+                        cb_cite,
+                        use_cache,
+                        self.max_age(),
+                        cancel,
+                        on_wait=waiting.set,
+                    )
+                    add_totals(self.citation_scanner)
             except Exception:
                 LOG.exception("Multi-Archive Citation Scan failed")
             finally:
@@ -1107,7 +1617,7 @@ class CitationScanDialog(Gtk.Dialog):
         try:
             while True:
                 try:
-                    person, scan, cached = results.get(timeout=0.05)
+                    kind, what, result, cached = results.get(timeout=0.05)
                 except queue.Empty:
                     if finished.is_set() and results.empty():
                         break
@@ -1120,13 +1630,23 @@ class CitationScanDialog(Gtk.Dialog):
                     if meter.get_cancelled():
                         cancel.set()
                     continue
-                self.store_scan(person, scan)
+                if kind == "person":
+                    self.store_scan(what, result)
+                    meter.set_header(what.display_name())
+                else:
+                    self.store_found(what, result)
+                    item = self.items.get(what.handle)
+                    meter.set_header(
+                        "%s: %s" % (what.source.title, item.gramps_id if item else "")
+                    )
                 done += 1
                 searched += 0 if cached else 1
-                errors += 1 if scan.status == STATUS_ERROR else 0
-                meter.set_header(person.display_name())
+                errors += 1 if result.status == STATUS_ERROR else 0
                 if not cached and done % 10 == 0:
                     self._refresh_usage()
+                if not cached and done % 25 == 0:
+                    with self.scanner._lock:
+                        self.cache.save()
                 if meter.step():
                     cancel.set()
         finally:
@@ -1134,14 +1654,18 @@ class CitationScanDialog(Gtk.Dialog):
             worker.join(timeout=5)
             meter.close()
             self.scanning = False
+            for name in ("waits", "deferred", "stopped", "retry_after"):
+                setattr(self.scanner, name, totals[name])
             self.cache.save()
+            self.citation_cache.save()
+            self._refresh_review_button()
             self.filter_model.refilter()
             self._refresh_summary()
             self._refresh_usage()
             self._update_buttons()
         message = _(
-            "Checked %(done)d of %(total)d (person, source) pairs: %(new)d "
-            "searched online, %(saved)d from saved results."
+            "Checked %(done)d of %(total)d (person or citation, source) pairs: "
+            "%(new)d searched online, %(saved)d from saved results."
         ) % {"done": done, "total": total, "new": searched, "saved": done - searched}
         if skipped:
             message += (
@@ -1164,6 +1688,23 @@ class CitationScanDialog(Gtk.Dialog):
             message += " " + _("The scan was cancelled.")
         self.status_label.set_text(message)
         return done
+
+    def store_found(self, job: CitationJob, result: CitationSearch) -> None:
+        """Remember a citation search or record fetch and redraw the citation."""
+        if result.status != STATUS_OK:
+            return
+        sid = job.source.source_id
+        kept = [
+            old
+            for old in self.found.get((sid, job.handle), [])
+            if (old.kind, old.key) != (result.kind, result.key)
+        ]
+        kept.append(result)
+        self.found[(sid, job.handle)] = kept
+        item = self.items.get(job.handle)
+        if item is not None:
+            self._judge(item)
+            self._refresh_row(job.handle)
 
     def store_scan(self, person: ScanItem, scan: PersonScan) -> None:
         """Remember a person's results and redraw that person's citations."""
@@ -1485,6 +2026,19 @@ class CitationScanDialog(Gtk.Dialog):
                 lines.append(
                     _("People: %s") % ", ".join(name for _h, name in item.people[:8])
                 )
+            if item.gap != GAP_NONE:
+                lines.append(_("Gap: %s") % gap_text(item.gap))
+            lines.append(_("Record type: %s") % type_text(item.record_type))
+            for missing in item.missing_media[:5]:
+                lines.append(_("Missing file: %s") % missing.path)
+            for rid in item.ids[:6]:
+                lines.append(
+                    _("Names %(id)s (in the %(where)s)")
+                    % {
+                        "id": rid.label(),
+                        "where": rid.where or _("citation"),
+                    }
+                )
             return "\n".join(lines)
         sid = group.source.source_id
         title = group.source.title
@@ -1495,11 +2049,40 @@ class CitationScanDialog(Gtk.Dialog):
                 _("Cites %(source)s %(keys)s.")
                 % {"source": title, "keys": ", ".join(keys)}
             )
+        level = citation_route(item, sid, group.adapter)
+        lines.append(
+            _("%(source)s for a %(type)s record: %(route)s.")
+            % {
+                "source": title,
+                "type": type_text(item.record_type).lower(),
+                "route": route_text(level),
+            }
+        )
+        for result in self.found.get((sid, item.handle), []):
+            what = (
+                _("Fetched %s") % result.key
+                if result.kind == KIND_FETCH
+                else _("Searched for this citation")
+            )
+            lines.append(
+                "%s %s: %s"
+                % (
+                    what,
+                    result_age_text(result.searched_at),
+                    (
+                        _("%d found") % len(result.matches)
+                        if result.matches
+                        else _("nothing found")
+                    ),
+                )
+            )
         scan = self.scans.get((sid, item.person_handle))
         if not item.person_handle:
             lines.append(_("Not attached to a person, so nothing can be searched."))
         elif scan is None:
             lines.append(_("%s has not been searched for this person yet.") % title)
+        elif scan.scanned_at:
+            lines.append(_("Person searched %s.") % result_age_text(scan.scanned_at))
         elif scan.status == STATUS_ERROR:
             lines.append(_("The search failed: %s") % scan.error)
         elif scan.status == STATUS_SKIPPED:
@@ -1509,7 +2092,11 @@ class CitationScanDialog(Gtk.Dialog):
             if not judged:
                 lines.append(_("%s found no record worth offering.") % title)
             for match in judged[:5]:
-                lines.append(match.label())
+                state = image_state(match.match)
+                lines.append(
+                    match.label()
+                    + ("  [" + _("image") + "]" if state == IMAGE_YES else "")
+                )
         return "\n".join(lines)
 
     def cb_query_tooltip(
@@ -1567,6 +2154,9 @@ class CitationScanDialog(Gtk.Dialog):
             _("Citation confidence"),
             _("Images"),
             _("Needs"),
+            _("Gap"),
+            _("Record type"),
+            _("Names record"),
         ]
         groups = self.shown_groups()
         for group in groups:
@@ -1576,6 +2166,7 @@ class CitationScanDialog(Gtk.Dialog):
                     f"{title} {_('Cited')}",
                     f"{title} {_('Confidence')}",
                     f"{title} {_('Best record')}",
+                    f"{title} {_('Image')}",
                 ]
             )
         with open(path, "w", newline="", encoding="utf-8") as handle:
@@ -1593,6 +2184,9 @@ class CitationScanDialog(Gtk.Dialog):
                     confidence_text(item.confidence),
                     item.media_count,
                     item.issue_summary(),
+                    gap_text(item.gap),
+                    type_text(item.record_type),
+                    "; ".join(rid.label() for rid in item.ids),
                 ]
                 for group in groups:
                     sid = group.source.source_id
@@ -1605,10 +2199,315 @@ class CitationScanDialog(Gtk.Dialog):
                             ", ".join(item.record_keys.get(sid, [])),
                             text,
                             best.match.label or best.match.key if best else "",
+                            image_cell(judged, self.policy.mode(sid), threshold),
                         ]
                     )
                 writer.writerow(row)
         return len(ordered)
+
+    # -----------------------------------------------------------------
+    # Images
+    # -----------------------------------------------------------------
+    def fetch_candidates(
+        self,
+    ) -> list[tuple[CitationItem, SourceColumns, CitationMatch, str, str]]:
+        """
+        Return (citation, source, record, download mode, image URL) for each
+        image to fetch: per citation with a missing file or no image (in the
+        filters), per shown source, the best record at or above the
+        threshold (or one the citation cites) that has an image and was not
+        staged before. Worst citations first.
+        """
+        threshold = self.threshold()
+        found: list[tuple[CitationItem, SourceColumns, CitationMatch, str, str]] = []
+        items = sorted(
+            (i for i in self.items.values() if self._in_filters(i)),
+            key=CitationItem.sort_key,
+        )
+        for item in items:
+            if item.gap not in (GAP_DANGLING, GAP_BARE):
+                continue
+            for group in self.shown_groups():
+                sid = group.source.source_id
+                for match in self.judged.get((sid, item.handle), []):
+                    if not (match.cited or match.confidence >= threshold):
+                        continue
+                    if image_state(match.match) != IMAGE_YES:
+                        continue
+                    mode = self.policy.for_match(sid, match.match)
+                    if mode == DOWNLOAD_NO:
+                        continue
+                    urls = image_urls(match.match)
+                    url = urls[0] if urls else ""
+                    if self.staging.has(
+                        staged_id(sid, item.handle, match.match.key, url)
+                    ):
+                        continue
+                    found.append((item, group, match, mode, url))
+                    break
+        return found
+
+    def _staged(
+        self,
+        item: CitationItem,
+        group: SourceColumns,
+        match: CitationMatch,
+        url: str,
+        kind: str,
+    ) -> StagedImage:
+        """Return the staged image for a record (no file yet)."""
+        sid = group.source.source_id
+        return StagedImage(
+            staged_id=staged_id(sid, item.handle, match.match.key, url),
+            citation=item.handle,
+            source_id=sid,
+            source_title=group.source.title,
+            record_key=match.match.key,
+            label=match.match.label or match.match.key,
+            url=match.match.url,
+            image_url=url,
+            kind=kind,
+            confidence=match.confidence,
+            retrieved_at=time.time(),
+            person=item.person_handle,
+        )
+
+    def fetch_images(
+        self,
+        meter_factory: Callable[..., Any] | None = None,
+        downloader: Callable[..., str] | None = None,
+    ) -> tuple[int, int, int]:
+        """
+        Stage the images of the best records (see fetch_candidates), at most
+        "at most" of them: links at once, files downloaded in a worker
+        thread. Return (files staged, links staged, downloads failed).
+        Nothing in the tree changes.
+        """
+        candidates = self.fetch_candidates()
+        limit = int(self.max_fetch_spin.get_value())
+        if limit:
+            candidates = candidates[:limit]
+        if not candidates:
+            return 0, 0, 0
+        if self.baseline.baseline is None:
+            # Measure progress from before the first image is fetched.
+            self.baseline.set(self.current_snapshot())
+        links = 0
+        to_download: list[StagedImage] = []
+        for item, group, match, mode, url in candidates:
+            if mode == DOWNLOAD_LINK or not url:
+                self.staging.add(self._staged(item, group, match, url, KIND_LINK))
+                links += 1
+            else:
+                to_download.append(self._staged(item, group, match, url, KIND_FILE))
+        files = failed = 0
+        if to_download:
+            files, failed = self._download_all(to_download, meter_factory, downloader)
+        self.staging.save()
+        self._refresh_review_button()
+        return files, links, failed
+
+    def _download_all(
+        self,
+        staged: list[StagedImage],
+        meter_factory: Callable[..., Any] | None,
+        downloader: Callable[..., str] | None,
+    ) -> tuple[int, int]:
+        """Download staged images in a worker thread; return (done, failed)."""
+        if meter_factory is None:
+            from gramps.gui.utils import ProgressMeter
+
+            meter_factory = ProgressMeter
+        fetch = downloader or download
+        folder = self.staging.folder or staging_dir(self.db)
+        intervals = {s.source_id: s.min_interval for s in self.sources}
+        meter = meter_factory(_(TITLE), can_cancel=True, parent=self)
+        meter.set_pass(_("Fetching images..."), len(staged))
+        results: queue.Queue[tuple[StagedImage, str]] = queue.Queue()
+        cancel = threading.Event()
+        finished = threading.Event()
+
+        def work() -> None:
+            """Download each image, keeping each site's pace."""
+            limiters: dict[str, RateLimiter] = {}
+            try:
+                for one in staged:
+                    if cancel.is_set():
+                        break
+                    limiter = limiters.setdefault(
+                        one.source_id, RateLimiter(intervals.get(one.source_id, 1.0))
+                    )
+                    limiter.wait(cancel)
+                    try:
+                        one.path = fetch(
+                            one.image_url, folder, one.staged_id, cancel=cancel
+                        )
+                        results.put((one, ""))
+                    except DownloadError as err:
+                        results.put((one, str(err)))
+            finally:
+                finished.set()
+
+        self.scanning = True
+        self._update_buttons()
+        worker = threading.Thread(target=work, name="gwizard-cite-fetch", daemon=True)
+        worker.start()
+        done = failed = 0
+        try:
+            while True:
+                try:
+                    one, error = results.get(timeout=0.05)
+                except queue.Empty:
+                    if finished.is_set() and results.empty():
+                        break
+                    while Gtk.events_pending():
+                        Gtk.main_iteration_do(False)
+                    if meter.get_cancelled():
+                        cancel.set()
+                    continue
+                if error:
+                    failed += 1
+                    LOG.info("Could not fetch %s: %s", one.image_url, error)
+                else:
+                    self.staging.add(one)
+                    done += 1
+                meter.set_header(one.label)
+                if meter.step():
+                    cancel.set()
+        finally:
+            cancel.set()
+            worker.join(timeout=5)
+            meter.close()
+            self.scanning = False
+            self._update_buttons()
+        return done, failed
+
+    def cb_fetch_images(self, _button: Gtk.Button) -> None:
+        """Fetch Images: stage images for review."""
+        if self.scanning:
+            return
+        files, links, failed = self.fetch_images()
+        if not files and not links and not failed:
+            self.status_label.set_text(
+                _(
+                    "No image to fetch: no citation shown with a missing file or "
+                    "no image has a record at or above the threshold with an "
+                    "image (scan first), or its images were fetched already."
+                )
+            )
+            return
+        message = _("Fetched %(files)d images and %(links)d links for review.") % {
+            "files": files,
+            "links": links,
+        }
+        if failed:
+            message += " " + _("%d downloads failed; fetch again to retry.") % failed
+        self.status_label.set_text(message)
+
+    def cb_review_images(self, _button: Gtk.Button) -> None:
+        """Review Images: look at the staged images and attach them."""
+        from gramps.gui.gwizard.gwizard_filemerge_imagereview import (
+            ImageReviewDialog,
+        )
+
+        dialog = ImageReviewDialog(self.db, self.staging, self.items, parent=self)
+        dialog.run_review()
+        self.staging.save()
+        for handle in dialog.changed:
+            self.refresh_citation(handle)
+        self._refresh_review_button()
+        if dialog.changed:
+            self.status_label.set_text(
+                _("Attached or linked images for %d citations.") % len(dialog.changed)
+            )
+
+    def cb_downloads(self, _button: Gtk.Button) -> None:
+        """Downloads: choose per source whether images are downloaded."""
+        dialog = Gtk.Dialog(title=_("Image downloads"), transient_for=self, modal=True)
+        dialog.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("_OK"), Gtk.ResponseType.OK)
+        grid = Gtk.Grid(row_spacing=6, column_spacing=12, border_width=12)
+        note = Gtk.Label(
+            label=_(
+                "Check each site's terms of use: some do not allow saving their "
+                "images automatically. A linked image is recorded on the "
+                "citation as a web address instead."
+            )
+        )
+        note.set_line_wrap(True)
+        note.set_max_width_chars(60)
+        note.set_xalign(0.0)
+        grid.attach(note, 0, 0, 2, 1)
+        combos: dict[str, Gtk.ComboBoxText] = {}
+        for row, source in enumerate(self.sources, 1):
+            grid.attach(Gtk.Label(label=source.title, xalign=0.0), 0, row, 1, 1)
+            combo = Gtk.ComboBoxText()
+            combo.append(DOWNLOAD_FILE, _("Download"))
+            combo.append(DOWNLOAD_LINK, _("Link only"))
+            combo.append(DOWNLOAD_NO, _("Don't fetch"))
+            combo.set_active_id(self.policy.mode(source.source_id))
+            combos[source.source_id] = combo
+            grid.attach(combo, 1, row, 1, 1)
+        dialog.get_content_area().add(grid)
+        dialog.show_all()
+        try:
+            if dialog.run() == Gtk.ResponseType.OK:
+                for sid, combo in combos.items():
+                    mode = combo.get_active_id() or DOWNLOAD_FILE
+                    if mode != self.policy.mode(sid):
+                        self.policy.set_mode(sid, mode)
+                self._refresh_all()
+        finally:
+            dialog.destroy()
+
+    def cb_wanted_list(self, _button: Gtk.Button) -> None:
+        """Wanted List: save the missing image files, by folder."""
+        path = choose_report_save_path(
+            _("Save Wanted List"), "wanted_images.txt", parent=self
+        )
+        if not path:
+            return
+        try:
+            count = write_wanted_list(path, wanted_files(self.db))
+        except OSError as err:
+            self.status_label.set_text(
+                _("Could not save %(path)s: %(error)s") % {"path": path, "error": err}
+            )
+            return
+        self.status_label.set_text(
+            _("Saved %(count)d missing files to %(path)s.")
+            % {"count": count, "path": path}
+        )
+
+    def current_snapshot(self) -> dict[str, Any]:
+        """Return the state of the citations now, for Progress."""
+        return snapshot(self.items.values(), attached_by_source(self.db))
+
+    def progress_text(self) -> str:
+        """Return the progress since the baseline."""
+        return "\n".join(
+            progress_lines(self.baseline.baseline, self.current_snapshot())
+        )
+
+    def cb_progress(self, _button: Gtk.Button) -> None:
+        """Progress: compare with the baseline, or set one."""
+        dialog = Gtk.Dialog(
+            title=_("Citation progress"), transient_for=self, modal=True
+        )
+        dialog.add_button(_("Set as _Baseline"), 1)
+        dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+        label = SelectableLabel()
+        label.set_text(self.progress_text())
+        box = dialog.get_content_area()
+        box.set_border_width(12)
+        box.add(label)
+        dialog.show_all()
+        try:
+            while dialog.run() == 1:
+                self.baseline.set(self.current_snapshot())
+                label.set_text(self.progress_text())
+        finally:
+            dialog.destroy()
 
     def cb_response(self, _dialog: Gtk.Dialog, response: int) -> None:
         """Run the action buttons without closing; close on Close."""
