@@ -62,6 +62,7 @@ from gramps.gen.gwizard.gwizardgenimerge import (
     GeniRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardgeniattachdialog import GeniAttachDialog
+from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -367,6 +368,11 @@ class GeniSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_attach, False, False, 0)
 
+        self.btn_save_csv = Gtk.Button(label=_("Save as CSV..."))
+        self.btn_save_csv.set_tooltip_text(_("Save the results table as a CSV file."))
+        self.btn_save_csv.connect("clicked", self.cb_save_csv)
+        self.get_action_area().pack_start(self.btn_save_csv, False, False, 0)
+
         self.show_all()
 
     def build_query(self) -> tuple[str, str, str, str, str]:
@@ -511,6 +517,17 @@ class GeniSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(bool(self.target_handle))
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
+
+    def cb_save_csv(self, _widget: Any = None) -> None:
+        """Save the results table as a CSV file."""
+        message = save_tree_as_csv(
+            self.tree_results,
+            _("Save Geni Results as CSV"),
+            "geni_results.csv",
+            parent=self,
+        )
+        if message:
+            self.lbl_status.set_text(message)
 
     def cb_open_browser(self, widget: Any) -> None:
         """Open profile in web browser."""
