@@ -359,6 +359,30 @@ class DeferredTextTest(unittest.TestCase):
         self.assertIn("Metered: stopped with 4 people left", text)
         self.assertNotIn("Fake", text)
 
+    def test_wait_countdown_texts(self) -> None:
+        """The countdown line and the summary note of waits."""
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordScanner
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            WaitState,
+            waits_text,
+        )
+
+        source = FakeSource()
+        state = WaitState()
+        self.assertEqual(state.header(), "")
+        state.set(source, 125.4)
+        header = state.header()
+        self.assertIn(source.title, header)
+        self.assertIn("2:05", header)
+        self.assertIn("Cancel", header)
+        state.set(source, 0.0)
+        self.assertEqual(state.header(), "")
+
+        scanner = RecordScanner()
+        self.assertEqual(waits_text(scanner, [source]), "")
+        scanner.waits = {source.source_id: 3}
+        self.assertIn("3 times", waits_text(scanner, [source]))
+
 
 # ------------------------------------------------------------
 #
