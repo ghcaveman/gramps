@@ -332,7 +332,11 @@ class TestFamilySearchLauncher(unittest.TestCase):
                 101.0,
             ]
         )
-        self.assertEqual(len(dlg.buttons), 2)
+        # The search adds no buttons to the action bar.
+        self.assertEqual(
+            [button.label for button in dlg.buttons.values()],
+            ["_Close", "Compare / _Merge...", "Save as _CSV..."],
+        )
         dlg.merge_button.set_sensitive.assert_any_call(False)
 
     def test_search_by_name_still_runs_with_prefilled_id(self) -> None:
