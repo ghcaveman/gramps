@@ -349,10 +349,13 @@ class ReportTest(_Tree):
         files = wanted_files(self.db)
         self.assertEqual(len(files), 1)
         self.assertEqual(files[0].name, "John Smith Census 1880.jpg")
-        self.assertEqual(files[0].folder, r"\Users\someone\Tree Media")
+        # Media.set_path() normalises the path for the system the tests run
+        # on (MSYS2's Python writes "/"), so compare without the separators.
+        folder = files[0].folder
+        self.assertEqual(folder.replace("/", "\\"), r"\Users\someone\Tree Media")
         self.assertEqual(files[0].people, ["Smith, John"])
         text = wanted_text(files)
-        self.assertIn(r"Folder: \Users\someone\Tree Media", text)
+        self.assertIn("Folder: " + folder, text)
         csv_path = os.path.join(self.tmp.name, "wanted.csv")
         self.assertEqual(write_wanted_list(csv_path, files), 1)
         with open(csv_path, encoding="utf-8") as handle:
