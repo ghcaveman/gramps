@@ -23,6 +23,7 @@ Small widgets shared by every GWizard tool.
 
 SelectableLabel and show_copyable_error let users select and copy text
 (status lines, error details) so they can paste it into a bug report.
+save_tree_as_csv saves any results table as a CSV file.
 They live in gwizard_filemerge, the lowest GWizard branch, so the merge
 window and every branch above can use them.
 """
@@ -33,6 +34,7 @@ window and every branch above can use them.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import csv
 import os
 from typing import Any
 
@@ -55,6 +57,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME
 from gramps.gui.dialog import ICON
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 
 
 # ------------------------------------------------------------
@@ -228,3 +231,98 @@ def choose_report_save_path(
         if os.path.isdir(chosen):
             config.set("paths.report-directory", chosen)
     return path
+
+
+# ------------------------------------------------------------
+#
+# write_tree_csv
+#
+# ------------------------------------------------------------
+def _column_title(column: Gtk.TreeViewColumn) -> str:
+    """Return a column's header text, read from its header widget if needed."""
+    title = column.get_title() or ""
+    widget = column.get_widget()
+    if not title and isinstance(widget, Gtk.Label):
+        title = widget.get_text()
+    return title
+
+
+def _cell_text(column: Gtk.TreeViewColumn, model: Gtk.TreeModel, row: Any) -> str:
+    """Return what a column shows for one row, as plain text."""
+    column.cell_set_cell_data(model, row, False, False)
+    parts: list[str] = []
+    for renderer in column.get_cells():
+        if not renderer.get_visible():
+            continue
+        if isinstance(renderer, Gtk.CellRendererText):
+            text = renderer.get_property("text")
+            if text:
+                parts.append(text)
+        elif isinstance(renderer, Gtk.CellRendererToggle):
+            parts.append(_("Yes") if renderer.get_active() else _("No"))
+    return " ".join(parts)
+
+
+def write_tree_csv(tree: Gtk.TreeView, path: str) -> int:
+    """
+    Write a table to a CSV file as it is shown: its visible columns in
+    their current order, with their header titles, and every row in the
+    current sort order (child rows follow their parent).
+
+    :returns: The number of rows written, not counting the header.
+    """
+    columns = [column for column in tree.get_columns() if column.get_visible()]
+    model = tree.get_model()
+    rows: list[list[str]] = []
+    if model is not None:
+
+        def visit(store: Gtk.TreeModel, _path: Any, row: Any) -> bool:
+            """Add one row; returning False keeps the walk going."""
+            rows.append([_cell_text(column, store, row) for column in columns])
+            return False
+
+        model.foreach(visit)
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([_column_title(column) for column in columns])
+        writer.writerows(rows)
+    return len(rows)
+
+
+# ------------------------------------------------------------
+#
+# save_tree_as_csv
+#
+# ------------------------------------------------------------
+def save_tree_as_csv(
+    tree: Gtk.TreeView, title: str, default_name: str, parent: Any = None
+) -> str | None:
+    """
+    Ask where to save a table as CSV, then save it there.
+
+    The save dialog starts in the Gramps report directory, like every
+    other GWizard export (see choose_report_save_path). A save that fails
+    is reported in a dialog whose details can be copied.
+
+    :param tree: The table to save.
+    :param title: Title of the save dialog.
+    :param default_name: File name the dialog suggests.
+    :param parent: Window the dialogs belong to.
+    :returns: A status line saying what was saved, or None if the user
+        cancelled or the save failed.
+    """
+    path = choose_report_save_path(title, default_name, parent=parent)
+    if not path:
+        return None
+    try:
+        count = write_tree_csv(tree, path)
+    except OSError as err:
+        show_copyable_error(
+            _("Could not save the CSV file"),
+            _("Could not save %(path)s: %(error)s") % {"path": path, "error": err},
+            parent=parent,
+        )
+        return None
+    return ngettext(
+        "Saved %(count)d row to %(path)s.", "Saved %(count)d rows to %(path)s.", count
+    ) % {"count": count, "path": path}
