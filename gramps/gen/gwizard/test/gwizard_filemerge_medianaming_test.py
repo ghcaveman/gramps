@@ -145,6 +145,31 @@ class FormatTest(unittest.TestCase):
                     ("Census", "1910"),
                 )
 
+    def test_names_run_together_are_taken_out(self) -> None:
+        """Names run together in CamelCase ("JohnSmith") are taken out."""
+        self.assertEqual(
+            extract_year_and_clean_doctype("JohnSmith_portrait", "Smith", "John"),
+            ("portrait", ""),
+        )
+        self.assertEqual(
+            extract_year_and_clean_doctype("JohnSmith", "Smith", "John William"),
+            ("", ""),
+        )
+        # Without a capital the words could be anything: left alone.
+        self.assertEqual(
+            extract_year_and_clean_doctype("Rosewood box", "Wood", "Rose"),
+            ("Rosewood_box", ""),
+        )
+
+    def test_other_names_are_taken_out(self) -> None:
+        """Other names of the person (a married name) are taken out too."""
+        self.assertEqual(
+            extract_year_and_clean_doctype(
+                "MarySmith_portrait 1913", "Jones", "Mary Ann", [("Smith", "Mary Ann")]
+            ),
+            ("portrait", "1913"),
+        )
+
     def test_name_only_matches_whole_words(self) -> None:
         """A surname inside a longer word is left alone."""
         self.assertEqual(
