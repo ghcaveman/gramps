@@ -68,6 +68,7 @@ from gramps.gen.gwizard.gwizardiamerge import (
 )
 from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
+from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -414,6 +415,11 @@ class IaSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_attach, False, False, 0)
 
+        self.btn_save_csv = Gtk.Button(label=_("Save as CSV..."))
+        self.btn_save_csv.set_tooltip_text(_("Save the results table as a CSV file."))
+        self.btn_save_csv.connect("clicked", self.cb_save_csv)
+        self.get_action_area().pack_start(self.btn_save_csv, False, False, 0)
+
         self.show_all()
 
     def build_query(self) -> tuple[str, str, str, str]:
@@ -607,6 +613,17 @@ class IaSearchDialog(Gtk.Dialog):
         self.txt_preview.get_buffer().set_text(
             "\n\n".join(parts) or _("(No description available)")
         )
+
+    def cb_save_csv(self, _widget: Any = None) -> None:
+        """Save the results table as a CSV file."""
+        message = save_tree_as_csv(
+            self.tree_results,
+            _("Save Internet Archive Results as CSV"),
+            "internetarchive_results.csv",
+            parent=self,
+        )
+        if message:
+            self.lbl_status.set_text(message)
 
     def cb_open_browser(self, widget: Any) -> None:
         """Open item details in web browser."""
