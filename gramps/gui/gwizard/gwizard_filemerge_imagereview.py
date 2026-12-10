@@ -174,13 +174,14 @@ class ImageReviewDialog(Gtk.Dialog):
             return
         if self.hashes is None:
             self.hashes = MediaHashIndex()
-        self.hashes.collect(self.db)
+        index = self.hashes
+        index.collect(self.db)
         done = threading.Event()
 
         def work() -> None:
             """Hash the files."""
             try:
-                self.hashes.compute()
+                index.compute()
             except Exception:
                 LOG.warning("Could not hash the tree's images", exc_info=True)
             finally:
