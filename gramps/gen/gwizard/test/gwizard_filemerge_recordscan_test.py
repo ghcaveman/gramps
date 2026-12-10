@@ -79,10 +79,12 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_SKIPPED,
     STOP_ALLOWANCE,
     STOP_SCAN_LIMIT,
+    STOP_THROTTLED,
     PersonScan,
     RateLimiter,
     RecordScanner,
     RecordSource,
+    RecordSourceThrottled,
     ScanCache,
     ScanItem,
     SourceMatch,
@@ -148,6 +150,34 @@ class FakeSource(RecordSource):
         """Return a record for a linked key."""
         self.lookups.append(key)
         return SourceMatch(key, key, _candidate(given="Linked", surname="Person"))
+
+
+# ------------------------------------------------------------
+#
+# _RefuseFor
+#
+# ------------------------------------------------------------
+class _RefuseFor(FakeSource):
+    """
+    A source that answers its first search, then refuses the next
+    ``refusals`` requests as too many, then answers again.
+    """
+
+    def __init__(self, refusals: int, retry_after: float | None) -> None:
+        """Set how many refusals come, and the wait each one asks for."""
+        super().__init__()
+        self.refusals = refusals
+        self.retry_after = retry_after
+        self.answered = 0
+
+    def search(self, query: RecordQuery) -> list[SourceMatch]:
+        """Answer once, refuse ``refusals`` times, then answer again."""
+        if self.answered >= 1 and self.refusals > 0:
+            self.refusals -= 1
+            self.searches.append(query)
+            raise RecordSourceThrottled("too many requests", self.retry_after)
+        self.answered += 1
+        return super().search(query)
 
 
 # ------------------------------------------------------------
@@ -981,6 +1011,155 @@ class AllowanceTest(DatabaseTestBase):
         self.assertEqual(len(self._run(scanner, source, self.items)), 4)
         self.assertEqual(len(source.searches), 3)
         self.assertEqual(scanner.deferred, {})
+
+    def test_throttled_source_stops(self) -> None:
+        """
+        Without waiting, a source refusing requests (HTTP 429) is not asked
+        again in that scan: the person it refused and everyone after are
+        deferred, not reported or cached, so the next scan searches them.
+        """
+
+        # ------------------------------------------------------------
+        #
+        # BusySource
+        #
+        # ------------------------------------------------------------
+        class BusySource(FakeSource):
+            """A source that refuses once ``allowed`` searches are used."""
+
+            allowed = 1
+
+            def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Answer while allowed, then refuse."""
+                if self.allowed <= 0:
+                    self.searches.append(query)
+                    raise RecordSourceThrottled("too many requests", 120.0)
+                self.allowed -= 1
+                return super().search(query)
+
+        source = BusySource()
+        scanner = RecordScanner(wait_when_throttled=False)
+        self.assertEqual(self._run(scanner, source, self.items), ["Adams"])
+        # One refused request, then no more.
+        self.assertEqual(len(source.searches), 2)
+        self.assertEqual(scanner.stopped, {"fake": STOP_THROTTLED})
+        self.assertEqual(scanner.deferred, {"fake": 3})
+        self.assertEqual(scanner.retry_after, {"fake": 120.0})
+        self.assertEqual(scanner.searched, {"fake": 1})
+        # Once the site answers again, the next scan picks up the rest.
+        source.allowed = 10
+        seen = self._run(scanner, source, self.items)
+        self.assertEqual(seen, ["Adams", "Brown", "Clark", "Davis"])
+        self.assertEqual(scanner.stopped, {})
+        self.assertEqual(scanner.retry_after, {})
+
+    def test_throttled_source_is_waited_out(self) -> None:
+        """
+        By default a refusing source is waited out as it asks, then asked
+        again for the same person, and the scan finishes everyone.
+        """
+        source = _RefuseFor(refusals=2, retry_after=0.01)
+        scanner = RecordScanner()
+        waits: list[float] = []
+        seen: list[str] = []
+        scanner.run(
+            [source],
+            self.items,
+            lambda item, _scan, _cached: seen.append(item.surname),
+            on_wait=lambda _source, left: waits.append(left),
+        )
+        self.assertEqual(seen, ["Adams", "Brown", "Clark", "Davis"])
+        self.assertEqual(scanner.waits, {"fake": 2})
+        self.assertEqual(scanner.stopped, {})
+        self.assertEqual(scanner.deferred, {})
+        # Counted down, and told when each wait was over.
+        self.assertTrue(any(left > 0 for left in waits))
+        self.assertEqual(waits[-1], 0.0)
+        # Brown was refused twice, then searched: 4 answered + 2 refused.
+        self.assertEqual(len(source.searches), 6)
+
+    def test_throttle_backoff_without_retry_after(self) -> None:
+        """With no wait given, the waits start small and double."""
+        from gramps.gen.gwizard import gwizard_filemerge_recordscan as recordscan
+
+        source = _RefuseFor(refusals=3, retry_after=None)
+        scanner = RecordScanner()
+        started: list[float] = []
+
+        def cb_wait(_source: RecordSource, left: float) -> None:
+            """Note the first countdown value of each wait."""
+            if left > 0 and (not started or started[-1] == 0.0):
+                started.append(left)
+            elif left == 0.0:
+                started.append(0.0)
+
+        saved = recordscan.THROTTLE_FIRST_WAIT
+        recordscan.THROTTLE_FIRST_WAIT = 0.02
+        try:
+            scanner.run([source], self.items, lambda *_args: None, on_wait=cb_wait)
+        finally:
+            recordscan.THROTTLE_FIRST_WAIT = saved
+        firsts = [left for left in started if left > 0]
+        self.assertEqual(len(firsts), 3)
+        self.assertLess(firsts[0], firsts[1])
+        self.assertLess(firsts[1], firsts[2])
+
+    def test_cancel_during_wait_keeps_results(self) -> None:
+        """Cancelling while waiting stops the scan; earlier results stay."""
+        source = _RefuseFor(refusals=99, retry_after=30.0)
+        scanner = RecordScanner()
+        cancel = threading.Event()
+        seen: list[str] = []
+        scanner.run(
+            [source],
+            self.items,
+            lambda item, _scan, _cached: seen.append(item.surname),
+            cancel=cancel,
+            on_wait=lambda _source, left: cancel.set() if left > 0 else None,
+        )
+        self.assertEqual(seen, ["Adams"])
+        self.assertEqual(scanner.stopped, {"fake": STOP_THROTTLED})
+        self.assertEqual(scanner.waits, {"fake": 1})
+        # Adams was saved, so the next scan does not search them again.
+        self.assertIsNotNone(scanner.cached(source, self.items[0]))
+
+    def test_throttled_scan_item(self) -> None:
+        """scan_item returns a refusal as a throttled error, not a raise."""
+
+        # ------------------------------------------------------------
+        #
+        # RefusingSource
+        #
+        # ------------------------------------------------------------
+        class RefusingSource(FakeSource):
+            """A source that always refuses."""
+
+            def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Refuse without a wait."""
+                raise RecordSourceThrottled("too many requests")
+
+        scan = scan_item(RefusingSource(), self.items[0])
+        self.assertEqual(scan.status, STATUS_ERROR)
+        self.assertTrue(scan.throttled)
+        self.assertIsNone(scan.retry_after)
+        self.assertNotIn("throttled", scan.to_dict())
+
+    def test_results_version_drops_old_results(self) -> None:
+        """
+        Raising a source's results_version searches its people again; an
+        unchanged version keeps using the saved results.
+        """
+        source = FakeSource()
+        scanner = RecordScanner()
+        self._run(scanner, source, self.items)
+        self.assertEqual(len(source.searches), 4)
+        self._run(scanner, source, self.items)
+        self.assertEqual(len(source.searches), 4)
+        source.results_version = 2
+        self._run(scanner, source, self.items)
+        self.assertEqual(len(source.searches), 8)
+        self._run(scanner, source, self.items)
+        self.assertEqual(len(source.searches), 8)
 
     def test_failing_checks_do_not_stop_the_scan(self) -> None:
         """A broken wants_search or requests_left means "go ahead"."""

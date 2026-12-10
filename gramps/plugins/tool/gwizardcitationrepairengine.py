@@ -38,7 +38,7 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
-from gramps.gen.errors import HandleError
+from gramps.gen.errors import HandleError, MergeError
 from gramps.gen.lib import (
     Citation,
     Note,
@@ -66,6 +66,73 @@ from gramps.plugins.tool.gwizardcitationshared import (
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+
+def merge_citation_in_trans(
+    db: DbWriteBase, keeper: Citation, duplicate: Citation, trans: Any
+) -> None:
+    """
+    Merge duplicate into keeper inside an open transaction.
+
+    Gramps' MergeCitationQuery opens its own transaction, so it can't be
+    used while one is already open. This does the same work (keep the
+    merged citation, point every reference at it, remove the duplicate)
+    in the caller's transaction, so Gramps' own merge code stays unchanged.
+    An object the reference map lists but that doesn't actually refer to
+    the duplicate is skipped with a logged warning, where Gramps would stop
+    with an assertion error and undo the whole step.
+    """
+    new_handle = keeper.get_handle()
+    old_handle = duplicate.get_handle()
+    keeper.merge(duplicate)
+    db.commit_citation(keeper, trans)
+    for class_name, handle in db.find_backlink_handles(old_handle):
+        name = class_name.lower()
+        getter = getattr(db, "get_%s_from_handle" % name, None)
+        commit = getattr(db, "commit_%s" % name, None)
+        if getter is None or commit is None:
+            raise MergeError(
+                "Encounter an object of type %s that has "
+                "a citation reference." % class_name
+            )
+        try:
+            obj = getter(handle)
+        except HandleError:
+            obj = None
+        if obj is None:
+            LOG.warning(
+                "Citation merge: %s %s, listed as referring to citation %s, "
+                "is missing; skipped (run Check and Repair Database)",
+                class_name,
+                handle,
+                duplicate.get_gramps_id(),
+            )
+            continue
+        is_note = class_name == "Note"
+        if is_note:
+            refers = obj.has_handle_reference("Citation", old_handle)
+        else:
+            refers = obj.has_citation_reference(old_handle)
+        if not refers:
+            # Gramps' reference map lists this object, but the object itself
+            # doesn't refer to the duplicate: the map is out of step with the
+            # records. Nothing to change here, so skip it; Check and Repair
+            # Database rebuilds the map.
+            LOG.warning(
+                "Citation merge: %s %s is listed as referring to citation %s "
+                "but does not; skipped (run Check and Repair Database)",
+                class_name,
+                obj.get_gramps_id(),
+                duplicate.get_gramps_id(),
+            )
+            continue
+        if is_note:
+            obj.replace_handle_reference("Citation", old_handle, new_handle)
+        else:
+            obj.replace_citation_references(old_handle, new_handle)
+        commit(obj, trans)
+    db.remove_citation(old_handle, trans)
+
 
 # Gold-standard "type" text -> Gramps repository type constant.
 _GOLD_REPO_TYPES = {
@@ -159,15 +226,13 @@ class GWizardCitationRepairEngine:
         if trans is None:
             with DbTxn(_("Reuse Exact Citations"), db) as new_trans:
                 return self.reuse_exact_citations(db, new_trans)
-        from gramps.gen.merge import MergeCitationQuery
-
         merged = 0
         for entry in plan:
             keeper = db.get_citation_from_handle(entry["keeper_handle"])
             duplicate = db.get_citation_from_handle(entry["duplicate_handle"])
             if keeper is None or duplicate is None:
                 continue
-            MergeCitationQuery(db, keeper, duplicate).execute(trans)
+            merge_citation_in_trans(db, keeper, duplicate, trans)
             merged += 1
         return merged
 
