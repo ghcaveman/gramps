@@ -22,8 +22,6 @@
 Provide merge capabilities for citations.
 """
 
-from contextlib import nullcontext
-
 # -------------------------------------------------------------------------
 #
 # Gramps modules
@@ -60,11 +58,11 @@ class MergeCitationQuery:
     """
 
     def __init__(self, dbstate, phoenix, titanic):
-        self.database = getattr(dbstate, "db", dbstate)
+        self.database = dbstate.db
         self.phoenix = phoenix
         self.titanic = titanic
 
-    def execute(self, trans=None):
+    def execute(self):
         """
         Merges to citations into a single citation.
         """
@@ -73,12 +71,7 @@ class MergeCitationQuery:
 
         self.phoenix.merge(self.titanic)
 
-        transaction = (
-            DbTxn(_("Merge Citation"), self.database)
-            if trans is None
-            else nullcontext(trans)
-        )
-        with transaction as trans:
+        with DbTxn(_("Merge Citation"), self.database) as trans:
             self.database.commit_citation(self.phoenix, trans)
             for class_name, handle in self.database.find_backlink_handles(old_handle):
                 if class_name == Person.__name__:

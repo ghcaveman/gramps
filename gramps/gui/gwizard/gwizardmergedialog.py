@@ -68,7 +68,10 @@ from gramps.gen.types import (
     RepositoryHandle,
     SourceHandle,
 )
-from gramps.gui.gwizard.gwizard_filemerge_widgets import show_copyable_error
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    ask_copyable_question,
+    show_copyable_error,
+)
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -1688,43 +1691,14 @@ class GWizardMergeDialog(Gtk.Dialog):
                     )
 
             # ---- Other events: key is 'event:<source event handle>' ----
+            # An incoming non-vital event (Residence, Census, ...) is never
+            # put in place of one the tree already has: applying it adds a
+            # new event, or, when the tree already holds the same event,
+            # merges into it without clearing its date or place (see
+            # upgrade_tree_event in gwizardgedcom.py).  Nothing the tree
+            # holds can be lost, so there is nothing to warn about.
             elif key.startswith("event:"):
-                s_evt_h = EventHandle(key.split(":", 1)[1])
-                s_event = safe_get_event(self.source_db, s_evt_h)
-                if not s_event:
-                    continue
-                etype = str(s_event.get_type())
-                s_date = s_event.get_date_object()
-                s_place = ""
-                s_ph = s_event.get_place_handle()
-                if s_ph:
-                    s_place_obj = safe_get_place(self.source_db, s_ph)
-                    if s_place_obj:
-                        s_place = s_place_obj.get_name().get_value() or ""
-                target_groups = person_events_by_type(
-                    self.target_db, self.target_person
-                )
-                for t_handle in target_groups.get(etype, []):
-                    t_event = safe_get_event(self.target_db, t_handle)
-                    if not t_event:
-                        continue
-                    t_date = t_event.get_date_object()
-                    t_place = ""
-                    t_ph = t_event.get_place_handle()
-                    if t_ph:
-                        t_place_obj = safe_get_place(self.target_db, t_ph)
-                        if t_place_obj:
-                            t_place = t_place_obj.get_name().get_value() or ""
-                    if self._date_loses_precision(t_date, s_date):
-                        warnings.append(
-                            self._precision_warning(etype, t_event, s_event)
-                        )
-                    if t_place and not s_place:
-                        warnings.append(
-                            _("%(etype)s event place would be removed")
-                            % {"etype": etype}
-                        )
-                    break
+                continue
 
             # ---- Name fields: target non-empty, source empty ----
             elif key in ("given_name", "surname", "nickname", "call_name"):
@@ -2067,17 +2041,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 "in your family tree:\n\n%s\n\n"
                 "Continue anyway?"
             ) % "\n".join("• " + w for w in warnings)
-            dialog = Gtk.MessageDialog(
-                transient_for=self,
-                modal=True,
-                message_type=Gtk.MessageType.WARNING,
-                buttons=Gtk.ButtonsType.YES_NO,
-                text=_("Confirm Data Loss"),
-            )
-            dialog.format_secondary_text(msg)
-            response = dialog.run()
-            dialog.destroy()
-            if response != Gtk.ResponseType.YES:
+            if not ask_copyable_question(_("Confirm Data Loss"), msg, parent=self):
                 return
 
         missing = self._find_dangling_references()

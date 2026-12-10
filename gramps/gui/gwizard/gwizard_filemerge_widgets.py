@@ -33,6 +33,7 @@ window and every branch above can use them.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import os
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -49,7 +50,8 @@ from gi.repository import Pango
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.config import config
+from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME
 from gramps.gui.dialog import ICON
 
 _ = glocale.translation.sgettext
@@ -137,3 +139,92 @@ def show_copyable_error(title: str, message: str, parent: Any = None) -> None:
         dialog.destroy()
         if parent_modal:
             parent.set_modal(True)
+
+
+# ------------------------------------------------------------
+#
+# ask_copyable_question
+#
+# ------------------------------------------------------------
+def ask_copyable_question(title: str, message: str, parent: Any = None) -> bool:
+    """
+    Ask a Yes/No warning question whose message can be selected and copied,
+    unlike a plain Gtk.MessageDialog's secondary text.
+
+    No has the focus when the dialog opens, so pressing Enter does not
+    accept, and the message text is not selected from the start.
+
+    :param title: Bold first line of the dialog.
+    :param message: Details; selectable.
+    :param parent: Window the dialog belongs to.
+    :returns: True if the user chose Yes.
+    """
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        modal=True,
+        message_type=Gtk.MessageType.WARNING,
+        buttons=Gtk.ButtonsType.YES_NO,
+        text=title,
+    )
+    dialog.set_icon(ICON)
+    dialog.set_title("%s - Gramps" % title)
+    details = SelectableLabel(label=message, can_focus=True, max_width_chars=70)
+    dialog.get_message_area().pack_start(details, False, False, 0)
+    parent_modal = parent.get_modal() if parent else False
+    if parent_modal:
+        parent.set_modal(False)
+    try:
+        dialog.show_all()
+        no_button = dialog.get_widget_for_response(Gtk.ResponseType.NO)
+        if no_button is not None:
+            no_button.grab_focus()
+        response = dialog.run()
+    finally:
+        dialog.destroy()
+        if parent_modal:
+            parent.set_modal(True)
+    return bool(response == Gtk.ResponseType.YES)
+
+
+# ------------------------------------------------------------
+#
+# choose_report_save_path
+#
+# ------------------------------------------------------------
+def choose_report_save_path(
+    title: str, default_name: str, parent: Any = None
+) -> str | None:
+    """
+    Ask where to save a report-style file (CSV export and the like).
+
+    The chooser starts in the Gramps report directory
+    (paths.report-directory, the folder Gramps reports save to) and
+    remembers the folder picked, so every GWizard export and the Gramps
+    reports keep using the same place. Returns the chosen path, or None
+    if the user cancels.
+    """
+    folder = config.get("paths.report-directory")
+    if not folder or not os.path.isdir(folder):
+        folder = USER_HOME
+    chooser = Gtk.FileChooserDialog(
+        title=title,
+        transient_for=parent,
+        action=Gtk.FileChooserAction.SAVE,
+    )
+    chooser.add_buttons(
+        _("_Cancel"), Gtk.ResponseType.CANCEL, _("_Save"), Gtk.ResponseType.OK
+    )
+    chooser.set_do_overwrite_confirmation(True)
+    chooser.set_current_folder(folder)
+    chooser.set_current_name(default_name)
+    try:
+        if chooser.run() != Gtk.ResponseType.OK:
+            return None
+        path = chooser.get_filename()
+    finally:
+        chooser.destroy()
+    if path:
+        chosen = os.path.dirname(path)
+        if os.path.isdir(chosen):
+            config.set("paths.report-directory", chosen)
+    return path
