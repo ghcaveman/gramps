@@ -80,7 +80,9 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 )
 from gramps.gen.utils.string import conf_strings
 from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+    WaitState,
     deferred_text,
+    waits_text,
     skip_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
@@ -1079,6 +1081,7 @@ class CitationScanDialog(Gtk.Dialog):
         results: queue.Queue[tuple[ScanItem, PersonScan, bool]] = queue.Queue()
         cancel = threading.Event()
         finished = threading.Event()
+        waiting = WaitState()
 
         def cb_result(person: ScanItem, scan: PersonScan, cached: bool) -> None:
             """Queue one person's result for the GUI thread."""
@@ -1087,7 +1090,9 @@ class CitationScanDialog(Gtk.Dialog):
         def work() -> None:
             """Run the scan in the worker thread and signal when it ends."""
             try:
-                self.scanner.run(sources, people, cb_result, use_cache, cancel)
+                self.scanner.run(
+                    sources, people, cb_result, use_cache, cancel, on_wait=waiting.set
+                )
             except Exception:
                 LOG.exception("Multi-Archive Citation Scan failed")
             finally:
@@ -1098,6 +1103,7 @@ class CitationScanDialog(Gtk.Dialog):
         worker = threading.Thread(target=work, name="gwizard-cite-scan", daemon=True)
         worker.start()
         done = searched = errors = 0
+        shown_wait = ""
         try:
             while True:
                 try:
@@ -1105,6 +1111,10 @@ class CitationScanDialog(Gtk.Dialog):
                 except queue.Empty:
                     if finished.is_set() and results.empty():
                         break
+                    header = waiting.header()
+                    if header != shown_wait:
+                        shown_wait = header
+                        meter.set_header(header)
                     while Gtk.events_pending():
                         Gtk.main_iteration_do(False)
                     if meter.get_cancelled():
@@ -1144,6 +1154,9 @@ class CitationScanDialog(Gtk.Dialog):
             )
         if errors:
             message += " " + _("%d searches failed; scan again to retry them.") % errors
+        waited = waits_text(self.scanner, sources)
+        if waited:
+            message += " " + waited
         deferred = sum(self.scanner.deferred.values())
         if deferred:
             message += " " + deferred_text(self.scanner, sources)
