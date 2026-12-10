@@ -96,6 +96,44 @@ def clean_token(val: Any) -> str:
     return clean.strip("_-")
 
 
+def _person_name_patterns(surname: str, given: str) -> list[str]:
+    """
+    Return the patterns that strip a person's name from a document type.
+
+    The name is already in the file name ({surname}_{given}), so a
+    description that repeats it ("Gilbert White 1910 Census" for Gilbert
+    Warner White) should not repeat it again. A description often gives
+    only the first given name, or adds middle names or initials, so
+    "Gilbert White", "Gilbert Warner White" and "Gilbert W. White" all
+    match. A name only matches as whole words ("White" does not match
+    "Whitehall").
+
+    :param surname: The person's surname.
+    :param given: The person's given names (may be empty).
+    :returns: Regular expressions, applied in order.
+    """
+    sur = re.escape(surname)
+    end = r"(?![^\W_])"  # the name ends at a word boundary ("_" counts as one)
+    sep = r"\s*[-_:]*\s*"
+    if not given:
+        return [rf"(?i)^\s*{sur}{end}{sep}"]
+    giv = re.escape(given)
+    first = re.escape(given.split()[0])
+    # Up to two middle names or initials between the first given name and
+    # the surname ("Warner", "W.").
+    middle = r"(?:\s+[^\W\d_][\w'.\-]*){0,2}?"
+    return [
+        rf"(?i)^\s*{sur}\s*,\s*{giv}{end}{sep}",
+        rf"(?i)^\s*{sur}\s*,\s*{first}{end}{sep}",
+        rf"(?i)^\s*{first}{middle}\s+{sur}{end}{sep}",
+        rf"(?i)^\s*{sur}{end}{sep}",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*,\s*{giv}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*,\s*{first}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){first}{middle}\s+{sur}\s*$",
+        rf"(?i)[-_:]*\s*(?<![^\W_]){sur}\s*$",
+    ]
+
+
 def extract_year_and_clean_doctype(
     doc_type: str, surname: str = "", given: str = ""
 ) -> tuple[str, str]:
@@ -118,18 +156,7 @@ def extract_year_and_clean_doctype(
         doc_type = sur_giv_m.group(1)
 
     if surname:
-        pats = (
-            [
-                rf"(?i)^\s*{re.escape(surname)}\s*,\s*{re.escape(given)}\s*[-_:]*\s*",
-                rf"(?i)^\s*{re.escape(given)}\s+{re.escape(surname)}\s*[-_:]*\s*",
-                rf"(?i)^\s*{re.escape(surname)}\s*[-_:]*\s*",
-                rf"(?i)[-_:]*\s*{re.escape(surname)}\s*,\s*{re.escape(given)}\s*$",
-                rf"(?i)[-_:]*\s*{re.escape(surname)}\s*$",
-            ]
-            if given
-            else [rf"(?i)^\s*{re.escape(surname)}\s*[-_:]*\s*"]
-        )
-        for pat in pats:
+        for pat in _person_name_patterns(surname, given):
             doc_type = re.sub(pat, "", doc_type)
 
     clean = re.sub(r"[^\w\-]+", "_", doc_type)
