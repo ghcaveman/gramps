@@ -125,4 +125,13 @@ It lists every variable above with the value Gramps will see, says which auth pr
 
 ## Usage
 
-[TODO: describe the GWizard FamilySearch Merge window, the FamilySearch search, the merge step, and the FamilySearch columns in the Multi-Archive Record Scan and Multi-Archive Citation Scan.]
+After completing setup and signing in, open **Tools** → **Family Tree
+Processing** → **GWizard FamilySearch Merge**. Search by a FamilySearch ID or
+by the person's details, select a result, and choose **Compare / Merge**. In
+the comparison dialog, choose which incoming values to use and click **Apply**
+to commit the selected changes to the open family tree. Cancel leaves the tree
+unchanged.
+
+The FamilySearch profile is loaded into a temporary source database for
+comparison. The merge adds its FamilySearch ID and source citation to the
+Gramps person as provenance.

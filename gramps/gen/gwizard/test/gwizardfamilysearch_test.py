@@ -94,6 +94,7 @@ from gramps.gen.gwizard.gwizardfamilysearch import (
     FamilySearchAuthenticationError,
     FamilySearchGWizard,
     FamilySearchInterface,
+    FamilySearchRateLimitError,
     extract_familysearch_id,
     get_familysearch_id,
     is_familysearch_id,
@@ -561,6 +562,40 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             FamilySearchAuthenticationError, "Failed authentication"
         ):
             client.search_person(last_name="Schmidt")
+
+    def test_interface_search_person_throttled(self) -> None:
+        """
+        HTTP 429 raises FamilySearchRateLimitError with the wait the
+        Retry-After header gives, so the record scans stop searching.
+        """
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            RecordSourceThrottled,
+        )
+
+        mock_response = MagicMock()
+        mock_response.status_code = 429
+        mock_response.headers = {"Retry-After": "300"}
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = mock_response
+        client = FamilySearchInterface(session=mock_session)
+
+        with self.assertRaisesRegex(FamilySearchRateLimitError, "5 minutes") as ctx:
+            client.search_person(last_name="Taylor")
+        self.assertEqual(ctx.exception.retry_after, 300.0)
+        self.assertIsInstance(ctx.exception, RecordSourceThrottled)
+
+    def test_interface_search_person_throttled_without_wait(self) -> None:
+        """HTTP 429 with no Retry-After header has no wait."""
+        mock_response = MagicMock()
+        mock_response.status_code = 429
+        mock_response.headers = {}
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = mock_response
+        client = FamilySearchInterface(session=mock_session)
+
+        with self.assertRaisesRegex(FamilySearchRateLimitError, "Wait a while") as ctx:
+            client.search_person(last_name="Taylor")
+        self.assertIsNone(ctx.exception.retry_after)
 
     def test_interface_is_authenticated(self) -> None:
         """Check the login state is read from the session."""
