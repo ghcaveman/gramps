@@ -84,7 +84,7 @@ from gramps.gen.gwizard.gwizard_filemerge_medianaming import (
     place_file,
 )
 from gramps.gen.lib import Attribute, Media, MediaRef, SrcAttribute
-from gramps.gen.types import CitationHandle, MediaHandle, PersonHandle
+from gramps.gen.types import CitationHandle, MediaGrampsID, MediaHandle, PersonHandle
 from gramps.gen.utils.file import create_checksum, media_path, relative_path
 
 _ = glocale.translation.sgettext
@@ -454,8 +454,8 @@ class MediaHashIndex:
         if self.cache_path:
             try:
                 os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
-                with open(self.cache_path, "w", encoding="utf-8") as handle:
-                    json.dump(fresh, handle)
+                with open(self.cache_path, "w", encoding="utf-8") as out:
+                    json.dump(fresh, out)
             except OSError as err:
                 LOG.warning("Could not save media hashes: %s", err)
 
@@ -463,16 +463,16 @@ class MediaHashIndex:
         """Return the tree image that is the same as ``path``, if any."""
         info = {h: (gid, full) for h, gid, full, _c in self.files}
         checksum = create_checksum(path)
-        for handle, value in self.checksums.items():
-            if checksum and value == checksum:
+        for handle, digest in self.checksums.items():
+            if checksum and digest == checksum:
                 gid, full = info.get(handle, ("", ""))
                 return Duplicate(handle, gid, full, 0)
         found = picture_hash(path)
         if found is None:
             return None
         best: Duplicate | None = None
-        for handle, value in self.hashes.items():
-            distance = hash_distance(found, value)
+        for handle, dhash in self.hashes.items():
+            distance = hash_distance(found, dhash)
             if distance <= max_distance and (best is None or distance < best.distance):
                 gid, full = info.get(handle, ("", ""))
                 best = Duplicate(handle, gid, full, max(distance, 1))
@@ -545,7 +545,7 @@ def place_in_tree(
     description: str,
     person: Any = None,
     year: int | str = "",
-    media_id: str = "",
+    media_id: MediaGrampsID = MediaGrampsID(""),
 ) -> tuple[str, str]:
     """
     Move a staged file into the base media folder under its Media Fix name.
@@ -594,7 +594,7 @@ def attach_image(
         desc,
         person,
         _citation_year(citation),
-        str(target.get_gramps_id() or "") if target is not None else "",
+        MediaGrampsID(str(target.get_gramps_id() or "") if target is not None else ""),
     )
     with DbTxn(_("GWizard Citation Scan: attach image"), db) as trans:
         if target is not None:

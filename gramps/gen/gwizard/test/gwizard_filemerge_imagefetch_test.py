@@ -73,6 +73,7 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     use_existing_image,
 )
 from gramps.gen.lib import Citation, Media, MediaRef, Name, Person, Source, Surname
+from gramps.gen.types import CitationHandle
 
 try:
     from PIL import Image, ImageDraw
@@ -151,7 +152,7 @@ class _Tree(unittest.TestCase):
             person.add_citation(bare.get_handle())
             self.db.commit_person(person, trans)
         self.person = person
-        self.citation = citation.get_handle()
+        self.citation = CitationHandle(citation.get_handle())
         self.bare = bare.get_handle()
 
     def tearDown(self) -> None:
@@ -159,7 +160,9 @@ class _Tree(unittest.TestCase):
         self.db.close()
         self.tmp.cleanup()
 
-    def staged(self, citation: str, path: str = "", kind: str = "file") -> StagedImage:
+    def staged(
+        self, citation: CitationHandle, path: str = "", kind: str = "file"
+    ) -> StagedImage:
         """Return a staged image for a citation."""
         return StagedImage(
             "s1",
@@ -221,12 +224,26 @@ class StagingTest(unittest.TestCase):
                 handle.write(b"x")
             index.add(
                 StagedImage(
-                    "a", "c1", "nara", "NARA", "1", "A", path=path, confidence=50
+                    "a",
+                    CitationHandle("c1"),
+                    "nara",
+                    "NARA",
+                    "1",
+                    "A",
+                    path=path,
+                    confidence=50,
                 )
             )
             index.add(
                 StagedImage(
-                    "b", "c2", "loc", "LoC", "2", "B", kind=KIND_LINK, confidence=80
+                    "b",
+                    CitationHandle("c2"),
+                    "loc",
+                    "LoC",
+                    "2",
+                    "B",
+                    kind=KIND_LINK,
+                    confidence=80,
                 )
             )
             index.save()
@@ -255,18 +272,23 @@ class DuplicateTest(_Tree):
         copy = os.path.join(self.tmp.name, "copy.png")
         with open(first, "rb") as src, open(copy, "wb") as dst:
             dst.write(src.read())
-        self.assertTrue(index.find(copy).exact())
+        exact = index.find(copy)
+        assert exact is not None
+        self.assertTrue(exact.exact())
         near = os.path.join(self.tmp.name, "near.jpg")
         _picture(near, shade=6)
         found = index.find(near)
-        self.assertIsNotNone(found)
+        assert found is not None
         self.assertFalse(found.exact())
         other = os.path.join(self.tmp.name, "other.png")
         image = Image.new("RGB", (120, 90), (20, 20, 20))
         ImageDraw.Draw(image).rectangle((60, 0, 120, 90), fill=(250, 250, 250))
         image.save(other)
         self.assertIsNone(index.find(other))
-        self.assertGreater(hash_distance(picture_hash(first), picture_hash(other)), 6)
+        first_hash = picture_hash(first)
+        other_hash = picture_hash(other)
+        assert first_hash is not None and other_hash is not None
+        self.assertGreater(hash_distance(first_hash, other_hash), 6)
 
 
 class AttachTest(_Tree):
@@ -276,8 +298,8 @@ class AttachTest(_Tree):
         """The missing file's media object gets the file and the provenance."""
         path = os.path.join(self.stage, "found.png")
         os.makedirs(self.stage)
-        with open(path, "wb") as handle:
-            handle.write(b"\x89PNG1234")
+        with open(path, "wb") as out:
+            out.write(b"\x89PNG1234")
         staged = self.staged(self.citation, path)
         handle = attach_image(self.db, staged, self.missing.get_handle())
         self.assertEqual(handle, self.missing.get_handle())
@@ -344,9 +366,11 @@ class ReportTest(_Tree):
         self.assertEqual(before["gaps"][GAP_BARE], 1)
         store = BaselineStore(os.path.join(self.tmp.name, "b.json"))
         store.set(before)
-        self.assertEqual(BaselineStore(store.path).baseline["citations"], 2)
+        baseline = BaselineStore(store.path).baseline
+        assert baseline is not None
+        self.assertEqual(baseline["citations"], 2)
         now = dict(before, missing_files=0, attached={"NARA": 1})
-        lines = progress_lines(BaselineStore(store.path).baseline, now)
+        lines = progress_lines(baseline, now)
         text = "\n".join(lines)
         self.assertIn("Missing image files: 1 → 0 (-1 ✓)", text)
         self.assertIn("NARA: 0 → 1 (+1 ✓)", text)
