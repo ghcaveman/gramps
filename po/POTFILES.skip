@@ -458,6 +458,7 @@ gramps/gui/gwizard/test/gwizard_dialog_test.py
 gramps/gui/gwizard/test/gwizard_diff_order_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_citationscandialog_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_recordscandialog_test.py
+gramps/gui/gwizard/test/gwizard_filemerge_widgets_test.py
 gramps/gui/gwizard/test/gwizard_merge_choice_test.py
 gramps/gui/gwizard/test/gwizard_merge_fields_test.py
 gramps/gui/gwizard/test/gwizard_relative_pairing_test.py

@@ -65,6 +65,7 @@ from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
 from gramps.gui.fs.manager import get_session
+from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
 
 # -------------------------------------------------------------------------
 #
@@ -77,6 +78,9 @@ _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
 RESPONSE_MERGE = 1
+
+# Response id of the Save as CSV button (a non-closing action button).
+RESPONSE_SAVE_CSV = 2
 
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "first_name": True,
@@ -476,6 +480,10 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             _("Open the field-by-field merge dialog for the selected profile.")
         )
         self.merge_button.set_sensitive(False)
+
+        # Save as CSV: save the results table as shown (cb_save_csv).
+        self.btn_save_csv = self.add_button(_("Save as _CSV..."), RESPONSE_SAVE_CSV)
+        self.btn_save_csv.set_tooltip_text(_("Save the results table as a CSV file."))
         self.connect("response", self.cb_response)
 
         self.default_query = default_query
@@ -843,6 +851,20 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         if response == RESPONSE_MERGE:
             self.stop_emission_by_name("response")
             self.cb_merge()
+        elif response == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
+            self.cb_save_csv()
+
+    def cb_save_csv(self, _widget: Any = None) -> None:
+        """Save the results table as a CSV file."""
+        message = save_tree_as_csv(
+            self.tree_view,
+            _("Save FamilySearch Results as CSV"),
+            "familysearch_results.csv",
+            parent=self,
+        )
+        if message:
+            self.status_label.set_text(message)
 
     def cb_row_activated(
         self, _tree: Gtk.TreeView, _path: Gtk.TreePath, _col: Gtk.TreeViewColumn
