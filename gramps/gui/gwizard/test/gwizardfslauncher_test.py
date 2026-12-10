@@ -596,6 +596,40 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertFalse(applied)
         self.assertIn("valid", msg.lower())
 
+    def test_merge_familysearch_person_does_not_apply_twice(self) -> None:
+        """Check the merge dialog's successful Apply is not repeated."""
+        source_db = MagicMock()
+        source_db.get_number_of_people.return_value = 1
+        source_db.iter_person_handles.return_value = ["source"]
+        gwizard = MagicMock()
+        gwizard.context = {"source_db": source_db}
+        dialog = MagicMock()
+        dialog.run.return_value = 1
+
+        with (
+            patch("gramps.gui.gwizard.gwizardfslauncher.FamilySearchGWizard") as wizard,
+            patch(
+                "gramps.gui.gwizard.gwizardfslauncher.FamilySearchMergeDialog",
+                return_value=dialog,
+            ),
+            patch(
+                "gramps.gui.gwizard.gwizardfslauncher.get_familysearch_id",
+                return_value="ABRA-LNC",
+            ),
+        ):
+            wizard.return_value = gwizard
+            merged, message = merge_familysearch_person(
+                MagicMock(db=MagicMock()), "ABRA-LNC", None
+            )
+
+        self.assertTrue(merged)
+        self.assertIn("Successfully merged", message)
+        self.assertEqual(
+            [call.args[0] for call in gwizard.run_step.call_args_list],
+            ["connect", "load"],
+        )
+        dialog.destroy.assert_called_once_with()
+
     def test_run_gwizard_familysearch_flow(self) -> None:
         """Check the flow opens the search window for the active person."""
         mock_uistate = MagicMock()

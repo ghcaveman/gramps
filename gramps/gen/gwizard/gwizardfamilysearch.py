@@ -30,7 +30,9 @@ FamilySearch implementation of the GWizard import and merge framework.
 from __future__ import annotations
 import logging
 import re
+import time
 import types
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -50,6 +52,7 @@ from gramps.gen.fs.fs_import import deserializer as deserialize
 from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
 from gramps.gen.fs.session import Session, get_active_session
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSourceThrottled
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 
@@ -67,6 +70,7 @@ from .gwizardgedcom import GedGWizard
 
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
+ngettext = glocale.translation.ngettext
 
 _FS_ID_REGEX = re.compile(r"^[A-Za-z0-9]{4}-[A-Za-z0-9]{3,4}$")
 _URL_ID_REGEX = re.compile(
@@ -83,6 +87,36 @@ _BARE_ID_REGEX = re.compile(r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
 # ------------------------------------------------------------
 class FamilySearchAuthenticationError(RuntimeError):
     """Raised when a FamilySearch request is not authorized."""
+
+
+class FamilySearchRateLimitError(RecordSourceThrottled):
+    """
+    Raised when FamilySearch refuses a request for too many requests
+    (HTTP 429). A RecordSourceThrottled, so the Multi-Archive scans stop
+    searching FamilySearch instead of trying every remaining person.
+    """
+
+
+def _retry_after(response: Any) -> float | None:
+    """
+    Return the seconds a response's Retry-After header asks to wait
+    (given as seconds or as an HTTP date), or None.
+    """
+    headers = getattr(response, "headers", None) or {}
+    try:
+        value = str(headers.get("Retry-After") or "").strip()
+    except Exception:
+        return None
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 # ------------------------------------------------------------
@@ -218,6 +252,31 @@ def _response_data(response: Any, operation: str) -> dict[str, Any]:
                 "menu, choose FamilySearch Sign in..., then try again."
             )
         )
+    if status_code == 429:
+        wait = _retry_after(response)
+        LOG.warning(
+            "FamilySearch %s refused: too many requests (HTTP 429), retry after %s s",
+            operation,
+            "?" if wait is None else int(wait),
+        )
+        if wait:
+            minutes = max(1, int(round(wait / 60.0)))
+            message = (
+                ngettext(
+                    "FamilySearch is refusing requests for now (too many in a "
+                    "short time). Try again in %d minute.",
+                    "FamilySearch is refusing requests for now (too many in a "
+                    "short time). Try again in %d minutes.",
+                    minutes,
+                )
+                % minutes
+            )
+        else:
+            message = _(
+                "FamilySearch is refusing requests for now (too many in a "
+                "short time). Wait a while, then try again."
+            )
+        raise FamilySearchRateLimitError(message, wait)
     if isinstance(status_code, int) and status_code >= 400:
         message = _("FamilySearch %(operation)s failed (HTTP %(status)s).") % {
             "operation": operation,

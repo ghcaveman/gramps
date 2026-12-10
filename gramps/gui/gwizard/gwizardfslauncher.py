@@ -287,17 +287,7 @@ def merge_familysearch_person(
         dialog.show_all()
         response = dialog.run()
         if response in (Gtk.ResponseType.OK, Gtk.ResponseType.APPLY):
-            resolutions = dialog.get_resolutions()
-            chosen_target = dialog.target_handle
-            applied = gwizard.run_step(
-                "apply",
-                source_person_handle=source_handle,
-                target_person_handle=chosen_target,
-                resolutions=resolutions,
-            )
-            if applied:
-                return True, _("Successfully merged FamilySearch data.")
-            return False, _("Merge operation did not apply changes.")
+            return True, _("Successfully merged FamilySearch data.")
         return False, ""
     finally:
         dialog.destroy()

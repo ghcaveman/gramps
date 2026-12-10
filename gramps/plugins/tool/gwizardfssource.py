@@ -73,7 +73,12 @@ class FamilySearchSource(RecordSource):
 
     source_id = "familysearch"
     title = "FamilySearch"
-    min_interval = 0.5
+    # One search a second: at half a second apart, a whole-tree scan got
+    # HTTP 429 (too many requests) from FamilySearch partway through.
+    min_interval = 1.0
+    # 1: linked people are looked up and scored (results saved before that
+    # had an empty record, shown as n/a).
+    results_version = 1
     has_links = True
     search_limit = 20
     date_spread = 2
