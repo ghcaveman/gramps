@@ -502,6 +502,18 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
         c_obj = self.db.get_citation_from_handle(c_h)
         self.assertEqual(len(c_obj.get_media_list()), 1)
 
+    def test_show_dialog_stays_open_after_accept_hints(self) -> None:
+        """A non-closing response from Accept safe hints keeps the dialog open."""
+        dlg = GWLinkCitationMediaDialog.__new__(GWLinkCitationMediaDialog)
+        dlg.show_all = MagicMock()
+        dlg.run = MagicMock(side_effect=[Gtk.ResponseType.NONE, Gtk.ResponseType.CLOSE])
+        dlg.destroy = MagicMock()
+
+        dlg.show_dialog()
+
+        self.assertEqual(dlg.run.call_count, 2)
+        dlg.destroy.assert_called_once()
+
 
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps

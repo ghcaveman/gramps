@@ -36,6 +36,7 @@ import tempfile
 import time
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
@@ -235,6 +236,16 @@ class CellValuesTest(unittest.TestCase):
         skipped = PersonScan("fake", PersonHandle("h"), STATUS_SKIPPED)
         self.assertEqual(cell_values(skipped, [], TIER_GS, 80)[0], "skip")
 
+    def test_help_explains_every_cell(self) -> None:
+        """The Help text explains each value a score cell can show."""
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            help_text,
+        )
+
+        text = help_text()
+        for word in ("n/a", "skip", "error", "cited", "Linked", "g/m/s/b"):
+            self.assertIn(word, text)
+
     def test_extra_columns(self) -> None:
         """A source's extra columns show its text for the person and match."""
         from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
@@ -347,6 +358,30 @@ class DeferredTextTest(unittest.TestCase):
         self.assertIn("12 more are left", text)
         self.assertIn("Metered: stopped with 4 people left", text)
         self.assertNotIn("Fake", text)
+
+    def test_wait_countdown_texts(self) -> None:
+        """The countdown line and the summary note of waits."""
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordScanner
+        from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
+            WaitState,
+            waits_text,
+        )
+
+        source = FakeSource()
+        state = WaitState()
+        self.assertEqual(state.header(), "")
+        state.set(source, 125.4)
+        header = state.header()
+        self.assertIn(source.title, header)
+        self.assertIn("2:05", header)
+        self.assertIn("Cancel", header)
+        state.set(source, 0.0)
+        self.assertEqual(state.header(), "")
+
+        scanner = RecordScanner()
+        self.assertEqual(waits_text(scanner, [source]), "")
+        scanner.waits = {source.source_id: 3}
+        self.assertIn("3 times", waits_text(scanner, [source]))
 
 
 # ------------------------------------------------------------
@@ -634,6 +669,43 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertEqual(dialog.run(), Gtk.ResponseType.CLOSE)
         self.assertEqual(self.source.searched, [self.handles["Pennebaker"]])
         self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
+
+    def test_help_button(self) -> None:
+        """Help is a dialog response button that keeps the window open."""
+        from gi.repository import Gtk
+
+        dialog = self._dialog()
+        self.assertIs(
+            dialog.get_widget_for_response(Gtk.ResponseType.HELP), dialog.btn_help
+        )
+        with patch.object(dialog, "cb_help") as cb_help:
+            dialog.response(Gtk.ResponseType.HELP)
+        cb_help.assert_called_once_with(dialog.btn_help)
+
+    def test_unavailable_source_says_why(self) -> None:
+        """
+        A source that cannot be used greys out its Scan button with the
+        reason, and says it if a scan is asked for anyway; once usable, the
+        button comes back.
+        """
+        reason = "Sign in first."
+        state = {"ok": False}
+        patcher = patch.object(
+            self.source,
+            "available",
+            side_effect=lambda: (state["ok"], "" if state["ok"] else reason),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        dialog = self._dialog()
+        button = dialog.scan_buttons[self.source.source_id]
+        self.assertFalse(button.get_sensitive())
+        self.assertEqual(button.get_tooltip_text(), reason)
+        dialog.cb_scan(button, [self.source])
+        self.assertEqual(dialog.status_label.get_text(), reason)
+        state["ok"] = True
+        dialog._update_buttons()
+        self.assertTrue(button.get_sensitive())
 
     def test_export_csv(self) -> None:
         """The CSV has a header and one row per person."""
