@@ -239,7 +239,9 @@ class GWizardMediaFixTest(unittest.TestCase):
         """ConsolidateMediaLocationDialog detects non-standard/absolute paths and applies."""
         with DbTxn("Create media", self.db) as trans:
             m = Media()
-            m.set_description("Scattered photo")
+            # The description names someone: a record linked to no one and
+            # naming no one keeps its file name.
+            m.set_description("Smith, John - Scattered photo")
             m.set_path("subfolder\\backslashes.jpg")
             m_handle = self.db.add_media(m, trans)
 
@@ -247,7 +249,9 @@ class GWizardMediaFixTest(unittest.TestCase):
         self.assertEqual(len(dlg.rows), 1)
         row = dlg.rows[0]
         expected_sug = os.path.normpath(
-            os.path.join(dlg.base_dir, f"{m.get_gramps_id()}-Scattered_photo.jpg")
+            os.path.join(
+                dlg.base_dir, f"{m.get_gramps_id()}_Smith_John-Scattered_photo.jpg"
+            )
         )
         self.assertEqual(os.path.normpath(row["suggested_path"]), expected_sug)
 
@@ -333,6 +337,72 @@ class GWizardMediaFixTest(unittest.TestCase):
         self.assertEqual(
             std_path,
             os.path.join("photos", f"{ctx['ref_id']}_Doe_Mary-Headstone-1985.jpg"),
+        )
+
+    def test_unlinked_media_keeps_its_name(self) -> None:
+        """A record linked to no one, whose description names no one, keeps
+        its file name instead of getting one that starts with its own ID."""
+        with DbTxn("Create unlinked media", self.db) as trans:
+            m = Media()
+            m.set_description("John Smith 1950 Census")
+            m.set_path("scans/john_census.jpg")
+            m_handle = self.db.add_media(m, trans)
+
+        media = self.db.get_media_from_handle(m_handle)
+        self.assertEqual(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media),
+            os.path.join("scans", "john_census.jpg"),
+        )
+        report = generate_media_fix_report(self.db)
+        self.assertIn("Non-standard filenames:    0", report)
+        self.assertIn("[%s] John Smith 1950 Census" % media.get_gramps_id(), report)
+
+    def test_unlinked_media_named_in_description_is_renamed(self) -> None:
+        """An unlinked record whose description starts "Surname, Given -"
+        still gets a standard name."""
+        with DbTxn("Create unlinked media", self.db) as trans:
+            m = Media()
+            m.set_description("Smith, John - Census 1950")
+            m.set_path("scans/john_census.jpg")
+            m_handle = self.db.add_media(m, trans)
+
+        media = self.db.get_media_from_handle(m_handle)
+        self.assertEqual(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media),
+            os.path.join(
+                "scans", f"{media.get_gramps_id()}_Smith_John-Census-1950.jpg"
+            ),
+        )
+
+    def test_person_name_in_description_not_repeated(self) -> None:
+        """A description that repeats the person's name ("John Smith 1910
+        Census" for John William Smith) does not repeat it in the file name."""
+        with DbTxn("Create person media", self.db) as trans:
+            m = Media()
+            m.set_description("John Smith 1910 Census")
+            m.set_path("scans/census.jpg")
+            m_handle = self.db.add_media(m, trans)
+
+            p = Person()
+            n = Name()
+            s = Surname()
+            s.set_surname("Smith")
+            n.add_surname(s)
+            n.set_first_name("John William")
+            p.set_primary_name(n)
+            mref = MediaRef()
+            mref.set_reference_handle(m_handle)
+            p.add_media_reference(mref)
+            self.db.add_person(p, trans)
+
+        media = self.db.get_media_from_handle(m_handle)
+        person = self.db.get_person_from_handle(p.get_handle())
+        self.assertEqual(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media),
+            os.path.join(
+                "scans",
+                f"{person.get_gramps_id()}_Smith_John_William-Census-1910.jpg",
+            ),
         )
 
     def test_resolve_media_reference_context_event(self) -> None:
@@ -666,7 +736,7 @@ class GWizardMediaFixTest(unittest.TestCase):
 
         with DbTxn("Create media in custom path", self.db) as trans:
             m = Media()
-            m.set_description("Absolute inside base")
+            m.set_description("Smith, John - Absolute inside base")
             target_file = os.path.join(custom_path, "sub", "photo.jpg")
             m.set_path(target_file)
             self.db.add_media(m, trans)
@@ -675,7 +745,7 @@ class GWizardMediaFixTest(unittest.TestCase):
         self.assertEqual(dlg.base_dir, os.path.normpath(os.path.abspath(custom_path)))
         self.assertEqual(len(dlg.rows), 1)
         # Value in Hint should be base media path plus filename with naming standard
-        std_fname = f"{m.get_gramps_id()}-Absolute_inside_base.jpg"
+        std_fname = f"{m.get_gramps_id()}_Smith_John-Absolute_inside_base.jpg"
         expected_std = os.path.normpath(os.path.join(custom_path, std_fname))
         self.assertEqual(
             os.path.normpath(dlg.rows[0]["suggested_path"]),
@@ -718,7 +788,7 @@ class GWizardMediaFixTest(unittest.TestCase):
 
             with DbTxn("Create media with missing path", self.db) as trans:
                 m = Media()
-                m.set_description("Photo with spaces")
+                m.set_description("Smith, John - Photo with spaces")
                 m.set_path("missing/old photo.jpg")
                 m_h = self.db.add_media(m, trans)
 
