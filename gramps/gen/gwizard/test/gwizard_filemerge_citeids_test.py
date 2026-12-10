@@ -33,6 +33,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -42,10 +43,12 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
+from gramps.gen.types import CitationHandle
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     MEDIA_MISSING,
     NO_MEDIA,
     RECORD_NO_MEDIA,
+    CitationItem,
     CitationSource,
     read_citation,
 )
@@ -252,8 +255,8 @@ class ReadCitationTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _citation(
-        self, page: str, title: str = "Records", media: list[str] = ()
-    ) -> str:
+        self, page: str, title: str = "Records", media: Sequence[str] = ()
+    ) -> CitationHandle:
         """Add a citation with a source and images at ``media`` paths."""
         with DbTxn("test", self.db) as trans:
             source = Source()
@@ -271,14 +274,24 @@ class ReadCitationTest(unittest.TestCase):
                 ref.set_reference_handle(obj.get_handle())
                 citation.add_media_reference(ref)
             self.db.add_citation(citation, trans)
-        return citation.get_handle()
+        return CitationHandle(citation.get_handle())
+
+    def _read(
+        self,
+        handle: CitationHandle,
+        adapters: Mapping[str, CitationSource] | None = None,
+    ) -> CitationItem:
+        """Read a citation that is in the tree."""
+        item = read_citation(self.db, handle, adapters)
+        assert item is not None
+        return item
 
     def test_dangling(self) -> None:
         """A missing file from another computer is listed, with its type."""
         handle = self._citation(
             "", "Family papers", [r"\Users\x\Media\John Smith Obituary 1898.jpg"]
         )
-        item = read_citation(self.db, handle)
+        item = self._read(handle)
         self.assertEqual(item.gap, GAP_DANGLING)
         self.assertEqual(len(item.missing_media), 1)
         self.assertIn("Obituary", item.missing_media[0].description)
@@ -288,10 +301,10 @@ class ReadCitationTest(unittest.TestCase):
     def test_present_file(self) -> None:
         """An image whose file is there is not a gap."""
         path = os.path.join(self.tmp.name, "census.png")
-        with open(path, "wb") as handle:
-            handle.write(b"x")
+        with open(path, "wb") as out:
+            out.write(b"x")
         handle = self._citation("Sheet 4, line 12", "1910 Census", ["census.png"])
-        item = read_citation(self.db, handle)
+        item = self._read(handle)
         self.assertEqual(item.missing_media, [])
         self.assertNotEqual(item.gap, GAP_DANGLING)
 
@@ -305,7 +318,7 @@ class ReadCitationTest(unittest.TestCase):
         citation.add_attribute(attribute)
         with DbTxn("test", self.db) as trans:
             self.db.commit_citation(citation, trans)
-        item = read_citation(self.db, handle, {"nara": _NaraLike()})
+        item = self._read(handle, {"nara": _NaraLike()})
         self.assertEqual(item.record_keys["nara"], ["111", "7654321"])
         self.assertEqual(item.gap, GAP_BARE)
 
@@ -319,7 +332,7 @@ class ReadCitationTest(unittest.TestCase):
             self.db.add_note(note, trans)
             citation.add_note(note.get_handle())
             self.db.commit_citation(citation, trans)
-        item = read_citation(self.db, handle)
+        item = self._read(handle)
         codes = [i.code for i in item.issues]
         self.assertIn(RECORD_NO_MEDIA, codes)
         self.assertNotIn(NO_MEDIA, codes)
@@ -329,7 +342,7 @@ class ReadCitationTest(unittest.TestCase):
     def test_tree_profile_is_not_a_record(self) -> None:
         """A WikiTree profile alone does not claim the record has an image."""
         handle = self._citation("https://www.wikitree.com/wiki/Smith-12")
-        item = read_citation(self.db, handle)
+        item = self._read(handle)
         self.assertNotIn(RECORD_NO_MEDIA, [i.code for i in item.issues])
 
 
