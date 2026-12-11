@@ -74,7 +74,8 @@ SEARCH_FIELDS = (
     "Id,Name,FirstName,MiddleName,MiddleInitial,RealName,ColloquialName,"
     "Nicknames,LastNameAtBirth,LastNameBirth,LastNameCurrent,LastNameOther,"
     "LongName,ShortName,Gender,BirthDate,DeathDate,BirthDateDecade,"
-    "DeathDateDecade,BirthLocation,DeathLocation,Father,Mother,Parents"
+    "DeathDateDecade,BirthLocation,DeathLocation,Father,Mother,Parents,"
+    "Photo,PhotoData"
 )
 # Fields read for parents whose names a search result does not include.
 PARENT_FIELDS = "Id,FirstName,RealName,ColloquialName,Gender"
@@ -325,6 +326,7 @@ class WikiTreeSource(RecordSource):
     @staticmethod
     def to_match(profile: dict[str, Any]) -> SourceMatch:
         """Return a WikiTree profile as a SourceMatch."""
+        from gramps.gen.gwizard.gwizardwikitree import profile_image_data
         from gramps.gen.gwizard.gwizardwikitreematch import candidate_from_profile
 
         key = str(profile.get("Name") or profile.get("Id") or "")
@@ -354,6 +356,7 @@ class WikiTreeSource(RecordSource):
             label=f"{label} [{key}]" if key else label,
             candidate=candidate_from_profile(profile),
             url=WIKITREE_URL % key if key else "",
+            data=profile_image_data(profile),
         )
 
     def open_merge(
