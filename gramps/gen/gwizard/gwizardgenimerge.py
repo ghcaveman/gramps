@@ -1180,3 +1180,19 @@ class GeniRecordAttacher:
         result.event_created = True
         result.event_type = str(event_type)
         return evt
+
+
+# ------------------------------------------------------------
+#
+# Images (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+def image_data(parsed: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of a
+    profile's photo: its largest size, when the profile has one.
+    """
+    url = str(parsed.get("image_url") or "")
+    if not url:
+        return {}
+    return {"image": True, "image_url": url, "download": "file"}

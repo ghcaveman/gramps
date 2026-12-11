@@ -209,7 +209,7 @@ class GeniSource(RecordSource):
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search Geni and return scored SourceMatch objects."""
         from gramps.gen.gwizard.gwizardgenimatch import best_match, record_candidate
-        from gramps.gen.gwizard.gwizardgenimerge import GeniCatalogInterface
+        from gramps.gen.gwizard.gwizardgenimerge import GeniCatalogInterface, image_data
 
         ind = _record_query_to_ind(query)
         queries = self.queries_for(ind)
@@ -262,7 +262,7 @@ class GeniSource(RecordSource):
                         label=display_title,
                         candidate=candidate,
                         url=parsed.get("web_url") or (GENI_URL % rec_id),
-                        data={"hit": hit},
+                        data={"hit": hit, **image_data(parsed)},
                     )
                 )
             if matches:

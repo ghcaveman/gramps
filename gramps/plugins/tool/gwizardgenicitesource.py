@@ -48,7 +48,8 @@ for _name in ("GWizardFileMerge", ""):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.gwizard.gwizard_base import RecordCandidate
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSource, SourceMatch
 from gramps.gen.lib import Citation
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     PART_RECORD,
@@ -66,6 +67,7 @@ LOG = logging.getLogger(__name__)
 GENI_ID_ATTRIBUTE = "GENI_ID"
 GENI_URL_ATTRIBUTE = "GENI_URL"
 _YEAR_RE = re.compile(r"\b(1[4-9]\d\d|20[0-4]\d)\b")
+_GENI_ID_RE = re.compile(r"(?:^|/|profile-g?)(\d{6,})\b")
 
 
 # ------------------------------------------------------------
@@ -142,6 +144,33 @@ class GeniCitationSource(CitationSource):
         if parsed.get("death_year"):
             years.append(parsed["death_year"])
         return text_relevance(item, text, years)
+
+    def fetch_record(self, source: RecordSource, key: str) -> SourceMatch | None:
+        """
+        Fetch a profile the citation cites by its ID or address (one
+        request), so its photo can be offered. Raises when Geni cannot be
+        reached or has no such profile, so it is not saved as "nothing
+        found".
+        """
+        from gramps.gen.gwizard.gwizardgenimerge import GeniCatalogInterface, image_data
+
+        match = _GENI_ID_RE.search(key or "")
+        if not match:
+            return None
+        profile_id = match.group(1)
+        client_of = getattr(source, "client", None)
+        client = client_of() if callable(client_of) else self.client()
+        profile = client.fetch_profile(profile_id)
+        if profile is None:
+            raise RuntimeError(_("Geni profile %s could not be fetched.") % profile_id)
+        parsed = GeniCatalogInterface.parse_record(profile)
+        return SourceMatch(
+            key=key,
+            label=str(parsed.get("display_name") or profile_id),
+            candidate=RecordCandidate(),
+            url=str(parsed.get("web_url") or ""),
+            data={"hit": profile, **image_data(parsed)},
+        )
 
     def open_record(
         self,
