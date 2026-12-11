@@ -294,18 +294,34 @@ class NaraSource(RecordSource):
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search the catalog; each record is scored on its best-named person."""
+        return self.search_between(query)
+
+    def search_between(
+        self, query: RecordQuery, start: str = "", end: str = ""
+    ) -> list[SourceMatch]:
+        """
+        Search the catalog for the person, only records dated from
+        ``start`` to ``end`` (years) when given (the Multi-Archive Citation
+        Scan narrows to a citation's year); otherwise from their birth to
+        some years after their death. Each record is scored on its
+        best-named person.
+        """
         from gramps.gen.gwizard.gwizardnaramatch import best_match, record_candidate
-        from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
+        from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface, image_data
 
         ind = _record_query_to_ind(query)
         queries = self.queries_for(ind)
         if not queries:
             return []
 
-        start = str(query.birth_year) if query.birth_year else ""
-        end = (
-            str(query.death_year + RECORD_YEARS_AFTER_DEATH) if query.death_year else ""
-        )
+        if not start:
+            start = str(query.birth_year) if query.birth_year else ""
+        if not end:
+            end = (
+                str(query.death_year + RECORD_YEARS_AFTER_DEATH)
+                if query.death_year
+                else ""
+            )
         client = self.client()
         seen_naids: set[str] = set()
         matches: list[SourceMatch] = []
@@ -351,7 +367,7 @@ class NaraSource(RecordSource):
                         label=f"{display_title} [NAID {naid}]",
                         candidate=candidate,
                         url=NARA_URL % naid,
-                        data={"hit": hit},
+                        data={"hit": hit, **image_data(hit)},
                     )
                 )
             if matches:
