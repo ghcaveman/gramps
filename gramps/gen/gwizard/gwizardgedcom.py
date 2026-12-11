@@ -197,6 +197,23 @@ EXTRA_KINDS = ("altname", "attribute", "address", "note", "url", "media", "lds")
 _IMPORT_NOTE_TYPE = "GEDCOM import"
 
 
+def unique_handles(handles: Any) -> list[Any]:
+    """
+    Return the handles in order, without empty ones and without repeats.
+
+    Two incoming notes or citations can map to the same object in the
+    tree (the tree reuses one with the same text, or the same citation).
+    A reference list must name that object only once.
+    """
+    seen: set[Any] = set()
+    result: list[Any] = []
+    for handle in handles:
+        if handle and handle not in seen:
+            seen.add(handle)
+            result.append(handle)
+    return result
+
+
 def _norm_text(value: Any) -> str:
     """Return ``value`` as text with spaces collapsed and case folded."""
     return " ".join(str(value or "").split()).casefold()
@@ -1625,13 +1642,7 @@ class GedGWizard(GWizardBase):
         def copy_note_list(obj: Any, trans: Any) -> None:
             """Replace the notes of ``obj`` with copies in the target."""
             obj.set_note_list(
-                [
-                    handle
-                    for handle in (
-                        copy_note(note, trans) for note in obj.get_note_list()
-                    )
-                    if handle
-                ]
+                unique_handles(copy_note(note, trans) for note in obj.get_note_list())
             )
 
         def copy_media_refs(obj: Any, trans: Any) -> None:
@@ -1657,14 +1668,10 @@ class GedGWizard(GWizardBase):
         def copy_citation_list(obj: Any, trans: Any) -> None:
             """Replace the citations of ``obj`` with copies in the target."""
             obj.set_citation_list(
-                [
-                    handle
-                    for handle in (
-                        copy_citation(citation, trans)
-                        for citation in obj.get_citation_list()
-                    )
-                    if handle
-                ]
+                unique_handles(
+                    copy_citation(citation, trans)
+                    for citation in obj.get_citation_list()
+                )
             )
 
         def source_fields(source: Any) -> tuple[str, str, str]:
@@ -2142,7 +2149,7 @@ class GedGWizard(GWizardBase):
                 new_nh = copy_note(nh, trans)
                 if new_nh:
                     new_notes.append(new_nh)
-            new_event.set_note_list(new_notes)
+            new_event.set_note_list(unique_handles(new_notes))
 
             copy_media_refs(new_event, trans)
 
@@ -2151,7 +2158,7 @@ class GedGWizard(GWizardBase):
                 new_ch = copy_citation(ch, trans)
                 if new_ch:
                     new_citations.append(new_ch)
-            new_event.set_citation_list(new_citations)
+            new_event.set_citation_list(unique_handles(new_citations))
 
         # Helper to resolve references on a Person
         def resolve_references_for_person(new_person: Any, trans: Any) -> None:
@@ -2161,7 +2168,7 @@ class GedGWizard(GWizardBase):
                 new_nh = copy_note(nh, trans)
                 if new_nh:
                     new_notes.append(new_nh)
-            new_person.set_note_list(new_notes)
+            new_person.set_note_list(unique_handles(new_notes))
 
             copy_media_refs(new_person, trans)
 
@@ -2170,7 +2177,7 @@ class GedGWizard(GWizardBase):
                 new_ch = copy_citation(ch, trans)
                 if new_ch:
                     new_citations.append(new_ch)
-            new_person.set_citation_list(new_citations)
+            new_person.set_citation_list(unique_handles(new_citations))
 
         # Helper to copy event
         def copy_event(
@@ -2356,24 +2363,16 @@ class GedGWizard(GWizardBase):
             """Copy the citations and notes of ``obj`` into the target tree."""
             if hasattr(obj, "get_citation_list"):
                 obj.set_citation_list(
-                    [
-                        handle
-                        for handle in (
-                            copy_citation(citation, trans)
-                            for citation in obj.get_citation_list()
-                        )
-                        if handle
-                    ]
+                    unique_handles(
+                        copy_citation(citation, trans)
+                        for citation in obj.get_citation_list()
+                    )
                 )
             if hasattr(obj, "get_note_list"):
                 obj.set_note_list(
-                    [
-                        handle
-                        for handle in (
-                            copy_note(note, trans) for note in obj.get_note_list()
-                        )
-                        if handle
-                    ]
+                    unique_handles(
+                        copy_note(note, trans) for note in obj.get_note_list()
+                    )
                 )
 
         def copy_event_ref(
