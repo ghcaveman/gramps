@@ -680,6 +680,41 @@ class NaraCatalogInterface:
 
 # ------------------------------------------------------------
 #
+# Images (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+# Image addresses kept per record for the scan (a file unit may have
+# hundreds of pages).
+MAX_SCAN_IMAGES = 20
+
+
+def image_data(hit: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of a record's
+    images: whether it has any (unknown when NARA did not list its digital
+    objects) and their addresses, pictures and PDFs only, in page order.
+    """
+    record_source = hit.get("_source") if isinstance(hit, dict) else None
+    if not isinstance(record_source, dict):
+        record_source = hit if isinstance(hit, dict) else {}
+    record = record_source.get("record")
+    if not isinstance(record, dict):
+        record = record_source
+    if "digitalObjects" not in record:
+        return {}
+    parsed = NaraCatalogInterface.parse_record(hit)
+    urls = [
+        str(obj["url"])
+        for obj in parsed.get("digital_objects") or []
+        if str(obj.get("mime_type") or "").startswith(("image/", "application/pdf"))
+    ][:MAX_SCAN_IMAGES]
+    if not urls:
+        return {"image": False}
+    return {"image": True, "image_urls": urls, "download": "file"}
+
+
+# ------------------------------------------------------------
+#
 # NaraGWizard
 #
 # ------------------------------------------------------------
