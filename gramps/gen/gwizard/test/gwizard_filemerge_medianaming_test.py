@@ -170,6 +170,18 @@ class FormatTest(unittest.TestCase):
             ("portrait", "1913"),
         )
 
+    def test_earlier_standard_name_is_taken_out(self) -> None:
+        """A file's earlier standard name used as its description loses its
+        ID and name ("I00012_Smith_John_William-portrait")."""
+        self.assertEqual(
+            extract_year_and_clean_doctype(
+                "I00012_Smith_John_William-JohnSmith_portrait-1950",
+                "Smith",
+                "John William",
+            ),
+            ("portrait", "1950"),
+        )
+
     def test_name_only_matches_whole_words(self) -> None:
         """A surname inside a longer word is left alone."""
         self.assertEqual(
