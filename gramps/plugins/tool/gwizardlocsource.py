@@ -214,8 +214,19 @@ class LocSource(RecordSource):
         Search Chronicling America for the person and return the pages
         that name them, best first.
         """
+        return self.search_between(query)
+
+    def search_between(
+        self, query: RecordQuery, start: str = "", end: str = ""
+    ) -> list[SourceMatch]:
+        """
+        Search Chronicling America for the person, only in pages printed
+        from ``start`` to ``end`` (YYYY or YYYY-MM-DD) when given (the
+        Multi-Archive Citation Scan narrows to a citation's date), and
+        return the pages that name them, best first.
+        """
         from gramps.gen.gwizard.gwizardlocmatch import best_match, record_candidate
-        from gramps.gen.gwizard.gwizardlocmerge import LocCatalogInterface
+        from gramps.gen.gwizard.gwizardlocmerge import LocCatalogInterface, image_data
 
         ind = _record_query_to_ind(query)
         queries = self.queries_for(ind)
@@ -230,8 +241,8 @@ class LocSource(RecordSource):
         for q_params in queries:
             resp = client.search_pages(
                 query=q_params["qs"],
-                start_year=q_params.get("start_year", ""),
-                end_year=q_params.get("end_year", ""),
+                start_year=start or q_params.get("start_year", ""),
+                end_year=end or q_params.get("end_year", ""),
                 state=q_params.get("state", ""),
                 rows=self.search_limit,
                 ops=q_params.get("ops", "PHRASE"),
@@ -263,7 +274,11 @@ class LocSource(RecordSource):
                             label=self._label(parsed, best.candidate),
                             candidate=record_candidate(best.candidate),
                             url=parsed.get("web_url") or LOC_URL,
-                            data={"hit": hit, "snippet": best.candidate.snippet},
+                            data={
+                                "hit": hit,
+                                "snippet": best.candidate.snippet,
+                                **image_data(parsed),
+                            },
                         ),
                     )
                 )

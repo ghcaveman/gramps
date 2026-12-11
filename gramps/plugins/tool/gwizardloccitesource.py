@@ -49,7 +49,8 @@ for _name in ("GWizardFileMerge", ""):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.gwizard.gwizard_base import RecordCandidate
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSource, SourceMatch
 from gramps.gen.lib import Citation
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     PART_RECORD,
@@ -67,6 +68,10 @@ LOG = logging.getLogger(__name__)
 LCCN_ATTRIBUTE = "LCCN"
 LOC_URL_ATTRIBUTE = "LOC_URL"
 _YEAR_RE = re.compile(r"\b(1[6-9]\d\d|20[0-4]\d)\b")
+# Years either side of a citation's year searched when it has no full date.
+YEAR_WINDOW = 1
+# People on a citation searched for, in turn, until one is found.
+CITATION_PEOPLE = 2
 
 
 # ------------------------------------------------------------
@@ -142,6 +147,76 @@ class LocCitationSource(CitationSource):
         years = [int(y) for y in _YEAR_RE.findall(str(parsed.get("date_str") or ""))]
         return text_relevance(item, text, years)
 
+    def search_citation(
+        self, source: RecordSource, query: Any
+    ) -> list[SourceMatch] | None:
+        """
+        Search the pages printed on the citation's date (or within a year
+        of its year) for the people on it, in turn, until one is found: one
+        request per person. None (no request) when the citation has no date
+        or the source cannot narrow by date: the person scan covers it.
+        """
+        search_between = getattr(source, "search_between", None)
+        if search_between is None or not query.people:
+            return None
+        if len(query.date) == 10:
+            start = end = query.date
+        elif query.year:
+            start = str(query.year - YEAR_WINDOW)
+            end = str(query.year + YEAR_WINDOW)
+        else:
+            return None
+        found: list[SourceMatch] = []
+        for person in query.people[:CITATION_PEOPLE]:
+            found = list(search_between(person, start, end))
+            if found:
+                break
+        return found
+
+    def fetch_record(self, source: RecordSource, key: str) -> SourceMatch | None:
+        """
+        Fetch the newspaper page a citation names (a loc.gov resource or a
+        Chronicling America page address), one request, so its image can
+        be offered without a search. None (no request) for a key naming a
+        newspaper but not a page (an LCCN). Raises when loc.gov cannot be
+        reached, so the failure is not saved as "nothing found".
+        """
+        from gramps.gen.gwizard.gwizardlocmerge import (
+            LocCatalogInterface,
+            image_data,
+            loc_resource_url,
+            resource_hit,
+        )
+
+        url = loc_resource_url(key)
+        if not url:
+            return None
+        client_of = getattr(source, "client", None)
+        client = client_of() if callable(client_of) else self.client()
+        page_data = client.fetch_page(url)
+        if page_data is None:
+            raise RuntimeError(
+                _("Library of Congress page %s could not be fetched.") % url
+            )
+        hit = resource_hit(page_data, url)
+        parsed = LocCatalogInterface.parse_record(hit)
+        label = ", ".join(
+            p
+            for p in (
+                str(parsed.get("newspaper_title") or parsed.get("title") or ""),
+                str(parsed.get("date_str") or ""),
+                _("page %s") % parsed.get("page") if parsed.get("page") else "",
+            )
+            if p
+        )
+        return SourceMatch(
+            key=key,
+            label=label or url,
+            candidate=RecordCandidate(),
+            url=str(parsed.get("web_url") or url),
+            data={"hit": hit, **image_data(parsed)},
+        )
+
     def open_record(
         self,
         dbstate: Any,
@@ -161,7 +236,12 @@ class LocCitationSource(CitationSource):
             )
             return False
 
-        page_data = self.client().fetch_page(key)
+        from gramps.gen.gwizard.gwizardlocmerge import loc_resource_url, resource_hit
+
+        url = loc_resource_url(key) or key
+        page_data = self.client().fetch_page(url)
+        if page_data is not None and loc_resource_url(key):
+            page_data = resource_hit(page_data, url)
         if page_data is None:
             ErrorDialog(
                 _("GWizard Library of Congress Merge"),

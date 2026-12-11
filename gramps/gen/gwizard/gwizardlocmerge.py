@@ -444,6 +444,108 @@ class LocCatalogInterface:
 
 # ------------------------------------------------------------
 #
+# Pages by address (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+_LEGACY_PAGE_RE = re.compile(
+    r"chroniclingamerica\.loc\.gov/lccn/((?:sn|sf|ca|n)\d{8,10})/"
+    r"(\d{4}-\d{2}-\d{2})/ed-(\d+)(?:/seq-(\d+))?",
+    re.I,
+)
+_IIIF_SIZE_RE = re.compile(r"/full/pct:[\d.]+/")
+
+
+def loc_resource_url(key: str) -> str:
+    """
+    Return the loc.gov resource address of a newspaper page named by a
+    citation: a loc.gov resource URL as it is, a legacy Chronicling America
+    page URL (chroniclingamerica.loc.gov/lccn/.../seq-N/) moved to loc.gov,
+    or '' for anything that does not name one page (an LCCN alone names a
+    newspaper, not a page).
+    """
+    text = (key or "").strip()
+    if "loc.gov/resource/" in text:
+        return text if text.startswith("http") else "https://" + text.lstrip("/")
+    match = _LEGACY_PAGE_RE.search(text)
+    if not match:
+        return ""
+    lccn, day, edition, seq = match.groups()
+    return (
+        f"https://www.loc.gov/resource/{lccn.lower()}/{day}/ed-{edition}/"
+        f"?sp={seq or 1}"
+    )
+
+
+def full_size_image(url: str) -> str:
+    """
+    Return a IIIF page image address at full size (search results give
+    small ones, too small to read).
+    """
+    url = (url or "").strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    return _IIIF_SIZE_RE.sub("/full/pct:100/", url)
+
+
+def _image_strings(value: Any, depth: int = 0) -> list[str]:
+    """Return the image addresses (.jpg or IIIF) anywhere in a value."""
+    if depth > 4:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith("//"):
+            text = "https:" + text
+        if text.endswith(".jpg") or "/image-services/iiif/" in text:
+            return [text.split("#")[0]]
+        return []
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key in ("image", "url", "thumbnail_url", "download", "image_url"):
+            if key in value:
+                found.extend(_image_strings(value[key], depth + 1))
+        for key in ("files", "resources"):
+            if key in value:
+                found.extend(_image_strings(value[key], depth + 1))
+    elif isinstance(value, list):
+        for entry in value:
+            found.extend(_image_strings(entry, depth + 1))
+    return found
+
+
+def resource_hit(page_data: dict[str, Any], url: str = "") -> dict[str, Any]:
+    """
+    Turn a loc.gov resource response (fetch_page) into the shape of a search
+    hit, so parse_record and the LoC window accept it: the "item"
+    description, the page's address and its images.
+    """
+    if not isinstance(page_data, dict):
+        return {}
+    item = page_data.get("item")
+    hit: dict[str, Any] = dict(item) if isinstance(item, dict) else dict(page_data)
+    if url:
+        hit["url"] = url
+    images = _image_strings(page_data.get("resource"))
+    images += _image_strings(page_data.get("page"))
+    old = hit.get("image_url") or []
+    images += _image_strings(old if isinstance(old, list) else [old])
+    if images:
+        hit["image_url"] = list(dict.fromkeys(images))
+    return hit
+
+
+def image_data(parsed: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of a page's
+    image: whether there is one and its full-size address.
+    """
+    image = str(parsed.get("image_url") or "")
+    if not image:
+        return {"image": False}
+    return {"image": True, "image_url": full_size_image(image), "download": "file"}
+
+
+# ------------------------------------------------------------
+#
 # LocGWizard
 #
 # ------------------------------------------------------------
