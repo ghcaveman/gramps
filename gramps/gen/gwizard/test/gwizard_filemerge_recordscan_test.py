@@ -79,11 +79,13 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_SKIPPED,
     STOP_ALLOWANCE,
     STOP_SCAN_LIMIT,
+    STOP_SIGNED_OUT,
     STOP_THROTTLED,
     PersonScan,
     RateLimiter,
     RecordScanner,
     RecordSource,
+    RecordSourceSignedOut,
     RecordSourceThrottled,
     ScanCache,
     ScanItem,
@@ -1143,6 +1145,72 @@ class AllowanceTest(DatabaseTestBase):
         self.assertTrue(scan.throttled)
         self.assertIsNone(scan.retry_after)
         self.assertNotIn("throttled", scan.to_dict())
+
+    def test_signed_out_source_stops_at_once(self) -> None:
+        """
+        A site that wants the user to sign in again is stopped after one
+        request (not waited out); nobody is cached, so the next scan, once
+        signed in, searches everyone.
+        """
+
+        # ------------------------------------------------------------
+        #
+        # SignedOutSource
+        #
+        # ------------------------------------------------------------
+        class SignedOutSource(FakeSource):
+            """A source whose sign-in has been refused, until signed in."""
+
+            signed_in = False
+
+            def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Refuse until signed in."""
+                if not self.signed_in:
+                    self.searches.append(query)
+                    raise RecordSourceSignedOut("sign in again")
+                return super().search(query)
+
+        source = SignedOutSource()
+        scanner = RecordScanner()
+        waits: list[float] = []
+        seen: list[str] = []
+        scanner.run(
+            [source],
+            self.items,
+            lambda item, _scan, _cached: seen.append(item.surname),
+            on_wait=lambda _source, left: waits.append(left),
+        )
+        self.assertEqual(seen, [])
+        self.assertEqual(len(source.searches), 1)
+        self.assertEqual(waits, [])
+        self.assertEqual(scanner.stopped, {"fake": STOP_SIGNED_OUT})
+        self.assertEqual(scanner.deferred, {"fake": 4})
+        source.signed_in = True
+        seen = self._run(scanner, source, self.items)
+        self.assertEqual(seen, ["Adams", "Brown", "Clark", "Davis"])
+        self.assertEqual(scanner.stopped, {})
+
+    def test_signed_out_scan_item(self) -> None:
+        """scan_item returns a refused sign-in as an error, not a raise."""
+
+        # ------------------------------------------------------------
+        #
+        # SignedOutSource
+        #
+        # ------------------------------------------------------------
+        class SignedOutSource(FakeSource):
+            """A source that always wants a new sign-in."""
+
+            def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Refuse."""
+                raise RecordSourceSignedOut("sign in again")
+
+        scan = scan_item(SignedOutSource(), self.items[0])
+        self.assertEqual(scan.status, STATUS_ERROR)
+        self.assertTrue(scan.signed_out)
+        self.assertFalse(scan.throttled)
+        self.assertEqual(scan.error, "sign in again")
+        self.assertNotIn("signed_out", scan.to_dict())
 
     def test_results_version_drops_old_results(self) -> None:
         """

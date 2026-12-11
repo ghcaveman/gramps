@@ -80,6 +80,8 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     TYPE_NEWSPAPER,
     TYPE_OTHER,
     TYPE_VITAL,
+    TYPE_TREE,
+    citation_record_type,
     cited_keys,
     extract_ids,
     file_folder,
@@ -88,6 +90,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     name_date,
     record_type,
     route,
+    text_date,
 )
 from gramps.gen.lib import Attribute, Citation, Media, MediaRef, Note, Source
 
@@ -225,6 +228,43 @@ class RecordTypeTest(unittest.TestCase):
         self.assertEqual(route(TYPE_NEWSPAPER, "nara", ids), ROUTE_YES)
 
 
+class TextDateTest(unittest.TestCase):
+    """text_date and citation_record_type."""
+
+    def test_dates_in_text(self) -> None:
+        """Labelled years, written dates and census titles; not ranges."""
+        self.assertEqual(
+            text_date("Publication Date: 26/ Apr/ 1898; Place: X"), "1898-04-26"
+        )
+        self.assertEqual(
+            text_date("Place: Santa Clara; Date: 31 Jul 1994"), "1994-07-31"
+        )
+        self.assertEqual(text_date("Year: 1870; Census Place: Springfield"), "1870")
+        self.assertEqual(text_date("", "1880 United States Federal Census"), "1880")
+        self.assertEqual(
+            text_date("", "Pennsylvania, U.S., Death Certificates, 1906-1967"), ""
+        )
+        self.assertEqual(text_date("", "U.S., Obituary Collection, 1930-Current"), "")
+        self.assertEqual(text_date("Records, 1773 - 2007; Ca. 1949-Ca. 1949"), "")
+        self.assertEqual(text_date("Draft Cards, 10/16/1940-03/31/1947; Box: 277"), "")
+        # The page wins over the source title.
+        self.assertEqual(
+            text_date("Year: 1871", "1870 United States Federal Census"), "1871"
+        )
+
+    def test_type_ignores_folders(self) -> None:
+        """A shared tree's folder name does not make every record a tree."""
+        paths = [r"\Users\x\Smith Family Tree\Media\census_1880.jpg"]
+        self.assertEqual(
+            citation_record_type("1880 United States Federal Census", "", paths),
+            TYPE_CENSUS,
+        )
+        self.assertEqual(citation_record_type("Papers", "", paths), TYPE_CENSUS)
+        self.assertEqual(
+            citation_record_type("FamilySearch Family Tree", "", []), TYPE_TREE
+        )
+
+
 class _NaraLike(CitationSource):
     """An adapter whose own keys are NAID attributes."""
 
@@ -297,6 +337,26 @@ class ReadCitationTest(unittest.TestCase):
         self.assertIn("Obituary", item.missing_media[0].description)
         self.assertEqual(item.record_type, TYPE_NEWSPAPER)
         self.assertIn(MEDIA_MISSING, [i.code for i in item.issues])
+
+    def test_text_date_used(self) -> None:
+        """An empty date is read from the page, shown in brackets."""
+        handle = self._citation(
+            "The Daily Herald; Publication Date: 26/ Apr/ 1898; URL", "Obituary Index"
+        )
+        item = read_citation(self.db, handle)
+        self.assertEqual(item.year, 1898)
+        self.assertEqual(item.text_date, "1898-04-26")
+        self.assertEqual(item.date_text, "(1898-04-26)")
+        self.assertIn("1898-04-26", " ".join(i.text for i in item.issues))
+
+    def test_shared_tree_folder(self) -> None:
+        """Missing files in a "Family Tree" folder keep their record type."""
+        handle = self._citation(
+            "",
+            "1880 United States Federal Census",
+            [r"\Users\x\Smith Family Tree\a.jpg"],
+        )
+        self.assertEqual(read_citation(self.db, handle).record_type, TYPE_CENSUS)
 
     def test_present_file(self) -> None:
         """An image whose file is there is not a gap."""

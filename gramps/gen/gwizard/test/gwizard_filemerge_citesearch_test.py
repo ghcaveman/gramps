@@ -71,6 +71,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
     CitationSearch,
     ImagePolicy,
     build_citation_query,
+    citation_fit,
     citation_route,
     clue_bonus,
     image_cell,
@@ -82,8 +83,10 @@ from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_OK as PERSON_OK,
+    STOP_SIGNED_OUT,
     PersonScan,
     RecordSource,
+    RecordSourceSignedOut,
     RecordSourceThrottled,
     SourceMatch,
 )
@@ -149,12 +152,15 @@ class _Adapter(CitationSource):
         self.searches = 0
         self.fetches = 0
         self.throttle_once = False
+        self.signed_out = False
 
     def search_citation(
         self, source: RecordSource, query: Any
     ) -> list[SourceMatch] | None:
         """One record for any query; refuse once when asked to."""
         self.searches += 1
+        if self.signed_out:
+            raise RecordSourceSignedOut("sign in again")
         if self.throttle_once:
             self.throttle_once = False
             raise RecordSourceThrottled("slow down", retry_after=0.01)
@@ -278,6 +284,69 @@ class JudgeTest(unittest.TestCase):
             item, GenericCitationSource("test"), scan, person, person_cited=["R1"]
         )
         self.assertEqual(judged, [])
+
+
+class CitationFitTest(unittest.TestCase):
+    """citation_fit and its effect on judging."""
+
+    def _census(self) -> CitationItem:
+        """A Pennsylvania 1860 census citation of John Smith."""
+        item = _item(
+            record_type=TYPE_CENSUS,
+            year=1860,
+            source_title="1860 United States Federal Census",
+            page="Year: 1860; Census Place: Ward 20, Philadelphia, Pennsylvania",
+        )
+        return item
+
+    def test_other_kind_place_and_year(self) -> None:
+        """A New York soldier's file is marked down for a Pennsylvania census."""
+        item = self._census()
+        factor, notes = citation_fit(
+            item, None, _match("R", "New York - Smith, John - 108th Infantry")
+        )
+        self.assertAlmostEqual(factor, 0.5 * 0.6)
+        self.assertEqual(len(notes), 2)
+        factor, notes = citation_fit(
+            item, None, _match("R", "Smith, John, Naturalized: 1943")
+        )
+        self.assertLess(factor, 0.5)
+        self.assertTrue(any("1943" in note for note in notes))
+        factor, notes = citation_fit(
+            item, None, _match("R", "1860 census, Philadelphia")
+        )
+        self.assertEqual((factor, notes), (1.0, []))
+
+    def test_names_are_not_states(self) -> None:
+        """A given name such as Virginia is not taken for a state."""
+        item = self._census()
+        self.assertEqual(
+            citation_fit(item, None, _match("R", "Census entry, Smith, Virginia Ann"))[
+                0
+            ],
+            1.0,
+        )
+
+    def test_judged_below_threshold(self) -> None:
+        """The person matches perfectly, the record does not fit the citation."""
+        item = self._census()
+        person = RecordQuery(given="John", surnames=["Smith"], birth_year=1850)
+        scan = PersonScan(
+            "test",
+            PersonHandle("p1"),
+            PERSON_OK,
+            matches=[_match("R1", "New York - Smith, John - 108th Infantry")],
+        )
+        adapter = GenericCitationSource("test")
+        # Below the minimum it is not offered at all...
+        self.assertEqual(judge_citation(item, adapter, scan, person), [])
+        # ...and with no minimum it shows why.
+        judged = judge_citation(item, adapter, scan, person, min_confidence=0)
+        self.assertEqual(len(judged), 1)
+        self.assertGreater(judged[0].person_score, 90)
+        self.assertLess(judged[0].confidence, 50)
+        self.assertTrue(judged[0].notes)
+        self.assertIn("person", judged[0].label())
 
 
 class ImageTest(unittest.TestCase):
@@ -414,6 +483,37 @@ class CacheAndScannerTest(unittest.TestCase):
         self.assertEqual(skipped, 0)
         scanner.run(jobs, lambda *a: None)
         self.assertEqual(adapter.fetches, 1)
+        self.assertEqual(adapter.searches, 3)
+
+    def test_signed_out_stops_source(self) -> None:
+        """A refused sign-in stops the source after one request; nothing cached."""
+        source = _Source()
+        adapter = _Adapter()
+        adapter.signed_out = True
+        cache = CitationCache(None)
+        items = [_item("c1", 80), _item("c2", 60)]
+
+        def queries(item: CitationItem) -> CitationQuery:
+            """A query per citation."""
+            return CitationQuery(item.handle, page=item.handle)
+
+        jobs, _ = plan_citation_jobs(
+            items, [source], {"test": adapter}, queries, cache, min_work=0, max_new=0
+        )
+        self.assertEqual(len(jobs), 2)
+        scanner = CitationScanner(cache)
+        waits: list[float] = []
+        done = scanner.run(
+            jobs, lambda *a: None, on_wait=lambda _s, left: waits.append(left)
+        )
+        self.assertEqual(done, 0)
+        self.assertEqual(adapter.searches, 1)
+        self.assertEqual(waits, [])
+        self.assertEqual(scanner.stopped, {"test": STOP_SIGNED_OUT})
+        self.assertEqual(scanner.deferred, {"test": 2})
+        # Signed in again, both are searched: nothing was cached.
+        adapter.signed_out = False
+        self.assertEqual(scanner.run(jobs, lambda *a: None), 2)
         self.assertEqual(adapter.searches, 3)
 
     def test_cancel(self) -> None:

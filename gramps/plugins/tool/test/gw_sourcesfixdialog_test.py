@@ -592,6 +592,69 @@ class SourceYearRuleTest(unittest.TestCase):
                 self.assertEqual(years_compatible(title_a, title_b), expected)
                 self.assertEqual(years_compatible(title_b, title_a), expected)
 
+    def test_open_range_matches_a_recent_end_year(self) -> None:
+        """'Current' or 'Present' ends a range; a recent end year agrees with it."""
+        cases = [
+            (
+                "Obituary Collection, 1930-Current",
+                "Obituary Collection, 1930-2018",
+                True,
+            ),
+            (
+                "Cemetery Collection, 1847-2018",
+                "Cemetery Collection, 1847-Current",
+                True,
+            ),
+            (
+                "Find a Grave Index, 1600s-Current",
+                "Find a Grave Index, 1600s-2024",
+                True,
+            ),
+            ("Obituary Index, 1800s-present", "Obituary Index, 1800s-2019", True),
+            # Too old to be a last-updated year for a collection still open.
+            (
+                "Obituary Collection, 1930-Current",
+                "Obituary Collection, 1930-1950",
+                False,
+            ),
+            # The start years still have to agree.
+            (
+                "Obituary Collection, 1930-Current",
+                "Obituary Collection, 1990-2018",
+                False,
+            ),
+            (
+                "Obituary Collection, 1930-Current",
+                "Obituary Collection, 1990-Current",
+                False,
+            ),
+            # Without "Current", a missing end is not an open range.
+            ("Marriages, 1852-1968", "Marriages, 1852", False),
+        ]
+        for title_a, title_b, expected in cases:
+            with self.subTest(a=title_a, b=title_b):
+                self.assertEqual(
+                    years_compatible(title_a, title_b, this_year=2026), expected
+                )
+                self.assertEqual(
+                    years_compatible(title_b, title_a, this_year=2026), expected
+                )
+
+    def test_open_range_titles_are_the_same_collection(self) -> None:
+        """The 2018 and Current titles of one collection are the same collection."""
+        self.assertTrue(
+            same_collection_titles(
+                "U.S., Cemetery and Funeral Home Collection, 1847-2018",
+                "U.S., Cemetery and Funeral Home Collection, 1847-Current",
+            )
+        )
+        self.assertTrue(
+            same_collection_titles(
+                "U.S., Obituary Collection, 1930-Current",
+                "U.S., Obituary Collection, 1930-2018",
+            )
+        )
+
     def test_same_collection_titles_uses_the_year_rule(self) -> None:
         """Different census years are different collections."""
         self.assertFalse(

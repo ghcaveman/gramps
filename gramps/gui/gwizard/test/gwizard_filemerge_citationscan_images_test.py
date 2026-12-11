@@ -269,6 +269,52 @@ class CitationScanImagesTest(unittest.TestCase):
         self._scan(dialog)
         self.assertEqual(sorted(self.trees.searched), ["Jones", "Smith"])
 
+    def test_empty_archives_hidden_and_routing(self) -> None:
+        """Empty archive columns hide; unlikely archives show a dot."""
+        dialog = self._dialog()
+        trees = dialog.columns[1]
+        tree_columns = dialog.source_view_columns["wikitree"]
+        # Nothing found anywhere yet: every archive is shown.
+        self.assertTrue(all(c.get_visible() for c in tree_columns))
+        self._scan(dialog)
+        self.assertFalse(any(c.get_visible() for c in tree_columns))
+        dialog.hide_empty_check.set_active(False)
+        self.assertTrue(all(c.get_visible() for c in tree_columns))
+        # Searched with routing off, then on again: newspaper citations show
+        # the tree archive as unlikely, whatever it found for the person.
+        dialog.routed_check.set_active(False)
+        self._scan(dialog)
+        dialog.routed_check.set_active(True)
+        row = dialog.rows[self.cites["Smith"]]
+        self.assertEqual(dialog.store.get_value(row, trees.text), "·")
+        self.assertEqual(dialog.judged.get(("wikitree", self.cites["Smith"]), []), [])
+
+    def test_help_and_csv_key(self) -> None:
+        """The Help text explains the cells; the export carries a key."""
+        from gramps.gui.gwizard.gwizard_filemerge_citationscandialog import (
+            help_text,
+        )
+
+        text = help_text()
+        for words in ("Gap:", "Missing file", "  ·  ", "Person match", "Fetch Images"):
+            self.assertIn(words, text)
+        dialog = self._dialog()
+        self.assertTrue(
+            dialog.btn_help.get_visible() or dialog.btn_help.get_sensitive()
+        )
+        dialog.threshold_spin.set_value(40)
+        self._scan(dialog)
+        path = os.path.join(self.tmp.name, "scan.csv")
+        dialog.export_csv(path)
+        import csv
+
+        with open(path, encoding="utf-8") as handle:
+            rows = list(csv.reader(handle))
+        self.assertIn("Papers Person match", rows[0])
+        self.assertIn("Papers Why lower", rows[0])
+        self.assertNotIn("Trees Confidence", rows[0])
+        self.assertIn(["HOW TO READ THE LIST"], rows)
+
     def test_image_column_fetch_and_review(self) -> None:
         """Image column, fetching to staging, reviewing into the tree."""
         dialog = self._dialog()
