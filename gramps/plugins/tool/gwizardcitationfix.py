@@ -375,14 +375,12 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
         problems = media_problems_message(stats.get("media_problems", []))
         return text + ("\n" + problems if problems else "")
     if layer == "notes":
-        from gramps.plugins.tool.gw_notesfixdialog import auto_fix_notes
+        from gramps.plugins.tool.gw_notesfixdialog import (
+            auto_fix_notes,
+            notes_fix_summary,
+        )
 
-        count = auto_fix_notes(db)
-        return ngettext(
-            "Fixed or removed {number_of} note.",
-            "Fixed or removed {number_of} notes.",
-            count,
-        ).format(number_of=count)
+        return notes_fix_summary(*auto_fix_notes(db))
     raise ValueError(_("Unknown step: %s") % layer)
 
 
@@ -826,7 +824,8 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
             str(
                 _(
                     "Remove import debris and empty notes, list each note only "
-                    "once per record, and trim whitespace."
+                    "once per record, trim whitespace, and merge citations "
+                    "this makes identical."
                 )
             ),
         ),
@@ -1074,7 +1073,8 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                     "7. Link Citation Media: link safe documentary scans from "
                     "galleries and sources to citations.\n"
                     "8. Fix Notes: delete import debris and empty notes, list each "
-                    "note only once per record, and trim whitespace.\n\n"
+                    "note only once per record, trim whitespace, and merge "
+                    "citations that this makes identical.\n\n"
                     "Each step is one transaction: Edit > Undo reverses one step at a "
                     "time (up to 8 undos)."
                 )

@@ -272,7 +272,8 @@ class NotesFixDialogTest(unittest.TestCase):
             ]
             footer_found = any(
                 "Remove import debris and empty notes, list each note only "
-                "once per record, and trim whitespace." in text
+                "once per record, trim whitespace, and merge citations "
+                "this makes identical." in text
                 for text in labels_created
             )
             self.assertTrue(footer_found)
@@ -310,15 +311,92 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
         note.set(text)
         return self.db.add_note(note, trans)
 
-    def _citation(self, note_handles: list[str]) -> str:
+    def _citation(
+        self, note_handles: list[str], source_handle: str = "", page: str = ""
+    ) -> str:
         """Add a citation listing these notes, in this order."""
         with DbTxn("Add citation", self.db) as trans:
-            source = Source()
-            source.set_title("Example Grave Index")
+            if not source_handle:
+                source = Source()
+                source.set_title("Example Grave Index")
+                source_handle = self.db.add_source(source, trans)
             citation = Citation()
-            citation.set_reference_handle(self.db.add_source(source, trans))
+            citation.set_reference_handle(source_handle)
+            citation.set_page(page)
             citation.set_note_list(list(note_handles))
             return self.db.add_citation(citation, trans)
+
+    def _source(self) -> str:
+        """Add the example source and return its handle."""
+        with DbTxn("Add source", self.db) as trans:
+            source = Source()
+            source.set_title("Example Grave Index")
+            return self.db.add_source(source, trans)
+
+    def _cited_by_events(self, citations: list[str]) -> list[str]:
+        """Add one event citing each citation; return the event handles."""
+        handles = []
+        with DbTxn("Add events", self.db) as trans:
+            for citation in citations:
+                event = Event()
+                event.add_citation(citation)
+                handles.append(self.db.add_event(event, trans))
+        return handles
+
+    def _event_citations(self, handles: list[str]) -> list[list[str]]:
+        """Return each event's citation list."""
+        return [
+            self.db.get_event_from_handle(handle).get_citation_list()
+            for handle in handles
+        ]
+
+    def test_dedupe_merges_citations_that_become_identical(self) -> None:
+        """A citation listing its note twice is merged into its twin."""
+        source = self._source()
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        twice = self._citation([link, link], source, "Memorial 1234")
+        once = self._citation([link], source, "Memorial 1234")
+        events = self._cited_by_events([twice, once])
+        self.assertEqual(auto_fix_notes(self.db), (1, 1))
+        (keeper,) = list(self.db.iter_citation_handles())
+        self.assertEqual(self._event_citations(events), [[keeper], [keeper]])
+        self.assertEqual(
+            self.db.get_citation_from_handle(keeper).get_note_list(), [link]
+        )
+
+    def test_purge_merges_citations_that_become_identical(self) -> None:
+        """A citation that only differed by import debris is merged into its twin."""
+        source = self._source()
+        with DbTxn("Add notes", self.db) as trans:
+            link = self._note(self.URL, trans)
+            debris = self._note("Records not imported into repo: TAG_XYZ", trans)
+        dirty = self._citation([link, debris], source, "Memorial 1234")
+        clean = self._citation([link], source, "Memorial 1234")
+        events = self._cited_by_events([dirty, clean])
+        self.assertEqual(auto_fix_notes(self.db), (1, 1))
+        (keeper,) = list(self.db.iter_citation_handles())
+        self.assertEqual(self._event_citations(events), [[keeper], [keeper]])
+
+    def test_citations_that_still_differ_are_not_merged(self) -> None:
+        """Citations of different pages stay apart after the notes are fixed."""
+        source = self._source()
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        self._citation([link, link], source, "Memorial 1234")
+        self._citation([link], source, "Memorial 5678")
+        self.assertEqual(auto_fix_notes(self.db), (1, 0))
+        self.assertEqual(len(list(self.db.iter_citation_handles())), 2)
+
+    def test_nothing_fixed_merges_nothing(self) -> None:
+        """With no note to fix, existing identical citations are left alone."""
+        source = self._source()
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        self._citation([link], source, "Memorial 1234")
+        self._citation([link], source, "Memorial 1234")
+        self.assertEqual(auto_fix_notes(self.db), (0, 0))
+        self.assertEqual(len(list(self.db.iter_citation_handles())), 2)
 
     def test_repeated_note_is_found_with_its_record(self) -> None:
         """The row suggests Dedupe and names the citation."""
@@ -346,7 +424,7 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
             link = self._note(self.URL, trans)
             other = self._note("Transcribed by the family.", trans)
         handle = self._citation([link, other, link, link])
-        self.assertEqual(auto_fix_notes(self.db), 1)
+        self.assertEqual(auto_fix_notes(self.db), (1, 0))
         citation = self.db.get_citation_from_handle(handle)
         self.assertEqual(citation.get_note_list(), [link, other])
         self.assertEqual(self.db.get_note_from_handle(link).get(), self.URL)
@@ -357,7 +435,7 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
         with DbTxn("Add note", self.db) as trans:
             link = self._note("  %s  " % self.URL, trans)
         handle = self._citation([link, link])
-        self.assertEqual(auto_fix_notes(self.db), 1)
+        self.assertEqual(auto_fix_notes(self.db), (1, 0))
         self.assertEqual(
             self.db.get_citation_from_handle(handle).get_note_list(), [link]
         )
@@ -376,7 +454,7 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
             person_handle = self.db.add_person(person, trans)
         (row,) = build_note_fix_rows(self.db)
         self.assertEqual(row["problem"], "repeated")
-        self.assertEqual(auto_fix_notes(self.db), 1)
+        self.assertEqual(auto_fix_notes(self.db), (1, 0))
         person = self.db.get_person_from_handle(person_handle)
         self.assertEqual(person.get_event_ref_list()[0].get_note_list(), [note])
 
@@ -398,12 +476,19 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
                 "text_entry": text,
             }
         ]
+        twin = self._citation(
+            [link], self.db.get_citation_from_handle(handle).get_reference_handle()
+        )
         with patch("gramps.plugins.tool.gw_notesfixdialog.OkDialog") as ok:
             dlg.cb_apply(MagicMock())
+        # The twin and the fixed citation are now one, listing the note once.
+        (keeper,) = list(self.db.iter_citation_handles())
+        self.assertIn(keeper, (handle, twin))
         self.assertEqual(
-            self.db.get_citation_from_handle(handle).get_note_list(), [link]
+            self.db.get_citation_from_handle(keeper).get_note_list(), [link]
         )
         self.assertIn("1 note", ok.call_args.args[1])
+        self.assertIn("Merged 1 citation", ok.call_args.args[1])
 
 
 # Test discovery imports every test module before running any, so take the
