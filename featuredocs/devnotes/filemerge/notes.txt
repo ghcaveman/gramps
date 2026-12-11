@@ -103,6 +103,17 @@ gwizard_filemerge_citereport.py   wanted list of missing files by original
                                   folder; baseline snapshot and progress.
 gramps/gui/gwizard/gwizard_filemerge_imagereview.py  the review window.
 
+Judging records for a citation (Dec 11): a person scan finds records by
+name and years only, so judge_citation also applies citesearch.citation_fit:
+another kind of record, years far from the citation's year, or another US
+state cut the confidence (the reasons show in tooltips and the export's
+"Why lower" column; "Person match" keeps the person-only score). Records of
+archives not routed for the citation's record type are not offered ("·").
+The record type comes from the source title and page before image file
+names (never folder names); an empty citation date is read from the page or
+source title (citeids.text_date), shown in brackets, and used for searches.
+The window's Help button (help_lines) is also written as the CSV's key.
+
 Archive branches add value by implementing, in their citation adapter:
 route() (optional), search_citation() and fetch_record(), and by putting
 "image" / "image_url(s)" / "download" in SourceMatch.data. Without them the
