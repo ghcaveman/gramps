@@ -344,8 +344,8 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
 
         count = auto_unpack_citations(db)
         return ngettext(
-            "Unpacked {number_of} conflated citation.",
-            "Unpacked {number_of} conflated citations.",
+            "Unpacked {number_of} citation (conflated fields or repeated links).",
+            "Unpacked {number_of} citations (conflated fields or repeated links).",
             count,
         ).format(number_of=count)
     if layer == "citation_attributes":
@@ -795,7 +795,8 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
             str(
                 _(
                     "Extract dates and URLs mixed into volume/page strings or notes, "
-                    "and unpack citation fields."
+                    "unpack citation fields, and remove repeated links to the same "
+                    "citation."
                 )
             ),
         ),
@@ -822,7 +823,12 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
         (
             "notes",
             str(_("Fix Notes")),
-            str(_("Remove import debris and empty notes, and trim whitespace.")),
+            str(
+                _(
+                    "Remove import debris and empty notes, list each note only "
+                    "once per record, and trim whitespace."
+                )
+            ),
         ),
     ]
 
@@ -1060,14 +1066,15 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                     "quarantine sources with no repository or no citations, and "
                     "flag titles that are image file names for review.\n"
                     "5. Unpack Conflated Citation: extract dates and URLs from "
-                    "volume/page fields, without duplicating notes.\n"
+                    "volume/page fields, without duplicating notes, and make each "
+                    "record list a citation only once.\n"
                     "6. Citation Attributes: assign Genealogical Proof Standard "
                     "attributes (Source Type, Information Type, Evidence Type) and "
                     "QUAY confidence, lowering online-tree citations to Low.\n"
                     "7. Link Citation Media: link safe documentary scans from "
                     "galleries and sources to citations.\n"
-                    "8. Fix Notes: delete import debris and empty notes, and trim "
-                    "whitespace.\n\n"
+                    "8. Fix Notes: delete import debris and empty notes, list each "
+                    "note only once per record, and trim whitespace.\n\n"
                     "Each step is one transaction: Edit > Undo reverses one step at a "
                     "time (up to 8 undos)."
                 )
