@@ -194,12 +194,22 @@ class DplaSource(RecordSource):
         it, the years and the places (see dpla_confidence); items below
         min_score are dropped.
         """
+        return self.search_between(query)
+
+    def search_between(
+        self, query: RecordQuery, start: str = "", end: str = ""
+    ) -> list[SourceMatch]:
+        """
+        Search DPLA for the person, only items dated from ``start`` to
+        ``end`` (years) when given (the Multi-Archive Citation Scan narrows
+        to a citation's year), most likely first.
+        """
         from gramps.gen.gwizard.gwizarddplamatch import (
             best_match,
             dpla_confidence,
             record_candidate,
         )
-        from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
+        from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface, image_data
 
         queries = queries_for_record_query(query, self.state_mode)[
             : max(1, self.max_queries_per_person)
@@ -215,8 +225,8 @@ class DplaSource(RecordSource):
         for q_params in queries:
             resp = client.search_items(
                 query=q_params.get("query", ""),
-                start_year=q_params.get("start_year", ""),
-                end_year=q_params.get("end_year", ""),
+                start_year=start or q_params.get("start_year", ""),
+                end_year=end or q_params.get("end_year", ""),
                 state=q_params.get("state", ""),
                 rows=self.search_limit,
             )
@@ -246,7 +256,11 @@ class DplaSource(RecordSource):
                             label=display_title,
                             candidate=record_candidate(best.candidate),
                             url=parsed.get("web_url") or (DPLA_URL % rec_id),
-                            data={"hit": hit, "confidence": confidence},
+                            data={
+                                "hit": hit,
+                                "confidence": confidence,
+                                **image_data(parsed),
+                            },
                         ),
                     )
                 )

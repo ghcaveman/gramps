@@ -1234,3 +1234,19 @@ class DplaRecordAttacher:
         result.event_created = True
         result.event_type = str(event_type)
         return evt
+
+
+# ------------------------------------------------------------
+#
+# Images (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+def image_data(parsed: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of an item's
+    image. DPLA only has a thumbnail; the full image is on the contributing
+    institution's page, so the item is linked rather than downloaded.
+    """
+    if not parsed.get("image_url"):
+        return {}
+    return {"image": True, "download": "link"}
