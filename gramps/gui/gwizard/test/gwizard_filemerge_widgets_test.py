@@ -175,9 +175,10 @@ class SaveTreeCsvTest(unittest.TestCase):
         from gramps.gui.gwizard import gwizard_filemerge_widgets as widgets
 
         bad_path = os.path.join(self.tmp.name, "missing", "results.csv")
-        with patch.object(
-            widgets, "choose_report_save_path", return_value=bad_path
-        ), patch.object(widgets, "show_copyable_error") as error:
+        with (
+            patch.object(widgets, "choose_report_save_path", return_value=bad_path),
+            patch.object(widgets, "show_copyable_error") as error,
+        ):
             message = widgets.save_tree_as_csv(
                 self._results_tree(), "Save", "results.csv"
             )
