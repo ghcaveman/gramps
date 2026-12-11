@@ -765,7 +765,7 @@ class WikiTreeInterface:
                         _("WikiTree getPerson returned HTTP %d") % response.status_code
                     )
         except Exception as err:
-            LOG.error("WikiTree getPerson failed for %s: %s", key, err)
+            LOG.warning("WikiTree getPerson failed for %s: %s", key, err)
             if raise_errors:
                 raise RuntimeError(str(err)) from err
         return None
@@ -824,7 +824,7 @@ class WikiTreeInterface:
             else:
                 LOG.warning("WikiTree getPeople returned %d", response.status_code)
         except Exception as err:
-            LOG.error("WikiTree getPeople failed: %s", err)
+            LOG.warning("WikiTree getPeople failed: %s", err)
         return results
 
     def search_person(
@@ -912,7 +912,7 @@ class WikiTreeInterface:
             search_desc = " / ".join(
                 str(v) for v in (first_name, last_name, birth_date, death_date) if v
             )
-            LOG.error(
+            LOG.warning(
                 "WikiTree searchPerson failed for %s: %s",
                 search_desc or "<no search terms>",
                 err,
@@ -1004,7 +1004,7 @@ class WikiTreeInterface:
                     if isinstance(item, dict):
                         return str(item.get("bio") or "")
         except Exception as err:
-            LOG.error("WikiTree getBio failed: %s", err)
+            LOG.warning("WikiTree getBio failed: %s", err)
         return ""
 
 
