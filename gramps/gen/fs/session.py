@@ -869,7 +869,13 @@ class Session(requests.Session):
                 "accept": "application/json",
                 "content-type": "application/x-www-form-urlencoded",
             }
-            r = super().post(url, data=payload, headers=headers, verify=self.verify)
+            r = super().post(
+                url,
+                data=payload,
+                headers=headers,
+                verify=self.verify,
+                timeout=self.api_timeout_s,
+            )
             data = r.json()
             if r.status_code >= 400 or not isinstance(data, dict):
                 _dbg(
@@ -904,6 +910,7 @@ class Session(requests.Session):
                     include_session=True, include_json=True
                 ),
                 verify=self.verify,
+                timeout=self.api_timeout_s,
             )
             data = r.json()
             if r.status_code >= 400 or not isinstance(data, dict):
@@ -1232,6 +1239,7 @@ class Session(requests.Session):
                         include_session=True, include_json=True
                     ),
                     verify=self.verify,
+                    timeout=self.api_timeout_s,
                 )
             except Exception as e:
                 _dbg(f"foundation logout exception: {type(e).__name__}: {e}")
@@ -1346,7 +1354,12 @@ class Session(requests.Session):
                 return {}
             self._set_status("AWAITING_BROWSER", "Waiting for middleware approval")
             try:
-                r = super().get(url, headers=headers, verify=self.verify)
+                r = super().get(
+                    url,
+                    headers=headers,
+                    verify=self.verify,
+                    timeout=self.api_timeout_s,
+                )
             except Exception as e:
                 self._set_status(
                     "ERROR", f"Middleware status failed: {type(e).__name__}"
@@ -1422,6 +1435,7 @@ class Session(requests.Session):
                 json={"env": self._profile.env, "username": self.username or ""},
                 headers=self._foundation_headers(include_json=True),
                 verify=self.verify,
+                timeout=self.api_timeout_s,
             )
             data = r.json()
         except Exception as e:
@@ -1563,7 +1577,13 @@ class Session(requests.Session):
                 "content-type": "application/x-www-form-urlencoded",
             }
             _dbg(f"POST {url}")
-            r = super().post(url, data=payload, headers=headers, verify=self.verify)
+            r = super().post(
+                url,
+                data=payload,
+                headers=headers,
+                verify=self.verify,
+                timeout=self.api_timeout_s,
+            )
 
             try:
                 data = r.json()
