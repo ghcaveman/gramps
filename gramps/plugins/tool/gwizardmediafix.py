@@ -1311,11 +1311,103 @@ def _db_get(db: DbReadBase, cname: str, handle: AnyHandle) -> Any:
         return None
 
 
+def _place_title(place: Any) -> str:
+    """Return a place's name for a report line ("183 Beverly, Winter Park")."""
+    try:
+        return str(place.get_name().get_value() or place.get_title() or "")
+    except Exception:
+        return ""
+
+
+def _place_person_handles(
+    db: DbReadBase, place_handle: AnyHandle
+) -> list[PersonHandle]:
+    """
+    Return the people with an event at a place, without repeats.
+
+    :param db: The database.
+    :param place_handle: The place's handle.
+    :returns: Person handles in the order found (possibly empty).
+    """
+    try:
+        events = [
+            h
+            for c, h in db.find_backlink_handles(
+                place_handle, include_classes=["Event"]
+            )
+            if c == "Event"
+        ]
+    except Exception:
+        events = []
+    found: list[PersonHandle] = []
+    for event_handle in events:
+        for person_handle in _event_person_handles(db, event_handle):
+            if person_handle not in found:
+                found.append(person_handle)
+    return found
+
+
+def _named_in_text(db: DbReadBase, person: Any, text: str) -> bool:
+    """
+    Whether a description names a person ("Gilbert White 1950 Census"),
+    by their own or another of their names.
+
+    :param db: The database.
+    :param person: The person.
+    :param text: The media description (or original file name).
+    :returns: True when the name is at the start or end of the text.
+    """
+    pname = person.get_primary_name()
+    if not text or not pname:
+        return False
+    plain = extract_year_and_clean_doctype(text)
+    stripped = extract_year_and_clean_doctype(
+        text,
+        str(pname.get_surname() or ""),
+        str(pname.get_first_name() or ""),
+        person_other_names(db, person),
+    )
+    return stripped != plain
+
+
+def _place_person(db: DbReadBase, place_handle: AnyHandle, text: str) -> Any:
+    """
+    Choose the person a picture attached to a place is of.
+
+    A place can be shared by many people (a town), so a person is chosen
+    only when the description names them ("Surname, Given - ...", or
+    "Given Surname" at its start or end), or when only one person has an
+    event there.
+
+    :param db: The database.
+    :param place_handle: The place's handle.
+    :param text: The media description (or original file name).
+    :returns: The person, or None.
+    """
+    handles = _place_person_handles(db, place_handle)
+    people = [p for p in (_db_get(db, "Person", h) for h in handles) if p is not None]
+    if not people:
+        return None
+    people.sort(key=lambda p: gramps_id_key(_gid_of(p)))
+    sur, giv, _rest = parse_name_from_text(text or "")
+    if sur:
+        best = max(people, key=lambda p: _name_score(p, sur, giv))
+        if _name_score(best, sur, giv) > 0:
+            return best
+    named = [p for p in people if _named_in_text(db, p, text)]
+    if len(named) == 1:
+        return named[0]
+    if len(people) == 1:
+        return people[0]
+    return None
+
+
 def _persons_of(
     db: DbReadBase, cname: str, handle: AnyHandle, _depth: int = 0
 ) -> list[Any]:
     """People reachable from a backlink: the person itself, the participants of
-    an event or family, or whoever a citation is attached to."""
+    an event or family, whoever a citation is attached to, or the people with
+    an event at a place."""
     obj = _db_get(db, cname, handle)
     if obj is None or _depth > 3:
         return []
@@ -1335,6 +1427,11 @@ def _persons_of(
         for c2, h2 in owners:
             if c2 in ("Person", "Family", "Event"):
                 found.extend(_persons_of(db, c2, h2, _depth + 1))
+    elif cname == "Place":
+        for h2 in _place_person_handles(db, handle):
+            p = _db_get(db, "Person", h2)
+            if p is not None:
+                found.append(p)
     return found
 
 
@@ -1936,6 +2033,36 @@ def _resolve_media_reference_context_uncached(
                         f"Source: {src.get_title()} [{context['ref_id']}]"
                     )
                     break
+
+    # Priority 6: Place backlink (a picture of a house, a grave, the address
+    # on a census sheet): the person is one with an event at the place.
+    if not context["assoc"]:
+        for cname, handle in backlinks:
+            if cname == "Place":
+                place = _db_get(db, "Place", handle)
+                if place is None:
+                    continue
+                place_gid = str(place.get_gramps_id() or "")
+                place_title = _place_title(place)
+                context["doc_type"] = context["desc"] or place_title or "Place"
+                person = _place_person(db, handle, name_text)
+                if person is not None:
+                    chosen = person
+                    context["ref_id"] = str(person.get_gramps_id() or place_gid)
+                    pname = person.get_primary_name()
+                    if pname:
+                        context["surname"] = str(pname.get_surname() or "")
+                        context["given"] = str(pname.get_first_name() or "")
+                    if not context["year"]:
+                        context["year"] = get_person_year(db, person)
+                    context["assoc"] = (
+                        f"Place: {place_title} [{place_gid}] -> Person: "
+                        f"{context['surname']}, {context['given']} [{context['ref_id']}]"
+                    )
+                else:
+                    context["ref_id"] = place_gid or context["ref_id"]
+                    context["assoc"] = f"Place: {place_title} [{place_gid}]"
+                break
 
     # Fallback to text parsing if surname is missing
     if not context["surname"]:
