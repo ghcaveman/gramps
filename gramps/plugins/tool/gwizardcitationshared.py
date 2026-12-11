@@ -1124,3 +1124,159 @@ def add_note_once(
     note.set_type(note_type)
     obj.add_note(db.add_note(note, trans))
     return True
+
+
+# ------------------------------------------------------------
+#
+# Repeated note and citation references
+#
+# ------------------------------------------------------------
+# For each kind of reference: the list getter, the list setter and the
+# method that returns the objects inside a record with lists of their own.
+_REFERENCE_LISTS = {
+    "Note": ("get_note_list", "set_note_list", "get_note_child_list"),
+    "Citation": ("get_citation_list", "set_citation_list", "get_citation_child_list"),
+}
+
+
+def reference_list_holders(obj: Any, kind: str) -> list[Any]:
+    """
+    Return ``obj`` and every object inside it with its own ``kind`` list.
+
+    ``kind`` is ``Note`` or ``Citation``. A person's names, event references
+    and attributes, for example, each hold notes and citations of their own.
+    """
+    getter, setter, children = _REFERENCE_LISTS[kind]
+    holders: list[Any] = []
+    pending = [obj]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop(0)
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        if hasattr(item, getter) and hasattr(item, setter):
+            holders.append(item)
+        if hasattr(item, children):
+            pending.extend(getattr(item, children)())
+    return holders
+
+
+def note_list_holders(obj: Any) -> list[Any]:
+    """Return ``obj`` and every object inside it that has its own note list."""
+    return reference_list_holders(obj, "Note")
+
+
+def _backlink_objects(db: DbReadBase, handle: str) -> list[Any]:
+    """Return (class name, object) for every object that refers to ``handle``."""
+    found: list[Any] = []
+    for class_name, ref_handle in list(db.find_backlink_handles(handle)):
+        getter = getattr(db, "get_%s_from_handle" % class_name.lower(), None)
+        if getter is None:
+            continue
+        try:
+            obj = getter(ref_handle)
+        except Exception:
+            continue
+        if obj is not None:
+            found.append((class_name, obj))
+    return found
+
+
+def repeated_reference_holders(
+    db: DbReadBase, handle: str, kind: str
+) -> list[dict[str, Any]]:
+    """
+    Return the records that list the ``kind`` object ``handle`` more than once.
+
+    Each entry gives the record's class, Gramps ID and how many extra
+    copies it lists. A file merge that maps two incoming notes or citations
+    to one in the tree can leave a record pointing at it twice: Family Tree
+    Maker, for one, writes a citation's web address as both ``_LINK`` and
+    ``NOTE``, and can repeat the same citation on an event.
+    """
+    getter = _REFERENCE_LISTS[kind][0]
+    found: list[dict[str, Any]] = []
+    for class_name, obj in _backlink_objects(db, handle):
+        extra = 0
+        for holder in reference_list_holders(obj, kind):
+            count = list(getattr(holder, getter)()).count(handle)
+            if count > 1:
+                extra += count - 1
+        if extra:
+            found.append(
+                {
+                    "class_name": class_name,
+                    "gramps_id": str(obj.get_gramps_id() or ""),
+                    "extra": extra,
+                }
+            )
+    found.sort(key=lambda row: row["gramps_id"])
+    return found
+
+
+def dedupe_references(db: DbWriteBase, trans: Any, handle: str, kind: str) -> int:
+    """
+    Make every record list the ``kind`` object ``handle`` only once.
+
+    The first copy keeps its place; nothing else in the list changes.
+    Returns the number of records changed.
+    """
+    getter, setter, _children = _REFERENCE_LISTS[kind]
+    changed = 0
+    for class_name, obj in _backlink_objects(db, handle):
+        commit = getattr(db, "commit_%s" % class_name.lower(), None)
+        if commit is None:
+            continue
+        fixed = False
+        for holder in reference_list_holders(obj, kind):
+            handles = list(getattr(holder, getter)())
+            if handles.count(handle) < 2:
+                continue
+            kept: list[str] = []
+            for item in handles:
+                if item == handle and item in kept:
+                    continue
+                kept.append(item)
+            getattr(holder, setter)(kept)
+            fixed = True
+        if fixed:
+            commit(obj, trans)
+            changed += 1
+    return changed
+
+
+def repeated_note_holders(db: DbReadBase, note_handle: str) -> list[dict[str, Any]]:
+    """Return the records that list ``note_handle`` more than once."""
+    return repeated_reference_holders(db, note_handle, "Note")
+
+
+def dedupe_note_references(db: DbWriteBase, trans: Any, note_handle: str) -> int:
+    """Make every record list ``note_handle`` only once; return records changed."""
+    return dedupe_references(db, trans, note_handle, "Note")
+
+
+def repeated_citation_holders(
+    db: DbReadBase, citation_handle: str
+) -> list[dict[str, Any]]:
+    """Return the records that list ``citation_handle`` more than once."""
+    return repeated_reference_holders(db, citation_handle, "Citation")
+
+
+def dedupe_citation_references(
+    db: DbWriteBase, trans: Any, citation_handle: str
+) -> int:
+    """Make every record list ``citation_handle`` only once; return records changed."""
+    return dedupe_references(db, trans, citation_handle, "Citation")
+
+
+def repeated_references_hint(holders: list[dict[str, Any]]) -> str:
+    """Return the hint for an object listed more than once on some records."""
+    ids = ", ".join(row["gramps_id"] for row in holders[:3] if row["gramps_id"])
+    if len(holders) > 3:
+        ids += ", ..."
+    return ngettext(
+        "Listed more than once on {number_of} record: {ids}",
+        "Listed more than once on {number_of} records: {ids}",
+        len(holders),
+    ).format(number_of=len(holders), ids=ids)
