@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 import sys
 import unittest
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
@@ -59,9 +60,10 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.generic import DbWriteBase
 from gramps.gen.db import DbTxn
-from gramps.gen.lib import Source, Citation, Note
+from gramps.gen.lib import Citation, Event, EventRef, Family, Note, Person, Source
 from gramps.plugins.tool.gw_unpackcitationsdialog import (
     UnpackCitationsDialog,
+    auto_unpack_citations,
     plan_unpack_conflated_citations,
 )
 
@@ -380,6 +382,134 @@ class UnpackCitationsDialogTest(unittest.TestCase):
                 for text in labels_created
             )
             self.assertTrue(footer_found)
+
+
+# ------------------------------------------------------------
+#
+# RepeatedCitationLinksTest
+#
+# ------------------------------------------------------------
+class RepeatedCitationLinksTest(unittest.TestCase):
+    """
+    A record that lists the same citation more than once.
+
+    A file merge mapped repeated incoming citations (Family Tree Maker can
+    cite the same record several times on one event) to one tree citation,
+    and the event then listed it once per incoming copy.
+    """
+
+    def setUp(self) -> None:
+        """Open an in-memory database."""
+        self.db: DbWriteBase = make_database("sqlite")
+        self.db.load(":memory:")
+        self.dbstate = FakeDbState(self.db)
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _citation(self, trans: Any, page: str = "") -> str:
+        """Add a citation of the example index and return its handle."""
+        source = Source()
+        source.set_title("Example Marriage Index")
+        citation = Citation()
+        citation.set_reference_handle(self.db.add_source(source, trans))
+        citation.set_page(page)
+        return self.db.add_citation(citation, trans)
+
+    def _marriage(self, citations: list[str]) -> tuple[str, str]:
+        """Add a family whose marriage cites these citations, in this order."""
+        with DbTxn("Add family", self.db) as trans:
+            marriage = Event()
+            marriage.set_citation_list(list(citations))
+            event_handle = self.db.add_event(marriage, trans)
+            event_ref = EventRef()
+            event_ref.set_reference_handle(event_handle)
+            family = Family()
+            family.add_event_ref(event_ref)
+            family_handle = self.db.add_family(family, trans)
+        return event_handle, family_handle
+
+    def test_repeated_citation_gets_a_row(self) -> None:
+        """A clean citation listed three times on a marriage is planned."""
+        with DbTxn("Add citation", self.db) as trans:
+            cite = self._citation(trans, "Record 1855-17")
+        event_handle, _family = self._marriage([cite, cite, cite])
+        (row,) = plan_unpack_conflated_citations(self.db)
+        self.assertEqual(row["citation_handle"], cite)
+        self.assertTrue(row["dedupe_refs"])
+        self.assertFalse(row["conflated"])
+        event_id = self.db.get_event_from_handle(event_handle).get_gramps_id()
+        self.assertIn(event_id, row["hint_text"])
+        self.assertNotIn("manual review", row["hint_text"])
+
+    def test_citation_listed_once_is_not_planned(self) -> None:
+        """Two records citing it once each is fine."""
+        with DbTxn("Add citation", self.db) as trans:
+            cite = self._citation(trans, "Record 1855-17")
+        self._marriage([cite])
+        self._marriage([cite])
+        self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_accept_all_keeps_one_link_in_place(self) -> None:
+        """The first link stays where it was; other citations are untouched."""
+        with DbTxn("Add citations", self.db) as trans:
+            cite = self._citation(trans, "Record 1855-17")
+            other = self._citation(trans, "Record 1855-18")
+        event_handle, _family = self._marriage([cite, other, cite, cite])
+        self.assertGreaterEqual(auto_unpack_citations(self.db), 1)
+        marriage = self.db.get_event_from_handle(event_handle)
+        self.assertEqual(marriage.get_citation_list(), [cite, other])
+        self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_repeat_inside_a_name_is_fixed(self) -> None:
+        """A citation listed twice on a person's name is found and fixed."""
+        with DbTxn("Add person", self.db) as trans:
+            cite = self._citation(trans, "Record 1855-17")
+            person = Person()
+            person.get_primary_name().set_citation_list([cite, cite])
+            person_handle = self.db.add_person(person, trans)
+        self.assertEqual(len(plan_unpack_conflated_citations(self.db)), 1)
+        auto_unpack_citations(self.db)
+        person = self.db.get_person_from_handle(person_handle)
+        self.assertEqual(person.get_primary_name().get_citation_list(), [cite])
+
+    def test_conflated_and_repeated_are_fixed_together(self) -> None:
+        """One row unpacks the page and removes the extra links."""
+        with DbTxn("Add citation", self.db) as trans:
+            cite = self._citation(
+                trans, "https://example.org/record/1855-17 accessed 12 Jan 2020"
+            )
+        event_handle, _family = self._marriage([cite, cite])
+        (row,) = plan_unpack_conflated_citations(self.db)
+        self.assertTrue(row["conflated"])
+        self.assertTrue(row["dedupe_refs"])
+        auto_unpack_citations(self.db)
+        marriage = self.db.get_event_from_handle(event_handle)
+        self.assertEqual(marriage.get_citation_list(), [cite])
+        self.assertNotIn("https://", self.db.get_citation_from_handle(cite).get_page())
+
+    def test_dialog_apply_removes_links_without_typed_values(self) -> None:
+        """Apply removes the extra links even with the target columns empty."""
+        with DbTxn("Add citation", self.db) as trans:
+            cite = self._citation(trans, "Record 1855-17")
+        event_handle, _family = self._marriage([cite, cite])
+        dlg = UnpackCitationsDialog.__new__(UnpackCitationsDialog)
+        dlg.dbstate = self.dbstate
+        empty = MagicMock()
+        empty.get_text.return_value = ""
+        dlg.row_targets = [
+            {
+                "entry": plan_unpack_conflated_citations(self.db)[0],
+                "page_entry": empty,
+                "date_entry": empty,
+                "notes_entry": empty,
+            }
+        ]
+        with patch("gramps.plugins.tool.gw_unpackcitationsdialog.OkDialog"):
+            dlg.cb_apply(MagicMock())
+        marriage = self.db.get_event_from_handle(event_handle)
+        self.assertEqual(marriage.get_citation_list(), [cite])
 
 
 # Test discovery imports every test module before running any, so take the

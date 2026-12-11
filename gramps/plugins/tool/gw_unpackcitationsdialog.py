@@ -18,7 +18,10 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Dialog to review and unpack conflated citation data (pages, dates, URLs, notes)."""
+"""
+Dialog to review and unpack conflated citation data (pages, dates, URLs,
+notes), and to remove repeated links to the same citation.
+"""
 
 # -------------------------------------------------------------------------
 #
@@ -54,7 +57,10 @@ from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
 from gramps.plugins.tool.gwizardcitationshared import (
     add_note_once,
+    dedupe_citation_references,
     parse_citation_date,
+    repeated_citation_holders,
+    repeated_references_hint,
     ACCESS_DATE_REGEX as _ACCESS_DATE_REGEX,
     extract_access_date as _extract_access_date,
     extract_note_entry as _extract_note_entry,
@@ -142,7 +148,10 @@ def _citation_has_date(citation: Any) -> bool:
 
 
 def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
-    """Scan database for citations with conflated page/date/URL/note text."""
+    """
+    Scan database for citations with conflated page/date/URL/note text, and
+    for citations a record lists more than once.
+    """
     source_titles: dict[str, tuple[str, str, str]] = {}
     for src in db.iter_sources():
         s_handle = str(src.get_handle() or "")
@@ -247,11 +256,17 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                 is_conflated = True
                 suggested_date = extracted_date
 
-        if not is_conflated:
+        # A record that lists this citation more than once (a file merge
+        # mapped repeated incoming citations to this one).
+        repeat_holders = repeated_citation_holders(db, c_handle)
+
+        if not is_conflated and not repeat_holders:
             continue
 
         hint_parts: list[str] = []
-        if suggested_page and suggested_page != raw_page:
+        if not is_conflated:
+            pass
+        elif suggested_page and suggested_page != raw_page:
             hint_parts.append(
                 _("Clean Volume/Page to '{page}'").format(page=suggested_page)
             )
@@ -268,12 +283,20 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                 _("Move URL '{url}' to notes").format(url=suggested_notes)
             )
 
-        if suggested_page and not raw_page:
+        if not is_conflated:
+            pass
+        elif suggested_page and not raw_page:
             hint_parts.append(
                 _("Recoverable from Citation Note; URL remains in the note")
             )
         elif not suggested_page and not raw_page and notes_text:
             hint_parts.append(_("No safe record detail found; manual review needed"))
+        if repeat_holders:
+            hint_parts.append(
+                repeated_references_hint(repeat_holders)
+                + " "
+                + _("(Apply removes the extra links)")
+            )
 
         hint_text = (
             "\n".join(hint_parts) if hint_parts else _("Unpack citation elements")
@@ -307,6 +330,8 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                 "suggested_date": suggested_date,
                 "suggested_notes": suggested_notes,
                 "hint_text": hint_text,
+                "conflated": is_conflated,
+                "dedupe_refs": bool(repeat_holders),
             }
         )
 
@@ -364,16 +389,16 @@ class UnpackCitationsDialog(Gtk.Dialog):
         content.set_spacing(6)
 
         if not self.plan:
-            done = SelectableLabel(label=str(_("No conflated citations found.")))
+            done = SelectableLabel(
+                label=str(_("No conflated or repeated citations found."))
+            )
             done.set_halign(Gtk.Align.START)
             content.add(done)
             return
 
         count_label = SelectableLabel(
             label=str(
-                _("Conflated citations found: {number_of}").format(
-                    number_of=len(self.plan)
-                )
+                _("Citations to fix: {number_of}").format(number_of=len(self.plan))
             )
         )
         count_label.set_halign(Gtk.Align.START)
@@ -437,7 +462,8 @@ class UnpackCitationsDialog(Gtk.Dialog):
             else str(
                 _(
                     "Extract dates and URLs mixed into volume/page strings or "
-                    "notes, and unpack citation fields."
+                    "notes, unpack citation fields, and remove repeated links "
+                    "to the same citation."
                 )
             )
         )
@@ -589,6 +615,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
                     and not new_date
                     and not new_notes
                     and not item.get("clear_page")
+                    and not item.get("dedupe_refs")
                 ):
                     continue
 
@@ -600,8 +627,10 @@ class UnpackCitationsDialog(Gtk.Dialog):
                     date=new_date,
                     notes=new_notes,
                     clear_page=bool(item.get("clear_page") and not new_page),
+                    dedupe_refs=bool(item.get("dedupe_refs")),
                 ):
                     applied_count += 1
+                    item["dedupe_refs"] = False
                     # Clear the row so pressing Apply again cannot add the
                     # same note twice.
                     target["page_entry"].set_text("")
@@ -656,13 +685,16 @@ def apply_unpack_citation(
     date: str = "",
     notes: str = "",
     clear_page: bool = False,
+    dedupe_refs: bool = False,
 ) -> bool:
     """Write unpacked page, date and note values into one citation.
 
     The one implementation used by the dialog's Apply button and by the
     no-review path. A URL note is only added if the citation has no note
     containing it, and an identical note elsewhere is linked instead of
-    copied. Returns True if the citation changed.
+    copied. With ``dedupe_refs``, every record that lists the citation
+    more than once is made to list it once. Returns True if the citation
+    or a record citing it changed.
     """
     try:
         cit = db.get_citation_from_handle(citation_handle)
@@ -670,6 +702,9 @@ def apply_unpack_citation(
         cit = None
     if cit is None:
         return False
+    deduped = False
+    if dedupe_refs:
+        deduped = dedupe_citation_references(db, trans, citation_handle) > 0
     modified = False
     page = (page or "").strip()
     if page and page != str(cit.get_page() or ""):
@@ -693,14 +728,14 @@ def apply_unpack_citation(
         modified = True
     if modified:
         db.commit_citation(cit, trans)
-    return modified
+    return modified or deduped
 
 
 def _unpack_summary(changed: int, reused: int) -> str:
     """Return the result text for citation unpacking and exact reuse."""
     text = ngettext(
-        "Unpacked {number_of} conflated citation.",
-        "Unpacked {number_of} conflated citations.",
+        "Unpacked {number_of} citation (conflated fields or repeated links).",
+        "Unpacked {number_of} citations (conflated fields or repeated links).",
         changed,
     ).format(number_of=changed)
     if reused:
@@ -731,6 +766,7 @@ def auto_unpack_citations(db: DbWriteBase) -> int:
                 date=item["suggested_date"],
                 notes=item["suggested_notes"],
                 clear_page=bool(item.get("clear_page")),
+                dedupe_refs=bool(item.get("dedupe_refs")),
             ):
                 changed += 1
         from gramps.plugins.tool.gwizardcitationrepairengine import (
