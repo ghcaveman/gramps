@@ -75,12 +75,25 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     people_to_search,
 )
 from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    TYPE_CEMETERY,
+    TYPE_CHURCH,
+    TYPE_IMMIGRATION,
+    TYPE_LAND,
+    TYPE_MILITARY,
+    TYPE_NEWSPAPER,
+    TYPE_OTHER,
+    TYPE_TREE,
+    TYPE_VITAL,
+    record_type,
+    type_text,
+    years_in,
     ROUTE_NO,
     RecordId,
     name_date,
     route,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    STOP_SIGNED_OUT,
     STOP_THROTTLED,
     THROTTLE_FIRST_WAIT,
     THROTTLE_MAX_BACKOFF,
@@ -89,6 +102,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RateLimiter,
     RecordScanner,
     RecordSource,
+    RecordSourceSignedOut,
     RecordSourceThrottled,
     SourceMatch,
 )
@@ -214,6 +228,9 @@ def build_citation_query(
     citation = db.get_citation_from_handle(item.handle)
     if citation is not None:
         date = _iso_date(citation.get_date_object())
+    if not date and len(item.text_date) == 10:
+        # A full date in the page ("Publication Date: 26 Apr 1898").
+        date = item.text_date
     try:
         backlinks = list(
             db.find_backlink_handles(item.handle, include_classes=["Event"])
@@ -236,6 +253,8 @@ def build_citation_query(
         for title in people[0].places:
             if title and title not in places:
                 places.append(title)
+    if not date:
+        date = item.text_date
     if not date or len(date) == 4:
         date = name_date(item.media_text) or date
     if not date and item.year:
@@ -487,6 +506,162 @@ def clue_bonus(query: CitationQuery | None, match: SourceMatch) -> float:
     return bonus
 
 
+# How much a record's confidence is cut when it is another kind of record,
+# from another time or another state than the citation.
+TYPE_FACTOR = 0.5
+YEAR_FACTOR = 0.6
+PLACE_FACTOR = 0.6
+# Years a record may be from a citation's year (more for kinds of record
+# made long after the event: pensions, probate, naturalization).
+YEAR_SLACK = 3
+LONG_YEAR_SLACK = 15
+_LONG_KINDS = frozenset({TYPE_MILITARY, TYPE_IMMIGRATION, TYPE_LAND, TYPE_CEMETERY})
+# Kinds of record that often hold the same facts.
+_RELATED_KINDS = (
+    frozenset({TYPE_VITAL, TYPE_CHURCH}),
+    frozenset({TYPE_VITAL, TYPE_NEWSPAPER}),
+    frozenset({TYPE_CEMETERY, TYPE_NEWSPAPER}),
+    frozenset({TYPE_CEMETERY, TYPE_VITAL}),
+)
+US_STATES = (
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington",
+    "West Virginia",
+    "Wisconsin",
+    "Wyoming",
+)
+_STATE_NAMES = "|".join(sorted(US_STATES, key=len, reverse=True))
+_STATE_RE = re.compile(r"\b(" + _STATE_NAMES + r")\b", re.I)
+# In record titles and citation pages a state is only taken where it is
+# written as a place ("[Pennsylvania]", "State: Ohio", "..., Ohio, USA",
+# "New York - White, Milton"), not inside a name ("Emma Virginia White").
+_PLACED_STATE_RE = re.compile(
+    r"(?:^|\[|\bstate:\s*|\bstate of\s+|,\s*)(" + _STATE_NAMES + r")"
+    r"(?=\s*(?:\]|,|;|$|\s[-–]\s|\s(?:USA|United)))",
+    re.I | re.M,
+)
+
+
+def _states(text: str, placed: bool = False) -> set[str]:
+    """
+    Return the US states named in a text; with ``placed``, only those
+    written as a place.
+    """
+    regex = _PLACED_STATE_RE if placed else _STATE_RE
+    return {m.group(1).title() for m in regex.finditer(text or "")}
+
+
+def citation_fit(
+    item: CitationItem, query: CitationQuery | None, match: SourceMatch
+) -> tuple[float, list[str]]:
+    """
+    Return how well a record fits the citation itself, not just its person,
+    as a factor (1: nothing against it) and the reasons for any cut:
+
+    * another kind of record (a soldier's file for a census citation);
+    * none of the record's years near the citation's year;
+    * the record in another US state than every place of the citation.
+
+    The person scan finds records by name and years only, so without this a
+    person's best record was offered at 100% for every one of their
+    citations.
+    """
+    factor = 1.0
+    notes: list[str] = []
+    label = match.label or ""
+    kind = record_type(label)
+    cite_kind = item.record_type
+    if (
+        cite_kind not in (TYPE_OTHER, TYPE_TREE)
+        and kind not in (TYPE_OTHER, TYPE_TREE)
+        and kind != cite_kind
+        and frozenset({kind, cite_kind}) not in _RELATED_KINDS
+    ):
+        factor *= TYPE_FACTOR
+        notes.append(
+            _("a %(record)s record for a %(citation)s citation")
+            % {
+                "record": type_text(kind).lower(),
+                "citation": type_text(cite_kind).lower(),
+            }
+        )
+    years = years_in(label)
+    if item.year and years:
+        slack = LONG_YEAR_SLACK if {kind, cite_kind} & _LONG_KINDS else YEAR_SLACK
+        low, high = min(years) - slack, max(years) + slack
+        if not low <= item.year <= high:
+            factor *= YEAR_FACTOR
+            notes.append(
+                _("dated %(record)s, the citation %(citation)d")
+                % {
+                    "record": "–".join(
+                        str(y) for y in sorted({min(years), max(years)})
+                    ),
+                    "citation": item.year,
+                }
+            )
+    record_states = _states(label, placed=True)
+    places = list(query.places) if query is not None else []
+    cite_states = _states("\n".join(places)) | _states(
+        "\n".join((item.page, item.source_title)), placed=True
+    )
+    if record_states and cite_states and not record_states & cite_states:
+        factor *= PLACE_FACTOR
+        notes.append(
+            _("in %(record)s, the citation in %(citation)s")
+            % {
+                "record": ", ".join(sorted(record_states)),
+                "citation": ", ".join(sorted(cite_states)),
+            }
+        )
+    return factor, notes
+
+
 def judge_citation(
     item: CitationItem,
     adapter: CitationSource,
@@ -546,9 +721,10 @@ def judge_citation(
             LOG.warning("%s: relevance failed", adapter.source_id, exc_info=True)
             fit = 0.0
         fit = max(-1.0, min(1.0, fit + clue_bonus(query, match)))
-        conf = confidence(person, fit)
+        factor, notes = citation_fit(item, query, match)
+        conf = confidence(person, fit) * factor
         if conf >= min_confidence:
-            keep(CitationMatch(match, person, fit, conf))
+            keep(CitationMatch(match, person, fit, conf, notes=notes))
     return sorted(best.values(), key=lambda m: (m.cited, m.confidence), reverse=True)
 
 
@@ -585,6 +761,8 @@ class CitationSearch:
     error: str = ""
     throttled: bool = False
     retry_after: float | None = None
+    # The site wants the user to sign in again (RecordSourceSignedOut).
+    signed_out: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form."""
@@ -868,6 +1046,11 @@ def ask(job: CitationJob) -> CitationSearch:
         result.throttled = True
         result.retry_after = err.retry_after
         result.error = str(err)
+    except RecordSourceSignedOut as err:
+        LOG.warning("%s needs signing in again: %s", job.source.title, err)
+        result.status = STATUS_ERROR
+        result.signed_out = True
+        result.error = str(err)
     except NotImplementedError:
         result.status = STATUS_UNSUPPORTED
     except Exception as err:
@@ -981,6 +1164,11 @@ class CitationScanner:
                     result = ask(job)
                 if result.throttled:
                     self.stopped[sid] = STOP_THROTTLED
+                    self.deferred[sid] = self.deferred.get(sid, 0) + 1
+                    continue
+                if result.signed_out:
+                    # Stop at once: every later request would fail too.
+                    self.stopped[sid] = STOP_SIGNED_OUT
                     self.deferred[sid] = self.deferred.get(sid, 0) + 1
                     continue
                 if result.status != STATUS_UNSUPPORTED:
