@@ -444,6 +444,91 @@ def name_date(text: str) -> str:
 
 # ------------------------------------------------------------
 #
+# Dates written in a citation's text
+#
+# ------------------------------------------------------------
+_MONTHS = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+_YEAR = r"(1[5-9]\d\d|20[0-4]\d)"
+# "Publication Date: 26/ Apr/ 1898", "Date: 31 Jul 1994", "26 Apr 1898"
+_DAY_MONTH_YEAR_RE = re.compile(
+    r"\b(\d{1,2})\s*[/ .-]\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+    r"\s*[/ .,-]\s*" + _YEAR + r"\b",
+    re.I,
+)
+# "Year: 1870", "Residence Date: 1850", "Date: 1910", "Publication Year: 1907"
+_LABELLED_YEAR_RE = re.compile(
+    r"\b(?:year|residence date|publication date|date|event date)\s*:\s*"
+    + _YEAR
+    + r"\b(?!\s*[-–]\s*\d)",
+    re.I,
+)
+# A year standing alone: not one end of a range ("1906-1967", "1800s-current").
+# A span of years ("1906-1967", "1773 - 2007", "ca. 1949-ca. 1949",
+# "1930-Current"), removed before looking for a lone year.
+_RANGE_RE = re.compile(
+    r"(?:ca\.?\s*)?\b"
+    + _YEAR
+    + r"s?\s*[-–]\s*(?:ca\.?\s*)?(?:"
+    + _YEAR[1:-1]
+    + r"|current|present)\b",
+    re.I,
+)
+_LONE_YEAR_RE = re.compile(
+    r"(?<![\d\-–/])\b"
+    + _YEAR
+    + r"\b(?!s)(?![-–/]\d)(?!\s*[-–]\s*(?:\d|current|present))",
+    re.I,
+)
+
+
+def text_date(*texts: str) -> str:
+    """
+    Return the date a citation's text gives (its page first, then its
+    source title): an ISO date (YYYY-MM-DD) when day and month are
+    written, else a year (YYYY), else ''. Collection ranges such as
+    "1906-1967" are not dates.
+    """
+    for text in texts:
+        text = text or ""
+        match = _DAY_MONTH_YEAR_RE.search(text)
+        if match:
+            day, month, year = match.groups()
+            if 1 <= int(day) <= 31:
+                return f"{year}-{_MONTHS[month[:3].lower()]:02d}-{int(day):02d}"
+        match = _LABELLED_YEAR_RE.search(text)
+        if match:
+            return match.group(1)
+        iso = name_date(text)
+        if iso:
+            return iso
+    for text in texts:
+        text = _RANGE_RE.sub(" ", text or "")
+        years = {m.group(1) for m in _LONE_YEAR_RE.finditer(text)}
+        if len(years) == 1:
+            return years.pop()
+    return ""
+
+
+def years_in(text: str) -> list[int]:
+    """Return every year written in a text (ranges give both ends)."""
+    return [int(y) for y in re.findall(r"\b" + _YEAR + r"\b", text or "")]
+
+
+# ------------------------------------------------------------
+#
 # Record types
 #
 # ------------------------------------------------------------
@@ -477,7 +562,8 @@ _TYPE_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(military|army|navy|marine|soldiers?|sailors?|regiment|volunteers?|"
             r"civil war|revolutionary war|war of 1812|world war|wwi+|draft|"
-            r"enlistment|service records?|pension|veterans?|muster|bounty land)\b",
+            r"enlistment|service records?|service number|pension|veterans?|muster|"
+            r"bounty land|infantry|cavalry|artillery|battalion|militia)\b",
             re.I,
         ),
     ),
@@ -493,7 +579,7 @@ _TYPE_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         TYPE_IMMIGRATION,
         re.compile(
-            r"\b(passengers?|immigra\w*|emigra\w*|naturali[sz]\w*|ship manifests?|"
+            r"\b(passengers?|immigra\w*|emigra\w*|naturali[sz]\w*|ship manifests?|alien|"
             r"arrivals?|passports?|border crossings?|declaration of intention)\b",
             re.I,
         ),
@@ -602,6 +688,23 @@ def record_type(text: str, ids: Iterable[RecordId] = ()) -> str:
             if found:
                 return found
     return TYPE_OTHER
+
+
+def citation_record_type(
+    title: str, page: str, media_texts: Iterable[str] = (), ids: Iterable[RecordId] = ()
+) -> str:
+    """
+    Return the kind of record a citation is: from its source title and page
+    first; only when those say nothing, from its images' descriptions and
+    file names (never the folders they were in: a folder called "Family
+    Tree" says nothing about the record), then from its identifiers.
+    """
+    ids = list(ids)
+    kind = record_type("\n".join((title or "", page or "")))
+    if kind != TYPE_OTHER:
+        return kind
+    names = "\n".join(file_name(text) for text in media_texts if text)
+    return record_type(names, ids)
 
 
 def type_text(kind: str) -> str:

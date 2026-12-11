@@ -429,7 +429,9 @@ class CitationScanDialogTest(unittest.TestCase):
         with open(path, encoding="utf-8") as handle:
             rows = list(csv.reader(handle))
         self.assertIn("Fake Confidence", rows[0])
-        self.assertEqual(len(rows), 4)
+        # The list, then a blank row, then the key.
+        self.assertEqual(rows.index([]), 4)
+        self.assertIn("HOW TO READ THE LIST", rows[5])
 
     def test_tooltips(self) -> None:
         """The issue tooltip lists weights; the source one explains."""

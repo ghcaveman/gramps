@@ -234,6 +234,7 @@ RESPONSE_EXPORT = 1
 RESPONSE_EDIT = 2
 RESPONSE_SEARCH = 3
 RESPONSE_MERGE = 4
+RESPONSE_HELP = 5
 
 SCOPE_ALL = "all"
 SCOPE_ACTIVE = "active"
@@ -279,6 +280,9 @@ def confidence_cell(
     * "–": searched, nothing worth offering
     * "0 · 55%": nothing reaches the threshold; the best confidence
     * "2 · 88%": how many reach the threshold, and the best confidence
+
+    The confidence is the record's fit to the citation (citesearch
+    .citation_fit), not only to its person.
     """
     if item.record_keys.get(source_id):
         return _("cited"), 101.0, CITED_COLOR
@@ -298,6 +302,129 @@ def confidence_cell(
         return f"0 · {best:.0f}%", best, None
     colour = STRONG_COLOR if best >= STRONG_SCORE else MATCH_COLOR
     return f"{count} · {best:.0f}%", best, colour
+
+
+def help_lines() -> list[str]:
+    """
+    Return the Help text, one line per entry: how to read the list, its
+    columns and cell values, and how to look for missing images. Also
+    written at the end of an exported CSV as its key.
+    """
+    return [
+        _("HOW TO READ THE LIST"),
+        _(
+            "Each row is one citation, the ones needing most work first. Hover "
+            "over any cell for the details behind it."
+        ),
+        "",
+        _("Work: how much the citation needs fixing, 0-100; higher is worse."),
+        _(
+            "Date: the citation's own date. In brackets, such as (1898), when "
+            "the date is empty but the page or source title gives one (such as "
+            '"Year: 1870" or "Publication Date: 26 Apr 1898"); the scan '
+            "searches with it, and Needs suggests copying it into the date."
+        ),
+        _("Images: how many images the citation has."),
+        _("Needs: what is missing or weak, worst first."),
+        _(
+            "Gap: Missing file - an image is attached but its file is not on "
+            "this computer (a tree shared without its pictures). No image - "
+            "nothing is attached. Thin - it has an image, but a vague page, "
+            "date or source. Empty - nothing missing."
+        ),
+        _(
+            "Record type: what kind of record the citation is (census, "
+            "military, newspaper, vital, ...), read from the source title and "
+            "page, else from the image file names. It decides which archives "
+            "are searched (see Only likely archives)."
+        ),
+        _(
+            "Names record: record numbers found in the citation's text or image "
+            "names: a NARA NAID, a FamilySearch ARK, an Ancestry record, a "
+            "Find a Grave memorial, a Chronicling America page, ..."
+        ),
+        "",
+        _("EACH ARCHIVE'S COLUMNS"),
+        _("Cited: the archive's records the citation already names."),
+        _(
+            "Confidence: how well the best record found fits THIS citation, "
+            "not just its person. A record found by the person's name and years "
+            "is marked down when it is another kind of record (a soldier's file "
+            "for a census citation), from another time, or from another state; "
+            "the tooltip says why. The Person match column of an export shows "
+            "the person-only score."
+        ),
+        _("Best record: the record behind the confidence."),
+        _(
+            "Image: whether that record has a picture. file - it would be "
+            "downloaded. link - it would only be linked (the archive gives no "
+            "full image, or its terms or rights do not allow saving it). ? - "
+            "the archive did not say. - (dash) - it has none."
+        ),
+        "",
+        _("WHAT A CONFIDENCE CELL CAN SHOW"),
+        _("  (empty)  not searched on this archive yet."),
+        _(
+            "  2 · 88%  two records reach the threshold; the best fits the "
+            "citation at 88%. Highlighted when one reaches the threshold."
+        ),
+        _("  0 · 55%  records were found, but none reaches the threshold."),
+        _("  –  searched; nothing worth offering."),
+        _(
+            "  ·  this archive is unlikely to have this kind of record, so it "
+            "is not searched for it (and records found for the person "
+            "elsewhere are not offered). Uncheck Only likely archives to "
+            "include it."
+        ),
+        _("  cited  the citation already names one of this archive's records."),
+        _("  skip  not searched: the person has no surname."),
+        _("  no person  the citation is not attached to a person."),
+        _(
+            "  error  the search failed (not signed in, site not answering). "
+            "Errors are not saved; the next scan tries again."
+        ),
+        "",
+        _("LOOKING FOR MISSING IMAGES"),
+        _(
+            '1. Set Gap to "Missing file or no image", then Scan. Each archive '
+            "is searched only for the citations it is likely to help with, "
+            "first by the records they name, then by their date, places and "
+            "everyone on them."
+        ),
+        _(
+            "2. Fetch Images downloads (or links) the image of the best record "
+            "at or above the threshold, per citation and archive, into a "
+            "staging folder. Nothing in the tree changes yet."
+        ),
+        _(
+            "3. Review Images shows each one beside what the citation has. "
+            "Attach fills in the missing file (keeping its description and "
+            "everything that refers to it) or adds a new image; Reject forgets "
+            "it; Use Existing Image attaches a copy the tree already has."
+        ),
+        _(
+            "4. Wanted List saves every missing file, by the folder it was in, "
+            "to ask whoever shared the tree. Progress compares with a "
+            "baseline taken before the first fetch."
+        ),
+        "",
+        _("SAVED RESULTS"),
+        _(
+            'Every answer is saved, "nothing found" too, and reused until it '
+            "is older than Search again after (days) or the citation changes. "
+            "A site that asks the scan to slow down is waited out; Cancel keeps "
+            "everything found so far."
+        ),
+        _(
+            "Archive columns with nothing in them are hidden once anything has "
+            "been found (uncheck Hide empty archives to see them)."
+        ),
+    ]
+
+
+def help_text() -> str:
+    """Return the Help window text."""
+    return "\n".join(help_lines())
 
 
 def confidence_text(level: int) -> str:
@@ -609,7 +736,20 @@ class CitationScanDialog(Gtk.Dialog):
                 "every archive for every citation."
             )
         )
+        self.routed_check.connect("toggled", self.cb_routing_toggled)
         box.pack_start(self.routed_check, False, False, 12)
+        self.hide_empty_check = Gtk.CheckButton(
+            label=_("Hide empty archives"), use_underline=True
+        )
+        self.hide_empty_check.set_active(True)
+        self.hide_empty_check.set_tooltip_text(
+            _(
+                "Once anything has been found, hide the columns of archives "
+                "that have nothing for any citation in the list."
+            )
+        )
+        self.hide_empty_check.connect("toggled", self.cb_show_toggled)
+        box.pack_start(self.hide_empty_check, False, False, 0)
         self._refresh_usage()
         return box
 
@@ -711,11 +851,45 @@ class CitationScanDialog(Gtk.Dialog):
         """Return the sources shown."""
         return [source for source in self.sources if self.shown(source)]
 
-    def cb_show_toggled(self, _check: Gtk.CheckButton) -> None:
-        """Show or hide a source's columns, and redo what depends on them."""
+    def group_has_data(self, group: SourceColumns) -> bool:
+        """Whether an archive has anything for any citation in the list."""
+        sid = group.source.source_id
+        if any(sid_ == sid for sid_, _h in self.scans):
+            return True
+        if any(sid_ == sid for sid_, _h in self.found):
+            return True
+        return any(item.record_keys.get(sid) for item in self.items.values())
+
+    def listed_groups(self) -> list[SourceColumns]:
+        """
+        Return the column groups to show (and export): the shown sources,
+        less those with nothing in them when "Hide empty archives" is on and
+        any archive has something.
+        """
+        shown = self.shown_groups()
+        if not getattr(self, "hide_empty_check", None) or not (
+            self.hide_empty_check.get_active()
+        ):
+            return shown
+        with_data = [g for g in shown if self.group_has_data(g)]
+        return with_data if with_data else shown
+
+    def _apply_column_visibility(self) -> None:
+        """Show the listed groups' columns, hide the others."""
+        listed = {g.source.source_id for g in self.listed_groups()}
         for source in self.sources:
             for view_column in self.source_view_columns.get(source.source_id, []):
-                view_column.set_visible(self.shown(source))
+                view_column.set_visible(source.source_id in listed)
+
+    def cb_routing_toggled(self, _check: Gtk.CheckButton) -> None:
+        """Re-judge every citation for the new routing choice."""
+        for item in self.items.values():
+            self._judge(item)
+        self._refresh_all()
+
+    def cb_show_toggled(self, _check: Gtk.CheckButton) -> None:
+        """Show or hide a source's columns, and redo what depends on them."""
+        self._apply_column_visibility()
         self.filter_model.refilter()
         self._refresh_summary()
         self._update_buttons()
@@ -910,6 +1084,10 @@ class CitationScanDialog(Gtk.Dialog):
         open.
         """
         self.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+        self.btn_help = self.add_button(_("_Help"), RESPONSE_HELP)
+        self.btn_help.set_tooltip_text(
+            _("What the columns and cell values mean, and how to look for images.")
+        )
         self.btn_export = self.add_button(_("_Export CSV..."), RESPONSE_EXPORT)
         self.btn_export.set_tooltip_text(_("Save the list as a CSV file."))
         self.btn_edit = self.add_button(_("_Edit Citation..."), RESPONSE_EDIT)
@@ -1133,6 +1311,7 @@ class CitationScanDialog(Gtk.Dialog):
         for item in items:
             self._judge(item)
             self._refresh_row(item.handle)
+        self._apply_column_visibility()
         self.filter_model.refilter()
         self._refresh_summary()
         self.status_label.set_text(
@@ -1197,7 +1376,7 @@ class CitationScanDialog(Gtk.Dialog):
                 self.judged.pop((sid, item.handle), None)
                 continue
             has_matches = bool(found) or bool(scan is not None and scan.matches)
-            self.judged[(sid, item.handle)] = judge_citation(
+            judged = judge_citation(
                 item,
                 group.adapter,
                 scan,
@@ -1206,6 +1385,15 @@ class CitationScanDialog(Gtk.Dialog):
                 found,
                 self.query_for(item) if has_matches else None,
             )
+            if (
+                self.routed_only()
+                and citation_route(item, sid, group.adapter) == ROUTE_NO
+            ):
+                # Not a likely archive for this kind of record: what the
+                # person scan found there is about the person, not this
+                # citation. Records the citation names still count.
+                judged = [m for m in judged if m.cited]
+            self.judged[(sid, item.handle)] = judged
 
     def _refresh_row(self, handle: CitationHandle) -> None:
         """Redraw a citation's source cells for the current threshold."""
@@ -1228,11 +1416,12 @@ class CitationScanDialog(Gtk.Dialog):
                 shown = dataclasses.replace(item, people=[(PersonHandle("-"), "")])
             text, sort, colour = confidence_cell(shown, sid, scan, judged, threshold)
             if (
-                not text
-                and self.routed_only()
+                self.routed_only()
+                and not item.record_keys.get(sid)
+                and not any(m.cited for m in judged)
                 and citation_route(item, sid, group.adapter) == ROUTE_NO
             ):
-                text, sort = "·", -4.5
+                text, sort, colour = "·", -4.5, None
             image = image_cell(judged, self.policy.mode(sid), threshold)
             self.store.set(
                 tree_iter,
@@ -1244,6 +1433,7 @@ class CitationScanDialog(Gtk.Dialog):
         """Redraw every row and the summary."""
         for handle in self.rows:
             self._refresh_row(handle)
+        self._apply_column_visibility()
         self.filter_model.refilter()
         self._refresh_summary()
 
@@ -1661,6 +1851,7 @@ class CitationScanDialog(Gtk.Dialog):
             self.cache.save()
             self.citation_cache.save()
             self._refresh_review_button()
+            self._apply_column_visibility()
             self.filter_model.refilter()
             self._refresh_summary()
             self._refresh_usage()
@@ -2160,14 +2351,16 @@ class CitationScanDialog(Gtk.Dialog):
             _("Record type"),
             _("Names record"),
         ]
-        groups = self.shown_groups()
+        groups = self.listed_groups()
         for group in groups:
             title = group.source.title
             header.extend(
                 [
                     f"{title} {_('Cited')}",
                     f"{title} {_('Confidence')}",
+                    f"{title} {_('Person match')}",
                     f"{title} {_('Best record')}",
+                    f"{title} {_('Why lower')}",
                     f"{title} {_('Image')}",
                 ]
             )
@@ -2194,17 +2387,27 @@ class CitationScanDialog(Gtk.Dialog):
                     sid = group.source.source_id
                     scan = self.scans.get((sid, item.person_handle))
                     judged = self.judged.get((sid, item.handle), [])
-                    text = confidence_cell(item, sid, scan, judged, threshold)[0]
+                    tree_iter = self.rows.get(item.handle)
+                    if tree_iter is not None:
+                        text = self.store.get_value(tree_iter, group.text)
+                    else:
+                        text = confidence_cell(item, sid, scan, judged, threshold)[0]
                     best = next((m for m in judged if not m.cited), None)
                     row.extend(
                         [
                             ", ".join(item.record_keys.get(sid, [])),
                             text,
+                            f"{best.person_score:.0f}%" if best else "",
                             best.match.label or best.match.key if best else "",
+                            "; ".join(best.notes) if best else "",
                             image_cell(judged, self.policy.mode(sid), threshold),
                         ]
                     )
                 writer.writerow(row)
+            # The key, below the list, so the columns stay sortable.
+            writer.writerow([])
+            for line in help_lines():
+                writer.writerow([line] if line else [])
         return len(ordered)
 
     # -----------------------------------------------------------------
@@ -2512,6 +2715,12 @@ class CitationScanDialog(Gtk.Dialog):
         finally:
             dialog.destroy()
 
+    def cb_help(self, _button: Gtk.Button) -> None:
+        """Show what the columns and cell values mean."""
+        from gramps.gui.dialog import InfoDialog
+
+        InfoDialog(_("Multi-Archive Citation Scan Help"), help_text(), parent=self)
+
     def cb_response(self, _dialog: Gtk.Dialog, response: int) -> None:
         """Run the action buttons without closing; close on Close."""
         actions = {
@@ -2519,6 +2728,7 @@ class CitationScanDialog(Gtk.Dialog):
             RESPONSE_EDIT: (self.cb_edit, self.btn_edit),
             RESPONSE_SEARCH: (self.cb_open_search, self.btn_search),
             RESPONSE_MERGE: (self.cb_open_merge, self.btn_merge),
+            RESPONSE_HELP: (self.cb_help, self.btn_help),
         }
         if response in actions:
             self.stop_emission_by_name("response")
