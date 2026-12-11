@@ -52,7 +52,10 @@ from gramps.gen.fs.fs_import import deserializer as deserialize
 from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
 from gramps.gen.fs.session import Session, get_active_session
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSourceThrottled
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceSignedOut,
+    RecordSourceThrottled,
+)
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 
@@ -85,8 +88,13 @@ _BARE_ID_REGEX = re.compile(r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
 # FamilySearchAuthenticationError
 #
 # ------------------------------------------------------------
-class FamilySearchAuthenticationError(RuntimeError):
-    """Raised when a FamilySearch request is not authorized."""
+class FamilySearchAuthenticationError(RecordSourceSignedOut):
+    """
+    Raised when a FamilySearch request is not authorized: the sign-in was
+    refused (HTTP 401) or the Gramps sign-in service no longer accepts the
+    session (HTTP 403 invalid_foundation_session). A RecordSourceSignedOut,
+    so the Multi-Archive scans stop searching FamilySearch at once.
+    """
 
 
 class FamilySearchRateLimitError(RecordSourceThrottled):
@@ -239,13 +247,32 @@ def _response_error_detail(response: Any) -> str:
     return ""
 
 
+# Error codes the Gramps FamilySearch sign-in service (fs-auth-portal) sends
+# with HTTP 403 when it no longer accepts the session: signing in again is
+# the only fix.
+_SIGNED_OUT_ERRORS = frozenset({"invalid_foundation_session"})
+
+
+def _response_error_code(response: Any) -> str:
+    """Return the sign-in service's ``error`` code in a response, if any."""
+    try:
+        data = response.json()
+    except Exception:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return str(data.get("error") or "").strip()
+
+
 def _response_data(response: Any, operation: str) -> dict[str, Any]:
     """Return decoded FamilySearch response data or raise a useful error."""
     if isinstance(response, dict):
         return response
 
     status_code = getattr(response, "status_code", None)
-    if status_code == 401:
+    if status_code == 401 or (
+        status_code == 403 and _response_error_code(response) in _SIGNED_OUT_ERRORS
+    ):
         raise FamilySearchAuthenticationError(
             _(
                 "Failed authentication with FamilySearch. In the Family Trees "

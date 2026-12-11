@@ -563,6 +563,60 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         ):
             client.search_person(last_name="Schmidt")
 
+    def test_interface_search_person_session_mismatch(self) -> None:
+        """
+        HTTP 403 invalid_foundation_session (the Gramps sign-in service no
+        longer accepts the session) is a refused sign-in, so the record
+        scans stop searching FamilySearch.
+        """
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            RecordSourceSignedOut,
+        )
+
+        mock_response = MagicMock()
+        mock_response.status_code = 403
+        mock_response.json.return_value = {
+            "error": "invalid_foundation_session",
+            "message": "Foundation session token mismatch",
+        }
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = mock_response
+        client = FamilySearchInterface(session=mock_session)
+
+        with self.assertRaisesRegex(
+            FamilySearchAuthenticationError, "Failed authentication"
+        ) as ctx:
+            client.search_person(last_name="Schmidt")
+        self.assertIsInstance(ctx.exception, RecordSourceSignedOut)
+
+    def test_interface_profile_forbidden_is_not_signed_out(self) -> None:
+        """
+        A 403 for one profile FamilySearch will not show is an ordinary
+        error for that person, not a reason to stop the scan.
+        """
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            RecordSourceSignedOut,
+        )
+
+        mock_response = MagicMock()
+        mock_response.status_code = 403
+        mock_response.json.return_value = {
+            "errors": [
+                {
+                    "code": 403,
+                    "label": "Forbidden",
+                    "message": "Failure in upstream call: Unable to read Person",
+                }
+            ]
+        }
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = mock_response
+        client = FamilySearchInterface(session=mock_session)
+
+        with self.assertRaisesRegex(RuntimeError, "Unable to read Person") as ctx:
+            client.search_person(query="ABCD-123")
+        self.assertNotIsInstance(ctx.exception, RecordSourceSignedOut)
+
     def test_interface_search_person_throttled(self) -> None:
         """
         HTTP 429 raises FamilySearchRateLimitError with the wait the
