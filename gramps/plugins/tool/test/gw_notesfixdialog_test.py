@@ -26,6 +26,7 @@
 #
 # -------------------------------------------------------------------------
 import sys
+from typing import Any
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -59,10 +60,11 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.generic import DbWriteBase
 from gramps.gen.db import DbTxn
-from gramps.gen.lib import Note, Person
+from gramps.gen.lib import Citation, Event, EventRef, Note, Person, Source
 from gramps.gen.errors import HandleError
 from gramps.plugins.tool.gw_notesfixdialog import (
     NotesFixDialog,
+    auto_fix_notes,
     build_note_fix_rows,
 )
 
@@ -269,10 +271,139 @@ class NotesFixDialogTest(unittest.TestCase):
                 call.kwargs.get("label", "") for call in mock_label_cls.call_args_list
             ]
             footer_found = any(
-                "Remove import debris and empty notes, and trim whitespace." in text
+                "Remove import debris and empty notes, list each note only "
+                "once per record, and trim whitespace." in text
                 for text in labels_created
             )
             self.assertTrue(footer_found)
+
+
+# ------------------------------------------------------------
+#
+# RepeatedNoteReferencesTest
+#
+# ------------------------------------------------------------
+class RepeatedNoteReferencesTest(unittest.TestCase):
+    """
+    A note listed more than once on the same record.
+
+    A file merge that shared one note for two incoming notes with the same
+    text (Family Tree Maker writes a web address as both _LINK and NOTE)
+    left citations listing that note twice.
+    """
+
+    URL = "https://example.org/memorial/1234/john-smith"
+
+    def setUp(self) -> None:
+        """Open an in-memory database."""
+        self.db: DbWriteBase = make_database("sqlite")
+        self.db.load(":memory:")
+        self.dbstate = FakeDbState(self.db)
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _note(self, text: str, trans: Any) -> str:
+        """Add a note with this text and return its handle."""
+        note = Note()
+        note.set(text)
+        return self.db.add_note(note, trans)
+
+    def _citation(self, note_handles: list[str]) -> str:
+        """Add a citation listing these notes, in this order."""
+        with DbTxn("Add citation", self.db) as trans:
+            source = Source()
+            source.set_title("Example Grave Index")
+            citation = Citation()
+            citation.set_reference_handle(self.db.add_source(source, trans))
+            citation.set_note_list(list(note_handles))
+            return self.db.add_citation(citation, trans)
+
+    def test_repeated_note_is_found_with_its_record(self) -> None:
+        """The row suggests Dedupe and names the citation."""
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        citation = self.db.get_citation_from_handle(self._citation([link, link]))
+        (row,) = build_note_fix_rows(self.db)
+        self.assertEqual(row["note_handle"], link)
+        self.assertEqual(row["problem"], "repeated")
+        self.assertEqual(row["suggested_action"], "Dedupe")
+        self.assertEqual(row["suggested_text"], "")
+        self.assertIn(citation.get_gramps_id(), row["hint_text"])
+
+    def test_note_listed_once_is_not_a_problem(self) -> None:
+        """Two records sharing a note, once each, is fine."""
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        self._citation([link])
+        self._citation([link])
+        self.assertEqual(build_note_fix_rows(self.db), [])
+
+    def test_accept_all_keeps_one_copy_in_place(self) -> None:
+        """The first copy stays where it was; other notes are untouched."""
+        with DbTxn("Add notes", self.db) as trans:
+            link = self._note(self.URL, trans)
+            other = self._note("Transcribed by the family.", trans)
+        handle = self._citation([link, other, link, link])
+        self.assertEqual(auto_fix_notes(self.db), 1)
+        citation = self.db.get_citation_from_handle(handle)
+        self.assertEqual(citation.get_note_list(), [link, other])
+        self.assertEqual(self.db.get_note_from_handle(link).get(), self.URL)
+        self.assertEqual(build_note_fix_rows(self.db), [])
+
+    def test_dedupe_also_trims_whitespace(self) -> None:
+        """A repeated note with stray spaces is deduped and trimmed together."""
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note("  %s  " % self.URL, trans)
+        handle = self._citation([link, link])
+        self.assertEqual(auto_fix_notes(self.db), 1)
+        self.assertEqual(
+            self.db.get_citation_from_handle(handle).get_note_list(), [link]
+        )
+        self.assertEqual(self.db.get_note_from_handle(link).get(), self.URL)
+
+    def test_repeat_inside_an_event_reference_is_fixed(self) -> None:
+        """A note listed twice on a person's event reference is found and fixed."""
+        with DbTxn("Add person", self.db) as trans:
+            note = self._note("Witness to the baptism.", trans)
+            event = Event()
+            event_ref = EventRef()
+            event_ref.set_reference_handle(self.db.add_event(event, trans))
+            event_ref.set_note_list([note, note])
+            person = Person()
+            person.add_event_ref(event_ref)
+            person_handle = self.db.add_person(person, trans)
+        (row,) = build_note_fix_rows(self.db)
+        self.assertEqual(row["problem"], "repeated")
+        self.assertEqual(auto_fix_notes(self.db), 1)
+        person = self.db.get_person_from_handle(person_handle)
+        self.assertEqual(person.get_event_ref_list()[0].get_note_list(), [note])
+
+    def test_dialog_apply_with_dedupe_action(self) -> None:
+        """The dialog's Apply accepts the Dedupe action text."""
+        with DbTxn("Add note", self.db) as trans:
+            link = self._note(self.URL, trans)
+        handle = self._citation([link, link])
+        dlg = NotesFixDialog.__new__(NotesFixDialog)
+        dlg.dbstate = self.dbstate
+        action = MagicMock()
+        action.get_text.return_value = "Dedupe"
+        text = MagicMock()
+        text.get_text.return_value = ""
+        dlg.row_targets = [
+            {
+                "entry": {"note_handle": link, "raw_text": self.URL},
+                "action_entry": action,
+                "text_entry": text,
+            }
+        ]
+        with patch("gramps.plugins.tool.gw_notesfixdialog.OkDialog") as ok:
+            dlg.cb_apply(MagicMock())
+        self.assertEqual(
+            self.db.get_citation_from_handle(handle).get_note_list(), [link]
+        )
+        self.assertIn("1 note", ok.call_args.args[1])
 
 
 # Test discovery imports every test module before running any, so take the
