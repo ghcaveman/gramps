@@ -115,6 +115,7 @@ REQUEST_STATUSES = (STATUS_OK, STATUS_LINKED, STATUS_ERROR)
 STOP_SCAN_LIMIT = "scan_limit"  # max_searches_per_scan reached
 STOP_ALLOWANCE = "allowance"  # requests_left() ran out
 STOP_THROTTLED = "throttled"  # the site said too many requests (HTTP 429)
+STOP_SIGNED_OUT = "signed_out"  # the site wants the user to sign in again
 
 # Waiting out a site that said too many requests: the wait used when the
 # site gives none (doubled after each refusal in a row, up to the most),
@@ -193,6 +194,21 @@ class RecordSourceThrottled(RuntimeError):
     def __init__(self, message: str, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+# ------------------------------------------------------------
+#
+# RecordSourceSignedOut
+#
+# ------------------------------------------------------------
+class RecordSourceSignedOut(RuntimeError):
+    """
+    Raised by a source's ``search`` or ``lookup`` when the site refuses
+    every request until the user signs in again (an expired or rejected
+    sign-in). The scan then stops searching that source at once, instead
+    of sending each remaining person a request that is bound to fail;
+    nothing is cached, so the next scan (after signing in) searches them.
+    """
 
 
 # ------------------------------------------------------------
@@ -709,6 +725,9 @@ class PersonScan:
     # RecordSourceThrottled). Not saved: such a scan is never cached.
     throttled: bool = False
     retry_after: float | None = None
+    # Set when the site wants the user to sign in again (see
+    # RecordSourceSignedOut). Not saved: such a scan is never cached.
+    signed_out: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form for the cache."""
@@ -868,6 +887,17 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
             scanned_at=now,
             throttled=True,
             retry_after=err.retry_after,
+        )
+    except RecordSourceSignedOut as err:
+        LOG.warning("%s needs signing in again: %s", source.title, err)
+        return PersonScan(
+            source.source_id,
+            item.handle,
+            STATUS_ERROR,
+            item.change,
+            error=str(err),
+            scanned_at=now,
+            signed_out=True,
         )
     except Exception as err:
         LOG.warning("%s scan failed for %s: %s", source.title, item.display_name(), err)
@@ -1139,6 +1169,9 @@ class RecordScanner:
     counts the waits. Cancelling during a wait stops the scan, keeping what
     was found. With ``wait_when_throttled`` False the source is stopped at
     once instead (STOP_THROTTLED).
+
+    A site that wants the user to sign in again (RecordSourceSignedOut) is
+    stopped at once (STOP_SIGNED_OUT), as waiting would not help.
     """
 
     def __init__(
@@ -1286,6 +1319,13 @@ class RecordScanner:
                         # next scan; nothing is cached or reported.
                         self.stopped[sid] = STOP_THROTTLED
                         self.retry_after[sid] = scan.retry_after
+                        self.deferred[sid] = self.deferred.get(sid, 0) + 1
+                        continue
+                    if scan.signed_out:
+                        # Every later request would fail the same way:
+                        # leave this person (and everyone after) for the
+                        # next scan, after signing in.
+                        self.stopped[sid] = STOP_SIGNED_OUT
                         self.deferred[sid] = self.deferred.get(sid, 0) + 1
                         continue
                     if scan.status in REQUEST_STATUSES:
