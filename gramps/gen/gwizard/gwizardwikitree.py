@@ -567,6 +567,28 @@ WIKITREE_MEDIA_FOLDER = "WikiTree"
 WIKITREE_URL_ATTRIBUTE = "WikiTree URL"
 
 
+def profile_image_data(profile: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of a
+    profile's primary photo: its full-size address (PhotoData's "path", or
+    worked out from the Photo file name), or that it has none.
+    """
+    if not isinstance(profile, dict):
+        return {}
+    url = ""
+    photo_data = profile.get("PhotoData")
+    if isinstance(photo_data, dict):
+        path = str(photo_data.get("path") or "").strip()
+        if path:
+            url = f"https://www.wikitree.com{path}" if path.startswith("/") else path
+    photo = str(profile.get("Photo") or "").strip()
+    if not url and photo:
+        url = wikitree_image_url(photo)
+    if url:
+        return {"image": True, "image_url": url, "download": "file"}
+    return {"image": False} if "Photo" in profile else {}
+
+
 def wikitree_image_url(file_name: str) -> str:
     """Return the address of the full-size WikiTree image named file_name."""
     name = (file_name or "").strip().replace(" ", "_")
