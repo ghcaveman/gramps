@@ -211,8 +211,18 @@ def run_gwizard_merge_flow(
     ``alternate`` is retained for compatibility with older callers and is
     ignored.
     """
+    from gramps.gen.errors import WindowActiveError
     from gramps.gui.dialog import ErrorDialog
+    from gramps.gui.gwizard.gwizardaltcompare import GWizardAltCompareWindow
     from gramps.gui.utils import ProgressMeter
+
+    # The compare window is registered under GWizardAltCompareWindow (see
+    # open_compare_window). If it is already open, bring it to the front
+    # instead of asking for and loading another file first.
+    existing = uistate.gwm.get_item_from_id(GWizardAltCompareWindow)
+    if existing is not None:
+        existing.window.present()
+        return False
 
     if parent is None:
         try:
@@ -244,6 +254,10 @@ def run_gwizard_merge_flow(
         open_compare_window(
             uistate, dbstate, gwizard, parent=parent, alternate=alternate
         )
+    except WindowActiveError:
+        # A compare window opened while the file was loading;
+        # ManagedWindow has already brought it to the front.
+        return False
     finally:
         meter.close()
     return True
