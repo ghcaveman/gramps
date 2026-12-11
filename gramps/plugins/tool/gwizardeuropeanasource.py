@@ -223,11 +223,24 @@ class EuropeanaSource(RecordSource):
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search Europeana and return scored SourceMatch objects."""
+        return self.search_between(query)
+
+    def search_between(
+        self, query: RecordQuery, start: str = "", end: str = ""
+    ) -> list[SourceMatch]:
+        """
+        Search Europeana for the person, only records dated from ``start``
+        to ``end`` (years) when given (the Multi-Archive Citation Scan
+        narrows to a citation's year).
+        """
         from gramps.gen.gwizard.gwizardeuropeanamatch import (
             best_match,
             record_candidate,
         )
-        from gramps.gen.gwizard.gwizardeuropeanamerge import EuropeanaCatalogInterface
+        from gramps.gen.gwizard.gwizardeuropeanamerge import (
+            EuropeanaCatalogInterface,
+            image_data,
+        )
 
         ind = _record_query_to_ind(query)
         queries = self.queries_for(ind)
@@ -243,8 +256,8 @@ class EuropeanaSource(RecordSource):
             resp = client.search_records(
                 query=q_params.get("query", ""),
                 creator=q_params.get("creator", ""),
-                start_year=q_params.get("start_year", ""),
-                end_year=q_params.get("end_year", ""),
+                start_year=start or q_params.get("start_year", ""),
+                end_year=end or q_params.get("end_year", ""),
                 rows=self.search_limit,
             )
             if resp is None:
@@ -279,7 +292,7 @@ class EuropeanaSource(RecordSource):
                         label=display_title,
                         candidate=candidate,
                         url=parsed.get("web_url") or (EUROPEANA_URL % rec_id),
-                        data={"hit": hit},
+                        data={"hit": hit, **image_data(hit)},
                     )
                 )
             if matches:

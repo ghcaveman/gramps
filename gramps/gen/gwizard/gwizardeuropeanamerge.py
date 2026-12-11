@@ -1092,3 +1092,77 @@ class EuropeanaRecordAttacher:
         result.event_created = True
         result.event_type = str(event_type)
         return evt
+
+
+# ------------------------------------------------------------
+#
+# Images (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+# Rights statements whose media may be saved: public domain, CC0, CC BY,
+# CC BY-SA and "no copyright" statements.
+_FREE_RIGHTS = ("/publicdomain/", "/licenses/by/", "/licenses/by-sa/", "/NoC-")
+
+
+def _first(value: Any) -> str:
+    """Return the first text of a Europeana value (text, list or lang map)."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        for entry in value:
+            text = _first(entry)
+            if text:
+                return text
+    if isinstance(value, dict):
+        for key in ("def", "en", *value.keys()):
+            if key in value:
+                text = _first(value[key])
+                if text:
+                    return text
+    return ""
+
+
+def image_data(hit: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of a record's
+    media: the full media (edmIsShownBy) or the preview, downloaded only
+    when its rights statement allows it, otherwise linked.
+    """
+    url = _first(hit.get("edmIsShownBy")) or _first(hit.get("edmPreview"))
+    if not url:
+        return {}
+    rights = " ".join(str(r) for r in (hit.get("rights") or []) if isinstance(r, str))
+    free = any(mark in rights for mark in _FREE_RIGHTS)
+    return {"image": True, "image_url": url, "download": "file" if free else "link"}
+
+
+def record_hit(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    Turn a full record (the record API's {"object": ...}) into the shape of
+    a search hit, so parse_record and image_data accept it.
+    """
+    record = data.get("object") if isinstance(data, dict) else None
+    if not isinstance(record, dict):
+        return data if isinstance(data, dict) else {}
+    aggregation = (record.get("aggregations") or [{}])[0] or {}
+    proxies = record.get("proxies") or []
+    title = ""
+    for proxy in proxies:
+        title = _first(proxy.get("dcTitle"))
+        if title:
+            break
+    preview = _first((record.get("europeanaAggregation") or {}).get("edmPreview"))
+    hit: dict[str, Any] = {
+        "id": str(record.get("about") or ""),
+        "title": [title] if title else [],
+        "rights": [_first(aggregation.get("edmRights"))],
+    }
+    shown = _first(aggregation.get("edmIsShownBy"))
+    if shown:
+        hit["edmIsShownBy"] = [shown]
+    if preview:
+        hit["edmPreview"] = [preview]
+    at = _first(aggregation.get("edmIsShownAt"))
+    if at:
+        hit["edmIsShownAt"] = [at]
+    return hit

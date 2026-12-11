@@ -48,7 +48,8 @@ for _name in ("GWizardFileMerge", ""):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.gwizard.gwizard_base import RecordCandidate
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSource, SourceMatch
 from gramps.gen.lib import Citation
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     PART_RECORD,
@@ -66,6 +67,12 @@ LOG = logging.getLogger(__name__)
 EUROPEANA_ID_ATTRIBUTE = "EUROPEANA_ID"
 EUROPEANA_URL_ATTRIBUTE = "EUROPEANA_URL"
 _YEAR_RE = re.compile(r"\b(1[4-9]\d\d|20[0-4]\d)\b")
+# Years either side of a citation's year searched (item dates are often
+# approximate).
+YEAR_WINDOW = 2
+_EUROPEANA_ID_RE = re.compile(
+    r"(?:^/?|/item/|/record/)(\d+/[A-Za-z0-9_.-]+?)(?:\.html|\.json)?(?=$|[?#\s])"
+)
 
 
 # ------------------------------------------------------------
@@ -142,6 +149,54 @@ class EuropeanaCitationSource(CitationSource):
         text = " ".join(p for p in text_parts if p)
         years = [int(y) for y in _YEAR_RE.findall(str(parsed.get("date_str") or ""))]
         return text_relevance(item, text, years)
+
+    def search_citation(
+        self, source: RecordSource, query: Any
+    ) -> list[SourceMatch] | None:
+        """
+        Search for the citation's first person, only items dated within a
+        couple of years of the citation: one request. None (no request)
+        when the citation has no year: the person scan covers it.
+        """
+        search_between = getattr(source, "search_between", None)
+        if search_between is None or not query.people or not query.year:
+            return None
+        start = str(query.year - YEAR_WINDOW)
+        end = str(query.year + YEAR_WINDOW)
+        return list(search_between(query.people[0], start, end))
+
+    def fetch_record(self, source: RecordSource, key: str) -> SourceMatch | None:
+        """
+        Fetch a record the citation cites by its Europeana ID or address
+        (one request). Raises when Europeana cannot be reached or has no
+        such record, so it is not saved as "nothing found".
+        """
+        from gramps.gen.gwizard.gwizardeuropeanamerge import (
+            EuropeanaCatalogInterface,
+            image_data,
+            record_hit,
+        )
+
+        match = _EUROPEANA_ID_RE.search(key or "")
+        if not match:
+            return None
+        record_id = "/" + match.group(1)
+        client_of = getattr(source, "client", None)
+        client = client_of() if callable(client_of) else self.client()
+        data = client.fetch_record(record_id)
+        if data is None:
+            raise RuntimeError(
+                _("Europeana record %s could not be fetched.") % record_id
+            )
+        hit = record_hit(data)
+        parsed = EuropeanaCatalogInterface.parse_record(hit)
+        return SourceMatch(
+            key=key,
+            label=str(parsed.get("title") or record_id),
+            candidate=RecordCandidate(),
+            url=str(parsed.get("web_url") or ""),
+            data={"hit": hit, **image_data(hit)},
+        )
 
     def open_record(
         self,
