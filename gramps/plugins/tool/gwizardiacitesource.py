@@ -48,7 +48,8 @@ for _name in ("GWizardFileMerge", ""):
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.gwizard.gwizard_base import RecordCandidate
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSource, SourceMatch
 from gramps.gen.lib import Citation
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     PART_RECORD,
@@ -66,6 +67,9 @@ LOG = logging.getLogger(__name__)
 IA_ID_ATTRIBUTE = "IA_ID"
 IA_URL_ATTRIBUTE = "IA_URL"
 _YEAR_RE = re.compile(r"\b(1[5-9]\d\d|20[0-4]\d)\b")
+_IA_ID_RE = re.compile(
+    r"(?:archive\.org/(?:details|download|stream|embed)/|^)([A-Za-z0-9][A-Za-z0-9._-]{2,99})(?=$|[/?#\s])"
+)
 
 
 # ------------------------------------------------------------
@@ -138,6 +142,36 @@ class IaCitationSource(CitationSource):
         text = " ".join(p for p in text_parts if p)
         years = [int(y) for y in _YEAR_RE.findall(str(parsed.get("date_str") or ""))]
         return text_relevance(item, text, years)
+
+    def fetch_record(self, source: RecordSource, key: str) -> SourceMatch | None:
+        """
+        Fetch an item the citation cites by its identifier or address (one
+        request). Raises when Internet Archive cannot be reached or has no
+        such item, so it is not saved as "nothing found".
+        """
+        from gramps.gen.gwizard.gwizardiamerge import IaCatalogInterface, image_data
+
+        match = _IA_ID_RE.search((key or "").strip())
+        if not match:
+            return None
+        ident = match.group(1).rstrip(".")
+        client_of = getattr(source, "client", None)
+        client = client_of() if callable(client_of) else self.client()
+        meta = client.fetch_metadata(ident)
+        if meta is None:
+            raise RuntimeError(
+                _("Internet Archive item %s could not be fetched.") % ident
+            )
+        doc = dict(meta.get("metadata") or {})
+        doc["identifier"] = ident
+        parsed = IaCatalogInterface.parse_record(doc)
+        return SourceMatch(
+            key=key,
+            label=str(parsed.get("title") or ident),
+            candidate=RecordCandidate(),
+            url=str(parsed.get("web_url") or ""),
+            data={"hit": doc, **image_data(parsed)},
+        )
 
     def open_record(
         self,

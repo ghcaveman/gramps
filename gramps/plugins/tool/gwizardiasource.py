@@ -266,6 +266,7 @@ class IaSource(RecordSource):
     ) -> tuple[float, SourceMatch]:
         """Return (score, SourceMatch) for a kept item."""
         from gramps.gen.gwizard.gwizardiamatch import record_candidate
+        from gramps.gen.gwizard.gwizardiamerge import image_data
 
         rec_id = str(parsed.get("identifier") or "")
         return best.score, SourceMatch(
@@ -273,7 +274,7 @@ class IaSource(RecordSource):
             label=self._label(parsed, best),
             candidate=record_candidate(best.candidate),
             url=parsed.get("web_url") or (IA_URL % rec_id),
-            data={"hit": hit},
+            data={"hit": hit, **image_data(parsed)},
         )
 
     def _search_fulltext(

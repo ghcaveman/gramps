@@ -1171,3 +1171,19 @@ class IaRecordAttacher:
         result.event_created = True
         result.event_type = str(event_type)
         return evt
+
+
+# ------------------------------------------------------------
+#
+# Images (Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------
+def image_data(parsed: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return what the Multi-Archive Citation Scan needs to know of an item's
+    images. Internet Archive items are mostly whole books, so the item is
+    linked (its page opens the book) rather than downloaded.
+    """
+    if not parsed.get("identifier"):
+        return {}
+    return {"image": True, "download": "link"}
