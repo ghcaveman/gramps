@@ -106,7 +106,9 @@ def _person_name_patterns(surname: str, given: str) -> list[str]:
     only the first given name, or adds middle names or initials, so
     "Gilbert White", "Gilbert Warner White" and "Gilbert W. White" all
     match, and so do names run together in CamelCase ("GilbertWhite",
-    "RandyPittaluga"). A name only matches as whole words ("White" does
+    "RandyPittaluga"), and so does a file's earlier standard name used as
+    its description ("I00012_Smith_John-portrait" loses
+    "I00012_Smith_John-"). A name only matches as whole words ("White" does
     not match "Whitehall", "Rose Wood" does not match "Rosewood").
 
     :param surname: The person's surname.
@@ -116,9 +118,13 @@ def _person_name_patterns(surname: str, given: str) -> list[str]:
     sur = re.escape(surname)
     end = r"(?![^\W_])"  # the name ends at a word boundary ("_" counts as one)
     sep = r"\s*[-_:]*\s*"
+    # An earlier standard name: an optional Gramps ID, then the name with
+    # underscores ("I00012_Smith_John").
+    std_id = r"(?:[A-Za-z]{0,3}\d+_)?"
     if not given:
-        return [rf"(?i)^\s*{sur}{end}{sep}"]
+        return [rf"(?i)^\s*{std_id}{sur}{end}{sep}"]
     giv = re.escape(given)
+    giv_std = r"[_\s]+".join(re.escape(word) for word in given.split())
     first = re.escape(given.split()[0])
     # Up to two middle names or initials between the first given name and
     # the surname ("Warner", "W.").
@@ -127,6 +133,7 @@ def _person_name_patterns(surname: str, given: str) -> list[str]:
     # surname starts with a capital ("RandyPittaluga").
     join = r"(?:\s+|(?-i:(?=[A-Z\u00c0-\u00d6\u00d8-\u00de])))"
     return [
+        rf"(?i)^\s*{std_id}{sur}_{giv_std}{end}{sep}",
         rf"(?i)^\s*{sur}\s*,\s*{giv}{end}{sep}",
         rf"(?i)^\s*{sur}\s*,\s*{first}{end}{sep}",
         rf"(?i)^\s*{first}{middle}{join}{sur}{end}{sep}",
