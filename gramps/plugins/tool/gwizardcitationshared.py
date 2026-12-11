@@ -26,6 +26,7 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import datetime
 import difflib
 import functools
 import html
@@ -115,6 +116,18 @@ YEAR_TOLERANCE = 4
 # Any four-digit number starting with 1 or 20 counts as a year.
 _YEAR_IN_TEXT = re.compile(r"(?<!\d)(1\d{3}|20\d{2})(?!\d)")
 
+#: A range that ends "Current" or "Present" ("1847-Current", "1600s-Current")
+#: is still open; a decade start ("1600s") counts as its first year.
+#: The same collection is often also titled with the year it was last
+#: updated ("1847-2018"), so a year within this many years of today stands
+#: for the open end.
+OPEN_END_RECENT_YEARS = 20
+
+_OPEN_RANGE = re.compile(
+    r"(?<!\d)(1\d{3}|20\d{2}|1\d{2}0(?=s))s?\s*[-\u2013]\s*(?:current|present)\b",
+    re.IGNORECASE,
+)
+
 
 def extract_years(text: str) -> list[int]:
     """Return every year in text: four-digit numbers starting 1 or 20.
@@ -125,12 +138,32 @@ def extract_years(text: str) -> list[int]:
     return [int(year) for year in _YEAR_IN_TEXT.findall(text or "")]
 
 
-def years_compatible(text_a: str, text_b: str, tolerance: int = YEAR_TOLERANCE) -> bool:
+def open_range_starts(text: str) -> list[int]:
+    """Return the first year of every range that ends "Current" or "Present".
+
+    >>> open_range_starts("U.S., Obituary Collection, 1930-Current")
+    [1930]
+    """
+    return [int(year) for year in _OPEN_RANGE.findall(text or "")]
+
+
+def years_compatible(
+    text_a: str,
+    text_b: str,
+    tolerance: int = YEAR_TOLERANCE,
+    this_year: int | None = None,
+) -> bool:
     """Return False when two titles name different years.
 
     Each year in one text must be within ``tolerance`` years of a year in
     the other, both ways round. Text with no years at all says nothing about
     the years, so it is compatible with anything.
+
+    A range ending "Current" or "Present" is open: a year in the other text
+    also agrees with it when the year is after the range's start and within
+    ``OPEN_END_RECENT_YEARS`` of ``this_year`` (today's year by default),
+    because the same collection is often titled with the year it was last
+    updated.
 
     * "1900 United States Federal Census" and "1930 United States Federal
       Census" are not compatible (30 years apart).
@@ -138,17 +171,30 @@ def years_compatible(text_a: str, text_b: str, tolerance: int = YEAR_TOLERANCE) 
       1852-1970" are compatible (each year has a partner within 4).
     * "Ohio Death Certificates" and "Ohio Death Certificates, 1908-1953" are
       compatible (one side has no years).
+    * "Obituary Collection, 1930-Current" and "Obituary Collection,
+      1930-2018" are compatible (2018 is a recent end for the open range);
+      "Marriages, 1852-1968" and "Marriages, 1852" are not (a range with no
+      end is not open).
     """
     years_a = extract_years(text_a)
     years_b = extract_years(text_b)
     if not years_a or not years_b:
         return True
+    if this_year is None:
+        this_year = datetime.date.today().year
+    recent = this_year - OPEN_END_RECENT_YEARS
 
-    def covered(years: list[int], others: list[int]) -> bool:
-        """Return whether every year is within the tolerance of one of the others."""
-        return all(any(abs(y - o) <= tolerance for o in others) for y in years)
+    def covered(years: list[int], others: list[int], open_starts: list[int]) -> bool:
+        """Return whether every year is near one of the others or an open end."""
+        return all(
+            any(abs(y - o) <= tolerance for o in others)
+            or (y >= recent and any(y > start for start in open_starts))
+            for y in years
+        )
 
-    return covered(years_a, years_b) and covered(years_b, years_a)
+    return covered(years_a, years_b, open_range_starts(text_b)) and covered(
+        years_b, years_a, open_range_starts(text_a)
+    )
 
 
 def note_text(note: Any) -> str:
