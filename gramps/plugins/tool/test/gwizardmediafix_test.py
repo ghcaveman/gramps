@@ -67,6 +67,8 @@ from gramps.gen.lib import (
     Source,
     Family,
     NameType,
+    Place,
+    PlaceName,
 )
 from gramps.plugins.tool.gwizardmediafix import (
     GWizardMediaFix,
@@ -458,6 +460,89 @@ class GWizardMediaFixTest(unittest.TestCase):
         person.add_media_reference(mref)
         self.db.commit_person(person, trans)
         return m
+
+    def _place_with_media(self, trans: DbTxn, desc: str) -> tuple[Place, Media]:
+        """Add a place with a media record attached to it."""
+        m = Media()
+        m.set_description(desc)
+        m.set_path("scans/sheet.jpg")
+        self.db.add_media(m, trans)
+        place = Place()
+        pname = PlaceName()
+        pname.set_value("12 Main Street")
+        place.set_name(pname)
+        mref = MediaRef()
+        mref.set_reference_handle(m.get_handle())
+        place.add_media_reference(mref)
+        self.db.add_place(place, trans)
+        return place, m
+
+    def _event_at(self, trans: DbTxn, person: Person, place: Place) -> None:
+        """Give a person an event at a place."""
+        event = Event()
+        event.set_type(EventType.RESIDENCE)
+        event.set_place_handle(place.get_handle())
+        self.db.add_event(event, trans)
+        eref = EventRef()
+        eref.set_reference_handle(event.get_handle())
+        person.add_event_ref(eref)
+        self.db.commit_person(person, trans)
+
+    def _std_name(self, media: Media) -> str:
+        """The standard file name for a media record."""
+        media = self.db.get_media_from_handle(media.get_handle())
+        return os.path.basename(
+            sanitize_standard_filename(media.get_path(), db=self.db, media=media)
+        )
+
+    def test_place_media_named_after_person_there(self) -> None:
+        """A picture attached to a place (a census sheet's address) is named
+        after the person with an event there."""
+        with DbTxn("Create place media", self.db) as trans:
+            place, media = self._place_with_media(trans, "Census 1950")
+            john = self._person(trans, "Smith", "John")
+            self._event_at(trans, john, place)
+        john = self.db.get_person_from_handle(john.get_handle())
+        self.assertEqual(
+            self._std_name(media), f"{john.get_gramps_id()}_Smith_John-Census-1950.jpg"
+        )
+
+    def test_place_media_shared_place(self) -> None:
+        """At a place shared by several people, the one the description names
+        is chosen; when it names no one, the file is named after the place."""
+        with DbTxn("Create place media", self.db) as trans:
+            place, named = self._place_with_media(trans, "Mary Jones 1950 Census")
+            john = self._person(trans, "Smith", "John")
+            mary = self._person(trans, "Jones", "Mary")
+            self._event_at(trans, john, place)
+            self._event_at(trans, mary, place)
+            unnamed = Media()
+            unnamed.set_description("House 1950")
+            unnamed.set_path("scans/house.jpg")
+            self.db.add_media(unnamed, trans)
+            mref = MediaRef()
+            mref.set_reference_handle(unnamed.get_handle())
+            place = self.db.get_place_from_handle(place.get_handle())
+            place.add_media_reference(mref)
+            self.db.commit_place(place, trans)
+        mary = self.db.get_person_from_handle(mary.get_handle())
+        place = self.db.get_place_from_handle(place.get_handle())
+        self.assertEqual(
+            self._std_name(named), f"{mary.get_gramps_id()}_Jones_Mary-Census-1950.jpg"
+        )
+        self.assertEqual(
+            self._std_name(unnamed), f"{place.get_gramps_id()}-House-1950.jpg"
+        )
+
+    def test_earlier_standard_name_as_description(self) -> None:
+        """A description that is the file's earlier standard name
+        ("I00012_Smith_John-portrait") does not repeat the name and ID."""
+        with DbTxn("Create person media", self.db) as trans:
+            john = self._person(trans, "Smith", "John")
+            john = self.db.get_person_from_handle(john.get_handle())
+            gid = john.get_gramps_id()
+            media = self._media_of(trans, john, f"{gid}_Smith_John-portrait-1950")
+        self.assertEqual(self._std_name(media), f"{gid}_Smith_John-portrait-1950.png")
 
     def test_married_name_in_description_not_repeated(self) -> None:
         """A wife's married name (her husband's surname, or an alternate
