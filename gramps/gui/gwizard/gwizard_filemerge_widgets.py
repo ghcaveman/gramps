@@ -24,6 +24,8 @@ Small widgets shared by every GWizard tool.
 SelectableLabel and show_copyable_error let users select and copy text
 (status lines, error details) so they can paste it into a bug report.
 save_tree_as_csv saves any results table as a CSV file.
+install_worker_safe_error_popups keeps an error logged in a worker thread
+from opening Gramps' error dialog off the main thread.
 They live in gwizard_filemerge, the lowest GWizard branch, so the merge
 window and every branch above can use them.
 """
@@ -35,7 +37,9 @@ window and every branch above can use them.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import csv
+import logging
 import os
+import threading
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -326,3 +330,57 @@ def save_tree_as_csv(
     return ngettext(
         "Saved %(count)d row to %(path)s.", "Saved %(count)d rows to %(path)s.", count
     ) % {"count": count, "path": path}
+
+
+# ------------------------------------------------------------
+#
+# Error popups from worker threads
+#
+# ------------------------------------------------------------
+class _MainThreadOnly(logging.Filter):
+    """
+    Logging filter for Gramps' error-popup handler (GtkHandler): a record
+    logged in a worker thread is passed on to the main thread instead.
+
+    GtkHandler opens a modal Gtk dialog in whatever thread logs at ERROR.
+    Gtk may only be used from the main thread, so an error logged by a
+    scan's worker thread crashed or froze Gramps. Here the record is
+    handled again from the GLib main loop, where the dialog is safe.
+    """
+
+    def __init__(self, handler: logging.Handler) -> None:
+        """Remember the handler records are passed back to."""
+        super().__init__()
+        self.handler = handler
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Pass records from the main thread; send others to it."""
+        if threading.current_thread() is threading.main_thread():
+            return True
+        handler = self.handler
+
+        def show() -> bool:
+            handler.handle(record)
+            return False  # run once
+
+        GLib.idle_add(show)
+        return False
+
+
+def install_worker_safe_error_popups() -> None:
+    """
+    Make Gramps' error-popup handler safe for records logged in worker
+    threads (see _MainThreadOnly). Call before starting a worker thread;
+    calling it again does nothing more. Nothing changes when Gramps runs
+    without its GUI log handler (tests, command line).
+    """
+    try:
+        from gramps.gui.logger import GtkHandler
+    except Exception:
+        return
+    for handler in logging.getLogger().handlers:
+        if not isinstance(handler, GtkHandler):
+            continue
+        if any(isinstance(f, _MainThreadOnly) for f in handler.filters):
+            continue
+        handler.addFilter(_MainThreadOnly(handler))
