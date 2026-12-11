@@ -267,7 +267,8 @@ class NotesFixDialog(Gtk.Dialog):
             else str(
                 _(
                     "Remove import debris and empty notes, list each note only "
-                    "once per record, and trim whitespace."
+                    "once per record, trim whitespace, and merge citations "
+                    "this makes identical."
                 )
             )
         )
@@ -397,6 +398,11 @@ class NotesFixDialog(Gtk.Dialog):
                     raw_text=item.get("raw_text", ""),
                 ):
                     applied_count += 1
+            merged_count = (
+                merge_identical_citations(self.dbstate.db, trans)
+                if applied_count
+                else 0
+            )
 
         if applied_count == 0:
             OkDialog(
@@ -413,11 +419,7 @@ class NotesFixDialog(Gtk.Dialog):
 
         OkDialog(
             str(_("Note fixes applied")),
-            ngettext(
-                "Updated or removed {number_of} note.",
-                "Updated or removed {number_of} notes.",
-                applied_count,
-            ).format(number_of=applied_count),
+            notes_fix_summary(applied_count, merged_count),
             parent=self,
         )
 
@@ -494,12 +496,48 @@ def apply_note_fix(
     return changed
 
 
-def auto_fix_notes(db: DbWriteBase) -> int:
+def merge_identical_citations(db: DbWriteBase, trans: Any) -> int:
+    """
+    Merge citations that note fixes have made identical.
+
+    Unpack Conflated Citation merges exact duplicate citations, but it runs
+    before Fix Notes. A citation listing its note twice, or carrying an
+    import-debris note, doesn't match its otherwise identical twin until
+    Fix Notes removes the extra link or the debris. This runs the same
+    merge again, so only citations that match in every field are merged.
+    Returns the number of citations merged away.
+    """
+    from gramps.plugins.tool.gwizardcitationrepairengine import (
+        GWizardCitationRepairEngine,
+    )
+
+    return GWizardCitationRepairEngine().reuse_exact_citations(db, trans)
+
+
+def notes_fix_summary(changed: int, merged: int = 0) -> str:
+    """Return the summary shown after notes were fixed."""
+    text = ngettext(
+        "Fixed or removed {number_of} note.",
+        "Fixed or removed {number_of} notes.",
+        changed,
+    ).format(number_of=changed)
+    if merged:
+        text += " " + ngettext(
+            "Merged {number_of} citation that became identical.",
+            "Merged {number_of} citations that became identical.",
+            merged,
+        ).format(number_of=merged)
+    return text
+
+
+def auto_fix_notes(db: DbWriteBase) -> tuple[int, int]:
     """Accept every hint and apply it in one transaction (one undo).
 
-    Returns the number of notes changed or removed.
+    Returns the number of notes changed or removed, and the number of
+    citations merged because the fixes made them identical.
     """
     changed = 0
+    merged = 0
     with DbTxn(_("Fix Notes"), db) as trans:
         for row in build_note_fix_rows(db):
             if apply_note_fix(
@@ -514,4 +552,6 @@ def auto_fix_notes(db: DbWriteBase) -> int:
                 raw_text=row["raw_text"],
             ):
                 changed += 1
-    return changed
+        if changed:
+            merged = merge_identical_citations(db, trans)
+    return changed, merged
