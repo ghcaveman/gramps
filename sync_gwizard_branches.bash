@@ -11,6 +11,7 @@
 #       -> goatgramps/core
 #
 # In each clone it:
+#   0. with --black, runs "black ." so the reformatting is committed below,
 #   1. commits changes to tracked files (untracked files are listed, never
 #      added),
 #   2. fetches origin, taking the remote's tags as they are (a release tag
@@ -28,11 +29,13 @@
 # repos already in sync are passed over quickly.
 #
 # Usage:
-#   ./sync_gwizard_branches.bash [-m "commit message"] [--merge]
+#   ./sync_gwizard_branches.bash [-m "commit message"] [--merge] [--black]
 #
 #   -m MESSAGE  Commit message for any repo with changes. Without it you are
 #               asked for one in each repo that has changes.
 #   --merge     Also merge each repo's parent branch(es) (see REPOS below).
+#   --black     Run "black ." in each repo before committing. Files it
+#               reformats are committed with the repo's other changes.
 #
 
 set -uo pipefail
@@ -77,6 +80,7 @@ REPOS=(
 # ------------------------------------------------------------
 MESSAGE=""
 MERGE_PARENTS=0
+RUN_BLACK=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -m)
@@ -85,6 +89,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --merge)
             MERGE_PARENTS=1
+            shift
+            ;;
+        --black)
+            RUN_BLACK=1
             shift
             ;;
         -h | --help)
@@ -97,6 +105,21 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# Find black up front, so a missing install stops the run before any repo
+# is touched. Falls back to "python -m black" when black is not on PATH.
+BLACK=()
+if [[ $RUN_BLACK -eq 1 ]]; then
+    if command -v black > /dev/null 2>&1; then
+        BLACK=(black)
+    elif python -m black --version > /dev/null 2>&1; then
+        BLACK=(python -m black)
+    else
+        echo "--black given, but black is not installed (pip install black)" >&2
+        exit 2
+    fi
+    echo "Using $("${BLACK[@]}" --version | head -n 1)"
+fi
 
 pushd . > /dev/null || exit 1
 
@@ -136,6 +159,12 @@ sync_repo() {
     [[ -f "$gitdir/MERGE_HEAD" ]] && fail "a merge is in progress (commit or abort it first)"
     [[ -d "$gitdir/rebase-merge" || -d "$gitdir/rebase-apply" ]] &&
         fail "a rebase is in progress"
+
+    # 0. Format with black, so its changes are picked up by the commit below.
+    if [[ $RUN_BLACK -eq 1 ]]; then
+        echo "-- black ."
+        "${BLACK[@]}" . || fail "black failed"
+    fi
 
     # 1. Commit changes to tracked files.
     if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
