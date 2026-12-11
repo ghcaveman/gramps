@@ -89,16 +89,46 @@ jobs:
         fi
         cat SHA256SUMS.txt
 
+    # Free, no secrets: signs a record tying each installer to this
+    # repository, workflow and commit. Check it with
+    # gh attestation verify <file> --repo <owner>/<repo>
+    # The signature is logged in Sigstore's public transparency log, which
+    # sometimes returns a 500 error. Try twice, and never block the release
+    # on it: the installers and SHA256SUMS.txt are published either way.
     - name: Attest build provenance
-      # Free, no secrets: signs a record tying each installer to this
-      # repository, workflow and commit. Check it with
-      # gh attestation verify <file> --repo <owner>/<repo>
+      id: attest1
+      continue-on-error: true
       uses: actions/attest-build-provenance@v2
       with:
         subject-path: |
           ./artifacts/*.exe
           ./artifacts/*.dmg
           ./artifacts/*.deb
+
+    - name: Wait before retrying attestation
+      if: steps.attest1.outcome == 'failure'
+      run: sleep 60
+
+    - name: Attest build provenance (retry)
+      id: attest2
+      if: steps.attest1.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: |
+          ./artifacts/*.exe
+          ./artifacts/*.dmg
+          ./artifacts/*.deb
+
+    - name: Report attestation result
+      id: attested
+      run: |
+        if [ "${{ steps.attest1.outcome }}" = success ] || [ "${{ steps.attest2.outcome }}" = success ]; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::Build provenance could not be recorded (Sigstore transparency log error). The release is published without it."
+        fi
 
     - name: Publish Official Multi-Platform Release
       env:
@@ -122,12 +152,16 @@ jobs:
         - **macOS:** \`shasum -a 256 Gramps_mac_*.dmg\`
         - **Linux:** \`sha256sum -c --ignore-missing SHA256SUMS.txt\`
 
-        To confirm an installer was built by this repository's GitHub Actions workflow, run (needs the [GitHub CLI](https://cli.github.com/)): \`gh attestation verify <installer file> --repo ${{ github.repository }}\`
-
         ### Opening an unsigned installer
 
         - **Windows SmartScreen:** click **More info**, then **Run anyway**.
         - **macOS Gatekeeper:** open the app once and click **Done** on the warning, then go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway**."
+        # Only mention provenance when it was actually recorded.
+        if [ "${{ steps.attested.outputs.ok }}" = true ]; then
+          NOTES="$NOTES
+
+        To confirm an installer was built by this repository's GitHub Actions workflow, run (needs the [GitHub CLI](https://cli.github.com/)): \`gh attestation verify <installer file> --repo ${{ github.repository }}\`"
+        fi
         gh release create "${{ github.ref_name }}" \
           ./artifacts/* \
           --title "GoatGramps ${{ github.ref_name }}" \
