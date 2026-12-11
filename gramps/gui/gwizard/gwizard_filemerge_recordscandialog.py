@@ -60,6 +60,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
     choose_report_save_path,
+    install_worker_safe_error_popups,
 )
 from gramps.gen.gwizard.gwizard_base import (
     PARENT_TIERS,
@@ -1263,6 +1264,7 @@ class RecordScanDialog(Gtk.Dialog):
 
         self.scanning = True
         self._update_buttons()
+        install_worker_safe_error_popups()
         worker = threading.Thread(target=work, name="gwizard-record-scan", daemon=True)
         worker.start()
         done = searched = errors = 0
