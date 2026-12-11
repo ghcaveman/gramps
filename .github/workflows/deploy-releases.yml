@@ -98,7 +98,7 @@ jobs:
     - name: Attest build provenance
       id: attest1
       continue-on-error: true
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@v4
       with:
         subject-path: |
           ./artifacts/*.exe
@@ -113,7 +113,7 @@ jobs:
       id: attest2
       if: steps.attest1.outcome == 'failure'
       continue-on-error: true
-      uses: actions/attest-build-provenance@v2
+      uses: actions/attest-build-provenance@v4
       with:
         subject-path: |
           ./artifacts/*.exe
