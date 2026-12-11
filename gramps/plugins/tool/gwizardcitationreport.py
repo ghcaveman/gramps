@@ -46,6 +46,8 @@ from gramps.plugins.tool.gwizardcitationshared import (
     is_tree_source_title,
     normalize_source_title,
     note_text,
+    repeated_citation_holders,
+    repeated_note_holders,
 )
 
 _ = glocale.translation.sgettext
@@ -1252,6 +1254,7 @@ class GWizardCitationReport:
         # Notes --------------------------------------------------------
         debris = []
         long_notes = []
+        repeated_notes = []
         for note in notes:
             try:
                 text = self._note_text(note).strip()
@@ -1266,7 +1269,40 @@ class GWizardCitationReport:
             except Exception as exc:
                 self._errors.record("notes: text scan", exc, note)
                 continue
+            try:
+                holders = repeated_note_holders(db, note.get_handle())
+                if holders:
+                    repeated_notes.append(
+                        {
+                            "gramps_id": str(note.get_gramps_id() or ""),
+                            "records": ", ".join(
+                                row["gramps_id"] for row in holders[:5]
+                            ),
+                            "extra": sum(row["extra"] for row in holders),
+                        }
+                    )
+            except Exception as exc:
+                self._errors.record("notes: repeated references", exc, note)
         stats["notes_debris"] = debris
+        stats["notes_repeated"] = repeated_notes
+
+        repeated_citations = []
+        for citation in citations:
+            try:
+                holders = repeated_citation_holders(db, citation.get_handle())
+                if holders:
+                    repeated_citations.append(
+                        {
+                            "gramps_id": str(citation.get_gramps_id() or ""),
+                            "records": ", ".join(
+                                row["gramps_id"] for row in holders[:5]
+                            ),
+                            "extra": sum(row["extra"] for row in holders),
+                        }
+                    )
+            except Exception as exc:
+                self._errors.record("citations: repeated references", exc, citation)
+        stats["citations_repeated"] = repeated_citations
         stats["notes_long"] = long_notes
 
         # Media --------------------------------------------------------
@@ -2636,6 +2672,46 @@ class GWizardCitationReport:
                 "  ↳ "
                 + _("Note {gramps_id}: {preview}").format(
                     gramps_id=row.get("gramps_id"), preview=row.get("preview")
+                )
+            )
+
+        repeated_citations = get("citations_repeated", [])
+        lines.append(
+            "- "
+            + _count(
+                "Citations listed more than once on the same record: "
+                "{number_of} citation.",
+                "Citations listed more than once on the same record: "
+                "{number_of} citations.",
+                len(repeated_citations),
+            )
+        )
+        for row in repeated_citations[:5]:
+            lines.append(
+                "  ↳ "
+                + _("Citation {gramps_id}: {extra} extra on {records}").format(
+                    gramps_id=row.get("gramps_id"),
+                    extra=row.get("extra"),
+                    records=row.get("records"),
+                )
+            )
+
+        repeated_notes = get("notes_repeated", [])
+        lines.append(
+            "- "
+            + _count(
+                "Notes listed more than once on the same record: {number_of} note.",
+                "Notes listed more than once on the same record: {number_of} notes.",
+                len(repeated_notes),
+            )
+        )
+        for row in repeated_notes[:5]:
+            lines.append(
+                "  ↳ "
+                + _("Note {gramps_id}: {extra} extra on {records}").format(
+                    gramps_id=row.get("gramps_id"),
+                    extra=row.get("extra"),
+                    records=row.get("records"),
                 )
             )
 

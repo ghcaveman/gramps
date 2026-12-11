@@ -18,7 +18,10 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Dialog to review and fix note issues (import debris, empty notes, whitespace)."""
+"""
+Dialog to review and fix note issues: import debris, empty notes, notes
+listed more than once on the same record, and stray whitespace.
+"""
 
 # -------------------------------------------------------------------------
 #
@@ -52,8 +55,10 @@ from gramps.plugins.tool.gwizard_mediafix_common import (
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
 from gramps.plugins.tool.gwizardcitationshared import (
+    dedupe_note_references,
     is_debris_text,
     note_text,
+    repeated_note_holders,
 )
 
 _ = glocale.translation.sgettext
@@ -61,8 +66,23 @@ ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 
+def _repeat_hint(holders: list[dict[str, Any]]) -> str:
+    """Return the hint for a note listed more than once on some records."""
+    ids = ", ".join(row["gramps_id"] for row in holders[:3] if row["gramps_id"])
+    if len(holders) > 3:
+        ids += ", ..."
+    return ngettext(
+        "Listed more than once on {number_of} record: {ids} (suggest Dedupe)",
+        "Listed more than once on {number_of} records: {ids} (suggest Dedupe)",
+        len(holders),
+    ).format(number_of=len(holders), ids=ids)
+
+
 def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
-    """Find notes with problems: import debris, empty, or padded with spaces."""
+    """
+    Find notes with problems: import debris, empty, listed more than once on
+    the same record, or padded with spaces.
+    """
     rows: list[dict[str, Any]] = []
     for note in db.iter_notes():
         n_handle = str(note.get_handle() or "")
@@ -74,6 +94,7 @@ def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
         suggested_text = ""
         hint_text = ""
         problem = None
+        action_code = ""
 
         stripped = raw_text.strip()
         if not stripped:
@@ -82,18 +103,30 @@ def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
             suggested_text = _("[Purge note]")
             hint_text = _("Empty note (suggest Purge)")
             problem = "empty"
+            action_code = "purge"
         elif is_debris_text(stripped):
             # Automated migration/export debris note
             suggested_action = _("Purge")
             suggested_text = _("[Purge note]")
             hint_text = _("Import debris / migration log (suggest Purge)")
             problem = "debris"
+            action_code = "purge"
+        elif holders := repeated_note_holders(db, n_handle):
+            # The same record lists the note more than once (a merge shared
+            # one note for two incoming notes with the same text). Dedupe
+            # also trims the note's whitespace, if it has any.
+            suggested_action = _("Dedupe")
+            suggested_text = stripped if raw_text != stripped else ""
+            hint_text = _repeat_hint(holders)
+            problem = "repeated"
+            action_code = "dedupe"
         elif raw_text != stripped:
             # Leading or trailing whitespace
             suggested_action = _("Trim")
             suggested_text = stripped
             hint_text = _("Leading/trailing whitespace (suggest Trim)")
             problem = "whitespace"
+            action_code = "trim"
 
         if not problem:
             continue
@@ -118,6 +151,7 @@ def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
                 "suggested_text": suggested_text,
                 "hint_text": hint_text,
                 "problem": problem,
+                "action_code": action_code,
             }
         )
 
@@ -230,7 +264,12 @@ class NotesFixDialog(Gtk.Dialog):
         desc_text = (
             description
             if description is not None
-            else str(_("Remove import debris and empty notes, and trim whitespace."))
+            else str(
+                _(
+                    "Remove import debris and empty notes, list each note only "
+                    "once per record, and trim whitespace."
+                )
+            )
         )
         hint_footer = SelectableLabel(
             label=f"{desc_text} "
@@ -404,16 +443,20 @@ def apply_note_fix(
     new_text: str = "",
     raw_text: str = "",
 ) -> bool:
-    """Purge, trim or rewrite one note; the one implementation for all callers.
+    """Purge, dedupe, trim or rewrite one note; the one implementation for all callers.
 
-    ``action`` is ``purge`` or ``trim``, or the translated Purge/Trim text
-    the dialog shows (any case). A purge detaches the note from every
-    object that uses it, then deletes it. Returns True if the note was
-    changed or removed.
+    ``action`` is ``purge``, ``dedupe`` or ``trim``, or the translated
+    Purge/Dedupe/Trim text the dialog shows (any case). A purge detaches the
+    note from every object that uses it, then deletes it. A dedupe makes
+    every record list the note only once; new text, if given, is applied
+    too. Returns True if the note or a record using it was changed, or the
+    note was removed.
     """
     act = (action or "").strip().lower()
     if act == str(_("Purge")).lower():
         act = "purge"
+    elif act == str(_("Dedupe")).lower():
+        act = "dedupe"
     elif act == str(_("Trim")).lower():
         act = "trim"
     new_text = (new_text or "").strip()
@@ -437,6 +480,9 @@ def apply_note_fix(
                     commit(parent, trans)
         db.remove_note(note_handle, trans)
         return True
+    changed = False
+    if act == "dedupe":
+        changed = dedupe_note_references(db, trans, note_handle) > 0
     if new_text and new_text != raw_text:
         note.set(new_text)
         db.commit_note(note, trans)
@@ -445,7 +491,7 @@ def apply_note_fix(
         note.set(str(note.get() or "").strip())
         db.commit_note(note, trans)
         return True
-    return False
+    return changed
 
 
 def auto_fix_notes(db: DbWriteBase) -> int:
@@ -461,7 +507,10 @@ def auto_fix_notes(db: DbWriteBase) -> int:
                 trans,
                 row["note_handle"],
                 # Fixed codes, not the translated button text.
-                action="trim" if row["problem"] == "whitespace" else "purge",
+                action=row["action_code"],
+                new_text=(
+                    row["suggested_text"] if row["action_code"] == "dedupe" else ""
+                ),
                 raw_text=row["raw_text"],
             ):
                 changed += 1
