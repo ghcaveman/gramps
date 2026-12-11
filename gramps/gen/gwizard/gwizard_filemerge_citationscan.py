@@ -96,11 +96,12 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     ID_WIKITREE,
     TYPE_OTHER,
     RecordId,
+    citation_record_type,
     cited_keys,
     extract_ids,
     gap_kind,
     merge_ids,
-    record_type,
+    text_date,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     PersonScan,
@@ -388,6 +389,9 @@ class CitationItem:
     record_type: str = TYPE_OTHER
     # images whose file is missing on disk
     missing_media: list[MissingMedia] = field(default_factory=list)
+    # the date the page or source title gives when the citation's own date
+    # is empty (YYYY-MM-DD or YYYY), and the year it came from
+    text_date: str = ""
     # the descriptions and paths of the citation's images
     media_text: str = ""
 
@@ -684,9 +688,32 @@ def read_citation(
     if any(issue.code == RECORD_NO_MEDIA for issue in item.issues):
         item.issues = [issue for issue in item.issues if issue.code != NO_MEDIA]
     item.gap = gap_kind((issue.code for issue in item.issues), item.media_count)
-    item.record_type = record_type(
-        "\n".join((item.source_title, item.page, item.media_text)), ids
+    item.record_type = citation_record_type(
+        item.source_title, item.page, media_texts, ids
     )
+    if not item.year:
+        found = text_date(item.page, item.source_title)
+        if found:
+            item.text_date = found
+            item.year = int(found[:4])
+            # In brackets: read from the text, not the citation's date.
+            item.date_text = f"({found})"
+            item.issues = [
+                (
+                    make_issue(
+                        NO_DATE,
+                        PART_CITATION,
+                        _(
+                            "The citation's date is empty, but its text gives "
+                            "%s: copy it into the date."
+                        )
+                        % found,
+                    )
+                    if issue.code == NO_DATE
+                    else issue
+                )
+                for issue in item.issues
+            ]
     return item
 
 
@@ -988,20 +1015,23 @@ class CitationMatch:
     relevance: float
     confidence: float
     cited: bool = False
+    # why the record fits the citation less well than the person
+    # (another kind of record, another year, another state)
+    notes: list[str] = field(default_factory=list)
 
     def label(self) -> str:
         """Return a menu label: the record and its confidence."""
         text = self.match.label or self.match.key
         if self.cited:
             return _("%s  (cited)") % text
-        return _(
-            "%(record)s  (%(conf).0f%%: person %(person).0f%%, fit %(fit)+.1f)"
-        ) % {
+        label = _("%(record)s  (citation %(conf).0f%%; person %(person).0f%%)") % {
             "record": text,
             "conf": self.confidence,
             "person": self.person_score,
-            "fit": self.relevance,
         }
+        if self.notes:
+            label += " – " + "; ".join(self.notes)
+        return label
 
 
 def confidence(person_score: float, relevance: float) -> float:
