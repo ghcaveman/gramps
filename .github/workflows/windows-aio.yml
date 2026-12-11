@@ -78,10 +78,19 @@ jobs:
     - name: Sanitize artifact name
       run: |
         echo "ARTIFACT_NAME=GrampsAIO-$(echo '${{ github.ref_name }}' | tr '/\\' '--')" >> $GITHUB_ENV
+    - name: Generate SHA-256 checksum
+      run: |
+        cd aio/ucrt64/src
+        for f in GrampsAIO-*.exe; do
+          sha256sum "$f" > "$f.sha256"
+          cat "$f.sha256"
+        done
     - uses: actions/upload-artifact@v6
       with:
         name: ${{ env.ARTIFACT_NAME }}
-        path: D:\a\gramps\gramps\aio\ucrt64\src\GrampsAIO-*.exe
+        path: |
+          D:\a\gramps\gramps\aio\ucrt64\src\GrampsAIO-*.exe
+          D:\a\gramps\gramps\aio\ucrt64\src\GrampsAIO-*.exe.sha256
         if-no-files-found: error
         compression-level: 0 # no compression
         retention-days: 7

@@ -44,6 +44,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write      # GitHub OIDC token for the provenance signature
+      attestations: write  # store the attestation on the repository
 
     steps:
     - name: Checkout Repository
@@ -70,6 +72,34 @@ jobs:
         path: ./artifacts
         merge-multiple: true
 
+    - name: Verify checksums and build SHA256SUMS.txt
+      working-directory: ./artifacts
+      run: |
+        # Each build uploaded <installer>.sha256 next to its installer.
+        # Check every one, then merge them into a single SHA256SUMS.txt.
+        # Normalise the "*name" binary-mode marker from Windows/macOS tools.
+        ls -l
+        cat *.sha256 | sed 's/ \*/  /' | sort -k2 > SHA256SUMS.txt
+        sha256sum -c SHA256SUMS.txt
+        count_inst=$(ls *.exe *.dmg *.deb 2>/dev/null | wc -l)
+        count_sums=$(wc -l < SHA256SUMS.txt)
+        if [ "$count_inst" -ne "$count_sums" ]; then
+          echo "::error::$count_inst installers but $count_sums checksums"
+          exit 1
+        fi
+        cat SHA256SUMS.txt
+
+    - name: Attest build provenance
+      # Free, no secrets: signs a record tying each installer to this
+      # repository, workflow and commit. Check it with
+      # gh attestation verify <file> --repo <owner>/<repo>
+      uses: actions/attest-build-provenance@v2
+      with:
+        subject-path: |
+          ./artifacts/*.exe
+          ./artifacts/*.dmg
+          ./artifacts/*.deb
+
     - name: Publish Official Multi-Platform Release
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,7 +112,22 @@ jobs:
 
         Downloads: Windows installer (\`.exe\`), macOS (\`.dmg\`) and Linux (\`.deb\`).
 
-        **[Code signing policy](${REPO_URL}/blob/goatgramps/core/CODE_SIGNING_POLICY.md)** · [Privacy policy](${REPO_URL}/blob/goatgramps/core/CODE_SIGNING_POLICY.md#privacy-policy)"
+        **[Code signing policy](${REPO_URL}/blob/goatgramps/core/CODE_SIGNING_POLICY.md)** · [Privacy policy](${REPO_URL}/blob/goatgramps/core/CODE_SIGNING_POLICY.md#privacy-policy)
+
+        ### Verify your download
+
+        The installers are not code-signed yet. Each one has a SHA-256 checksum, listed in \`SHA256SUMS.txt\` and in a \`.sha256\` file beside it. Compare it with the checksum of the file you downloaded:
+
+        - **Windows (PowerShell):** \`Get-FileHash .\\GrampsAIO-*.exe -Algorithm SHA256\`
+        - **macOS:** \`shasum -a 256 Gramps_mac_*.dmg\`
+        - **Linux:** \`sha256sum -c --ignore-missing SHA256SUMS.txt\`
+
+        To confirm an installer was built by this repository's GitHub Actions workflow, run (needs the [GitHub CLI](https://cli.github.com/)): \`gh attestation verify <installer file> --repo ${{ github.repository }}\`
+
+        ### Opening an unsigned installer
+
+        - **Windows SmartScreen:** click **More info**, then **Run anyway**.
+        - **macOS Gatekeeper:** open the app once and click **Done** on the warning, then go to **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway**."
         gh release create "${{ github.ref_name }}" \
           ./artifacts/* \
           --title "GoatGramps ${{ github.ref_name }}" \

@@ -80,9 +80,17 @@ jobs:
         # 6. Generate the downloadable .dmg installer using native macOS diskutil tools
         hdiutil create -volname "Gramps Installation" -srcfolder dmg_root -ov -format UDZO "dist/${{ env.ARTIFACT_NAME }}.dmg"
 
+    - name: Generate SHA-256 checksum
+      run: |
+        cd dist
+        shasum -a 256 "${{ env.ARTIFACT_NAME }}.dmg" > "${{ env.ARTIFACT_NAME }}.dmg.sha256"
+        cat "${{ env.ARTIFACT_NAME }}.dmg.sha256"
+
     - name: Upload macOS Installer Artifact
       uses: actions/upload-artifact@v4
       with:
         name: ${{ env.ARTIFACT_NAME }}
-        path: dist/*.dmg
+        path: |
+          dist/*.dmg
+          dist/*.dmg.sha256
         retention-days: 7
