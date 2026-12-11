@@ -95,6 +95,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
     choose_report_save_path,
+    install_worker_safe_error_popups,
 )
 from gramps.gen.utils.string import conf_strings
 from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
@@ -1610,6 +1611,7 @@ class CitationScanDialog(Gtk.Dialog):
 
         self.scanning = True
         self._update_buttons()
+        install_worker_safe_error_popups()
         worker = threading.Thread(target=work, name="gwizard-cite-scan", daemon=True)
         worker.start()
         done = searched = errors = 0
@@ -2350,6 +2352,7 @@ class CitationScanDialog(Gtk.Dialog):
 
         self.scanning = True
         self._update_buttons()
+        install_worker_safe_error_popups()
         worker = threading.Thread(target=work, name="gwizard-cite-fetch", daemon=True)
         worker.start()
         done = failed = 0
