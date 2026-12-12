@@ -139,6 +139,9 @@ User-visible features
   WikiTree source and a dated citation, and the person keeps their
   WikiTree ID and profile link. It installs as an addon that depends on
   GWizard File Merge.
+  * **Setup.** None: WikiTree needs no API key, account or sign-in. The
+    tool identifies itself to WikiTree with a built-in app ID and works as
+    soon as the addon is installed.
 
 * **GWizard NARA Merge tool.** Search the U.S. National Archives (NARA)
   Catalog for records about a person, by name, married name, birth and
@@ -187,9 +190,30 @@ User-visible features
   FamilySearch repository and "FamilySearch Family Tree" source, with one
   dated citation per profile, and the person keeps the FamilySearch ID
   (`_FSFTID` attribute) and a link to the profile; merging the same profile
-  again adds nothing twice. Searching needs a FamilySearch sign-in: in the
-  Family Trees menu choose *FamilySearch Sign in...*. It installs as an
-  addon that depends on GWizard File Merge and GWizard Media Fix.
+  again adds nothing twice. It installs as an addon that depends on
+  GWizard File Merge and GWizard Media Fix. Full setup details, including
+  every environment variable, are in `featuredocs/README_gwizard_familysearch.md`.
+  * **Turning it on.** FamilySearch is off in a new install. Choose
+    *Edit > Preferences*, open the *Integrations* tab and tick *Enable
+    FamilySearch integration*.
+  * **Sign-in settings.** By default Gramps signs in through a FamilySearch
+    middleware service, which needs its base URL and access code. Enter
+    them on the same *Integrations* tab, or set
+    `GRAMPS_FS_FOUNDATION_BASE_URL` and `GRAMPS_FS_FOUNDATION_ACCESS_CODE`
+    the same way as `NARA_API_KEY` above and restart Gramps. Keep the
+    access code private. Without both, Gramps cannot sign in.
+  * **Signing in.** After starting Gramps, open a Family Tree and click
+    the FamilySearch icon in the lower-left corner of the main window, in
+    the status bar. (It only appears once the integration is enabled and a
+    Family Tree is open.) Choose **Sign in** and log in to FamilySearch in
+    the window or web browser that opens. The icon turns green once you
+    are signed in; clicking it again opens the FamilySearch Tools window.
+    *Family Trees > FamilySearch Sign in...* (Ctrl+L) does the same. If
+    the sign-in settings are missing, clicking the icon opens the
+    *Integrations* tab instead.
+  * **Checking the setup.** `featuredocs/devnotes/familysearch/env_check.bash`
+    lists the FamilySearch settings Gramps will see and reports any that
+    are missing, without printing the access code.
 
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
