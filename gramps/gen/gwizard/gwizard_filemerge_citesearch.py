@@ -94,6 +94,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STOP_SIGNED_OUT,
+    STOP_UNAVAILABLE,
     STOP_THROTTLED,
     THROTTLE_FIRST_WAIT,
     THROTTLE_MAX_BACKOFF,
@@ -103,6 +104,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordScanner,
     RecordSource,
     RecordSourceSignedOut,
+    RecordSourceUnavailable,
     RecordSourceThrottled,
     SourceMatch,
 )
@@ -763,6 +765,8 @@ class CitationSearch:
     retry_after: float | None = None
     # The site wants the user to sign in again (RecordSourceSignedOut).
     signed_out: bool = False
+    # The site is down (RecordSourceUnavailable; signed_out is set too).
+    unavailable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form."""
@@ -1047,7 +1051,11 @@ def ask(job: CitationJob) -> CitationSearch:
         result.retry_after = err.retry_after
         result.error = str(err)
     except RecordSourceSignedOut as err:
-        LOG.warning("%s needs signing in again: %s", job.source.title, err)
+        result.unavailable = isinstance(err, RecordSourceUnavailable)
+        if result.unavailable:
+            LOG.warning("%s is unavailable: %s", job.source.title, err)
+        else:
+            LOG.warning("%s needs signing in again: %s", job.source.title, err)
         result.status = STATUS_ERROR
         result.signed_out = True
         result.error = str(err)
@@ -1168,7 +1176,9 @@ class CitationScanner:
                     continue
                 if result.signed_out:
                     # Stop at once: every later request would fail too.
-                    self.stopped[sid] = STOP_SIGNED_OUT
+                    self.stopped[sid] = (
+                        STOP_UNAVAILABLE if result.unavailable else STOP_SIGNED_OUT
+                    )
                     self.deferred[sid] = self.deferred.get(sid, 0) + 1
                     continue
                 if result.status != STATUS_UNSUPPORTED:
