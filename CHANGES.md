@@ -62,6 +62,13 @@ User-visible features
   bug and the Open Person in FamilySearch button enable/disable state.
   *Merged from contributor dsblank (PR #2475).*
 
+* **FamilySearch person search works again.** FamilySearch stopped
+  accepting a single free-text query, so every search from the start-person
+  and link dialogs failed with HTTP 400. The search text is now sent as
+  separate given name, surname, birth year and birth place terms, the
+  search box shows the expected format, and errors include FamilySearch's
+  reason. *Submitted upstream as PR #2608.*
+
 * **GWizard Media Fix tool.** A media maintenance tool that works on both
   the media records and the files on disk. It reports on media health, finds
   missing files and suggests matches, fixes broken or duplicate media
@@ -308,7 +315,13 @@ Build and packaging
   section at the top of `README.md`, and release notes from
   `deploy-releases.yml` that describe GoatGramps and link to the policy.
 
-* **Check and Repair bugfix** if an image has an MD5 hash, it is kept rather than set to an empty string.
+* **GoatGramps application icon.** The program, installer and desktop icons
+  are a goat in place of the Gramps tree (`aio/`, `images/`, `mac/`).
+
+* **Release checksums and provenance.** Each GitHub release includes a
+  `SHA256SUMS.txt` for its installers, checked during the release job, and
+  a GitHub build-provenance attestation that can be checked with
+  `gh attestation verify`. This is offered in place of code signing.
 
 * **`create_env.bash`** at the repository root sets up a development
   environment.
@@ -334,6 +347,10 @@ Tests and continuous integration
   run. The upload step uses `if: always()`, so the artifact is produced even
   when the suite fails.
 
+* **Line-ending check.** Two Python files that had CRLF line endings are
+  converted to LF, and `gitattributes_test.py` checks that files keep the
+  line endings `.gitattributes` gives them.
+
 
 Other fixes
 -----------
@@ -343,6 +360,11 @@ Other fixes
   exception mid-write left the file open. On Windows this prevented the file
   from being deleted. Both now use `try/finally`. This is a latent upstream
   bug and is a candidate for an upstream contribution.
+
+* **Check and Repair keeps media checksums.** Check and Repair no longer
+  clears the MD5 checksum of a media item whose file is missing or
+  unreadable, so Media Fix and Media Verify can still recognise the file by
+  its content after it has been moved or renamed.
 
 * **GEDCOM export skips missing citations.** If a person, family, event or
   other record cites a citation that no longer exists in the Family Tree,
