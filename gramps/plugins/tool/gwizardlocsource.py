@@ -70,6 +70,7 @@ else:
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.errors import HandleError
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
@@ -79,6 +80,19 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+
+def _lookup(getter: Any, handle: str) -> Any:
+    """
+    Return the object for handle, or None when the handle is dangling (the
+    object is no longer in the tree; Check and Repair fixes those).
+    """
+    try:
+        return getter(handle)
+    except HandleError:
+        LOG.debug("skipping missing handle %s", handle)
+        return None
+
 
 LOC_URL = "https://www.loc.gov/collections/chronicling-america/"
 RECORD_YEARS_AFTER_DEATH = 10
@@ -165,13 +179,13 @@ class LocSource(RecordSource):
 
         citation_handles: list[str] = list(person.get_citation_list())
         for e_ref in person.get_event_ref_list():
-            event = db.get_event_from_handle(e_ref.ref)
+            event = _lookup(db.get_event_from_handle, e_ref.ref)
             if event:
                 citation_handles.extend(event.get_citation_list())
 
         lccns: list[str] = []
         for handle in dict.fromkeys(citation_handles):
-            cit = db.get_citation_from_handle(handle)
+            cit = _lookup(db.get_citation_from_handle, handle)
             if cit is None:
                 continue
             for attr in cit.get_attribute_list():
