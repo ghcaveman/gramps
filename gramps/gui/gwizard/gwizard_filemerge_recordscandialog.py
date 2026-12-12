@@ -89,6 +89,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     build_scan_items,
     has_surname,
     missing_summary,
+    merged_links,
     default_cache_path,
     discover_sources,
     matches_for_tier,
@@ -234,7 +235,10 @@ def help_text() -> str:
                 "FamilySearch ID). A linked record is looked up, not searched "
                 'for. "(not found)" means the source no longer has it; '
                 '"(no access)" means the source has it but will not show it '
-                "to you (such as a private profile)."
+                "to you (such as a private profile). A record the site merged "
+                'into another shows the surviving one, "(merged from ...)"; '
+                "Update Links in the notice above the list points the people "
+                "at it."
             ),
             _("Cited: how many of the source's records the person already " "cites."),
             "",
@@ -531,6 +535,35 @@ def missing_bar() -> tuple[Gtk.InfoBar, Gtk.Label]:
     return bar, label
 
 
+# The merged-records notice's Update Links button.
+RESPONSE_UPDATE_LINKS = 1
+
+
+def merged_text(counts: dict[str, int]) -> str:
+    """
+    Return the notice shown when people are linked to records their site
+    has merged into others (``counts``: source title -> people), or "".
+    """
+    if not counts:
+        return ""
+    parts = [
+        ngettext(
+            "%(count)d person is linked to a %(source)s record",
+            "%(count)d people are linked to %(source)s records",
+            count,
+        )
+        % {"count": count, "source": title}
+        for title, count in counts.items()
+    ]
+    return "%s %s" % (
+        _("%s that the site has merged into others.") % _(" and ").join(parts),
+        _(
+            "Their results show the surviving record. Update Links points them "
+            "at it, so the links stay right and are not looked up twice."
+        ),
+    )
+
+
 def show_missing(bar: Gtk.InfoBar, label: Gtk.Label, text: str) -> None:
     """Show the warning bar with ``text``, or hide it when there is none."""
     label.set_text(text)
@@ -623,6 +656,13 @@ class RecordScanDialog(Gtk.Dialog):
         # Warns once when people refer to records no longer in the tree.
         self.missing_bar, self.missing_label = missing_bar()
         content.pack_start(self.missing_bar, False, False, 0)
+
+        # Shown when linked records were merged on their site.
+        self.merged_bar, self.merged_label = missing_bar()
+        self.merged_bar.set_message_type(Gtk.MessageType.INFO)
+        self.merged_bar.add_button(_("_Update Links..."), RESPONSE_UPDATE_LINKS)
+        self.merged_bar.connect("response", self.cb_merged_response)
+        content.pack_start(self.merged_bar, False, False, 0)
 
         # Selectable so the saved path and other status text can be copied.
         self.status_label = SelectableLabel()
@@ -845,6 +885,104 @@ class RecordScanDialog(Gtk.Dialog):
         self.filter_model.set_visible_func(self._row_visible)
         self.sort_model = Gtk.TreeModelSort(model=self.filter_model)
         self.sort_model.set_sort_column_id(COL_SURNAME, Gtk.SortType.ASCENDING)
+
+    def merged(self) -> list[tuple[PersonScan, Any]]:
+        """Return (scan, surviving record) for each merged link shown."""
+        shown = {source.source_id for source in self.sources}
+        return [
+            (scan, match)
+            for scan, match in merged_links(self.scans.values())
+            if scan.source_id in shown and scan.handle in self.items
+        ]
+
+    def _refresh_merged(self) -> None:
+        """Show or hide the notice about links to merged records."""
+        titles = {source.source_id: source.title for source in self.sources}
+        counts: dict[str, int] = {}
+        for scan, _match in self.merged():
+            title = titles[scan.source_id]
+            counts[title] = counts.get(title, 0) + 1
+        show_missing(self.merged_bar, self.merged_label, merged_text(counts))
+
+    def cb_merged_response(self, bar: Gtk.InfoBar, response: int) -> None:
+        """Update Links on the merged-records notice."""
+        if response == RESPONSE_UPDATE_LINKS:
+            self.update_merged_links()
+        else:
+            bar.hide()
+
+    def _confirm_update(self, lines: list[str]) -> bool:
+        """Ask before changing the people's links."""
+        from gramps.gui.dialog import QuestionDialog2
+
+        shown = lines[:20]
+        if len(lines) > len(shown):
+            shown.append(_("...and %d more.") % (len(lines) - len(shown)))
+        return bool(
+            QuestionDialog2(
+                ngettext("Update %d link?", "Update %d links?", len(lines))
+                % len(lines),
+                "\n".join(shown),
+                _("_Update Links"),
+                _("_Cancel"),
+                parent=self,
+            ).run()
+        )
+
+    def update_merged_links(
+        self, confirm: Callable[[list[str]], bool] | None = None
+    ) -> int:
+        """
+        Point each person linked to a merged record at the surviving one,
+        after asking. Return how many people were changed.
+        """
+        found = self.merged()
+        if not found:
+            return 0
+        sources = {source.source_id: source for source in self.sources}
+        lines = [
+            "%s: %s → %s"
+            % (self.items[scan.handle].display_name(), scan.linked_key, match.key)
+            for scan, match in found
+        ]
+        if not (confirm or self._confirm_update)(lines):
+            return 0
+        changed = 0
+        for scan, match in found:
+            source = sources[scan.source_id]
+            try:
+                done = source.update_link(self.db, scan.handle, match.key)
+            except Exception:
+                LOG.warning(
+                    "%s: could not update the link of %s",
+                    source.title,
+                    scan.handle,
+                    exc_info=True,
+                )
+                done = False
+            if not done:
+                continue
+            changed += 1
+            # The link changed: its saved result no longer applies.
+            key = (scan.source_id, scan.handle)
+            self.scans.pop(key, None)
+            self.scored.pop(key, None)
+            self.cache.forget(scan.source_id, scan.handle)
+            self.refresh_person(scan.handle)
+            for group in self.columns:
+                if group.source.source_id == scan.source_id:
+                    self._show_links(group, self.items[scan.handle])
+        self.cache.save()
+        self._refresh_merged()
+        self.status_label.set_text(
+            ngettext(
+                "Updated %d link to the surviving record; scan again to score it.",
+                "Updated %d links to the surviving records; scan again to score them.",
+                changed,
+            )
+            % changed
+        )
+        return changed
 
     def _refresh_missing(self) -> None:
         """Show or hide the warning about references to missing records."""
@@ -1182,6 +1320,7 @@ class RecordScanDialog(Gtk.Dialog):
                     self._show_links(group, item)
         self._refresh_summary()
         self._refresh_missing()
+        self._refresh_merged()
         if not self.status_label.get_text():
             self.status_label.set_text(
                 _(
@@ -1295,6 +1434,7 @@ class RecordScanDialog(Gtk.Dialog):
         self._refresh_row(handle)
         self._refresh_summary()
         self._refresh_missing()
+        self._refresh_merged()
 
     # -----------------------------------------------------------------
     # Scanning
@@ -1408,6 +1548,7 @@ class RecordScanDialog(Gtk.Dialog):
             self.cache.save()
             self.filter_model.refilter()
             self._refresh_summary()
+            self._refresh_merged()
             self._refresh_usage()
             self._update_buttons()
         message = _(
