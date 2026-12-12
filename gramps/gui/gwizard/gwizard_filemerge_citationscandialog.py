@@ -52,6 +52,7 @@ the citations with a baseline (gwizard_filemerge_citereport).
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import csv
+import re
 import dataclasses
 import functools
 import logging
@@ -1163,6 +1164,10 @@ class CitationScanDialog(Gtk.Dialog):
         item = self.items.get(model.get_value(tree_iter, COL_HANDLE))
         if item is None:
             return True
+        return self._item_shown(item)
+
+    def _item_shown(self, item: CitationItem) -> bool:
+        """Whether a citation is in the list as it is filtered now."""
         if self.hide_check.get_active() and item.work < self.min_work():
             return False
         if not self._in_filters(item):
@@ -2316,10 +2321,46 @@ class CitationScanDialog(Gtk.Dialog):
         tree.set_tooltip_cell(tooltip, path, hit[1], None)
         return True
 
+    def export_name(self) -> str:
+        """
+        Return the export's file name, with the Gap setting in it:
+        citation_scan_missing_file.csv, citation_scan_any_gap.csv.
+        """
+        gap = self.gap_combo.get_active_id() or GAP_ANY
+        text = (
+            _("any gap") if gap == GAP_ANY else self.gap_combo.get_active_text() or gap
+        )
+        slug = re.sub(r"[^\w]+", "_", text.casefold()).strip("_") or "any_gap"
+        return f"citation_scan_{slug}.csv"
+
+    def filter_lines(self, shown: int) -> list[str]:
+        """Return which citations an export holds: how many, and the filters."""
+        lines = [
+            _("Shown: %(shown)d of %(total)d citations.")
+            % {"shown": shown, "total": len(self.items)}
+        ]
+        gap = self.gap_combo.get_active_id() or GAP_ANY
+        lines.append(
+            _("Gap: %s") % (self.gap_combo.get_active_text() or "")
+            if gap != GAP_ANY
+            else _("Gap: any")
+        )
+        if self.type_combo.get_active_id():
+            lines.append(_("Record type: %s") % self.type_combo.get_active_text())
+        if (self.scope_combo.get_active_id() or SCOPE_ALL) == SCOPE_ACTIVE:
+            lines.append(_("Only the active person's citations"))
+        if self.hide_check.get_active():
+            lines.append(_("Work at least %d") % self.min_work())
+        if self.ids_only_check.get_active():
+            lines.append(_("Only citations that name a record"))
+        if self.found_only_check.get_active():
+            lines.append(_("Only citations with records found"))
+        return lines
+
     def cb_export(self, _button: Gtk.Button) -> None:
-        """Save the list as CSV."""
+        """Save the list, as it is filtered, as CSV."""
         path = choose_report_save_path(
-            _("Export Multi-Archive Citation Scan"), "citation_scan.csv", parent=self
+            _("Export Multi-Archive Citation Scan"), self.export_name(), parent=self
         )
         if not path:
             return
@@ -2331,11 +2372,15 @@ class CitationScanDialog(Gtk.Dialog):
             )
             return
         self.status_label.set_text(
-            _("Saved %(count)d citations to %(path)s.") % {"count": count, "path": path}
+            _("Saved %(count)d of %(total)d citations to %(path)s.")
+            % {"count": count, "total": len(self.items), "path": path}
         )
 
     def export_csv(self, path: str) -> int:
-        """Write every citation, worst first, to a CSV file."""
+        """
+        Write the citations the list shows (its filters applied), worst
+        first, to a CSV file; below them, the filters and the key.
+        """
         threshold = self.threshold()
         header = [
             _("Work"),
@@ -2367,7 +2412,10 @@ class CitationScanDialog(Gtk.Dialog):
         with open(path, "w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
             writer.writerow(header)
-            ordered = sorted(self.items.values(), key=CitationItem.sort_key)
+            ordered = sorted(
+                (i for i in self.items.values() if self._item_shown(i)),
+                key=CitationItem.sort_key,
+            )
             for item in ordered:
                 row: list[Any] = [
                     item.work,
@@ -2404,7 +2452,11 @@ class CitationScanDialog(Gtk.Dialog):
                         ]
                     )
                 writer.writerow(row)
-            # The key, below the list, so the columns stay sortable.
+            # The filters and the key, below the list, so the columns stay
+            # sortable.
+            writer.writerow([])
+            for line in self.filter_lines(len(ordered)):
+                writer.writerow([line])
             writer.writerow([])
             for line in help_lines():
                 writer.writerow([line] if line else [])
