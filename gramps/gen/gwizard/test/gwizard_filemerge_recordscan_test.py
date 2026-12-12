@@ -1471,5 +1471,44 @@ class DiscoverSourcesTest(unittest.TestCase):
         self.assertIs(sources[1], first)
 
 
+class MergedLinksTest(unittest.TestCase):
+    """merged_links finds linked records merged into others."""
+
+    def test_merged_links(self) -> None:
+        """Only a linked scan whose record says it was merged counts."""
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            MERGED_FROM,
+            STATUS_LINKED,
+            STATUS_OK,
+            PersonScan,
+            SourceMatch,
+            merged_links,
+        )
+        from gramps.gen.gwizard.gwizard_base import RecordCandidate
+
+        survivor = SourceMatch(
+            "NEW-1", "John Smith", RecordCandidate(), data={MERGED_FROM: "OLD-1"}
+        )
+        plain = SourceMatch("OLD-2", "John Smith", RecordCandidate())
+        merged = PersonScan(
+            "src",
+            PersonHandle("p1"),
+            STATUS_LINKED,
+            matches=[survivor],
+            linked_key="OLD-1",
+        )
+        current = PersonScan(
+            "src",
+            PersonHandle("p2"),
+            STATUS_LINKED,
+            matches=[plain],
+            linked_key="OLD-2",
+        )
+        searched = PersonScan("src", PersonHandle("p3"), STATUS_OK, matches=[survivor])
+        self.assertEqual(
+            merged_links([merged, current, searched]), [(merged, survivor)]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
