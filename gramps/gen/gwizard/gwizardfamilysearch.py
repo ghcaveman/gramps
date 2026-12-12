@@ -53,6 +53,7 @@ from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
 from gramps.gen.fs.session import Session, get_active_session
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceNoAccess,
     RecordSourceSignedOut,
     RecordSourceThrottled,
 )
@@ -102,6 +103,16 @@ class FamilySearchRateLimitError(RecordSourceThrottled):
     Raised when FamilySearch refuses a request for too many requests
     (HTTP 429). A RecordSourceThrottled, so the Multi-Archive scans stop
     searching FamilySearch instead of trying every remaining person.
+    """
+
+
+class FamilySearchNoAccessError(RecordSourceNoAccess):
+    """
+    Raised when FamilySearch will not show one person's profile to the
+    signed-in user (HTTP 403 "Unable to read Person"): most often a living
+    person kept in someone else's private space, or a restricted profile.
+    Other profiles and searches still work, so the Multi-Archive scans go
+    on and remember the person as linked with no access.
     """
 
 
@@ -264,8 +275,13 @@ def _response_error_code(response: Any) -> str:
     return str(data.get("error") or "").strip()
 
 
-def _response_data(response: Any, operation: str) -> dict[str, Any]:
-    """Return decoded FamilySearch response data or raise a useful error."""
+def _response_data(response: Any, operation: str, fsid: str = "") -> dict[str, Any]:
+    """
+    Return decoded FamilySearch response data or raise a useful error.
+
+    :param fsid: The person read, for a profile lookup. A 403 for it that is
+        not a refused sign-in raises FamilySearchNoAccessError.
+    """
     if isinstance(response, dict):
         return response
 
@@ -279,6 +295,19 @@ def _response_data(response: Any, operation: str) -> dict[str, Any]:
                 "menu, choose FamilySearch Sign in..., then try again."
             )
         )
+    if status_code == 403 and fsid:
+        message = (
+            _(
+                "FamilySearch will not show profile %s to your account. It is "
+                "usually a living person in someone else's private space, or "
+                "a restricted profile."
+            )
+            % fsid
+        )
+        detail = _response_error_detail(response)
+        if detail:
+            message += " (" + detail + ")"
+        raise FamilySearchNoAccessError(message)
     if status_code == 429:
         wait = _retry_after(response)
         LOG.warning(
@@ -511,7 +540,10 @@ class FamilySearchInterface:
                         sess, "get_json", None
                     )
                     response = get_json(endpoint) if callable(get_json) else None
-                profile = _response_data(response, _("profile lookup"))
+                profile = _response_data(response, _("profile lookup"), fsid)
+            except FamilySearchNoAccessError as err:
+                LOG.info("FamilySearch profile %s not readable: %s", fsid, err)
+                raise
             except Exception as err:
                 LOG.warning("FamilySearch profile lookup failed for %s: %s", fsid, err)
                 raise

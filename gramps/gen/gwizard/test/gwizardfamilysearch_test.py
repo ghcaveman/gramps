@@ -94,6 +94,7 @@ from gramps.gen.gwizard.gwizardfamilysearch import (
     FamilySearchAuthenticationError,
     FamilySearchGWizard,
     FamilySearchInterface,
+    FamilySearchNoAccessError,
     FamilySearchRateLimitError,
     extract_familysearch_id,
     get_familysearch_id,
@@ -591,10 +592,11 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
 
     def test_interface_profile_forbidden_is_not_signed_out(self) -> None:
         """
-        A 403 for one profile FamilySearch will not show is an ordinary
-        error for that person, not a reason to stop the scan.
+        A 403 for one profile FamilySearch will not show affects only that
+        person (no access), not a reason to stop the scan.
         """
         from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            RecordSourceNoAccess,
             RecordSourceSignedOut,
         )
 
@@ -616,6 +618,10 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Unable to read Person") as ctx:
             client.search_person(query="ABCD-123")
         self.assertNotIsInstance(ctx.exception, RecordSourceSignedOut)
+        # A no-access outcome, so the scan caches the person as linked.
+        self.assertIsInstance(ctx.exception, FamilySearchNoAccessError)
+        self.assertIsInstance(ctx.exception, RecordSourceNoAccess)
+        self.assertIn("ABCD-123", str(ctx.exception))
 
     def test_interface_search_person_throttled(self) -> None:
         """
