@@ -394,6 +394,9 @@ class CitationItem:
     text_date: str = ""
     # the descriptions and paths of the citation's images
     media_text: str = ""
+    # handles the citation refers to (its source, images, notes) that are
+    # no longer in the Family Tree; Check and Repair removes them
+    missing: list[str] = field(default_factory=list)
 
     @property
     def work(self) -> int:
@@ -519,7 +522,9 @@ def citation_media(
     texts: list[str] = []
     empty = web = 0
     for ref in refs:
-        media = db.get_media_from_handle(ref.ref)
+        media = (
+            db.get_media_from_handle(ref.ref) if db.has_media_handle(ref.ref) else None
+        )
         path = str(media.get_path() or "").strip() if media else ""
         desc = str(media.get_description() or "").strip() if media else ""
         texts.extend(t for t in (desc, path) if t)
@@ -542,6 +547,25 @@ def citation_media(
     if web and web == len(refs):
         issues.append(make_issue(MEDIA_WEB_ONLY, PART_MEDIA))
     return issues, missing, texts
+
+
+def citation_missing(db: Any, citation: Citation) -> list[str]:
+    """
+    Return the handles a citation refers to that are no longer in the
+    Family Tree (dangling references, which Check and Repair removes): its
+    source, its images and its notes. Each handle is listed once.
+    """
+    missing: list[str] = []
+    source_handle = citation.get_reference_handle()
+    if source_handle and not db.has_source_handle(source_handle):
+        missing.append(str(source_handle))
+    for ref in citation.get_media_list():
+        if not db.has_media_handle(ref.ref) and str(ref.ref) not in missing:
+            missing.append(str(ref.ref))
+    for note_handle in citation.get_note_list():
+        if not db.has_note_handle(note_handle) and str(note_handle) not in missing:
+            missing.append(str(note_handle))
+    return missing
 
 
 def _media_issues(db: Any, citation: Citation, base: str) -> list[Issue]:
@@ -620,7 +644,11 @@ def read_citation(
     if media_base is None:
         media_base = _media_base(db)
     source_handle = SourceHandle(str(citation.get_reference_handle() or ""))
-    source = db.get_source_from_handle(source_handle) if source_handle else None
+    source = (
+        db.get_source_from_handle(source_handle)
+        if source_handle and db.has_source_handle(source_handle)
+        else None
+    )
     date = citation.get_date_object()
     year = date.get_year() if not date.is_empty() else 0
     _issues, missing, media_texts = citation_media(db, citation, media_base)
@@ -641,6 +669,7 @@ def read_citation(
         ids=ids,
         missing_media=missing,
         media_text="\n".join(media_texts),
+        missing=citation_missing(db, citation),
     )
     if not item.people and not _is_cited_elsewhere(db, handle):
         item.issues.append(make_issue(NOT_USED, PART_CITATION))
@@ -770,7 +799,11 @@ def citation_text(db: Any, citation: Citation) -> str:
 def citation_source_title(db: Any, citation: Citation) -> str:
     """Return the title of a citation's source ('' when it has none)."""
     handle = citation.get_reference_handle()
-    source = db.get_source_from_handle(handle) if handle else None
+    source = (
+        db.get_source_from_handle(handle)
+        if handle and db.has_source_handle(handle)
+        else None
+    )
     return str(source.get_title() or "") if source is not None else ""
 
 
