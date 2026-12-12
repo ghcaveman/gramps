@@ -184,6 +184,14 @@ class NaraCitationSource(CitationSource):
         client = client_of() if callable(client_of) else self.client()
         hit = client.fetch_record(naid)
         if hit is None:
+            if getattr(client, "site_down", False):
+                from gramps.plugins.tool.gwizardnarasource import (
+                    RecordSourceUnavailable,
+                )
+
+                raise RecordSourceUnavailable(
+                    _("The NARA catalog is down for maintenance; try again later.")
+                )
             raise RuntimeError(_("NARA record %s could not be fetched.") % naid)
         parsed = NaraCatalogInterface.parse_record(hit)
         title = str(parsed.get("title") or naid)
