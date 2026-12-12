@@ -68,7 +68,10 @@ from gramps.gen.gwizard.gwizardlocmerge import (
 )
 from gramps.gui.gwizard.gwizardlocattachdialog import LocAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 from gramps.plugins.tool.gwizardlocquerybuilder import normalize_state, primary_state
 
 _ = glocale.translation.sgettext
@@ -645,7 +648,11 @@ class LocSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_results,
             _("Save Library of Congress Results as CSV"),
-            "libraryofcongress_results.csv",
+            results_csv_name(
+                "libraryofcongress",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
