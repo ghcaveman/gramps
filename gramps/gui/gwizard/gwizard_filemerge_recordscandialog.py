@@ -88,6 +88,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     ScoredMatch,
     build_scan_items,
     has_surname,
+    missing_summary,
     default_cache_path,
     discover_sources,
     matches_for_tier,
@@ -231,7 +232,9 @@ def help_text() -> str:
             _(
                 "Linked: the record ID already stored on the person (such as a "
                 "FamilySearch ID). A linked record is looked up, not searched "
-                'for. "(not found)" means the source no longer has it.'
+                'for. "(not found)" means the source no longer has it; '
+                '"(no access)" means the source has it but will not show it '
+                "to you (such as a private profile)."
             ),
             _("Cited: how many of the source's records the person already " "cites."),
             "",
@@ -479,6 +482,61 @@ def deferred_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
     return " ".join(notes)
 
 
+def missing_text(people: int, handles: int, citations: int = 0) -> str:
+    """
+    Return the warning shown when people (or citations) refer to records no
+    longer in the Family Tree, or "" when none do.
+    """
+    if not people and not citations:
+        return ""
+    parts = []
+    if citations:
+        parts.append(ngettext("%d citation", "%d citations", citations) % citations)
+    if people:
+        parts.append(ngettext("%d person", "%d people", people) % people)
+    if len(parts) == 2:
+        who = _("%(first)s and %(second)s") % {"first": parts[0], "second": parts[1]}
+    else:
+        who = parts[0]
+    records = ngettext("%d record", "%d records", handles) % handles
+    if people + citations == 1:
+        text = _("%(who)s refers to %(records)s missing from the Family Tree.")
+    else:
+        text = _("%(who)s refer to %(records)s missing from the Family Tree.")
+    return "%s %s" % (
+        text % {"who": who, "records": records},
+        _(
+            "The scan skips them, but the tree needs cleaning up: run "
+            "Tools > Family Tree Repair > Check and Repair Database."
+        ),
+    )
+
+
+def missing_bar() -> tuple[Gtk.InfoBar, Gtk.Label]:
+    """
+    Return a warning bar and its label, hidden until show_missing gives it
+    text. The bar can be closed.
+    """
+    bar = Gtk.InfoBar()
+    bar.set_message_type(Gtk.MessageType.WARNING)
+    bar.set_show_close_button(True)
+    bar.connect("response", lambda widget, _response: widget.hide())
+    label = Gtk.Label()
+    label.set_xalign(0.0)
+    label.set_line_wrap(True)
+    label.set_selectable(True)
+    bar.get_content_area().pack_start(label, True, True, 0)
+    bar.set_no_show_all(True)
+    label.show()
+    return bar, label
+
+
+def show_missing(bar: Gtk.InfoBar, label: Gtk.Label, text: str) -> None:
+    """Show the warning bar with ``text``, or hide it when there is none."""
+    label.set_text(text)
+    bar.set_visible(bool(text))
+
+
 def tier_title(tier: str) -> str:
     """Return the column heading for a tier."""
     return _("Match") if tier == TIER_SCORE else tier
@@ -561,6 +619,10 @@ class RecordScanDialog(Gtk.Dialog):
         content.pack_start(self._build_options(), False, False, 0)
         content.pack_start(self._build_source_bar(), False, False, 0)
         content.pack_start(self._build_show_bar(), False, False, 0)
+
+        # Warns once when people refer to records no longer in the tree.
+        self.missing_bar, self.missing_label = missing_bar()
+        content.pack_start(self.missing_bar, False, False, 0)
 
         # Selectable so the saved path and other status text can be copied.
         self.status_label = SelectableLabel()
@@ -741,7 +803,10 @@ class RecordScanDialog(Gtk.Dialog):
             scan = self.scans.get((sid, item.handle))
             scored = self.scored.get((sid, item.handle), [])
             if scan is not None and scan.status == STATUS_LINKED and not scored:
-                linked = _("%s (not found)") % linked
+                if scan.error:
+                    linked = _("%s (no access)") % linked
+                else:
+                    linked = _("%s (not found)") % linked
             return linked
         count = len(item.cited.get(sid, []))
         return _("%d cited") % count if count else ""
@@ -780,6 +845,14 @@ class RecordScanDialog(Gtk.Dialog):
         self.filter_model.set_visible_func(self._row_visible)
         self.sort_model = Gtk.TreeModelSort(model=self.filter_model)
         self.sort_model.set_sort_column_id(COL_SURNAME, Gtk.SortType.ASCENDING)
+
+    def _refresh_missing(self) -> None:
+        """Show or hide the warning about references to missing records."""
+        show_missing(
+            self.missing_bar,
+            self.missing_label,
+            missing_text(*missing_summary(self.items.values())),
+        )
 
     def _build_tree(self) -> Gtk.Widget:
         """Create the people list."""
@@ -1108,6 +1181,7 @@ class RecordScanDialog(Gtk.Dialog):
                 else:
                     self._show_links(group, item)
         self._refresh_summary()
+        self._refresh_missing()
         if not self.status_label.get_text():
             self.status_label.set_text(
                 _(
@@ -1220,6 +1294,7 @@ class RecordScanDialog(Gtk.Dialog):
                 self._score_scan(item, scan)
         self._refresh_row(handle)
         self._refresh_summary()
+        self._refresh_missing()
 
     # -----------------------------------------------------------------
     # Scanning
@@ -1656,7 +1731,9 @@ class RecordScanDialog(Gtk.Dialog):
             scored = self.scored.get((source.source_id, handle), [])
             best = matches_for_tier(scored, tier, self.threshold())[:5]
             item = self.items.get(handle)
-            if not scored:
+            if not scored and scan.error:
+                text = scan.error
+            elif not scored:
                 text = _("%s found nothing.") % source.title
             elif tier is not None and tier_cell(scored, tier, 0).best is None:
                 gap = tier_gap(item.query, scored, tier) if item else ""
