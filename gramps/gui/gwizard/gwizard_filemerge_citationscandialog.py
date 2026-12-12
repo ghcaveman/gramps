@@ -397,6 +397,11 @@ def help_lines() -> list[str]:
             "everyone on them."
         ),
         _(
+            "To see which citations an archive has an image for, check Only "
+            "with an image found: a record at or above the threshold (or one "
+            "the citation names) whose Image is file or link."
+        ),
+        _(
             "2. Fetch Images downloads (or links) the image of the best record "
             "at or above the threshold, per citation and archive, into a "
             "staging folder. Nothing in the tree changes yet."
@@ -618,6 +623,19 @@ class CitationScanDialog(Gtk.Dialog):
         )
         self.found_only_check.connect("toggled", self.cb_filter_changed)
         box.pack_start(self.found_only_check, False, False, 12)
+
+        self.image_only_check = Gtk.CheckButton(
+            label=_("Only with an _image found"), use_underline=True
+        )
+        self.image_only_check.set_tooltip_text(
+            _(
+                "Only citations where an archive has a record at or above the "
+                "threshold (or one the citation names) with an image to "
+                "download or link: what Fetch Images would get."
+            )
+        )
+        self.image_only_check.connect("toggled", self.cb_filter_changed)
+        box.pack_start(self.image_only_check, False, False, 0)
         return box
 
     def _build_filter_bar(self) -> Gtk.Widget:
@@ -1180,6 +1198,8 @@ class CitationScanDialog(Gtk.Dialog):
             return False
         if not self._in_filters(item):
             return False
+        if self.image_only_check.get_active() and not self.image_found(item):
+            return False
         if self.found_only_check.get_active():
             return any(
                 self.judged.get((g.source.source_id, item.handle))
@@ -1187,6 +1207,24 @@ class CitationScanDialog(Gtk.Dialog):
                 for g in self.shown_groups()
             )
         return True
+
+    def image_found(self, item: CitationItem) -> bool:
+        """
+        Whether a shown archive has an image for a citation: a record at or
+        above the threshold (or one the citation names) that has an image,
+        from an archive whose images are downloaded or linked.
+        """
+        threshold = self.threshold()
+        for group in self.shown_groups():
+            sid = group.source.source_id
+            for match in self.judged.get((sid, item.handle), []):
+                if not (match.cited or match.confidence >= threshold):
+                    continue
+                if image_state(match.match) != IMAGE_YES:
+                    continue
+                if self.policy.for_match(sid, match.match) != DOWNLOAD_NO:
+                    return True
+        return False
 
     def _in_filters(self, item: CitationItem) -> bool:
         """
@@ -2378,6 +2416,8 @@ class CitationScanDialog(Gtk.Dialog):
             lines.append(_("Only citations that name a record"))
         if self.found_only_check.get_active():
             lines.append(_("Only citations with records found"))
+        if self.image_only_check.get_active():
+            lines.append(_("Only citations with an image found"))
         return lines
 
     def cb_export(self, _button: Gtk.Button) -> None:

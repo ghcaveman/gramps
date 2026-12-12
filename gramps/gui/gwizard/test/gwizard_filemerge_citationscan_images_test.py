@@ -325,6 +325,13 @@ class CitationScanImagesTest(unittest.TestCase):
             dialog.store.get_value(dialog.rows[self.cites["Smith"]], group.image),
             "file",
         )
+        # Only with an image found: the citations Fetch Images would get.
+        with_image = {i.handle for i in dialog.items.values() if dialog.image_found(i)}
+        self.assertIn(self.cites["Smith"], with_image)
+        dialog.image_only_check.set_active(True)
+        self.assertEqual(len(dialog.filter_model), len(with_image))
+        self.assertLess(len(with_image), len(dialog.items))
+        dialog.image_only_check.set_active(False)
         picture = os.path.join(self.tmp.name, "page.png")
         try:
             from PIL import Image
