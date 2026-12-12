@@ -111,6 +111,12 @@ STATUS_CITED = "cited"  # not searched: the person already cites the source
 # allowance).
 REQUEST_STATUSES = (STATUS_OK, STATUS_LINKED, STATUS_ERROR)
 
+# SourceMatch.data key set by a source's lookup when the person's linked
+# record was merged on the site into another: the match is the surviving
+# record and the value is the linked key. The person's link is out of date
+# (see merged_links and RecordSource.update_link).
+MERGED_FROM = "merged_from"
+
 # Why the scanner stopped searching a source (RecordScanner.stopped).
 STOP_SCAN_LIMIT = "scan_limit"  # max_searches_per_scan reached
 STOP_ALLOWANCE = "allowance"  # requests_left() ran out
@@ -321,6 +327,15 @@ class RecordSource(abc.ABC):
         ''. Runs on the main thread, so it may read the person.
         """
         return ""
+
+    def update_link(self, db: Any, person_handle: PersonHandle, key: str) -> bool:
+        """
+        Point the person's link at another record of the source (the one
+        their linked record was merged into; see MERGED_FROM). Return True
+        when the person was changed. Sources that cannot do so return
+        False. Runs on the main thread.
+        """
+        return False
 
     def cited_keys(self, db: Any, person: Person) -> list[str]:
         """
@@ -709,6 +724,22 @@ def missing_references(db: Any, person: Person) -> list[str]:
         if not db.has_citation_handle(citation_handle):
             missing.append(str(citation_handle))
     return missing
+
+
+def merged_links(scans: Iterable[PersonScan]) -> list[tuple[PersonScan, SourceMatch]]:
+    """
+    Return the linked people whose linked record the site has merged into
+    another, as (their scan, the surviving record), in the order given.
+    """
+    found: list[tuple[PersonScan, SourceMatch]] = []
+    for scan in scans:
+        if scan.status != STATUS_LINKED or not scan.linked_key:
+            continue
+        for match in scan.matches:
+            if match.data.get(MERGED_FROM) and match.key != scan.linked_key:
+                found.append((scan, match))
+                break
+    return found
 
 
 def missing_summary(items: Iterable[Any]) -> tuple[int, int]:
