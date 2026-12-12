@@ -83,6 +83,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
     routed_people,
     NO_DATES_FACTOR,
     OTHER_SURNAME_FACTOR,
+    TYPE_FACTOR,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_OK as PERSON_OK,
@@ -338,6 +339,15 @@ class CitationFitTest(unittest.TestCase):
         )
         self.assertEqual((factor, notes), (1.0, []))
 
+    def test_profile_for_a_record_citation(self) -> None:
+        """A tree profile is not the census record a citation names."""
+        item = self._census()
+        profile = _match("P", "John Smith (1850-1910) [ABCD-123]")
+        factor, notes = citation_fit(item, None, profile, "familysearch")
+        self.assertAlmostEqual(factor, TYPE_FACTOR)
+        self.assertIn("census", notes[0])
+        self.assertEqual(citation_fit(item, None, profile, "nara")[0], 1.0)
+
     def test_dateless_profile(self) -> None:
         """A tree profile with no dates is marked down, more so under another name."""
         item = _item(record_type=TYPE_TREE)
@@ -348,14 +358,27 @@ class CitationFitTest(unittest.TestCase):
         self.assertAlmostEqual(factor, NO_DATES_FACTOR)
         self.assertEqual(len(notes), 1)
         other = _match("Smyth-12", "John Smyth (unknown–unknown) [Smyth-12]")
+        other.candidate.surnames = ["Smyth"]
         factor, notes = citation_fit(item, query, other, "wikitree")
         self.assertAlmostEqual(factor, NO_DATES_FACTOR * OTHER_SURNAME_FACTOR)
         self.assertIn("Smith", notes[0])
+        # Dated, but only sounding like Smith.
+        dated = _match("Smyth-13", "John Smyth (1850–1910) [Smyth-13]")
+        dated.candidate.surnames = ["Smyth"]
+        factor, notes = citation_fit(item, query, dated, "wikitree")
+        self.assertAlmostEqual(factor, OTHER_SURNAME_FACTOR)
+        self.assertEqual(notes, ["not named Smith"])
+        # A married woman's profile shows her married name; her birth
+        # surname is among the profile's surnames.
+        wife = _match("Jones-4", "Mary Jones (1850–1910) [Jones-4]")
+        wife.candidate.surnames = ["Smith", "Jones"]
+        self.assertEqual(citation_fit(item, query, wife, "wikitree"), (1.0, []))
         # Records of an archive (not tree profiles) often carry no dates.
         self.assertEqual(citation_fit(item, query, other, "nara")[0], 1.0)
         # Particles: Di Lauro is Dilauro.
         person.surnames = ["Di Lauro"]
         joined = _match("Dilauro-3", "John Dilauro [Dilauro-3]")
+        joined.candidate.surnames = ["Dilauro"]
         self.assertAlmostEqual(
             citation_fit(item, query, joined, "wikitree")[0], NO_DATES_FACTOR
         )
