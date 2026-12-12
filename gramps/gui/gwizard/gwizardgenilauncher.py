@@ -62,7 +62,10 @@ from gramps.gen.gwizard.gwizardgenimerge import (
     GeniRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardgeniattachdialog import GeniAttachDialog
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -523,7 +526,11 @@ class GeniSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_results,
             _("Save Geni Results as CSV"),
-            "geni_results.csv",
+            results_csv_name(
+                "geni",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
