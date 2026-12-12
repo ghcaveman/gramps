@@ -36,6 +36,7 @@ from unittest.mock import MagicMock, patch
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.lib import Attribute, Person
 from gramps.gen.types import PersonHandle
+from gramps.gen.gwizard.gwizardfamilysearch import FamilySearchAuthenticationError
 from gramps.plugins.tool.gwizardfssource import (
     FamilySearchSource,
     candidate_from_fs_result,
@@ -175,6 +176,38 @@ class FamilySearchSourceTest(unittest.TestCase):
         with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
             client = FamilySearchSource().client()
         self.assertIs(client.session, session)
+
+    def test_client_follows_a_new_sign_in(self) -> None:
+        """
+        The source outlives a sign-in: a later scan uses the session signed
+        in now, not the one the first scan found.
+        """
+        first, second = MagicMock(), MagicMock()
+        manager = MagicMock()
+        source = FamilySearchSource()
+        with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
+            manager.get_session.return_value = first
+            self.assertIs(source.client().session, first)
+            self.assertIs(source.client(), source.client())
+            manager.get_session.return_value = second
+            self.assertIs(source.client().session, second)
+
+    def test_sign_in_error_drops_the_client(self) -> None:
+        """A refused sign-in during a scan makes the next scan look again."""
+        session = MagicMock()
+        manager = MagicMock()
+        manager.get_session.return_value = session
+        source = FamilySearchSource()
+        with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
+            client = source.client()
+            with patch.object(
+                client,
+                "search_person",
+                side_effect=FamilySearchAuthenticationError("signed out"),
+            ):
+                with self.assertRaises(FamilySearchAuthenticationError):
+                    source.lookup("ABRA-LNC")
+            self.assertIsNone(source._client)
 
     def test_open_merge(self) -> None:
         """Check Open Merge hands the person to the launcher."""

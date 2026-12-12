@@ -47,6 +47,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
 )
 from gramps.gen.gwizard.gwizardfamilysearch import (
+    FamilySearchAuthenticationError,
     FamilySearchInterface,
     extract_familysearch_id,
     get_familysearch_id,
@@ -84,25 +85,48 @@ class FamilySearchSource(RecordSource):
     date_spread = 2
 
     def __init__(self, client: Any = None) -> None:
-        """Initialize with an optional FamilySearchInterface client."""
-        self._client = client
+        """
+        Initialize with an optional FamilySearchInterface client. A client
+        given here is always used (tests); otherwise the client follows the
+        session the FamilySearch search window uses (see client()).
+        """
+        self._given = client
+        self._client: FamilySearchInterface | None = None
+
+    @staticmethod
+    def _current_session() -> Any:
+        """Return the session signed in through Family Trees, or None."""
+        try:
+            from gramps.gui.fs.manager import get_session
+
+            return get_session()
+        except Exception:
+            LOG.warning("Could not get the FamilySearch session", exc_info=True)
+            return None
 
     def client(self) -> FamilySearchInterface:
         """
-        Return the FamilySearch API client, on the same session the
-        FamilySearch search window uses (the one signed in through the
-        Family Trees menu).
-        """
-        if self._client is None:
-            session = None
-            try:
-                from gramps.gui.fs.manager import get_session
+        Return the FamilySearch API client, on the session the FamilySearch
+        search window uses (the one signed in through the Family Trees
+        menu), looked up again on every call.
 
-                session = get_session()
-            except Exception:
-                LOG.warning("Could not get the FamilySearch session", exc_info=True)
-            self._client = FamilySearchInterface(session=session)
-        return self._client
+        This source lives as long as Gramps does; a client kept from an
+        earlier scan held on to that scan's session, so after signing in
+        again the search window worked but the scan still used the old,
+        signed-out session (and stopped at once, "sign in again").
+        """
+        if self._given is not None:
+            return self._given
+        session = self._current_session()
+        client = self._client
+        if client is None or getattr(client, "_session", None) is not session:
+            client = FamilySearchInterface(session=session)
+            self._client = client
+        return client
+
+    def forget_client(self) -> None:
+        """Drop the kept client, so the next use takes the current session."""
+        self._client = None
 
     def available(self) -> tuple[bool, str]:
         """
@@ -115,7 +139,7 @@ class FamilySearchSource(RecordSource):
         except Exception:
             LOG.warning("FamilySearch sign-in check failed", exc_info=True)
         # Ask again next time: the person may sign in with this window open.
-        self._client = None
+        self.forget_client()
         return False, _(
             "Sign in to FamilySearch first: in the Family Trees menu, choose "
             "FamilySearch Sign in..., then scan again."
@@ -140,14 +164,18 @@ class FamilySearchSource(RecordSource):
         birth = str(query.birth_year) if query.birth_year else ""
         death = str(query.death_year) if query.death_year else ""
 
-        results = self.client().search_person(
-            first_name=query.given,
-            last_name=surname,
-            birth_date=birth,
-            death_date=death,
-            gender=query.gender or "",
-            limit=self.search_limit,
-        )
+        try:
+            results = self.client().search_person(
+                first_name=query.given,
+                last_name=surname,
+                birth_date=birth,
+                death_date=death,
+                gender=query.gender or "",
+                limit=self.search_limit,
+            )
+        except FamilySearchAuthenticationError:
+            self.forget_client()
+            raise
 
         matches: dict[str, SourceMatch] = {}
         for res in results:
@@ -169,7 +197,12 @@ class FamilySearchSource(RecordSource):
         clean_key = extract_familysearch_id(key) or key.strip().upper()
         if not clean_key:
             return None
-        for res in self.client().search_person(query=clean_key):
+        try:
+            results = self.client().search_person(query=clean_key)
+        except FamilySearchAuthenticationError:
+            self.forget_client()
+            raise
+        for res in results:
             if str(res.get("fsid") or "").strip().upper() == clean_key:
                 return self.to_match(res)
         return None
