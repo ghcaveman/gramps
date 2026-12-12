@@ -264,6 +264,23 @@ def _response_error_detail(response: Any) -> str:
 _SIGNED_OUT_ERRORS = frozenset({"invalid_foundation_session"})
 
 
+def _session_works(sess: Any) -> bool:
+    """
+    Return whether the FamilySearch session still answers for the signed-in
+    user (GET platform/users/current). Plain request only: no status or
+    window updates, so it is safe from the scan's worker thread.
+    """
+    get_url = getattr(sess, "get_url", None)
+    if not callable(get_url):
+        return False
+    try:
+        response = get_url("platform/users/current")
+    except Exception:
+        LOG.debug("FamilySearch session check failed", exc_info=True)
+        return False
+    return getattr(response, "status_code", None) == 200
+
+
 def _response_error_code(response: Any) -> str:
     """Return the sign-in service's ``error`` code in a response, if any."""
     try:
@@ -544,6 +561,26 @@ class FamilySearchInterface:
             except FamilySearchNoAccessError as err:
                 LOG.info("FamilySearch profile %s not readable: %s", fsid, err)
                 raise
+            except FamilySearchAuthenticationError as err:
+                # The sign-in service can refuse one profile with a
+                # signed-out answer while the session itself still works.
+                # Check before stopping the whole scan on this person.
+                if not _session_works(sess):
+                    LOG.warning(
+                        "FamilySearch profile lookup failed for %s: %s", fsid, err
+                    )
+                    raise
+                LOG.info(
+                    "FamilySearch refused profile %s, but the sign-in works",
+                    fsid,
+                )
+                raise FamilySearchNoAccessError(
+                    _(
+                        "FamilySearch will not show profile %s to your account, "
+                        "although you are signed in."
+                    )
+                    % fsid
+                ) from err
             except Exception as err:
                 LOG.warning("FamilySearch profile lookup failed for %s: %s", fsid, err)
                 raise
