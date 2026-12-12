@@ -59,6 +59,10 @@ from gramps.gen.types import PersonHandle
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
+# The SourceMatch.data key that marks a linked profile FamilySearch merged
+# into another (gwizard_filemerge_recordscan.MERGED_FROM).
+MERGED_FROM = "merged_from"
+
 # The name this module used to offer; the conversion now lives in
 # gwizardfsmatch.py, shared with the FamilySearch search window.
 candidate_from_fs_result = candidate_from_result
@@ -145,6 +149,27 @@ class FamilySearchSource(RecordSource):
             "FamilySearch Sign in..., then scan again."
         )
 
+    def update_link(self, db: Any, person_handle: PersonHandle, key: str) -> bool:
+        """
+        Point the person's FamilySearch ID at another profile (the one
+        their linked profile was merged into). Return True when changed.
+        """
+        new_id = extract_familysearch_id(key) or key.strip().upper()
+        person = db.get_person_from_handle(person_handle) if new_id else None
+        if person is None:
+            return False
+        old_id = get_familysearch_id(person)
+        if old_id == new_id:
+            return False
+        from gramps.gen.fs.utils.index import FS_INDEX_PEOPLE
+        from gramps.gen.fs.utils.linking import link_gramps_fs_id
+
+        link_gramps_fs_id(db, person, new_id)
+        if FS_INDEX_PEOPLE.get(old_id) == person_handle:
+            FS_INDEX_PEOPLE.pop(old_id, None)
+        LOG.info("FamilySearch link of %s: %s -> %s", person_handle, old_id, new_id)
+        return True
+
     def linked_key(self, db: Any, person: Any) -> str:
         """Return the FamilySearch ID stored on the person, if any."""
         return get_familysearch_id(person)
@@ -192,7 +217,9 @@ class FamilySearchSource(RecordSource):
         Return the profile the person is linked to, read from FamilySearch
         so it can be scored like any other match. (An empty candidate has
         nothing to compare, which showed every linked person as "n/a".)
-        Returns None when FamilySearch has no such profile.
+        Returns None when FamilySearch has no such profile (deleted); a
+        profile merged into another gives the surviving profile, labelled
+        "merged from" the linked ID.
         """
         clean_key = extract_familysearch_id(key) or key.strip().upper()
         if not clean_key:
@@ -203,7 +230,11 @@ class FamilySearchSource(RecordSource):
             self.forget_client()
             raise
         for res in results:
-            if str(res.get("fsid") or "").strip().upper() == clean_key:
+            # A profile merged on FamilySearch gives the surviving one.
+            if clean_key in (
+                str(res.get("fsid") or "").strip().upper(),
+                str(res.get("merged_from") or "").strip().upper(),
+            ):
                 return self.to_match(res)
         return None
 
@@ -215,12 +246,16 @@ class FamilySearchSource(RecordSource):
         life = str(res.get("life") or "").strip()
         span_str = f" ({life})" if life else ""
         label = f"{name}{span_str} [{fid}]"
+        merged_from = str(res.get("merged_from") or "").strip().upper()
+        if merged_from:
+            label += " " + _("(merged from %s)") % merged_from
 
         return SourceMatch(
             key=fid,
             label=label,
             candidate=candidate_from_result(res),
             url=profile_url(fid) if fid else "",
+            data={MERGED_FROM: merged_from} if merged_from else {},
         )
 
     def open_merge(

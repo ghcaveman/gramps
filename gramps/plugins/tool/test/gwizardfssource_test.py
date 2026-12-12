@@ -151,6 +151,42 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual(m.candidate.surnames, ["Lincoln"])
         self.assertEqual(m.candidate.birth_years, (1809, 1809))
 
+    def test_lookup_merged_profile(self) -> None:
+        """A linked profile merged on FamilySearch gives the surviving one."""
+        self.mock_client.search_person.return_value = [
+            {"fsid": "KWQS-BBB", "name": "John Smith", "merged_from": "KWQS-AAA"}
+        ]
+        m = self.source.lookup("KWQS-AAA")
+        assert m is not None
+        self.assertEqual(m.key, "KWQS-BBB")
+        self.assertIn("merged from KWQS-AAA", m.label)
+        self.assertEqual(m.data, {"merged_from": "KWQS-AAA"})
+
+    def test_update_link(self) -> None:
+        """Update Links points the person at the surviving profile."""
+        from gramps.gen.db import DbTxn
+        from gramps.gen.db.utils import make_database
+        from gramps.gen.gwizard.gwizardfamilysearch import get_familysearch_id
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        person = Person()
+        attr = Attribute()
+        attr.set_type("_FSFTID")
+        attr.set_value("KWQS-AAA")
+        person.add_attribute(attr)
+        with DbTxn("add", db) as trans:
+            db.add_person(person, trans)
+        handle = person.get_handle()
+
+        self.assertTrue(self.source.update_link(db, handle, "kwqs-bbb"))
+        stored = db.get_person_from_handle(handle)
+        self.assertEqual(get_familysearch_id(stored), "KWQS-BBB")
+        self.assertEqual(len(stored.get_attribute_list()), 1)
+        # Already pointing there: nothing to change.
+        self.assertFalse(self.source.update_link(db, handle, "KWQS-BBB"))
+
     def test_lookup_missing_profile(self) -> None:
         """A linked ID FamilySearch does not return gives no match."""
         self.mock_client.search_person.return_value = []
