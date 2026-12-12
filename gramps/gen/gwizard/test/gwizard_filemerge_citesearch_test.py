@@ -56,6 +56,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     TYPE_CENSUS,
     TYPE_NEWSPAPER,
 )
+from gramps.gen.gwizard.gwizard_filemerge_citeids import TYPE_TREE
 from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
     DOWNLOAD_FILE,
     DOWNLOAD_LINK,
@@ -80,6 +81,8 @@ from gramps.gen.gwizard.gwizard_filemerge_citesearch import (
     judge_citation,
     plan_citation_jobs,
     routed_people,
+    NO_DATES_FACTOR,
+    OTHER_SURNAME_FACTOR,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_OK as PERSON_OK,
@@ -325,6 +328,36 @@ class CitationFitTest(unittest.TestCase):
                 0
             ],
             1.0,
+        )
+
+    def test_tree_citation_date_not_held_against(self) -> None:
+        """A tree citation's date is when the tree was looked at."""
+        item = _item(record_type=TYPE_TREE, year=2026)
+        factor, notes = citation_fit(
+            item, None, _match("P", "John Smith (1850-1910) [ABCD-123]"), "familysearch"
+        )
+        self.assertEqual((factor, notes), (1.0, []))
+
+    def test_dateless_profile(self) -> None:
+        """A tree profile with no dates is marked down, more so under another name."""
+        item = _item(record_type=TYPE_TREE)
+        person = RecordQuery(given="John", surnames=["Smith"], birth_year=1850)
+        query = CitationQuery(CitationHandle("c1"), people=[person])
+        same = _match("Smith-1875", "John Smith (unknown–unknown) [Smith-1875]")
+        factor, notes = citation_fit(item, query, same, "wikitree")
+        self.assertAlmostEqual(factor, NO_DATES_FACTOR)
+        self.assertEqual(len(notes), 1)
+        other = _match("Smyth-12", "John Smyth (unknown–unknown) [Smyth-12]")
+        factor, notes = citation_fit(item, query, other, "wikitree")
+        self.assertAlmostEqual(factor, NO_DATES_FACTOR * OTHER_SURNAME_FACTOR)
+        self.assertIn("Smith", notes[0])
+        # Records of an archive (not tree profiles) often carry no dates.
+        self.assertEqual(citation_fit(item, query, other, "nara")[0], 1.0)
+        # Particles: Di Lauro is Dilauro.
+        person.surnames = ["Di Lauro"]
+        joined = _match("Dilauro-3", "John Dilauro [Dilauro-3]")
+        self.assertAlmostEqual(
+            citation_fit(item, query, joined, "wikitree")[0], NO_DATES_FACTOR
         )
 
     def test_judged_below_threshold(self) -> None:
