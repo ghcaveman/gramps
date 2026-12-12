@@ -127,6 +127,16 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
 )
+
+from gramps.gen.gwizard import gwizard_filemerge_recordscan as _recordscan
+
+# RecordSourceUnavailable comes from gwizard_filemerge; until that is merged
+# down to this branch, a site that is down is treated as signed out.
+RecordSourceUnavailable: type[Exception] = getattr(
+    _recordscan,
+    "RecordSourceUnavailable",
+    _recordscan.RecordSourceSignedOut,
+)
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
@@ -374,6 +384,11 @@ class NaraSource(RecordSource):
                 break
 
         if not successful_search:
+            if getattr(client, "site_down", False):
+                # Every later search would get the maintenance page too.
+                raise RecordSourceUnavailable(
+                    _("The NARA catalog is down for maintenance; try again later.")
+                )
             raise RuntimeError(_("The NARA catalog search failed."))
 
         return matches

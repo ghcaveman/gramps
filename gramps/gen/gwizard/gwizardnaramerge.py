@@ -189,6 +189,24 @@ class NaraCatalogInterface:
             self.headers["x-api-key"] = self.api_key
         self.verify_ssl = verify_ssl
         self._usage = usage
+        # Set when the last request found the catalog down (a maintenance
+        # page, or HTTP 502/503/504) rather than failing for one query.
+        self.site_down = False
+
+    @staticmethod
+    def is_site_down(response: Any) -> bool:
+        """
+        Whether a reply says the catalog itself is down: "bad gateway",
+        "service unavailable" or "gateway timeout", or a web page (such as
+        "Site Under Maintenance") where the API answers JSON.
+        """
+        status = getattr(response, "status_code", 0)
+        if status in (502, 503, 504):
+            return True
+        content_type = str(
+            (getattr(response, "headers", None) or {}).get("Content-Type", "")
+        ).lower()
+        return "text/html" in content_type
 
     @property
     def usage(self) -> NaraUsage:
@@ -357,6 +375,7 @@ class NaraCatalogInterface:
         if self.verify_ssl is not None:
             request_options["verify"] = self.verify_ssl
 
+        self.site_down = False
         try:
             response = requests.get(
                 f"{self.base_url}/records/search", **request_options
@@ -366,6 +385,14 @@ class NaraCatalogInterface:
             LOG.exception("NARA catalog search request failed")
             return None
 
+        if self.is_site_down(response):
+            self.site_down = True
+            LOG.warning(
+                "The NARA catalog is down (HTTP %s, %s); try again later.",
+                response.status_code,
+                response.headers.get("Content-Type", "no content type"),
+            )
+            return None
         if response.status_code != 200:
             LOG.error(
                 "NARA catalog search returned HTTP %s: %s",
@@ -440,6 +467,7 @@ class NaraCatalogInterface:
         }
         if self.verify_ssl is not None:
             request_options["verify"] = self.verify_ssl
+        self.site_down = False
         try:
             response = requests.get(
                 f"{self.base_url}/records/search", **request_options
@@ -447,6 +475,10 @@ class NaraCatalogInterface:
             self._count(KIND_RECORD, response)
         except requests.exceptions.RequestException:
             LOG.exception("NARA record request failed for %s", naid)
+            return None
+        if self.is_site_down(response):
+            self.site_down = True
+            LOG.warning("The NARA catalog is down; record %s not fetched.", naid)
             return None
         if response.status_code != 200:
             LOG.warning("NARA record %s returned HTTP %s", naid, response.status_code)
@@ -760,6 +792,10 @@ class NaraGWizard(GedGWizard):
                 end_year=self.context.get("end_year", ""),
             )
             if response is None:
+                if getattr(self.context.get("client"), "site_down", False):
+                    raise RuntimeError(
+                        _("The NARA catalog is down for maintenance; try again later.")
+                    )
                 raise RuntimeError(_("NARA catalog search failed."))
             hits = NaraCatalogInterface.extract_hits(response)
         elif isinstance(hits, dict):
