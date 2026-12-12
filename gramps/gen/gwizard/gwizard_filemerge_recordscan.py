@@ -229,6 +229,21 @@ class RecordSourceUnavailable(RecordSourceSignedOut):
 
 # ------------------------------------------------------------
 #
+# RecordSourceNoAccess
+#
+# ------------------------------------------------------------
+class RecordSourceNoAccess(RuntimeError):
+    """
+    Raised by a source's ``lookup`` when the site has the linked record but
+    will not show it to the signed-in user (for example a private or
+    restricted profile). Only that person is affected: the scan goes on,
+    the person is shown as linked with no access, and the outcome is
+    cached, so later scans do not ask again until the person changes.
+    """
+
+
+# ------------------------------------------------------------
+#
 # RecordSource
 #
 # ------------------------------------------------------------
@@ -321,7 +336,11 @@ class RecordSource(abc.ABC):
         """Return the records on the site that may be this person."""
 
     def lookup(self, key: str) -> SourceMatch | None:
-        """Return the linked record with this key, or None."""
+        """
+        Return the linked record with this key, or None. Raise
+        RecordSourceNoAccess when the site has the record but will not
+        show it to the signed-in user.
+        """
         return None
 
     def usage_text(self) -> str:
@@ -430,6 +449,9 @@ class ScanItem:
     links: dict[str, str] = field(default_factory=dict)
     # source id -> keys of that source's records the person already cites
     cited: dict[str, list[str]] = field(default_factory=dict)
+    # Handles the person refers to (citations, events, families) that are
+    # no longer in the Family Tree; Check and Repair removes them.
+    missing: list[str] = field(default_factory=list)
 
     def sort_key(self) -> tuple[str, str, int]:
         """Surname, then given name, then birth year (unknown last)."""
@@ -660,6 +682,50 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
     )
 
 
+def missing_references(db: Any, person: Person) -> list[str]:
+    """
+    Return the handles the person refers to that are no longer in the
+    Family Tree (dangling references, which Check and Repair removes): the
+    person's families, the events of the person and of those families, and
+    the citations of the person and of those events. Each handle is listed
+    once.
+    """
+    missing: list[str] = []
+    citation_handles: list[str] = list(person.get_citation_list())
+    event_handles: list[str] = [ref.ref for ref in person.get_event_ref_list()]
+    for family_handle in dict.fromkeys(person.get_family_handle_list()):
+        if not db.has_family_handle(family_handle):
+            missing.append(str(family_handle))
+            continue
+        family = db.get_family_from_handle(family_handle)
+        event_handles.extend(ref.ref for ref in family.get_event_ref_list())
+    for event_handle in dict.fromkeys(event_handles):
+        if not db.has_event_handle(event_handle):
+            missing.append(str(event_handle))
+            continue
+        event = db.get_event_from_handle(event_handle)
+        citation_handles.extend(event.get_citation_list())
+    for citation_handle in dict.fromkeys(citation_handles):
+        if not db.has_citation_handle(citation_handle):
+            missing.append(str(citation_handle))
+    return missing
+
+
+def missing_summary(items: Iterable[Any]) -> tuple[int, int]:
+    """
+    Return how many items (people, or citations: anything with a ``missing``
+    list) have dangling references and how many different missing handles
+    they refer to.
+    """
+    people = 0
+    handles: set[str] = set()
+    for item in items:
+        if item.missing:
+            people += 1
+            handles.update(item.missing)
+    return people, len(handles)
+
+
 def build_scan_items(
     db: Any,
     handles: Iterable[PersonHandle] | None = None,
@@ -695,6 +761,11 @@ def build_scan_items(
                 keys = []
             if keys:
                 cited[source.source_id] = keys
+        try:
+            missing = missing_references(db, person)
+        except Exception:
+            LOG.warning("could not check references of %s", handle, exc_info=True)
+            missing = []
         items.append(
             ScanItem(
                 handle=PersonHandle(str(handle)),
@@ -707,6 +778,7 @@ def build_scan_items(
                 query=query,
                 links=links,
                 cited=cited,
+                missing=missing,
             )
         )
     items.sort(key=ScanItem.sort_key)
@@ -865,7 +937,25 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
     linked = item.links.get(source.source_id, "")
     try:
         if linked:
-            match = source.lookup(linked)
+            try:
+                match = source.lookup(linked)
+            except RecordSourceNoAccess as err:
+                LOG.info(
+                    "%s will not show %s (linked to %s): %s",
+                    source.title,
+                    item.display_name(),
+                    linked,
+                    err,
+                )
+                return PersonScan(
+                    source.source_id,
+                    item.handle,
+                    STATUS_LINKED,
+                    item.change,
+                    linked_key=linked,
+                    error=str(err),
+                    scanned_at=now,
+                )
             matches = [match] if match is not None else []
             return PersonScan(
                 source.source_id,
