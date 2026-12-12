@@ -344,6 +344,7 @@ class ReadCitationTest(unittest.TestCase):
             "The Daily Herald; Publication Date: 26/ Apr/ 1898; URL", "Obituary Index"
         )
         item = read_citation(self.db, handle)
+        assert item is not None
         self.assertEqual(item.year, 1898)
         self.assertEqual(item.text_date, "1898-04-26")
         self.assertEqual(item.date_text, "(1898-04-26)")
@@ -356,7 +357,9 @@ class ReadCitationTest(unittest.TestCase):
             "1880 United States Federal Census",
             [r"\Users\x\Smith Family Tree\a.jpg"],
         )
-        self.assertEqual(read_citation(self.db, handle).record_type, TYPE_CENSUS)
+        item = read_citation(self.db, handle)
+        assert item is not None
+        self.assertEqual(item.record_type, TYPE_CENSUS)
 
     def test_present_file(self) -> None:
         """An image whose file is there is not a gap."""
