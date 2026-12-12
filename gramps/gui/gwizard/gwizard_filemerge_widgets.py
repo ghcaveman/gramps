@@ -23,7 +23,8 @@ Small widgets shared by every GWizard tool.
 
 SelectableLabel and show_copyable_error let users select and copy text
 (status lines, error details) so they can paste it into a bug report.
-save_tree_as_csv saves any results table as a CSV file.
+save_tree_as_csv saves any results table as a CSV file, and
+results_csv_name suggests its file name for an archive search.
 install_worker_safe_error_popups keeps an error logged in a worker thread
 from opening Gramps' error dialog off the main thread.
 They live in gwizard_filemerge, the lowest GWizard branch, so the merge
@@ -330,6 +331,53 @@ def save_tree_as_csv(
     return ngettext(
         "Saved %(count)d row to %(path)s.", "Saved %(count)d rows to %(path)s.", count
     ) % {"count": count, "path": path}
+
+
+# ------------------------------------------------------------
+#
+# results_csv_name
+#
+# ------------------------------------------------------------
+def _file_name_part(text: str) -> str:
+    """
+    Keep only the letters, digits and hyphens of a name part, so it is
+    safe in a file name on every platform ("Mary Ann" -> "MaryAnn").
+    """
+    return "".join(char for char in text if char.isalnum() or char == "-")
+
+
+def results_csv_name(archive: str, db: Any, person_handle: Any) -> str:
+    """
+    Suggest a file name for an archive search's results table.
+
+    With a target person the name says whose search it was, as
+    <archive>_<Gramps ID>_<FirstnameSurname>_results.csv, such as
+    familysearch_I00092_MiltonWhite_results.csv (first given name and
+    primary surname). Without one, or if the person can't be read, it
+    is <archive>_results.csv.
+
+    :param archive: Short archive name used as the prefix, such as
+        "familysearch".
+    :param db: Active Gramps database, or None.
+    :param person_handle: Handle of the target person, or None.
+    """
+    parts = [archive]
+    person = None
+    if db is not None and person_handle:
+        try:
+            person = db.get_person_from_handle(person_handle)
+        except Exception:
+            person = None
+    if person is not None:
+        gramps_id = _file_name_part(person.get_gramps_id() or "")
+        name = person.get_primary_name()
+        given = (name.get_first_name() or "").split()
+        label = _file_name_part(
+            (given[0] if given else "") + (name.get_surname() or "")
+        )
+        parts.extend(part for part in (gramps_id, label) if part)
+    parts.append("results.csv")
+    return "_".join(parts)
 
 
 # ------------------------------------------------------------
