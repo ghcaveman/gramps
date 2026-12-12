@@ -68,7 +68,10 @@ from gramps.gen.gwizard.gwizardiamerge import (
 )
 from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -619,7 +622,11 @@ class IaSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_results,
             _("Save Internet Archive Results as CSV"),
-            "internetarchive_results.csv",
+            results_csv_name(
+                "internetarchive",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
