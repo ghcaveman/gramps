@@ -227,6 +227,11 @@ _FS_PERSON_RE = re.compile(
     r"|tree/pedigree/[a-z]+/)([A-Z0-9]{4}-[A-Z0-9]{3,4})\b",
     re.I,
 )
+# A FamilySearch tree person named in words, as FamilySearch's own citations
+# of its tree do: "entry for John Smith, person ID KWQS-BBZ".
+_FS_PERSON_ID_RE = re.compile(
+    r"\bperson\s+ID[:#]?\s*([A-Z0-9]{4}-[A-Z0-9]{3,4})\b", re.I
+)
 _NARA_RE = (
     re.compile(r"catalog\.archives\.gov/(?:id|OpaAPI/media)/(\d{3,12})", re.I),
     re.compile(
@@ -309,7 +314,7 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             found,
             RecordId(kind, value, key, f"https://www.familysearch.org/{ark}", where),
         )
-    for match in _FS_PERSON_RE.finditer(text):
+    for match in [*_FS_PERSON_RE.finditer(text), *_FS_PERSON_ID_RE.finditer(text)]:
         pid = match.group(1).upper()
         url = f"https://www.familysearch.org/tree/person/details/{pid}"
         _add(found, RecordId(ID_FS_PERSON, pid, pid, url, where))
@@ -668,6 +673,13 @@ _ID_TYPES: dict[str, str] = {
     ID_LOC_TITLE: TYPE_NEWSPAPER,
     ID_FINDAGRAVE: TYPE_CEMETERY,
 }
+
+# Sources whose records are people in an online tree (profiles), not records.
+TREE_SOURCES = frozenset(
+    source
+    for kind, kind_type in _ID_TYPES.items()
+    if kind_type == TYPE_TREE and (source := ID_SOURCES.get(kind))
+)
 
 
 def record_type(text: str, ids: Iterable[RecordId] = ()) -> str:
