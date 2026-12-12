@@ -676,6 +676,64 @@ class RecordScanDialogTest(unittest.TestCase):
         self.assertEqual(self.source.searched, [self.handles["Pennebaker"]])
         self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
 
+    def test_merged_links_are_shown_and_updated(self) -> None:
+        """
+        A linked record the site merged into another: the notice counts it,
+        and Update Links points the person at the surviving record.
+        """
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import MERGED_FROM
+
+        links = {self.handles["White"]: "OLD-1"}
+
+        class LinkingSource(FakeSource):
+            """Links White to a record merged into NEW-1."""
+
+            has_links = True
+
+            def linked_key(self, db: Any, person: Any) -> str:
+                """The person's link."""
+                return links.get(person.get_handle(), "")
+
+            def lookup(self, key: str) -> SourceMatch | None:
+                """OLD-1 was merged into NEW-1."""
+                survivor = _match("NEW-1", "Kevin", "White", 1958)
+                if key == "OLD-1":
+                    survivor.data = {MERGED_FROM: "OLD-1"}
+                return survivor
+
+            def update_link(self, db: Any, person_handle: Any, key: str) -> bool:
+                """Change the link."""
+                links[person_handle] = key
+                return True
+
+        self.source = LinkingSource()
+        dialog = self._dialog()
+        self.assertFalse(dialog.merged_bar.get_visible())
+        dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
+        self.assertEqual(len(dialog.merged()), 1)
+        self.assertTrue(dialog.merged_bar.get_visible())
+        self.assertIn(
+            "1 person is linked to a Fake record", dialog.merged_label.get_text()
+        )
+
+        asked: list[list[str]] = []
+
+        def decline(lines: list[str]) -> bool:
+            """Note what was asked, and say no."""
+            asked.append(lines)
+            return False
+
+        self.assertEqual(dialog.update_merged_links(decline), 0)
+        self.assertEqual(links[self.handles["White"]], "OLD-1")
+        self.assertEqual(dialog.update_merged_links(lambda lines: True), 1)
+        self.assertIn("OLD-1 → NEW-1", asked[0][0])
+        self.assertEqual(links[self.handles["White"]], "NEW-1")
+        self.assertEqual(dialog.merged(), [])
+        self.assertFalse(dialog.merged_bar.get_visible())
+        # The next scan looks up the new link: nothing merged any more.
+        dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
+        self.assertEqual(dialog.merged(), [])
+
     def test_help_button(self) -> None:
         """Help is a dialog response button that keeps the window open."""
         from gi.repository import Gtk
