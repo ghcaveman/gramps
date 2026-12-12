@@ -78,6 +78,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_SKIPPED,
     STOP_ALLOWANCE,
     STOP_SIGNED_OUT,
+    STOP_UNAVAILABLE,
     STOP_THROTTLED,
     PersonScan,
     RecordScanner,
@@ -442,6 +443,15 @@ def deferred_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
                     "%(source)s: stopped with %(left)d left, as the site wants "
                     "you to sign in again. Sign in to %(source)s, then scan "
                     "again."
+                )
+                % {"source": source.title, "left": left}
+            )
+        elif stopped == STOP_UNAVAILABLE:
+            notes.append(
+                _(
+                    "%(source)s: stopped with %(left)d left, as the site is "
+                    "down (it answered with a maintenance page). Nothing was "
+                    "saved for them; scan again when %(source)s is back."
                 )
                 % {"source": source.title, "left": left}
             )
