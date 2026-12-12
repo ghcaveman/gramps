@@ -121,6 +121,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.errors import HandleError
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
@@ -225,22 +226,31 @@ class NaraSource(RecordSource):
         NAID attribute on citations of the person, of the person's events,
         and of events of families the person heads (a marriage record).
         Citations made by hand without a NAID attribute are not seen.
+        A reference to a citation, event or family that is no longer in the
+        tree (a dangling handle, which Check and Repair fixes) is skipped.
         """
         from gramps.gen.gwizard.gwizardnaramerge import NAID_ATTRIBUTE
+
+        def lookup(getter: Any, handle: str) -> Any:
+            try:
+                return getter(handle)
+            except HandleError:
+                LOG.debug("skipping missing handle %s", handle)
+                return None
 
         citation_handles: list[str] = list(person.get_citation_list())
         event_handles = [ref.ref for ref in person.get_event_ref_list()]
         for family_handle in person.get_family_handle_list():
-            family = db.get_family_from_handle(family_handle)
+            family = lookup(db.get_family_from_handle, family_handle)
             if family is not None:
                 event_handles.extend(ref.ref for ref in family.get_event_ref_list())
         for event_handle in event_handles:
-            event = db.get_event_from_handle(event_handle)
+            event = lookup(db.get_event_from_handle, event_handle)
             if event is not None:
                 citation_handles.extend(event.get_citation_list())
         naids: list[str] = []
         for handle in dict.fromkeys(citation_handles):
-            citation = db.get_citation_from_handle(handle)
+            citation = lookup(db.get_citation_from_handle, handle)
             if citation is None:
                 continue
             for attribute in citation.get_attribute_list():
