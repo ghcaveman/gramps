@@ -590,6 +590,38 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
             client.search_person(last_name="Schmidt")
         self.assertIsInstance(ctx.exception, RecordSourceSignedOut)
 
+    def test_profile_signed_out_answer_checks_session(self) -> None:
+        """
+        A signed-out answer for one profile is checked against the session:
+        if the session still works, only that profile is refused (no
+        access); if not, it is a real sign-out that stops the scan.
+        """
+        refused = MagicMock()
+        refused.status_code = 403
+        refused.json.return_value = {
+            "error": "invalid_foundation_session",
+            "message": "Foundation session token mismatch",
+        }
+        for probe_status, expected in (
+            (200, FamilySearchNoAccessError),
+            (401, FamilySearchAuthenticationError),
+        ):
+            with self.subTest(probe_status=probe_status):
+                probe = MagicMock()
+                probe.status_code = probe_status
+                mock_session = MagicMock()
+                mock_session.get_url.side_effect = lambda url, *a, **k: (
+                    probe if url == "platform/users/current" else refused
+                )
+                client = FamilySearchInterface(session=mock_session)
+                with self.assertRaises(expected) as ctx:
+                    client.search_person(query="ABCD-123")
+                if expected is FamilySearchNoAccessError:
+                    self.assertIn("ABCD-123", str(ctx.exception))
+                    self.assertNotIsInstance(
+                        ctx.exception, FamilySearchAuthenticationError
+                    )
+
     def test_interface_profile_forbidden_is_not_signed_out(self) -> None:
         """
         A 403 for one profile FamilySearch will not show affects only that
