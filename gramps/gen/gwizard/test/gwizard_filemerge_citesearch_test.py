@@ -516,6 +516,38 @@ class CacheAndScannerTest(unittest.TestCase):
         self.assertEqual(scanner.run(jobs, lambda *a: None), 2)
         self.assertEqual(adapter.searches, 3)
 
+    def test_unavailable_stops_source(self) -> None:
+        """A site down for maintenance stops the source; reported as down."""
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            STOP_UNAVAILABLE,
+            RecordSourceUnavailable,
+        )
+
+        class _Down(_Adapter):
+            """An adapter whose site is down."""
+
+            def search_citation(self, source: RecordSource, query: Any) -> Any:
+                """A maintenance page."""
+                self.searches += 1
+                raise RecordSourceUnavailable("down for maintenance")
+
+        source = _Source()
+        adapter = _Down()
+        jobs, _ = plan_citation_jobs(
+            [_item("c1", 80), _item("c2", 60)],
+            [source],
+            {"test": adapter},
+            lambda i: CitationQuery(i.handle, page=i.handle),
+            CitationCache(None),
+            min_work=0,
+            max_new=0,
+        )
+        scanner = CitationScanner(CitationCache(None))
+        self.assertEqual(scanner.run(jobs, lambda *a: None), 0)
+        self.assertEqual(adapter.searches, 1)
+        self.assertEqual(scanner.stopped, {"test": STOP_UNAVAILABLE})
+        self.assertEqual(scanner.deferred, {"test": 2})
+
     def test_cancel(self) -> None:
         """A cancelled run stops before the next job."""
         cancel = threading.Event()
