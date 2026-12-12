@@ -83,6 +83,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     GenericCitationSource,
     Issue,
     build_citation_items,
+    citation_missing,
     confidence,
     discover_citation_sources,
     make_issue,
@@ -384,6 +385,39 @@ class CitationChecksTest(unittest.TestCase):
             self.db.commit_person(self.john, trans)
         items = build_citation_items(self.db, [citation.get_handle()])
         self.assertIn(SOURCE_PLACEHOLDER, {i.code for i in items[0].issues})
+
+    def test_missing_source_media_and_note(self) -> None:
+        """
+        A citation whose source, image and note are gone is still read, and
+        the missing handles are listed.
+        """
+        with DbTxn("dangle", self.db) as trans:
+            citation = Citation()
+            citation.set_reference_handle("missing-source")
+            citation.set_page("p. 2")
+            ref = MediaRef()
+            ref.set_reference_handle("missing-media")
+            citation.add_media_reference(ref)
+            citation.add_note("missing-note")
+            self.db.add_citation(citation, trans)
+            self.john.add_citation(citation.get_handle())
+            self.db.commit_person(self.john, trans)
+        citation = self.db.get_citation_from_handle(citation.get_handle())
+        self.assertEqual(
+            citation_missing(self.db, citation),
+            ["missing-source", "missing-media", "missing-note"],
+        )
+        items = build_citation_items(self.db, [citation.get_handle()])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(
+            items[0].missing, ["missing-source", "missing-media", "missing-note"]
+        )
+        self.assertIn(NO_SOURCE, {i.code for i in items[0].issues})
+
+    def test_no_missing_references(self) -> None:
+        """Citations in a clean tree refer to nothing missing."""
+        items = build_citation_items(self.db)
+        self.assertTrue(all(item.missing == [] for item in items))
 
 
 # ------------------------------------------------------------

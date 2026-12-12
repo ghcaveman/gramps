@@ -92,6 +92,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     build_scan_items,
     default_cache_path,
     discover_sources,
+    missing_summary,
 )
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
@@ -104,6 +105,9 @@ from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
     deferred_text,
     waits_text,
     skip_text,
+    missing_bar,
+    missing_text,
+    show_missing,
 )
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     DEFAULT_MAX_PEOPLE,
@@ -540,6 +544,10 @@ class CitationScanDialog(Gtk.Dialog):
         content.pack_start(self._build_source_bar(), False, False, 0)
         content.pack_start(self._build_show_bar(), False, False, 0)
         content.pack_start(self._build_image_bar(), False, False, 0)
+
+        # Warns once when citations or people refer to missing records.
+        self.missing_bar, self.missing_label = missing_bar()
+        content.pack_start(self.missing_bar, False, False, 0)
 
         # Selectable so the saved path and other status text can be copied.
         self.status_label = SelectableLabel()
@@ -1319,6 +1327,7 @@ class CitationScanDialog(Gtk.Dialog):
         self._apply_column_visibility()
         self.filter_model.refilter()
         self._refresh_summary()
+        self._refresh_missing()
         self.status_label.set_text(
             _(
                 "%d citations, worst first. Click a Scan button to look for "
@@ -1501,6 +1510,18 @@ class CitationScanDialog(Gtk.Dialog):
             )
         self.summary_label.set_text("\n".join(lines))
 
+    def _refresh_missing(self) -> None:
+        """Show or hide the warning about references to missing records."""
+        citations = missing_summary(self.items.values())[0]
+        people = missing_summary(self.people.values())[0]
+        handles = {h for item in self.items.values() for h in item.missing}
+        handles.update(h for person in self.people.values() for h in person.missing)
+        show_missing(
+            self.missing_bar,
+            self.missing_label,
+            missing_text(people, len(handles), citations),
+        )
+
     def refresh_citation(self, handle: CitationHandle) -> None:
         """Read one citation again (after an edit) and redraw its row."""
         item = read_citation(self.db, handle, self.adapters)
@@ -1511,6 +1532,7 @@ class CitationScanDialog(Gtk.Dialog):
                 self.rows.pop(handle, None)
             self.items.pop(handle, None)
             self._refresh_summary()
+            self._refresh_missing()
             return
         self.items[handle] = item
         self.queries.pop(handle, None)
@@ -1536,6 +1558,7 @@ class CitationScanDialog(Gtk.Dialog):
         self._refresh_row(handle)
         self.filter_model.refilter()
         self._refresh_summary()
+        self._refresh_missing()
 
     def refresh_person(self, person_handle: PersonHandle) -> None:
         """
