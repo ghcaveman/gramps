@@ -84,6 +84,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     TYPE_OTHER,
     TYPE_TREE,
     TYPE_VITAL,
+    TREE_SOURCES,
     record_type,
     type_text,
     years_in,
@@ -227,8 +228,11 @@ def build_citation_query(
     places: list[str] = []
     events: list[str] = []
     date = ""
+    # A family tree citation's date is when the tree was looked at (or the
+    # tree exported), not when anything happened: search by the events.
+    tree = item.record_type == TYPE_TREE
     citation = db.get_citation_from_handle(item.handle)
-    if citation is not None:
+    if citation is not None and not tree:
         date = _iso_date(citation.get_date_object())
     if not date and len(item.text_date) == 10:
         # A full date in the page ("Publication Date: 26 Apr 1898").
@@ -259,14 +263,14 @@ def build_citation_query(
         date = item.text_date
     if not date or len(date) == 4:
         date = name_date(item.media_text) or date
-    if not date and item.year:
+    if not date and item.year and not tree:
         date = f"{item.year:04d}"
     return CitationQuery(
         handle=item.handle,
         record_type=item.record_type,
         source_title=item.source_title,
         page=item.page,
-        year=item.year,
+        year=None if tree else item.year,
         date=date,
         places=places,
         event_types=events,
@@ -513,6 +517,11 @@ def clue_bonus(query: CitationQuery | None, match: SourceMatch) -> float:
 TYPE_FACTOR = 0.5
 YEAR_FACTOR = 0.6
 PLACE_FACTOR = 0.6
+# A tree profile with no dates at all: nothing but the name to go on. Cut
+# again when it does not carry the person's surname either (a namesake found
+# by a dateless search, or only a soundex likeness: Grime and Groom).
+NO_DATES_FACTOR = 0.8
+OTHER_SURNAME_FACTOR = 0.8
 # Years a record may be from a citation's year (more for kinds of record
 # made long after the event: pensions, probate, naturalization).
 YEAR_SLACK = 3
@@ -598,8 +607,24 @@ def _states(text: str, placed: bool = False) -> set[str]:
     return {m.group(1).title() for m in regex.finditer(text or "")}
 
 
+def _has_surname(label: str, people: Iterable[RecordQuery]) -> bool:
+    """Return whether a record's name carries a surname of the people."""
+    words = _WORD_RE.findall((label or "").casefold())
+    joined = {a + b for a, b in zip(words, words[1:])}  # Di Lauro, Dilauro
+    names = set(words) | joined
+    for person in people:
+        for surname in person.surnames:
+            flat = "".join(_WORD_RE.findall((surname or "").casefold()))
+            if flat and flat in names:
+                return True
+    return False
+
+
 def citation_fit(
-    item: CitationItem, query: CitationQuery | None, match: SourceMatch
+    item: CitationItem,
+    query: CitationQuery | None,
+    match: SourceMatch,
+    source_id: str = "",
 ) -> tuple[float, list[str]]:
     """
     Return how well a record fits the citation itself, not just its person,
@@ -608,6 +633,11 @@ def citation_fit(
     * another kind of record (a soldier's file for a census citation);
     * none of the record's years near the citation's year;
     * the record in another US state than every place of the citation.
+    * a tree profile (WikiTree, Geni, FamilySearch) with no dates to check,
+      more so when it does not carry the person's surname.
+
+    A family tree citation's own date is when the tree was looked at, so
+    it is not held against a record.
 
     The person scan finds records by name and years only, so without this a
     person's best record was offered at 100% for every one of their
@@ -626,14 +656,15 @@ def citation_fit(
     ):
         factor *= TYPE_FACTOR
         notes.append(
-            _("a %(record)s record for a %(citation)s citation")
+            _("%(record)s record, the citation %(citation)s")
             % {
-                "record": type_text(kind).lower(),
+                "record": type_text(kind),
                 "citation": type_text(cite_kind).lower(),
             }
         )
-    years = years_in(label)
-    if item.year and years:
+    # Not the key at its end: WikiTree's Smith-1875 is no year.
+    years = years_in(re.sub(r"\s*\[[^\]]*\]\s*$", "", label))
+    if item.year and years and cite_kind != TYPE_TREE:
         slack = LONG_YEAR_SLACK if {kind, cite_kind} & _LONG_KINDS else YEAR_SLACK
         low, high = min(years) - slack, max(years) + slack
         if not low <= item.year <= high:
@@ -646,6 +677,22 @@ def citation_fit(
                     ),
                     "citation": item.year,
                 }
+            )
+    people = list(query.people) if query is not None else []
+    if (
+        source_id in TREE_SOURCES
+        and not years
+        and any(p.birth_year or p.death_year for p in people)
+    ):
+        factor *= NO_DATES_FACTOR
+        if _has_surname(label, people):
+            notes.append(_("no dates to check"))
+        else:
+            factor *= OTHER_SURNAME_FACTOR
+            notes.append(
+                _("no dates to check, and not named %s") % people[0].surnames[0]
+                if people[0].surnames
+                else _("no dates to check, and another surname")
             )
     record_states = _states(label, placed=True)
     places = list(query.places) if query is not None else []
@@ -723,7 +770,7 @@ def judge_citation(
             LOG.warning("%s: relevance failed", adapter.source_id, exc_info=True)
             fit = 0.0
         fit = max(-1.0, min(1.0, fit + clue_bonus(query, match)))
-        factor, notes = citation_fit(item, query, match)
+        factor, notes = citation_fit(item, query, match, adapter.source_id)
         conf = confidence(person, fit) * factor
         if conf >= min_confidence:
             keep(CitationMatch(match, person, fit, conf, notes=notes))
