@@ -71,7 +71,10 @@ from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
     town_query,
 )
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -624,7 +627,11 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_results,
             _("Save Europeana Results as CSV"),
-            "europeana_results.csv",
+            results_csv_name(
+                "europeana",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
