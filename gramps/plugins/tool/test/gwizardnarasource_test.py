@@ -399,6 +399,19 @@ class NaraCitedKeysTest(unittest.TestCase):
             self.db.add_person(person, trans)
         self.assertEqual(NaraSource().cited_keys(self.db, person), [])
 
+    def test_missing_citation_is_skipped(self) -> None:
+        """A dangling citation handle does not hide the person's other NAIDs."""
+        from gramps.gen.db.txn import DbTxn
+        from gramps.gen.lib import Person
+
+        with DbTxn("setup", self.db) as trans:
+            person = Person()
+            person.add_citation("0000deadbeef0000missing")
+            person.add_citation(self._citation(trans, "444"))
+            self.db.add_person(person, trans)
+        person = self.db.get_person_from_handle(person.get_handle())
+        self.assertEqual(NaraSource().cited_keys(self.db, person), ["444"])
+
     def test_searched_by_default(self) -> None:
         """People who cite NARA are still searched unless skip_cited is set."""
         self.assertFalse(NaraSource.skip_cited)
