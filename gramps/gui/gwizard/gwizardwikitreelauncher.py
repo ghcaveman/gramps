@@ -61,7 +61,10 @@ from gramps.gen.gwizard.gwizardwikitreematch import (
     match_text,
     score_profile,
 )
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -1159,7 +1162,11 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_view,
             _("Save WikiTree Results as CSV"),
-            "wikitree_results.csv",
+            results_csv_name(
+                "wikitree",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
