@@ -517,9 +517,9 @@ def clue_bonus(query: CitationQuery | None, match: SourceMatch) -> float:
 TYPE_FACTOR = 0.5
 YEAR_FACTOR = 0.6
 PLACE_FACTOR = 0.6
-# A tree profile with no dates at all: nothing but the name to go on. Cut
-# again when it does not carry the person's surname either (a namesake found
-# by a dateless search, or only a soundex likeness: Grime and Groom).
+# A tree profile with no dates at all: nothing but the name to go on. A tree
+# profile without any of the person's surnames, written the same: the person
+# match takes a soundex likeness (Ricciardi and Richards) as the surname.
 NO_DATES_FACTOR = 0.8
 OTHER_SURNAME_FACTOR = 0.8
 # Years a record may be from a citation's year (more for kinds of record
@@ -607,14 +607,27 @@ def _states(text: str, placed: bool = False) -> set[str]:
     return {m.group(1).title() for m in regex.finditer(text or "")}
 
 
-def _has_surname(label: str, people: Iterable[RecordQuery]) -> bool:
-    """Return whether a record's name carries a surname of the people."""
-    words = _WORD_RE.findall((label or "").casefold())
-    joined = {a + b for a, b in zip(words, words[1:])}  # Di Lauro, Dilauro
-    names = set(words) | joined
+def _flat(text: str) -> str:
+    """Return a name lowercase, without spaces or punctuation."""
+    return "".join(_WORD_RE.findall((text or "").casefold()))
+
+
+def _has_surname(match: SourceMatch, people: Iterable[RecordQuery]) -> bool:
+    """
+    Return whether a record carries a surname of the people, written the
+    same (a birth, married or other surname of a profile counts; Di Lauro is
+    Dilauro). Sounding alike is not enough: Grime is not Groom.
+    """
+    words = _WORD_RE.findall((match.label or "").casefold())
+    names = set(words) | {a + b for a, b in zip(words, words[1:])}
+    candidate = match.candidate
+    if candidate is not None:
+        names.update(_flat(s) for s in candidate.surnames)
+        if candidate.maiden_from_middle and candidate.middle:
+            names.add(_flat(candidate.middle.split()[-1]))
     for person in people:
         for surname in person.surnames:
-            flat = "".join(_WORD_RE.findall((surname or "").casefold()))
+            flat = _flat(surname)
             if flat and flat in names:
                 return True
     return False
@@ -633,8 +646,10 @@ def citation_fit(
     * another kind of record (a soldier's file for a census citation);
     * none of the record's years near the citation's year;
     * the record in another US state than every place of the citation.
-    * a tree profile (WikiTree, Geni, FamilySearch) with no dates to check,
-      more so when it does not carry the person's surname.
+    * a tree profile (WikiTree, Geni, FamilySearch) for a record citation
+      (a census, a death certificate): the person, not the record;
+    * a tree profile with no dates to check,
+      or without the person's surname (a soundex likeness: Moser and Moss).
 
     A family tree citation's own date is when the tree was looked at, so
     it is not held against a record.
@@ -678,22 +693,28 @@ def citation_fit(
                     "citation": item.year,
                 }
             )
+    if source_id in TREE_SOURCES and cite_kind not in (TYPE_OTHER, TYPE_TREE):
+        # A tree profile is the person, not the record: the census page
+        # itself (and its image) is not there.
+        factor *= TYPE_FACTOR
+        notes.append(
+            _("a family tree profile, not the %s record") % type_text(cite_kind).lower()
+        )
     people = list(query.people) if query is not None else []
-    if (
-        source_id in TREE_SOURCES
-        and not years
-        and any(p.birth_year or p.death_year for p in people)
-    ):
-        factor *= NO_DATES_FACTOR
-        if _has_surname(label, people):
-            notes.append(_("no dates to check"))
-        else:
+    if source_id in TREE_SOURCES and people:
+        dateless = not years and any(p.birth_year or p.death_year for p in people)
+        named = not any(p.surnames for p in people) or _has_surname(match, people)
+        if dateless:
+            factor *= NO_DATES_FACTOR
+        if not named:
             factor *= OTHER_SURNAME_FACTOR
-            notes.append(
-                _("no dates to check, and not named %s") % people[0].surnames[0]
-                if people[0].surnames
-                else _("no dates to check, and another surname")
-            )
+        surname = next((p.surnames[0] for p in people if p.surnames), "")
+        if dateless and named:
+            notes.append(_("no dates to check"))
+        elif dateless:
+            notes.append(_("no dates to check, and not named %s") % surname)
+        elif not named:
+            notes.append(_("not named %s") % surname)
     record_states = _states(label, placed=True)
     places = list(query.places) if query is not None else []
     cite_states = _states("\n".join(places)) | _states(
