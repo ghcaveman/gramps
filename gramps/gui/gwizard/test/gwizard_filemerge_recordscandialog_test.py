@@ -358,6 +358,12 @@ class DeferredTextTest(unittest.TestCase):
         self.assertIn("12 more are left", text)
         self.assertIn("Metered: stopped with 4 people left", text)
         self.assertNotIn("Fake", text)
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import STOP_UNAVAILABLE
+
+        scanner.deferred = {"fake": 9}
+        scanner.stopped = {"fake": STOP_UNAVAILABLE}
+        text = deferred_text(scanner, sources)
+        self.assertIn("stopped with 9 left, as the site is down", text)
 
     def test_wait_countdown_texts(self) -> None:
         """The countdown line and the summary note of waits."""

@@ -116,6 +116,7 @@ STOP_SCAN_LIMIT = "scan_limit"  # max_searches_per_scan reached
 STOP_ALLOWANCE = "allowance"  # requests_left() ran out
 STOP_THROTTLED = "throttled"  # the site said too many requests (HTTP 429)
 STOP_SIGNED_OUT = "signed_out"  # the site wants the user to sign in again
+STOP_UNAVAILABLE = "unavailable"  # the site is down (e.g. for maintenance)
 
 # Waiting out a site that said too many requests: the wait used when the
 # site gives none (doubled after each refusal in a row, up to the most),
@@ -208,6 +209,21 @@ class RecordSourceSignedOut(RuntimeError):
     sign-in). The scan then stops searching that source at once, instead
     of sending each remaining person a request that is bound to fail;
     nothing is cached, so the next scan (after signing in) searches them.
+    """
+
+
+# ------------------------------------------------------------
+#
+# RecordSourceUnavailable
+#
+# ------------------------------------------------------------
+class RecordSourceUnavailable(RecordSourceSignedOut):
+    """
+    Raised by a source's ``search`` or ``lookup`` when the site itself is
+    down: a maintenance page instead of an answer, or "service
+    unavailable". Handled like RecordSourceSignedOut (the source is stopped
+    for the rest of the scan and nothing is cached) but reported as the
+    site being down, so the people are searched again in a later scan.
     """
 
 
@@ -728,6 +744,9 @@ class PersonScan:
     # Set when the site wants the user to sign in again (see
     # RecordSourceSignedOut). Not saved: such a scan is never cached.
     signed_out: bool = False
+    # Set when the site is down (RecordSourceUnavailable; signed_out is set
+    # too). Not saved.
+    unavailable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form for the cache."""
@@ -889,7 +908,11 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
             retry_after=err.retry_after,
         )
     except RecordSourceSignedOut as err:
-        LOG.warning("%s needs signing in again: %s", source.title, err)
+        down = isinstance(err, RecordSourceUnavailable)
+        if down:
+            LOG.warning("%s is unavailable: %s", source.title, err)
+        else:
+            LOG.warning("%s needs signing in again: %s", source.title, err)
         return PersonScan(
             source.source_id,
             item.handle,
@@ -898,6 +921,7 @@ def scan_item(source: RecordSource, item: ScanItem) -> PersonScan:
             error=str(err),
             scanned_at=now,
             signed_out=True,
+            unavailable=down,
         )
     except Exception as err:
         LOG.warning("%s scan failed for %s: %s", source.title, item.display_name(), err)
@@ -1325,7 +1349,9 @@ class RecordScanner:
                         # Every later request would fail the same way:
                         # leave this person (and everyone after) for the
                         # next scan, after signing in.
-                        self.stopped[sid] = STOP_SIGNED_OUT
+                        self.stopped[sid] = (
+                            STOP_UNAVAILABLE if scan.unavailable else STOP_SIGNED_OUT
+                        )
                         self.deferred[sid] = self.deferred.get(sid, 0) + 1
                         continue
                     if scan.status in REQUEST_STATUSES:
