@@ -62,6 +62,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationMatch,
     CitationSource,
 )
+from gramps.gen.gwizard.gwizard_filemerge_citeids import GAP_DANGLING
 
 
 def _has_gtk_display() -> bool:
@@ -418,20 +419,35 @@ class CitationScanDialogTest(unittest.TestCase):
         self.assertLess(dialog.items[self.cites["Smith"]].work, before)
 
     def test_filters_and_export(self) -> None:
-        """'Hide the rest' hides low-work citations; CSV has every row."""
+        """'Hide the rest' hides low-work citations; the CSV has the rows shown."""
         dialog = self._dialog()
         works = sorted(item.work for item in dialog.items.values())
-        dialog.work_spin.set_value(works[-1])
-        dialog.hide_check.set_active(True)
-        self.assertEqual(len(dialog.filter_model), works.count(works[-1]))
         path = os.path.join(self.tmp.name, "out.csv")
         self.assertEqual(dialog.export_csv(path), 3)
+        dialog.work_spin.set_value(works[-1])
+        dialog.hide_check.set_active(True)
+        shown = works.count(works[-1])
+        self.assertEqual(len(dialog.filter_model), shown)
+        self.assertEqual(dialog.export_csv(path), shown)
         with open(path, encoding="utf-8") as handle:
             rows = list(csv.reader(handle))
         self.assertIn("Fake Confidence", rows[0])
-        # The list, then a blank row, then the key.
-        self.assertEqual(rows.index([]), 4)
-        self.assertIn("HOW TO READ THE LIST", rows[5])
+        # The list, a blank row, the filters, a blank row, then the key.
+        self.assertEqual(rows.index([]), shown + 1)
+        self.assertEqual(rows[shown + 2], ["Shown: %d of 3 citations." % shown])
+        self.assertIn(["Work at least %d" % works[-1]], rows)
+        self.assertIn(["HOW TO READ THE LIST"], rows)
+
+    def test_export_name(self) -> None:
+        """The export's name carries the Gap setting."""
+        dialog = self._dialog()
+        self.assertEqual(dialog.export_name(), "citation_scan_any_gap.csv")
+        dialog.gap_combo.set_active_id("images")  # Missing file or no image
+        self.assertEqual(
+            dialog.export_name(), "citation_scan_missing_file_or_no_image.csv"
+        )
+        dialog.gap_combo.set_active_id(GAP_DANGLING)
+        self.assertEqual(dialog.export_name(), "citation_scan_missing_file.csv")
 
     def test_tooltips(self) -> None:
         """The issue tooltip lists weights; the source one explains."""
