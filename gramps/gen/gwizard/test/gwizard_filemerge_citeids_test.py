@@ -128,6 +128,12 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(kinds[ID_FS_IMAGE], "ark:/61903/3:1:33SQ-GYB3-9Q2")
         self.assertEqual(kinds[ID_FS_PERSON], "KWCB-1PQ")
 
+    def test_familysearch_tree_citation(self) -> None:
+        """FamilySearch's own tree citations name the person in words."""
+        page = "entry for John Smith, person ID KWQS-BBZ."
+        self.assertEqual(_kinds(page)[ID_FS_PERSON], "KWQS-BBZ")
+        self.assertNotIn(ID_FS_PERSON, _kinds("Ancestry person ID 123456789"))
+
     def test_nara(self) -> None:
         """Catalog URLs and NAID mentions."""
         self.assertEqual(_kinds("catalog.archives.gov/id/300392")[ID_NARA], "300392")
