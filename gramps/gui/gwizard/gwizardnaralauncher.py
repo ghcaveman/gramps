@@ -72,7 +72,10 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     service_problem,
     wars_of,
 )
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -1095,7 +1098,11 @@ class NaraSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_view,
             _("Save NARA Results as CSV"),
-            "nara_results.csv",
+            results_csv_name(
+                "nara",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:
