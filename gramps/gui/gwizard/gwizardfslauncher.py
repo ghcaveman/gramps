@@ -65,7 +65,10 @@ from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
 from gramps.gui.fs.manager import get_session
-from gramps.gui.gwizard.gwizard_filemerge_widgets import save_tree_as_csv
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    results_csv_name,
+    save_tree_as_csv,
+)
 
 # -------------------------------------------------------------------------
 #
@@ -860,7 +863,11 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         message = save_tree_as_csv(
             self.tree_view,
             _("Save FamilySearch Results as CSV"),
-            "familysearch_results.csv",
+            results_csv_name(
+                "familysearch",
+                self.dbstate.db if self.dbstate else None,
+                self.target_handle,
+            ),
             parent=self,
         )
         if message:

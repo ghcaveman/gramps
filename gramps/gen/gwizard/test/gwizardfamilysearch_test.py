@@ -551,6 +551,78 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         ):
             client.search_person(last_name="Smith")
 
+    def test_interface_merged_profile_gives_survivor(self) -> None:
+        """
+        A profile merged on FamilySearch answers with a redirect: the
+        surviving profile is read instead, marked as merged from the ID
+        asked for (not "failed authentication").
+        """
+        moved = MagicMock()
+        moved.status_code = 301
+        moved.headers = {
+            "Location": "https://api.familysearch.org/platform/tree/persons/KWQS-BBB"
+        }
+        survivor = {"persons": [{"id": "KWQS-BBB", "display": {"name": "John Smith"}}]}
+        mock_session = MagicMock()
+        mock_session.get_url.side_effect = [moved, survivor]
+        client = FamilySearchInterface(session=mock_session)
+
+        results = client.search_person(query="KWQS-AAA")
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["fsid"], "KWQS-BBB")
+        self.assertEqual(results[0]["merged_from"], "KWQS-AAA")
+        self.assertEqual(
+            mock_session.get_url.call_args_list[1].args,
+            ("/platform/tree/persons/KWQS-BBB",),
+        )
+
+    def test_interface_merged_profile_through_sign_in_service(self) -> None:
+        """The redirect can come wrapped in the sign-in service's address."""
+        moved = MagicMock()
+        moved.status_code = 302
+        moved.headers = {
+            "location": "https://portal.example/v1/fs/proxy-abs?url=https%3A%2F%2F"
+            "api.familysearch.org%2Fplatform%2Ftree%2Fpersons%2FKWQS-BBB"
+        }
+        survivor = {"persons": [{"id": "KWQS-BBB", "display": {"name": "J S"}}]}
+        mock_session = MagicMock()
+        mock_session.get_url.side_effect = [moved, survivor]
+        results = FamilySearchInterface(session=mock_session).search_person(
+            query="KWQS-AAA"
+        )
+        self.assertEqual(results[0]["fsid"], "KWQS-BBB")
+
+    def test_interface_deleted_profile(self) -> None:
+        """A deleted profile is no profile, not an error."""
+        gone = MagicMock()
+        gone.status_code = 410
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = gone
+        client = FamilySearchInterface(session=mock_session)
+        self.assertEqual(client.search_person(query="KWQS-AAA"), [])
+
+    def test_interface_profile_lookup_does_not_follow_redirects(self) -> None:
+        """With a real session, the lookup asks not to follow redirects."""
+        import requests
+
+        class FakeSession(requests.Session):
+            """Answers every GET with an empty profile."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.calls: list[dict[str, Any]] = []
+
+            def get(self, url: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+                self.calls.append(dict(kwargs, url=url))
+                return {"persons": [{"id": "KWQS-AAA", "display": {"name": "J S"}}]}
+
+        session = FakeSession()
+        FamilySearchInterface(session=session).search_person(  # type: ignore[arg-type]
+            query="KWQS-AAA"
+        )
+        self.assertIs(session.calls[0]["allow_redirects"], False)
+
     def test_interface_search_person_reports_http_errors(self) -> None:
         """Check an HTTP error is reported."""
         mock_response = MagicMock()

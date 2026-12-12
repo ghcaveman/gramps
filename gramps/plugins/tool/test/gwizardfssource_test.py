@@ -36,6 +36,7 @@ from unittest.mock import MagicMock, patch
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.lib import Attribute, Person
 from gramps.gen.types import PersonHandle
+from gramps.gen.gwizard.gwizardfamilysearch import FamilySearchAuthenticationError
 from gramps.plugins.tool.gwizardfssource import (
     FamilySearchSource,
     candidate_from_fs_result,
@@ -150,6 +151,42 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual(m.candidate.surnames, ["Lincoln"])
         self.assertEqual(m.candidate.birth_years, (1809, 1809))
 
+    def test_lookup_merged_profile(self) -> None:
+        """A linked profile merged on FamilySearch gives the surviving one."""
+        self.mock_client.search_person.return_value = [
+            {"fsid": "KWQS-BBB", "name": "John Smith", "merged_from": "KWQS-AAA"}
+        ]
+        m = self.source.lookup("KWQS-AAA")
+        assert m is not None
+        self.assertEqual(m.key, "KWQS-BBB")
+        self.assertIn("merged from KWQS-AAA", m.label)
+        self.assertEqual(m.data, {"merged_from": "KWQS-AAA"})
+
+    def test_update_link(self) -> None:
+        """Update Links points the person at the surviving profile."""
+        from gramps.gen.db import DbTxn
+        from gramps.gen.db.utils import make_database
+        from gramps.gen.gwizard.gwizardfamilysearch import get_familysearch_id
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        person = Person()
+        attr = Attribute()
+        attr.set_type("_FSFTID")
+        attr.set_value("KWQS-AAA")
+        person.add_attribute(attr)
+        with DbTxn("add", db) as trans:
+            db.add_person(person, trans)
+        handle = person.get_handle()
+
+        self.assertTrue(self.source.update_link(db, handle, "kwqs-bbb"))
+        stored = db.get_person_from_handle(handle)
+        self.assertEqual(get_familysearch_id(stored), "KWQS-BBB")
+        self.assertEqual(len(stored.get_attribute_list()), 1)
+        # Already pointing there: nothing to change.
+        self.assertFalse(self.source.update_link(db, handle, "KWQS-BBB"))
+
     def test_lookup_missing_profile(self) -> None:
         """A linked ID FamilySearch does not return gives no match."""
         self.mock_client.search_person.return_value = []
@@ -175,6 +212,38 @@ class FamilySearchSourceTest(unittest.TestCase):
         with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
             client = FamilySearchSource().client()
         self.assertIs(client.session, session)
+
+    def test_client_follows_a_new_sign_in(self) -> None:
+        """
+        The source outlives a sign-in: a later scan uses the session signed
+        in now, not the one the first scan found.
+        """
+        first, second = MagicMock(), MagicMock()
+        manager = MagicMock()
+        source = FamilySearchSource()
+        with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
+            manager.get_session.return_value = first
+            self.assertIs(source.client().session, first)
+            self.assertIs(source.client(), source.client())
+            manager.get_session.return_value = second
+            self.assertIs(source.client().session, second)
+
+    def test_sign_in_error_drops_the_client(self) -> None:
+        """A refused sign-in during a scan makes the next scan look again."""
+        session = MagicMock()
+        manager = MagicMock()
+        manager.get_session.return_value = session
+        source = FamilySearchSource()
+        with patch.dict("sys.modules", {"gramps.gui.fs.manager": manager}):
+            client = source.client()
+            with patch.object(
+                client,
+                "search_person",
+                side_effect=FamilySearchAuthenticationError("signed out"),
+            ):
+                with self.assertRaises(FamilySearchAuthenticationError):
+                    source.lookup("ABRA-LNC")
+            self.assertIsNone(source._client)
 
     def test_open_merge(self) -> None:
         """Check Open Merge hands the person to the launcher."""

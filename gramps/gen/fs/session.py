@@ -57,6 +57,11 @@ import requests
 from gramps.gen.config import config
 from gramps.gen.constfunc import win
 
+# Redirects the Gramps sign-in service passes on from FamilySearch, and how
+# many are followed back through it (Session._request_through_foundation).
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_MAX_FOUNDATION_REDIRECTS = 5
+
 LOG = logging.getLogger(__name__)
 _DEBUG_LOGGING_CONFIGURED = False
 
@@ -959,6 +964,60 @@ class Session(requests.Session):
         _dbg(f"{method_name.upper()} {url} retry after token refresh")
         return method(url, **retry_kwargs)
 
+    def _foundation_redirect_url(self, location: str) -> str:
+        """
+        Return where to send a redirect answered through the sign-in
+        service, through the service again, or "" when it leads elsewhere.
+        """
+        location = str(location or "").strip()
+        if not location:
+            return ""
+        if location.startswith("/"):
+            # A FamilySearch API path, as FamilySearch's own redirects give.
+            return self._foundation_proxy_url(location)
+        if self._is_proxyable_foundation_url(location):
+            return self._foundation_proxy_absolute_url(location)
+        base = urlparse(self._foundation_url(""))
+        target = urlparse(location)
+        if target.scheme == base.scheme and target.netloc == base.netloc:
+            return location  # already the sign-in service
+        return ""
+
+    def _request_through_foundation(self, method_name: str, url: str, **kwargs):
+        """
+        Send a request through the Gramps sign-in service, following any
+        redirect FamilySearch answers with back through the service.
+
+        Left to requests, a redirect (such as a person merged into another,
+        or a moved resource) was followed straight to api.familysearch.org,
+        without the sign-in: FamilySearch answered 401, the token refresh
+        that followed failed, and the session was left signed out. A caller
+        that passes ``allow_redirects=False`` gets the redirect itself.
+        """
+        follow = kwargs.pop("allow_redirects", True)
+        kwargs["allow_redirects"] = False
+        response = self._request_with_api_retry(method_name, url, **kwargs)
+        if not follow:
+            return response
+        for _hop in range(_MAX_FOUNDATION_REDIRECTS):
+            if getattr(response, "status_code", None) not in _REDIRECT_STATUSES:
+                return response
+            headers = getattr(response, "headers", None) or {}
+            target = self._foundation_redirect_url(headers.get("Location", ""))
+            if not target:
+                _dbg(f"redirect away from the sign-in service not followed: {url}")
+                return response
+            if response.status_code == 303 or (
+                response.status_code in (301, 302) and method_name == "post"
+            ):
+                # As browsers and requests do: the redirect is fetched.
+                method_name = "get"
+                kwargs.pop("data", None)
+                kwargs.pop("json", None)
+            url = target
+            response = self._request_with_api_retry(method_name, url, **kwargs)
+        return response
+
     def _route_api_request(self, method_name: str, url: str, **kwargs):
         kwargs.setdefault("timeout", self.api_timeout_s)
         text_url = str(url)
@@ -968,12 +1027,13 @@ class Session(requests.Session):
             if self._is_proxyable_foundation_url(text_url):
                 url = self._foundation_proxy_absolute_url(text_url)
                 self._ensure_api_headers(kwargs)
-                return self._request_with_api_retry(method_name, url, **kwargs)
+                return self._request_through_foundation(method_name, url, **kwargs)
         if not text_url.startswith("http"):
             if self._using_foundation_middleware():
                 url = self._foundation_proxy_url(text_url)
-            else:
-                url = self._fs_join(self.api_url, text_url)
+                self._ensure_api_headers(kwargs)
+                return self._request_through_foundation(method_name, url, **kwargs)
+            url = self._fs_join(self.api_url, text_url)
             self._ensure_api_headers(kwargs)
             return self._request_with_api_retry(method_name, url, **kwargs)
         _dbg(f"{method_name.upper()} {url}")

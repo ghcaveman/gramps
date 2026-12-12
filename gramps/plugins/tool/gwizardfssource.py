@@ -47,6 +47,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
 )
 from gramps.gen.gwizard.gwizardfamilysearch import (
+    FamilySearchAuthenticationError,
     FamilySearchInterface,
     extract_familysearch_id,
     get_familysearch_id,
@@ -57,6 +58,10 @@ from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+# The SourceMatch.data key that marks a linked profile FamilySearch merged
+# into another (gwizard_filemerge_recordscan.MERGED_FROM).
+MERGED_FROM = "merged_from"
 
 # The name this module used to offer; the conversion now lives in
 # gwizardfsmatch.py, shared with the FamilySearch search window.
@@ -84,25 +89,48 @@ class FamilySearchSource(RecordSource):
     date_spread = 2
 
     def __init__(self, client: Any = None) -> None:
-        """Initialize with an optional FamilySearchInterface client."""
-        self._client = client
+        """
+        Initialize with an optional FamilySearchInterface client. A client
+        given here is always used (tests); otherwise the client follows the
+        session the FamilySearch search window uses (see client()).
+        """
+        self._given = client
+        self._client: FamilySearchInterface | None = None
+
+    @staticmethod
+    def _current_session() -> Any:
+        """Return the session signed in through Family Trees, or None."""
+        try:
+            from gramps.gui.fs.manager import get_session
+
+            return get_session()
+        except Exception:
+            LOG.warning("Could not get the FamilySearch session", exc_info=True)
+            return None
 
     def client(self) -> FamilySearchInterface:
         """
-        Return the FamilySearch API client, on the same session the
-        FamilySearch search window uses (the one signed in through the
-        Family Trees menu).
-        """
-        if self._client is None:
-            session = None
-            try:
-                from gramps.gui.fs.manager import get_session
+        Return the FamilySearch API client, on the session the FamilySearch
+        search window uses (the one signed in through the Family Trees
+        menu), looked up again on every call.
 
-                session = get_session()
-            except Exception:
-                LOG.warning("Could not get the FamilySearch session", exc_info=True)
-            self._client = FamilySearchInterface(session=session)
-        return self._client
+        This source lives as long as Gramps does; a client kept from an
+        earlier scan held on to that scan's session, so after signing in
+        again the search window worked but the scan still used the old,
+        signed-out session (and stopped at once, "sign in again").
+        """
+        if self._given is not None:
+            return self._given
+        session = self._current_session()
+        client = self._client
+        if client is None or getattr(client, "_session", None) is not session:
+            client = FamilySearchInterface(session=session)
+            self._client = client
+        return client
+
+    def forget_client(self) -> None:
+        """Drop the kept client, so the next use takes the current session."""
+        self._client = None
 
     def available(self) -> tuple[bool, str]:
         """
@@ -115,11 +143,32 @@ class FamilySearchSource(RecordSource):
         except Exception:
             LOG.warning("FamilySearch sign-in check failed", exc_info=True)
         # Ask again next time: the person may sign in with this window open.
-        self._client = None
+        self.forget_client()
         return False, _(
             "Sign in to FamilySearch first: in the Family Trees menu, choose "
             "FamilySearch Sign in..., then scan again."
         )
+
+    def update_link(self, db: Any, person_handle: PersonHandle, key: str) -> bool:
+        """
+        Point the person's FamilySearch ID at another profile (the one
+        their linked profile was merged into). Return True when changed.
+        """
+        new_id = extract_familysearch_id(key) or key.strip().upper()
+        person = db.get_person_from_handle(person_handle) if new_id else None
+        if person is None:
+            return False
+        old_id = get_familysearch_id(person)
+        if old_id == new_id:
+            return False
+        from gramps.gen.fs.utils.index import FS_INDEX_PEOPLE
+        from gramps.gen.fs.utils.linking import link_gramps_fs_id
+
+        link_gramps_fs_id(db, person, new_id)
+        if FS_INDEX_PEOPLE.get(old_id) == person_handle:
+            FS_INDEX_PEOPLE.pop(old_id, None)
+        LOG.info("FamilySearch link of %s: %s -> %s", person_handle, old_id, new_id)
+        return True
 
     def linked_key(self, db: Any, person: Any) -> str:
         """Return the FamilySearch ID stored on the person, if any."""
@@ -140,14 +189,18 @@ class FamilySearchSource(RecordSource):
         birth = str(query.birth_year) if query.birth_year else ""
         death = str(query.death_year) if query.death_year else ""
 
-        results = self.client().search_person(
-            first_name=query.given,
-            last_name=surname,
-            birth_date=birth,
-            death_date=death,
-            gender=query.gender or "",
-            limit=self.search_limit,
-        )
+        try:
+            results = self.client().search_person(
+                first_name=query.given,
+                last_name=surname,
+                birth_date=birth,
+                death_date=death,
+                gender=query.gender or "",
+                limit=self.search_limit,
+            )
+        except FamilySearchAuthenticationError:
+            self.forget_client()
+            raise
 
         matches: dict[str, SourceMatch] = {}
         for res in results:
@@ -164,13 +217,24 @@ class FamilySearchSource(RecordSource):
         Return the profile the person is linked to, read from FamilySearch
         so it can be scored like any other match. (An empty candidate has
         nothing to compare, which showed every linked person as "n/a".)
-        Returns None when FamilySearch has no such profile.
+        Returns None when FamilySearch has no such profile (deleted); a
+        profile merged into another gives the surviving profile, labelled
+        "merged from" the linked ID.
         """
         clean_key = extract_familysearch_id(key) or key.strip().upper()
         if not clean_key:
             return None
-        for res in self.client().search_person(query=clean_key):
-            if str(res.get("fsid") or "").strip().upper() == clean_key:
+        try:
+            results = self.client().search_person(query=clean_key)
+        except FamilySearchAuthenticationError:
+            self.forget_client()
+            raise
+        for res in results:
+            # A profile merged on FamilySearch gives the surviving one.
+            if clean_key in (
+                str(res.get("fsid") or "").strip().upper(),
+                str(res.get("merged_from") or "").strip().upper(),
+            ):
                 return self.to_match(res)
         return None
 
@@ -182,12 +246,16 @@ class FamilySearchSource(RecordSource):
         life = str(res.get("life") or "").strip()
         span_str = f" ({life})" if life else ""
         label = f"{name}{span_str} [{fid}]"
+        merged_from = str(res.get("merged_from") or "").strip().upper()
+        if merged_from:
+            label += " " + _("(merged from %s)") % merged_from
 
         return SourceMatch(
             key=fid,
             label=label,
             candidate=candidate_from_result(res),
             url=profile_url(fid) if fid else "",
+            data={MERGED_FROM: merged_from} if merged_from else {},
         )
 
     def open_merge(

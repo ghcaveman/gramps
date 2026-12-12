@@ -34,7 +34,9 @@ import time
 import types
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
+
+import requests
 
 # -------------------------------------------------------------------------
 #
@@ -82,6 +84,9 @@ _URL_ID_REGEX = re.compile(
     re.IGNORECASE,
 )
 _BARE_ID_REGEX = re.compile(r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
+# The person ID in a profile's API address (a merged profile's redirect).
+_PERSON_PATH_REGEX = re.compile(r"/persons/([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 
 # ------------------------------------------------------------
@@ -512,6 +517,94 @@ class FamilySearchInterface:
             return bool(logged_val())
         return bool(logged_val)
 
+    def _profile_by_id(
+        self, sess: Any, fsid: str, depth: int = 0
+    ) -> list[dict[str, Any]]:
+        """
+        Return the profile with this FamilySearch ID as a one-item result
+        list. A profile merged into another gives the surviving profile
+        (its result has ``merged_from`` set to the ID asked for); a deleted
+        one gives an empty list.
+        """
+        endpoint = f"/platform/tree/persons/{fsid}"
+        get_url = getattr(sess, "get_url", None)
+        response: Any
+        try:
+            if isinstance(sess, requests.Session):
+                # Not following redirects: a merged profile answers with a
+                # redirect to the surviving one on api.familysearch.org,
+                # which would leave the Gramps sign-in service and come back
+                # "failed authentication" (and spoil the sign-in).
+                response = sess.get(endpoint, headers={}, allow_redirects=False)
+            elif callable(get_url):
+                response = get_url(endpoint)
+            else:
+                get_json = getattr(sess, "get_jsonurl", None) or getattr(
+                    sess, "get_json", None
+                )
+                response = get_json(endpoint) if callable(get_json) else None
+            status = getattr(response, "status_code", None)
+            if status in _REDIRECT_STATUSES:
+                return self._merged_profile(sess, fsid, response, depth)
+            if status in (404, 410):
+                LOG.info("FamilySearch profile %s is deleted (HTTP %s)", fsid, status)
+                return []
+            profile = _response_data(response, _("profile lookup"), fsid)
+        except FamilySearchNoAccessError as err:
+            LOG.info("FamilySearch profile %s not readable: %s", fsid, err)
+            raise
+        except FamilySearchAuthenticationError as err:
+            # The sign-in service can refuse one profile with a
+            # signed-out answer while the session itself still works.
+            # Check before stopping the whole scan on this person.
+            if not _session_works(sess):
+                LOG.warning("FamilySearch profile lookup failed for %s: %s", fsid, err)
+                raise
+            LOG.info(
+                "FamilySearch refused profile %s, but the sign-in works",
+                fsid,
+            )
+            raise FamilySearchNoAccessError(
+                _(
+                    "FamilySearch will not show profile %s to your account, "
+                    "although you are signed in."
+                )
+                % fsid
+            ) from err
+        except Exception as err:
+            LOG.warning("FamilySearch profile lookup failed for %s: %s", fsid, err)
+            raise
+        gedcomx = profile.get("gedcomx") or profile.get("gedcomX") or {}
+        persons = profile.get("persons") or gedcomx.get("persons")
+        person_data = (
+            persons[0]
+            if isinstance(persons, list) and persons and isinstance(persons[0], dict)
+            else profile
+        )
+        result = _search_result(fsid, person_data)
+        return [result] if result else []
+
+    def _merged_profile(
+        self, sess: Any, fsid: str, response: Any, depth: int
+    ) -> list[dict[str, Any]]:
+        """Return the surviving profile of a merged one, or [] if unknown."""
+        headers = getattr(response, "headers", None) or {}
+        # Unquoted: through the sign-in service the address can be inside
+        # another one (proxy-abs?url=https%3A%2F%2F...).
+        location = unquote(
+            str(headers.get("Location") or headers.get("location") or "")
+        )
+        match = _PERSON_PATH_REGEX.search(location)
+        survivor = match.group(1).upper() if match else ""
+        if not survivor or survivor == fsid or depth >= 3:
+            LOG.info("FamilySearch profile %s moved, to no profile: %s", fsid, location)
+            return []
+        LOG.info("FamilySearch profile %s was merged into %s", fsid, survivor)
+        results = self._profile_by_id(sess, survivor, depth + 1)
+        for result in results:
+            result.setdefault("merged_from", fsid)
+        return results
+
     def search_person(
         self,
         query: str = "",
@@ -547,54 +640,7 @@ class FamilySearchInterface:
         clean_query = (query or "").strip()
         fsid = extract_familysearch_id(clean_query)
         if fsid:
-            endpoint = f"/platform/tree/persons/{fsid}"
-            get_url = getattr(sess, "get_url", None)
-            try:
-                if callable(get_url):
-                    response = get_url(endpoint)
-                else:
-                    get_json = getattr(sess, "get_jsonurl", None) or getattr(
-                        sess, "get_json", None
-                    )
-                    response = get_json(endpoint) if callable(get_json) else None
-                profile = _response_data(response, _("profile lookup"), fsid)
-            except FamilySearchNoAccessError as err:
-                LOG.info("FamilySearch profile %s not readable: %s", fsid, err)
-                raise
-            except FamilySearchAuthenticationError as err:
-                # The sign-in service can refuse one profile with a
-                # signed-out answer while the session itself still works.
-                # Check before stopping the whole scan on this person.
-                if not _session_works(sess):
-                    LOG.warning(
-                        "FamilySearch profile lookup failed for %s: %s", fsid, err
-                    )
-                    raise
-                LOG.info(
-                    "FamilySearch refused profile %s, but the sign-in works",
-                    fsid,
-                )
-                raise FamilySearchNoAccessError(
-                    _(
-                        "FamilySearch will not show profile %s to your account, "
-                        "although you are signed in."
-                    )
-                    % fsid
-                ) from err
-            except Exception as err:
-                LOG.warning("FamilySearch profile lookup failed for %s: %s", fsid, err)
-                raise
-            gedcomx = profile.get("gedcomx") or profile.get("gedcomX") or {}
-            persons = profile.get("persons") or gedcomx.get("persons")
-            person_data = (
-                persons[0]
-                if isinstance(persons, list)
-                and persons
-                and isinstance(persons[0], dict)
-                else profile
-            )
-            result = _search_result(fsid, person_data)
-            return [result] if result else []
+            return self._profile_by_id(sess, fsid)
 
         params = _search_params(
             query=clean_query,
