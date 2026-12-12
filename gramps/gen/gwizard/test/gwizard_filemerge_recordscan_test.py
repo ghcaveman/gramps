@@ -85,6 +85,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RateLimiter,
     RecordScanner,
     RecordSource,
+    RecordSourceNoAccess,
     RecordSourceSignedOut,
     RecordSourceThrottled,
     ScanCache,
@@ -92,6 +93,8 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
     build_scan_items,
     discover_sources,
+    missing_references,
+    missing_summary,
     estimated_birth_year,
     matches_for_tier,
     has_surname,
@@ -761,6 +764,32 @@ class ScanTest(DatabaseTestBase):
         self.assertEqual(len(items), 3)
         self.assertTrue(all(item.cited == {} for item in items))
 
+    def test_missing_references(self) -> None:
+        """Dangling citation, event and family handles are reported once."""
+        with DbTxn("dangle", self.db) as trans:
+            person = self.db.get_person_from_handle(self.pennebaker.get_handle())
+            person.add_citation("missing-citation")
+            person.add_citation("missing-citation")
+            ref = EventRef()
+            ref.set_reference_handle("missing-event")
+            person.add_event_ref(ref)
+            person.add_family_handle("missing-family")
+            self.db.commit_person(person, trans)
+        person = self.db.get_person_from_handle(self.pennebaker.get_handle())
+        self.assertEqual(
+            sorted(missing_references(self.db, person)),
+            ["missing-citation", "missing-event", "missing-family"],
+        )
+        items = {i.surname: i for i in build_scan_items(self.db, sources=[self.source])}
+        self.assertEqual(len(items["Pennebaker"].missing), 3)
+        self.assertEqual(items["Walker"].missing, [])
+        self.assertEqual(missing_summary(items.values()), (1, 3))
+
+    def test_no_missing_references(self) -> None:
+        """A clean tree reports nothing."""
+        items = build_scan_items(self.db, sources=[self.source])
+        self.assertEqual(missing_summary(items), (0, 0))
+
     def test_split_cited(self) -> None:
         """Matches split into new and already cited, order kept."""
         matches = [
@@ -813,6 +842,51 @@ class ScanTest(DatabaseTestBase):
         scanner.run([source], [item], lambda _i, scan, _c: statuses.append(scan.status))
         self.assertEqual(statuses, [STATUS_SKIPPED])
         self.assertEqual(scanner.searched, {"fake": 0})
+
+    def test_linked_no_access_is_cached(self) -> None:
+        """
+        A linked record the site will not show is a linked outcome with the
+        reason, not an error: it is cached, so it is not asked for again.
+        """
+
+        # ------------------------------------------------------------
+        #
+        # PrivateSource
+        #
+        # ------------------------------------------------------------
+        class PrivateSource(FakeSource):
+            """A source that will not show any linked record."""
+
+            def lookup(self, key: str) -> SourceMatch | None:
+                """Refuse to show the record."""
+                self.lookups.append(key)
+                raise RecordSourceNoAccess("private profile")
+
+        source = PrivateSource()
+        item = ScanItem(
+            PersonHandle("h8"),
+            PersonGrampsID("I8"),
+            "Thackeray",
+            "Oswin",
+            1880,
+            None,
+            5,
+            RecordQuery(given="Oswin", surnames=["Thackeray"], birth_year=1880),
+            links={"fake": "X-1"},
+        )
+        scan = scan_item(source, item)
+        self.assertEqual(scan.status, STATUS_LINKED)
+        self.assertEqual(scan.linked_key, "X-1")
+        self.assertEqual(scan.error, "private profile")
+        self.assertEqual(scan.matches, [])
+        self.assertFalse(scan.signed_out)
+
+        source.lookups.clear()
+        scanner = RecordScanner(ScanCache(None))
+        scanner.run([source], [item], lambda _i, _s, _c: None)
+        scanner.run([source], [item], lambda _i, _s, _c: None)
+        self.assertEqual(source.lookups, ["X-1"])
+        self.assertEqual(source.searches, [])
 
     def test_scan_item_outcomes(self) -> None:
         """Search, linked lookup, skipped and error outcomes."""
