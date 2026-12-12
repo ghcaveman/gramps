@@ -1055,6 +1055,43 @@ class AllowanceTest(DatabaseTestBase):
         self.assertEqual(scanner.stopped, {})
         self.assertEqual(scanner.retry_after, {})
 
+    def test_unavailable_source_stops(self) -> None:
+        """
+        A site down for maintenance is not asked again in that scan, nothing
+        is cached, and the stop says the site is down (not "sign in").
+        """
+        from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+            STOP_UNAVAILABLE,
+            RecordSourceUnavailable,
+        )
+
+        # ------------------------------------------------------------
+        #
+        # DownSource
+        #
+        # ------------------------------------------------------------
+        class DownSource(FakeSource):
+            """A source whose site is down until ``down`` is cleared."""
+
+            down = True
+
+            def search(self, query: RecordQuery) -> list[SourceMatch]:
+                """Answer with a maintenance page while down."""
+                self.searches.append(query)
+                if self.down:
+                    raise RecordSourceUnavailable("down for maintenance")
+                return []
+
+        source = DownSource()
+        scanner = RecordScanner()
+        self.assertEqual(self._run(scanner, source, self.items), [])
+        self.assertEqual(len(source.searches), 1)
+        self.assertEqual(scanner.stopped, {"fake": STOP_UNAVAILABLE})
+        self.assertEqual(scanner.deferred, {"fake": 4})
+        source.down = False
+        self.assertEqual(len(self._run(scanner, source, self.items)), 4)
+        self.assertEqual(scanner.stopped, {})
+
     def test_throttled_source_is_waited_out(self) -> None:
         """
         By default a refusing source is waited out as it asks, then asked
