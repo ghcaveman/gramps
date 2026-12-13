@@ -18,7 +18,9 @@
 #      deleted or moved on GitHub is deleted or moved locally too) and
 #      dropping remote-tracking branches deleted on GitHub,
 #   3. merges origin/<branch> (pull),
-#   4. with --merge, merges the parent branch(es) from origin,
+#   4. with --merge, merges the parent branch(es) from origin (a conflict
+#      only in tools.gpr.py / POTFILES.in / POTFILES.skip is resolved by
+#      keeping this branch's entries and applying the parent's changes),
 #   5. pushes.
 #
 # Going top-down means each branch is pushed before the branches below it
@@ -58,9 +60,8 @@ REPOS=(
     "$DEV/awaiting_merge/gramps_gedcom_warning_improvements|gedcom_warning_improvements|"
     "$DEV/awaiting_merge/gramps_legacy_import|legacy_import|"
     "$DEV/awaiting_merge/gramps_thumbnail_reports|thumbnail_reports|"
-    # GWizard branches. The archive branches from DPLA on are synced but not
-    # yet merged into goatgramps/core (still in testing); add them to core's
-    # list below when they are ready.
+    # GWizard branches. Every gwizard_<archive>_merge branch is also listed
+    # as a parent of goatgramps/core below.
     "$DEV/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge|gwizard_filemerge|"
     "$DEV/gramps_gwizard_mediafix_plugin/gramps_gwizard_mediafix|gwizard_mediafix|gwizard_filemerge"
     "$DEV/gramps_gwizard_citationfix_plugin/gramps_gwizard_citationfix|gwizard_citationfix|gwizard_mediafix"
@@ -72,7 +73,17 @@ REPOS=(
     "$DEV/gramps_gwizard_geni_merge_plugin/gramps_gwizard_geni_merge|gwizard_geni_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_internetarchive_merge_plugin/gramps_gwizard_internetarchive_merge|gwizard_internetarchive_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_libraryofcongress_merge_plugin/gramps_gwizard_libraryofcongress_merge|gwizard_libraryofcongress_merge|gwizard_citationfix"
-    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge"
+    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge gwizard_mediafix gwizard_citationfix gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge"
+)
+
+# Files every GWizard branch adds its own entries to. When merging a parent
+# conflicts only in these, the conflict is resolved by keeping this branch's
+# entries and applying what the parent added, changed or removed (see
+# resolve_registries below). Any other conflict still stops the script.
+REGISTRY_FILES=(
+    gramps/plugins/tool/tools.gpr.py
+    po/POTFILES.in
+    po/POTFILES.skip
 )
 
 # ------------------------------------------------------------
@@ -129,6 +140,149 @@ fail() {
     echo "*** Fix it there, then run the script again." >&2
     popd > /dev/null
     exit 1
+}
+
+# ------------------------------------------------------------
+# Resolve a stopped merge of origin/$1 whose conflicts are all in
+# REGISTRY_FILES. Starts from this branch's version of each file (HEAD) and
+# applies the parent's changes since the merge base:
+#   tools.gpr.py  - register() blocks the parent added are added (tools and
+#                   record sources just before the Multi-Archive Record
+#                   Scan, citation sources after the last citation source:
+#                   the GWizard menu order); blocks it changed are taken
+#                   from the parent where this branch left them alone;
+#                   blocks it removed are removed.
+#   POTFILES.*    - lines the parent removed (for example a renamed file's
+#                   old path) are removed; lines it added are added after
+#                   the nearest line above them that this branch has.
+# Returns non-zero (leaving the merge stopped) if anything else conflicts or
+# the result does not look right.
+# ------------------------------------------------------------
+resolve_registries() {
+    local parent="$1" f
+    local conflicted
+    conflicted=$(git diff --name-only --diff-filter=U)
+    [[ -n "$conflicted" ]] || return 1
+    while IFS= read -r f; do
+        [[ " ${REGISTRY_FILES[*]} " == *" $f "* ]] || return 1
+    done <<< "$conflicted"
+
+    echo "-- conflicts only in the registry files; applying origin/$parent's changes"
+    python - "origin/$parent" "${REGISTRY_FILES[@]}" << 'PY' || return 1
+import re
+import subprocess
+import sys
+
+theirs_rev, paths = sys.argv[1], sys.argv[2:]
+base_rev = subprocess.run(
+    ["git", "merge-base", "HEAD", theirs_rev],
+    capture_output=True,
+    check=True,
+    encoding="utf-8",
+).stdout.strip()
+GPR = "gramps/plugins/tool/tools.gpr.py"
+SEP = "# " + "-" * 72
+
+
+def show(rev, path):
+    return subprocess.run(
+        ["git", "show", f"{rev}:{path}"],
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+    ).stdout
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
+def blocks(text):
+    lines = text.split("\n")
+    starts = [
+        i
+        for i in range(len(lines) - 1)
+        if lines[i] == SEP and lines[i + 1].startswith("#") and lines[i + 1] != SEP
+    ]
+    out = ["\n".join(lines[: starts[0]])]
+    for a, b in zip(starts, starts[1:] + [len(lines)]):
+        out.append("\n".join(lines[a:b]))
+    return out
+
+
+def block_id(block):
+    m = re.search(r'\bid="([^"]+)"', block)
+    return m.group(1) if m else None
+
+
+def resolve_gpr():
+    ours = blocks(show("HEAD", GPR))
+    base = {block_id(b): b for b in blocks(show(base_rev, GPR)) if block_id(b)}
+    theirs = {block_id(b): b for b in blocks(show(theirs_rev, GPR)) if block_id(b)}
+    gone = [i for i in base if i not in theirs]
+    changed = [i for i in theirs if i in base and theirs[i] != base[i]]
+    ours = [b for b in ours if block_id(b) not in gone]
+    ours = [
+        theirs[block_id(b)]
+        if block_id(b) in changed and b == base[block_id(b)]
+        else b
+        for b in ours
+    ]
+    have = {block_id(b) for b in ours}
+    new = [b for i, b in theirs.items() if i not in have and i not in base]
+    cite = [b for b in new if block_id(b).endswith("citesource")]
+    tools = [b for b in new if b not in cite]
+    ids = [block_id(b) for b in ours]
+    if tools:
+        i = ids.index("gwizardrecordscan")
+        ours[i:i] = tools
+        ids = [block_id(b) for b in ours]
+    if cite:
+        last = max(k for k, x in enumerate(ids) if x and x.endswith("citesource"))
+        ours[last + 1 : last + 1] = cite
+    text = "\n".join(ours)
+    compile(text, GPR, "exec")  # stop on a broken result
+    found = re.findall(r'\bid="([^"]+)"', text)
+    dup = sorted({x for x in found if found.count(x) > 1})
+    if dup:
+        sys.exit("duplicate plugin ids after resolving: %s" % ", ".join(dup))
+    write(GPR, text)
+    print(
+        "   %s: added %s; removed %s"
+        % (
+            GPR,
+            ", ".join(block_id(b) for b in new) or "nothing",
+            ", ".join(gone) or "nothing",
+        )
+    )
+
+
+def resolve_list(path):
+    ours = show("HEAD", path).split("\n")
+    theirs = show(theirs_rev, path).split("\n")
+    gone = {x for x in set(show(base_rev, path).split("\n")) - set(theirs) if x}
+    removed = sum(1 for x in ours if x in gone)
+    ours = [x for x in ours if x not in gone]
+    have = set(ours)
+    added = 0
+    for k, line in enumerate(theirs):
+        if line and line not in have:
+            prev = next((theirs[j] for j in range(k - 1, -1, -1) if theirs[j] in have), None)
+            ours.insert(ours.index(prev) + 1 if prev is not None else len(ours), line)
+            have.add(line)
+            added += 1
+    write(path, "\n".join(ours))
+    print("   %s: added %d line(s), removed %d" % (path, added, removed))
+
+
+for path in paths:
+    resolve_gpr() if path == GPR else resolve_list(path)
+PY
+    git add -- "${REGISTRY_FILES[@]}" || return 1
+    [[ -z $(git diff --name-only --diff-filter=U) ]] || return 1
+    git commit -q --no-edit || return 1
+    echo "-- merged origin/$parent (registry files resolved)"
 }
 
 # ------------------------------------------------------------
@@ -207,8 +361,10 @@ sync_repo() {
     if [[ $MERGE_PARENTS -eq 1 && -n "$parents" ]]; then
         local parent
         for parent in $parents; do
-            git merge --no-edit "origin/$parent" ||
-                fail "merging origin/$parent conflicted"
+            if ! git merge --no-edit "origin/$parent"; then
+                resolve_registries "$parent" ||
+                    fail "merging origin/$parent conflicted"
+            fi
         done
     fi
 

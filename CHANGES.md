@@ -125,9 +125,9 @@ User-visible features
   and links them to relatives already in the tree. Before anything is
   written, notes, media, citations, sources and repositories the merge
   would leave dangling are offered for import, and the whole merge is
-  applied as one transaction. A **GWizard File Merge (Alt)** variant puts
-  the match settings at the top and lists only the most similar people in
-  the tree, closest first. Media paths in the incoming file are read
+  applied as one transaction. Match settings sit at the top of the
+  compare window, and for each incoming person it lists only the most
+  similar people in the tree, closest first. Media paths in the incoming file are read
   relative to where that file came from and recorded relative to the
   family tree's base media path, and a picture already in the tree under
   another path or name is recognised by its MD5 checksum, so it is not
@@ -215,6 +215,71 @@ User-visible features
     lists the FamilySearch settings Gramps will see and reports any that
     are missing, without printing the access code.
 
+* **GWizard DPLA Merge tool.** Search the Digital Public Library of
+  America, which gathers items from U.S. libraries, archives and museums,
+  by name, years, state, city and item type. Results are scored against
+  the person, and a review window shows the item before anything is
+  added: its image can be downloaded into the base media folder, and the
+  repository, source, citation and events are created or linked. Needs a
+  DPLA API key in the `DPLA_API_KEY` environment variable.
+  * **Getting a key.** Keys are free. Request one at
+    <https://pro.dp.la/developers/api-codex> with your email address; DPLA
+    emails the key.
+  * **Setting the key.** Set `DPLA_API_KEY` the same way as `NARA_API_KEY`
+    above, then restart Gramps. There is no key box in the search window.
+    Without a key, searches fail with a message naming the variable, and
+    the Multi-Archive scans cannot use DPLA.
+
+* **GWizard Europeana Merge tool.** Search Europeana, which gathers items
+  from European archives, libraries and museums, by name, years, country
+  and media type. Names are also tried surname first and in other
+  languages (Luigi / Louis), results are listed best match first with the
+  reason for each score, and the review window downloads the preview
+  image and creates or links the repository, source, citation and events.
+  The Multi-Archive scans only search Europeana for people with a place in
+  Europe. Needs a Europeana API key in the `EUROPEANA_API_KEY` environment
+  variable.
+  * **Getting a key.** Keys are free from
+    <https://pro.europeana.eu/page/get-api>.
+  * **Setting the key.** Set `EUROPEANA_API_KEY` the same way as
+    `NARA_API_KEY` above, then restart Gramps. There is no key box in the
+    search window.
+
+* **GWizard Geni Merge tool.** Search Geni's World Family Tree profiles by
+  name, years and place. The review window shows the profile's vital
+  events, can download its portrait into the base media folder, and
+  creates or links the repository, source, citation and events. Needs a
+  Geni access token in the `GENI_API_KEY` environment variable.
+  * **Getting a token.** Register an app at
+    <https://www.geni.com/platform/developer/apps> and use its access
+    token. Searching Geni profiles also needs a Geni Pro subscription on
+    the account; without one Geni refuses the search and the tool says so.
+  * **Setting the token.** Set `GENI_API_KEY` the same way as
+    `NARA_API_KEY` above, then restart Gramps. Access tokens expire: when
+    Geni rejects the token, the tool says so; get a new one, set it again
+    and restart Gramps.
+
+* **GWizard Internet Archive Merge tool.** Search the Internet Archive's
+  genealogy book collections (`allen_county`, `genealogy`, `americana`):
+  vital record books, family genealogies and local histories, including
+  the words inside the scanned pages. Search by given, middle, married and
+  last name, years, keywords and collection. The review window lets you
+  choose the event type, download the cover thumbnail or PDF, and creates
+  or links the repository, source, citation and media.
+  * **Setup.** None: the Internet Archive needs no key or sign-in. If it is
+    busy and asks GWizard to slow down, requests pause and carry on.
+
+* **GWizard Library of Congress Merge tool.** Search the Library of
+  Congress's Chronicling America collection of digitized U.S. newspaper
+  pages for a person by first, middle, last and married name, years,
+  state, city and newspaper title. The review window lets you choose the
+  event and which page images to download, and attaches the page to the
+  person with a citation.
+  * **Setup.** None: the Library of Congress needs no key or sign-in. It
+    allows about 20 requests a minute, so GWizard spaces its requests out;
+    if the site blocks requests anyway, GWizard waits an hour before
+    asking again, and the Multi-Archive scans skip it until then.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -291,10 +356,11 @@ User-visible features
 
 * **GWizard tools in a fixed menu order.** Under Tools > Family Tree
   Processing the GWizard tools are listed together, in the order they are
-  meant to be used: GWizard File Merge, GWizard File Merge (Alt), GWizard
-  Media Fix, GWizard Citation Fix, GWizard WikiTree Merge, GWizard NARA
-  Merge, GWizard FamilySearch Merge, Multi-Archive Record Scan, then
-  Multi-Archive Citation Scan.
+  meant to be used: GWizard File Merge, GWizard Media Fix, GWizard
+  Citation Fix, GWizard WikiTree Merge, GWizard NARA Merge, GWizard
+  FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
+  Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
+  Merge, Multi-Archive Record Scan, then Multi-Archive Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
