@@ -661,7 +661,7 @@ gramps/gui/glade/styleeditor.glade
 gramps/gui/glade/tipofday.glade
 gramps/gui/glade/updateaddons.glade
 gramps/gui/grampsgui.py
-gramps/gui/gwizard/gwizardaltcompare.py
+gramps/gui/gwizard/gwizard_filemerge_compare.py
 gramps/gui/gwizard/gwizard_filemerge_citationscandialog.py
 gramps/gui/gwizard/gwizardcompare.py
 gramps/gui/gwizard/gwizard_filemerge_widgets.py
