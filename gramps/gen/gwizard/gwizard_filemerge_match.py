@@ -226,10 +226,10 @@ def pair_greedy(
 
 # ------------------------------------------------------------
 #
-# AltCandidateFinder
+# FileMergeCandidateFinder
 #
 # ------------------------------------------------------------
-class AltCandidateFinder:
+class FileMergeCandidateFinder:
     """
     Index the tree's people once and rank candidates for incoming people.
     """

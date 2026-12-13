@@ -31,7 +31,7 @@ gramps/gen/git_revision.py
 gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
-gramps/gen/gwizard/gwizardaltmatch.py
+gramps/gen/gwizard/gwizard_filemerge_match.py
 gramps/gen/gwizard/gwizardiamatch.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
@@ -89,7 +89,7 @@ gramps/gen/fs/fs_import/test/source_dates_test.py
 #
 gramps/gen/gwizard/test/__init__.py
 gramps/gen/gwizard/test/data/make_sample_media.py
-gramps/gen/gwizard/test/gwizard_alt_match_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_match_test.py
 gramps/gen/gwizard/test/gwizard_citation_reuse_test.py
 gramps/gen/gwizard/test/gwizard_empty_items_test.py
 gramps/gen/gwizard/test/gwizard_extra_items_test.py
@@ -454,7 +454,7 @@ gramps/gui/fs/session.py
 # gui.gwizard.test package
 #
 gramps/gui/gwizard/test/__init__.py
-gramps/gui/gwizard/test/gwizard_alt_compare_test.py
+gramps/gui/gwizard/test/gwizard_filemerge_compare_test.py
 gramps/gui/gwizard/test/gwizard_compare_detail_test.py
 gramps/gui/gwizard/test/gwizard_compare_performance_test.py
 gramps/gui/gwizard/test/gwizard_data_loss_test.py
