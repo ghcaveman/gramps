@@ -55,6 +55,7 @@ from gramps.gen.gwizard.gwizardgenimatch import (
     match_text,
 )
 from gramps.gen.lib import NameType, Person
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardgenimerge import (
     client_failure_text,
     GeniCatalogInterface,
@@ -591,7 +592,7 @@ class GeniSearchDialog(Gtk.Dialog):
             self.dbstate,
             wizard,
             people[0].handle,
-            self.target_handle,
+            PersonHandle(self.target_handle) if self.target_handle else None,
             parent=self,
         )
         try:

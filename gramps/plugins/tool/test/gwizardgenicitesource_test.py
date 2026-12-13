@@ -33,6 +33,12 @@ import unittest
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import (
+    CitationGrampsID,
+    CitationHandle,
+    PersonHandle,
+    SourceHandle,
+)
 from gramps.gen.lib import Citation, SrcAttribute
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
@@ -92,14 +98,14 @@ class TestGwGeniCiteSource(unittest.TestCase):
         """Test relevance matching between CitationItem and SourceMatch."""
         cite_src = GeniCitationSource()
         item = CitationItem(
-            handle="c1",
-            gramps_id="C0001",
-            source_handle="s1",
+            handle=CitationHandle("c1"),
+            gramps_id=CitationGrampsID("C0001"),
+            source_handle=SourceHandle("s1"),
             source_title="Geni World Family Tree",
             page="Profile 12345",
             date_text="1865",
             year=1865,
-            people=[("p1", "Abraham Lincoln")],
+            people=[(PersonHandle("p1"), "Abraham Lincoln")],
         )
         match = SourceMatch(
             key="profile-60000000012345",
