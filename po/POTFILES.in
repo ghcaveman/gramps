@@ -390,6 +390,7 @@ gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
 gramps/gen/gwizard/gwizardiamerge.py
 gramps/gen/gwizard/gwizardiapages.py
+gramps/gen/gwizard/gwizardiausage.py
 gramps/gen/gwizard/gwizardgenimerge.py
 gramps/gen/gwizard/gwizardgenipages.py
 gramps/gen/gwizard/gwizardgeniusage.py
