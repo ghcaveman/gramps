@@ -939,6 +939,58 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Library of Congress Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardloc",
+    name=_("GWizard Library of Congress Merge"),
+    description=_(
+        "Family Tree Processing Tool to search the Library of Congress "
+        "Chronicling America historic newspapers and compare/merge archival "
+        "data side-by-side with the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardloc.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardLibraryOfCongressMerge",
+    optionclass="GWizardLibraryOfCongressMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardLibraryOfCongressMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Library of Congress record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardlocsource",
+    name=_("GWizard Library of Congress record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Record Scan search Library of Congress Chronicling America."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardlocsource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
@@ -1161,6 +1213,30 @@ register(
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     fname="gwizardiacitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Library of Congress citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardloccitesource",
+    name=_("GWizard Library of Congress citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read Library of Congress "
+        "citations (LCCNs/URLs) and judge newspaper records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardloccitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",

@@ -34,6 +34,7 @@ gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizardaltmatch.py
+gramps/gen/gwizard/gwizardlocmatch.py
 gramps/gen/gwizard/gwizardiamatch.py
 gramps/gen/gwizard/gwizardgenimatch.py
 gramps/gen/gwizard/gwizardeuropeanamatch.py
@@ -793,6 +794,7 @@ gramps/plugins/tool/test/gwizardmediafix_scanlimit_test.py
 gramps/plugins/tool/test/gwizard_mediafix_common_test.py
 gramps/plugins/tool/test/gwizardmediafix_test.py
 gramps/plugins/tool/test/gwizardmediafix_ex_test.py
+gramps/plugins/tool/gwizardlocquerybuilder.py
 gramps/plugins/tool/gwizardiaquerybuilder.py
 gramps/plugins/tool/gwizardgeniquerybuilder.py
 gramps/plugins/tool/gwizardeuropeanaquerybuilder.py
