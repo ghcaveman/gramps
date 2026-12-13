@@ -39,12 +39,12 @@ from typing import Any
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import CandidateMatcher
-from gramps.gen.gwizard.gwizardaltmatch import (
+from gramps.gen.gwizard.gwizard_filemerge_match import (
     MAX_SCORE,
     SCOPE_ALL,
     SCOPE_SURNAME,
     SCOPE_SURNAME_INITIAL,
-    AltCandidateFinder,
+    FileMergeCandidateFinder,
     MatchSettings,
     match_key,
     pair_greedy,
@@ -111,15 +111,15 @@ class _Base(unittest.TestCase):
         self.source_db.close()
         self.target_db.close()
 
-    def finder(self, **settings: Any) -> AltCandidateFinder:
+    def finder(self, **settings: Any) -> FileMergeCandidateFinder:
         """Return a finder over the target tree with these match settings."""
-        finder = AltCandidateFinder(self.matcher, MatchSettings(**settings))
+        finder = FileMergeCandidateFinder(self.matcher, MatchSettings(**settings))
         for handle in self.target_db.iter_person_handles():
             person = self.target_db.get_person_from_handle(handle)
             finder.add_target(handle, person, self.target_db)
         return finder
 
-    def rank(self, finder: AltCandidateFinder, person: Person, **kw: Any) -> list:
+    def rank(self, finder: FileMergeCandidateFinder, person: Person, **kw: Any) -> list:
         """Return the finder's ranked candidates for an incoming person."""
         profile = self.matcher.profile(person, self.source_db)
         return finder.rank(profile, match_key(person), **kw)

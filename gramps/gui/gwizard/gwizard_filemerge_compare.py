@@ -55,11 +55,11 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.gwizard.gwizard_base import CandidateMatcher, safe_get_person
 from gramps.gen.gwizard.gwizardgedcom import EXTRA_KINDS, GedGWizard
-from gramps.gen.gwizard.gwizardaltmatch import (
+from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPE_ALL,
     SCOPE_SURNAME,
     SCOPE_SURNAME_INITIAL,
-    AltCandidateFinder,
+    FileMergeCandidateFinder,
     MatchSettings,
     match_key,
     pair_greedy,
@@ -85,10 +85,10 @@ _MARK_COLUMN = 7
 
 # ------------------------------------------------------------
 #
-# GWizardAltCompareWindow
+# GWizardFileMergeCompareWindow
 #
 # ------------------------------------------------------------
-class GWizardAltCompareWindow(GWizardCompareWindow):
+class GWizardFileMergeCompareWindow(GWizardCompareWindow):
     """
     Compare window whose right panel lists only similar tree people.
 
@@ -125,7 +125,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         here too.
         """
         self._settings = replace(type(self)._session_settings)
-        self._finder: AltCandidateFinder | None = None
+        self._finder: FileMergeCandidateFinder | None = None
         self._ranked: dict[PersonHandle, list[tuple[float, PersonHandle]]] = {}
         self._source_order: dict[str, int] = {}
         self._right_source: PersonHandle | None = None
@@ -260,9 +260,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         and a hint above it says how to use it.
         """
         panel = self.right_panel
-        if panel.get("alt_ready"):
+        if panel.get("match_ready"):
             return
-        panel["alt_ready"] = True
+        panel["match_ready"] = True
         panel["base_title"] = panel["frame"].get_label() or ""
         column = panel["tree"].get_column(0)
         if column is not None:
@@ -366,7 +366,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         """
         Index the tree's people for candidate lookups.
         """
-        finder = AltCandidateFinder(matcher, self._settings)
+        finder = FileMergeCandidateFinder(matcher, self._settings)
         db = self.dbstate.db
         for handle in db.iter_person_handles():
             if progress is not None:
