@@ -33,6 +33,12 @@ import unittest
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import (
+    CitationGrampsID,
+    CitationHandle,
+    PersonHandle,
+    SourceHandle,
+)
 from gramps.gen.lib import Citation, SrcAttribute
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
@@ -88,14 +94,14 @@ class TestGwIaCiteSource(unittest.TestCase):
         """Test relevance matching between CitationItem and SourceMatch."""
         cite_src = IaCitationSource()
         item = CitationItem(
-            handle="c1",
-            gramps_id="C0001",
-            source_handle="s1",
+            handle=CitationHandle("c1"),
+            gramps_id=CitationGrampsID("C0001"),
+            source_handle=SourceHandle("s1"),
             source_title="Lincoln Genealogy",
             page="Page 10",
             date_text="1923",
             year=1923,
-            people=[("p1", "Waldo Lincoln")],
+            people=[(PersonHandle("p1"), "Waldo Lincoln")],
         )
         match = SourceMatch(
             key="lincolngenealogy00linc",

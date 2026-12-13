@@ -61,6 +61,7 @@ from gramps.gen.gwizard.gwizardiamatch import (
     record_candidate,
 )
 from gramps.gen.lib import NameType, Person
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardiamerge import (
     IaCatalogInterface,
     IaGWizard,
@@ -734,7 +735,7 @@ def open_ia_merge(
             dbstate,
             wizard,
             people[0].handle,
-            person_handle,
+            PersonHandle(person_handle) if person_handle else None,
             parent=parent,
             hidden_sections=("family_relations", "children", "families"),
             incoming_title=_("Internet Archive: %s")
