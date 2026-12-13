@@ -19,7 +19,7 @@
 #
 
 """
-Tests for the candidate matching of the alternate (Alt) compare window.
+Tests for the candidate matching of the GWizard File Merge compare window.
 """
 
 # -------------------------------------------------------------------------
