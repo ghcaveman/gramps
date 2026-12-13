@@ -737,6 +737,56 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard DPLA Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizarddpla",
+    name=_("GWizard DPLA Merge"),
+    description=_(
+        "Family Tree Processing Tool to search the Digital Public Library "
+        "of America (DPLA) and compare/merge archival data side-by-side with "
+        "the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizarddpla.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardDplaMerge",
+    optionclass="GWizardDplaMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardDplaMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard DPLA record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizarddplasource",
+    name=_("GWizard DPLA record source"),
+    description=_("Lets the GWizard Multi-Archive Record Scan search DPLA."),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizarddplasource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
@@ -863,6 +913,30 @@ register(
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     fname="gwizardfscitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard DPLA citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizarddplacitesource",
+    name=_("GWizard DPLA citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read DPLA "
+        "citations (IDs/URLs) and judge historical records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizarddplacitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",
