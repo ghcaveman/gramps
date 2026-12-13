@@ -386,6 +386,8 @@ gramps/gen/gwizard/gwizardfsmatch.py
 gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizardwikitree.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
+gramps/gen/gwizard/gwizardiamerge.py
+gramps/gen/gwizard/gwizardiapages.py
 gramps/gen/gwizard/gwizardgenimerge.py
 gramps/gen/gwizard/gwizardgenipages.py
 gramps/gen/gwizard/gwizardeuropeanamerge.py
@@ -682,6 +684,8 @@ gramps/gui/gwizard/gwizardmergedialog.py
 gramps/gui/gwizard/gwizardwikitreelauncher.py
 gramps/gui/gwizard/gwizardwikitreemergedialog.py
 gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py
+gramps/gui/gwizard/gwizardiaattachdialog.py
+gramps/gui/gwizard/gwizardialauncher.py
 gramps/gui/gwizard/gwizardgeniattachdialog.py
 gramps/gui/gwizard/gwizardgenilauncher.py
 gramps/gui/gwizard/gwizardeuropeanaattachdialog.py
@@ -924,6 +928,9 @@ gramps/plugins/tool/gwizardfsmerge.py
 gramps/plugins/tool/gwizardfssource.py
 gramps/plugins/tool/gwizardfscitesource.py
 gramps/plugins/tool/gwizardmerge.py
+gramps/plugins/tool/gwizardia.py
+gramps/plugins/tool/gwizardiasource.py
+gramps/plugins/tool/gwizardiacitesource.py
 gramps/plugins/tool/gwizardgeni.py
 gramps/plugins/tool/gwizardgenisource.py
 gramps/plugins/tool/gwizardgenicitesource.py

@@ -887,6 +887,58 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Internet Archive Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardia",
+    name=_("GWizard Internet Archive Merge"),
+    description=_(
+        "Family Tree Processing Tool to search Internet Archive genealogy "
+        "books, records, and manuscripts and compare/merge archival data "
+        "side-by-side with the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardia.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardInternetArchiveMerge",
+    optionclass="GWizardInternetArchiveMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardInternetArchiveMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Internet Archive record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardiasource",
+    name=_("GWizard Internet Archive record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Record Scan search Internet Archive."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardiasource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
@@ -1085,6 +1137,30 @@ register(
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     fname="gwizardgenicitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Internet Archive citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardiacitesource",
+    name=_("GWizard Internet Archive citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read Internet Archive "
+        "citations (identifiers/URLs) and judge historical records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardiacitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",

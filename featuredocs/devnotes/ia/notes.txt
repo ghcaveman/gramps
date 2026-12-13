@@ -1,0 +1,100 @@
+Internet Archive Genealogy Search Notes
+========================================
+
+Overview of the Internet Archive APIs and endpoints used for genealogy
+and family history integration:
+
+Endpoints & APIs
+----------------
+
+Advanced Search Endpoint:
+    GET https://archive.org/advancedsearch.php
+
+Parameters:
+    q=<query>
+        Lucene-style query syntax.
+        Default collection: collection:(genealogy)
+        Default mediatype: mediatype:(texts)
+        Full text / title queries: ("Abraham Lincoln") or title:("Lincoln")
+        Year ranges: year:[1800 TO 1920]
+    fl[]
+        Fields to return in JSON docs:
+        identifier, title, creator, date, year, description, mediatype, collection, publisher
+    sort[]
+        e.g. downloads desc, date desc
+    rows
+        Number of items per page (default 20).
+    page
+        Page number (1, 2, ...).
+    output=json
+        Returns JSON-formatted response.
+
+Full-Text Search Endpoint (searches the words inside scanned books):
+    GET https://archive.org/services/search/beta/page_production/
+    Marked beta by Internet Archive; when it fails the search falls back
+    to the Advanced Search endpoint above.
+
+Parameters:
+    service_backend=fts
+    user_query=<query>
+        Lucene-style, e.g. ("John Smith" OR "Smith John") AND
+        (collection:allen_county OR collection:americana)
+    hits_per_page=<rows>
+    page=<page>
+
+Response:
+    response.body.hits.hits[] with the item metadata in .fields and the
+    matching passages in .highlight.text, the matched words wrapped in
+    {{{ and }}}.
+
+Default collections searched: allen_county, genealogy, americana.
+
+Item Metadata Endpoint:
+    GET https://archive.org/metadata/{identifier}
+    Returns item metadata, files list, formats, and download links.
+
+File Downloads & Thumbnail:
+    Thumbnail image:
+        https://archive.org/services/img/{identifier}
+    Direct file download:
+        https://archive.org/download/{identifier}/{filename}
+    Details page:
+        https://archive.org/details/{identifier}
+    Book Reader:
+        https://archive.org/stream/{identifier}
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardiasource.py):
+   Queries Internet Archive for individuals in the Family Tree, prioritizing
+   vital record books, family genealogies, and local histories.
+2. Multi-Archive Citation Scan (gwizardiacitesource.py):
+   Detects citations with IA_ID attributes, checking whether documents,
+   pages, or thumbnails are attached.
+3. Interactive Search Dialog (gwizardialauncher.py):
+   Provides user interface to search by Given Name, Middle Name, Surname,
+   Married Name, Years, Keywords/Title, and Collection.
+4. Attach & Review Dialog (gwizardiaattachdialog.py):
+   Previews book descriptions, selects genealogical event type, downloads
+   cover thumbnails / PDF files, and attaches Repository, Source, Citation,
+   and Media objects to the person in the open Family Tree.
+
+
+Request limits and usage counter
+--------------------------------
+The Internet Archive publishes no request quota for its search and
+metadata APIs: they need no key, and it asks automated clients to query
+politely. When it is overloaded it answers HTTP 429, sometimes with a
+Retry-After header. Checked Dec 5, 2026.
+
+What GWizard does (gwizardiausage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/ia/usage.json, for information only; there
+  is no monthly limit, and the windows show "Internet Archive queries this
+  month: N".
+- After a 429, pauses Internet Archive requests for as long as Retry-After
+  asks (IA_MAX_PAUSE_SECONDS, an hour, at most), or IA_PAUSE_SECONDS (a
+  minute) when it gives none. While paused, the client sends nothing and
+  the Multi-Archive Record Scan skips the Internet Archive
+  (requests_left() returns 0; otherwise None, meaning no allowance).
+- Saves any rate-limit or Retry-After headers with the count.
