@@ -33,6 +33,12 @@ import unittest
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.types import (
+    CitationGrampsID,
+    CitationHandle,
+    PersonHandle,
+    SourceHandle,
+)
 from gramps.gen.lib import Citation, SrcAttribute
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
@@ -90,14 +96,14 @@ class TestGwLocCiteSource(unittest.TestCase):
         """Test relevance matching between CitationItem and SourceMatch."""
         cite_src = LocCitationSource()
         item = CitationItem(
-            handle="c1",
-            gramps_id="C0001",
-            source_handle="s1",
+            handle=CitationHandle("c1"),
+            gramps_id=CitationGrampsID("C0001"),
+            source_handle=SourceHandle("s1"),
             source_title="Evening Star",
             page="Page 1",
             date_text="1865-04-15",
             year=1865,
-            people=[("p1", "Abraham Lincoln")],
+            people=[(PersonHandle("p1"), "Abraham Lincoln")],
         )
         match = SourceMatch(
             key="rec1",

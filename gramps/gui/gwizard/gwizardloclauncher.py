@@ -61,6 +61,7 @@ from gramps.gen.gwizard.gwizardlocmatch import (
     match_text,
 )
 from gramps.gen.lib import NameType, Person, PlaceType
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardlocmerge import (
     LocCatalogInterface,
     LocGWizard,
@@ -766,7 +767,7 @@ def open_loc_merge(
         dbstate,
         wizard,
         people[0].handle,
-        person_handle,
+        PersonHandle(person_handle) if person_handle else None,
         parent=parent,
         hidden_sections=("family_relations", "children", "families"),
         incoming_title=_("Library of Congress: %s")
