@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import unittest
+from typing import Any
 from unittest.mock import MagicMock
 
 # -------------------------------------------------------------------------
@@ -175,7 +176,7 @@ class TestGwDplaSource(unittest.TestCase):
     def test_wants_search_skips(self) -> None:
         """No dates, recent births and foreign-only people are skipped."""
         src = DplaSource()
-        base = {"given": "Oswin", "surnames": ["Thackeray"]}
+        base: dict[str, Any] = {"given": "Oswin", "surnames": ["Thackeray"]}
         self.assertFalse(src.wants_search(RecordQuery(**base)))
         self.assertFalse(src.wants_search(RecordQuery(birth_year=1980, **base)))
         self.assertFalse(
