@@ -388,6 +388,7 @@ gramps/gen/gwizard/gwizardwikitree.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
 gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
+gramps/gen/gwizard/gwizardlocusage.py
 gramps/gen/gwizard/gwizardiamerge.py
 gramps/gen/gwizard/gwizardiapages.py
 gramps/gen/gwizard/gwizardiausage.py
