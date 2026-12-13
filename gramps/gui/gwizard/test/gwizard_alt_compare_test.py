@@ -19,8 +19,8 @@
 #
 
 """
-Tests for the alternate (Alt) GWizard compare window: the candidate list on
-the right, picking another candidate, Not a Match, and the difference list.
+Tests for the GWizard File Merge compare window: the candidate list on the
+right, picking another candidate, Not a Match, and the difference list.
 
 The window's logic is run against real databases without building any
 widgets: its methods are bound to a plain object whose panels hold fake
@@ -214,7 +214,7 @@ class _Row:
 #
 # ------------------------------------------------------------
 class FakeStore:
-    """Just enough of Gtk.TreeStore for the alternate window."""
+    """Just enough of Gtk.TreeStore for the compare window."""
 
     def __init__(self) -> None:
         """Start empty."""
@@ -338,7 +338,7 @@ def make_person(db: Any, given: str, surname: str, gender: int, year: int) -> Pe
 #
 # ------------------------------------------------------------
 class AltCompareWindowTest(unittest.TestCase):
-    """The alternate window's matching and right-panel behaviour."""
+    """The compare window's matching and right-panel behaviour."""
 
     def setUp(self) -> None:
         """Load the test trees."""
@@ -534,10 +534,10 @@ class AltCompareWindowTest(unittest.TestCase):
 #
 # ------------------------------------------------------------
 class LauncherTest(unittest.TestCase):
-    """The (Alt) menu entry opens the alternate window."""
+    """The File Merge launcher opens the compare window."""
 
-    def _open(self, alternate: bool) -> tuple[MagicMock, MagicMock]:
-        """Open the compare window with both kinds mocked; return the two mocks."""
+    def test_opens_the_compare_window(self) -> None:
+        """open_compare_window builds and shows the compare window."""
         from unittest import mock
 
         from gramps.gui.gwizard import gwizard_filemerge_launcher
@@ -545,28 +545,17 @@ class LauncherTest(unittest.TestCase):
         with (
             mock.patch(
                 "gramps.gui.gwizard.gwizardaltcompare.GWizardAltCompareWindow"
-            ) as alt,
+            ) as window,
             mock.patch(
                 "gramps.gui.gwizard.gwizardcompare.GWizardCompareWindow"
-            ) as standard,
+            ) as base,
         ):
             gwizard_filemerge_launcher.open_compare_window(
-                "uistate", "dbstate", "gwizard", parent=None, alternate=alternate
+                "uistate", "dbstate", "gwizard", parent=None
             )
-        return alt, standard
-
-    def test_alternate_opens_the_alternate_window(self) -> None:
-        """Alternate opens the alternate window."""
-        alt, standard = self._open(True)
-        alt.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
-        alt.return_value.show.assert_called_once_with()
-        standard.assert_not_called()
-
-    def test_default_opens_the_alternate_window(self) -> None:
-        """Default opens the alternate window."""
-        alt, standard = self._open(False)
-        alt.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
-        standard.assert_not_called()
+        window.assert_called_once_with("uistate", "dbstate", "gwizard", parent=None)
+        window.return_value.show.assert_called_once_with()
+        base.assert_not_called()
 
 
 if __name__ == "__main__":
