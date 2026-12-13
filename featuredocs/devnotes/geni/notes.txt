@@ -1,0 +1,77 @@
+Geni World Family Tree API Search Notes
+========================================
+
+Overview of the Geni REST API (https://www.geni.com/api) used for
+collaborative family trees & profile integration:
+
+Authentication & Access
+-----------------------
+Geni requires an access token (OAuth 2.0 or free app developer key from
+https://www.geni.com/platform/developer/apps).
+
+The tool reads:
+    GENI_API_KEY
+from the environment only; the search dialog has no token field.
+The token is sent only in the "Authorization: Bearer <token>" header,
+never in the URL.
+
+Endpoints:
+----------
+Search Profiles:
+    GET https://www.geni.com/api/profile/search
+
+Parameters:
+    first_name=<given>
+    last_name=<surname>
+    names=<full name>
+    birth_year=<year>
+    death_year=<year>
+    location=<place>
+    count=<rows>
+    page=<page>
+
+Profile Details:
+    GET https://www.geni.com/api/profile-{id}
+
+Immediate Family:
+    GET https://www.geni.com/api/profile-{id}/immediate-family
+    Returns immediate relatives: parents, spouses, children, and siblings.
+
+Portraits & Images:
+    Profiles provide mugshot_urls (large, medium, thumb, print).
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardgenisource.py):
+   Scans individuals in the Family Tree against Geni World Family Tree.
+2. Multi-Archive Citation Scan (gwizardgenicitesource.py):
+   Identifies citations with GENI_ID attributes.
+3. Interactive Search Dialog (gwizardgenilauncher.py):
+   Allows searching by names, years, and location.
+4. Review & Attach Dialog (gwizardgeniattachdialog.py):
+   Reviews profile vital events, downloads portraits into the base media
+   path, and links/creates Repository, Source, Citation, and Events.
+
+
+Request limits and usage counter
+--------------------------------
+Geni limits requests per short rate window, with no daily or monthly cap
+(https://www.geni.com/platform/developer/help/rate_limits). It publishes
+no numbers; each answer carries them instead:
+    X-API-Rate-Limit      requests allowed in the window
+    X-API-Rate-Remaining  requests left in the current window
+    X-API-Rate-Window     the window's length in seconds
+At zero remaining, requests are refused until the window ends. Checked Dec 5, 2026.
+
+What GWizard does (gwizardgeniusage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/geni/usage.json, for information only;
+  there is no monthly limit, and the windows show "Geni queries this
+  month: N".
+- When X-API-Rate-Remaining reaches 0, or Geni answers HTTP 429, pauses
+  Geni requests for as long as Retry-After asks, else until the window
+  (X-API-Rate-Window) ends, else GENI_PAUSE_SECONDS (a minute); an hour
+  (GENI_MAX_PAUSE_SECONDS) at most. While paused, the client sends nothing
+  and the Multi-Archive Record Scan skips Geni (requests_left() returns
+  0, as it does when Geni refused the token; otherwise None).
+- Saves the X-API-Rate headers with the count.
