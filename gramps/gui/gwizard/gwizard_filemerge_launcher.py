@@ -183,7 +183,6 @@ def open_compare_window(
     dbstate: Any,
     gwizard: Any,
     parent: Any = None,
-    alternate: bool = True,
 ) -> Any:
     """
     Open the side-by-side comparison window for a loaded session.
@@ -200,16 +199,11 @@ def open_compare_window(
     return window
 
 
-def run_gwizard_merge_flow(
-    uistate: Any, dbstate: Any, parent: Any = None, alternate: bool = True
-) -> bool:
+def run_gwizard_merge_flow(uistate: Any, dbstate: Any, parent: Any = None) -> bool:
     """
     Run the full flow: ask for a file, load it, open compare.
 
     Shared by the Tools plugin entries.
-
-    ``alternate`` is retained for compatibility with older callers and is
-    ignored.
     """
     from gramps.gen.errors import WindowActiveError
     from gramps.gui.dialog import ErrorDialog
@@ -251,9 +245,7 @@ def run_gwizard_merge_flow(
     meter.set_header(str(_("Building the comparison window...")))
     meter.step()
     try:
-        open_compare_window(
-            uistate, dbstate, gwizard, parent=parent, alternate=alternate
-        )
+        open_compare_window(uistate, dbstate, gwizard, parent=parent)
     except WindowActiveError:
         # A compare window opened while the file was loading;
         # ManagedWindow has already brought it to the front.

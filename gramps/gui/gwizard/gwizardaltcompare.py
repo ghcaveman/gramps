@@ -19,10 +19,10 @@
 #
 
 """
-Alternate GWizard compare window.
+GWizard File Merge compare window.
 
 The left panel lists every person in the incoming file and opens at the
-first detected mismatch, as the standard window does. The right panel lists
+first detected mismatch, as the base compare window does. The right panel lists
 only the tree people that are a similar match for the selected incoming
 person, closest first, with the closest one selected; picking another row
 compares (and merges) with that person instead. Match tolerances are set in
@@ -92,7 +92,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
     """
     Compare window whose right panel lists only similar tree people.
 
-    Reuses the standard window's panels, detail sections, Previous/Next,
+    Reuses the base compare window's panels, detail sections, Previous/Next,
     Merge, Add as New and Not a Match; only the matching and the right
     panel's contents differ.
     """
@@ -112,7 +112,6 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         Initialize the window (see GWizardCompareWindow).
         """
         GWizardCompareWindow.__init__(self, uistate, dbstate, gwizard, parent=parent)
-        self.set_title(_("GWizard Compare (Alt)"))
 
     # ------------------------------------------------------------------
     # UI construction
@@ -121,9 +120,9 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
         """
         Put the match settings bar above the standard control bar.
 
-        Called by the standard window's constructor before any people are
-        loaded, so the per-window state the alternate window needs is
-        set up here too.
+        Called by the base compare window's constructor before any people
+        are loaded, so the per-window state this window needs is set up
+        here too.
         """
         self._settings = replace(type(self)._session_settings)
         self._finder: AltCandidateFinder | None = None
@@ -376,7 +375,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             if person:
                 finder.add_target(PersonHandle(handle), person, db)
         self._finder = finder
-        # The standard window's names for the same indexes.
+        # The base compare window's names for the same indexes.
         self._target_index = finder.by_key
         self._target_profiles = finder.profiles
         self._matcher = matcher
@@ -426,7 +425,7 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             one_to_one=self._settings.one_to_one,
         )
         # Shared with the apply step so relatives link to the people shown
-        # as paired here (see the standard window).
+        # as paired here (see the base compare window).
         self.gwizard.context["pair_map"] = self._pair_map
 
     def _pair_differs(
@@ -793,22 +792,22 @@ class GWizardAltCompareWindow(GWizardCompareWindow):
             self.select_pair(selected, None)
             self._schedule_reveal()
 
-    # The standard window keeps both panels showing the same person; here
+    # The base compare window keeps both panels showing the same person; here
     # the right panel follows the left one only through cb_record_selected.
     def cb_left_selection_changed(self, selection: Gtk.TreeSelection) -> None:
-        """No panel mirroring in the alternate window."""
+        """No panel mirroring in this window."""
 
     def cb_right_selection_changed(self, selection: Gtk.TreeSelection) -> None:
-        """No panel mirroring in the alternate window."""
+        """No panel mirroring in this window."""
 
     def cb_left_vscroll_changed(self, adj: Gtk.Adjustment) -> None:
-        """No scroll syncing in the alternate window."""
+        """No scroll syncing in this window."""
 
     def cb_right_vscroll_changed(self, adj: Gtk.Adjustment) -> None:
-        """No scroll syncing in the alternate window."""
+        """No scroll syncing in this window."""
 
     def cb_left_hscroll_changed(self, adj: Gtk.Adjustment) -> None:
-        """No scroll syncing in the alternate window."""
+        """No scroll syncing in this window."""
 
     def cb_right_hscroll_changed(self, adj: Gtk.Adjustment) -> None:
-        """No scroll syncing in the alternate window."""
+        """No scroll syncing in this window."""

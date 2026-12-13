@@ -19,9 +19,9 @@
 #
 
 """
-Candidate matching for the alternate (Alt) GWizard compare window.
+Candidate matching for the GWizard File Merge compare window.
 
-The alternate window lists, for the selected incoming person, every person
+The compare window lists, for the selected incoming person, every person
 in the tree that is a similar match, closest first, instead of the whole
 tree. This module holds the matching settings and the ranking, kept free of
 GTK so it can be tested on its own.
@@ -65,7 +65,7 @@ SCOPES = (SCOPE_SURNAME, SCOPE_SURNAME_INITIAL, SCOPE_ALL)
 @dataclass
 class MatchSettings:
     """
-    The tolerances the alternate compare window matches people with.
+    The tolerances the compare window matches people with.
 
     :ivar min_percent: Lowest match, as a percentage of MAX_SCORE, for a
         tree person to be listed as a candidate.
