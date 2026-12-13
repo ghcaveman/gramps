@@ -1,0 +1,111 @@
+Europeana API Search Notes
+==========================
+
+Overview of the Europeana REST API v2 (https://api.europeana.eu/record/v2)
+used for European archives, libraries, and museums integration:
+
+Authentication & Keys
+---------------------
+Europeana requires an API key (wskey). Free API keys can be requested at:
+    https://pro.europeana.eu/page/get-api
+
+The tool reads:
+    EUROPEANA_API_KEY
+from the environment only; the search dialog has no key field.
+
+Endpoints:
+----------
+Search Records:
+    GET https://api.europeana.eu/record/v2/search.json
+
+Parameters:
+    query=<query>
+    who:"<creator>"
+    qf=TYPE:<TEXT|IMAGE|SOUND|VIDEO|3D>
+    qf=COUNTRY:<country>
+    qf=YEAR:[<start> TO <end>]
+    wskey=<key>
+    rows=<count>
+    start=<start index>
+
+Record Details:
+    GET https://api.europeana.eu/record/v2/{recordId}.json?wskey=<key>
+
+Fields Returned:
+    id: Europeana record ID (e.g. /9200518/...)
+    title: item title array
+    dcCreator: creator / author list
+    year: publication or creation years
+    type: media type (TEXT, IMAGE, etc.)
+    edmPreview: image preview / thumbnail URL
+    guid: persistent web URL at europeana.eu
+    dataProvider: contributing institution
+    country: provenance / institution country
+
+How GWizard Uses This:
+----------------------
+1. Multi-Archive Record Scan (gwizardeuropeanasource.py):
+   Scans individuals in the Family Tree against Europeana collections.
+   Only people with a place in Europe are searched (europe_only), so a
+   scan's searches are not spent on people Europeana cannot hold records
+   of. Up to 3 requests per person, stopping at the first with a match.
+2. Multi-Archive Citation Scan (gwizardeuropeanacitesource.py):
+   Identifies citations with EUROPEANA_ID attributes.
+3. Interactive Search Dialog (gwizardeuropeanalauncher.py):
+   Allows searching by names, years, country, and media type. Results are
+   listed best match first, and the preview says why each one scored as
+   it did.
+4. Review & Attach Dialog (gwizardeuropeanaattachdialog.py):
+   Reviews item details, downloads preview images into the base media path,
+   and links/creates Repository, Source, Citation, and Events.
+
+Searching and Matching (gwizardeuropeanaquerybuilder.py, gwizardeuropeanamatch.py):
+-----------------------------------------------------------------------------------
+Note: the country field/filter is the country of the institution that
+provides the item, not where the person lived.
+
+Queries, in order:
+  1. The formal name in both orders and in other languages, in one request:
+     ("Luigi Rossi" OR "Rossi Luigi" OR "Louis Rossi" OR "Rossi Louis" ...)
+     Catalogues often write the surname first ("Rossi, Luigi"); phrase
+     search ignores the comma. Double names add their short forms
+     ("Giovanni Battista" -> "Giobatta", "Gio Batta", ...). Nicknames are
+     searched last, as archives rarely use them.
+  2. The surname with the person's European towns, in local and English
+     names: "Rossi" AND ("Camogli" OR "Genova" OR "Genoa" ...)
+  3. The name with each married surname.
+  Item years: birth year to death + 20 (or birth + 90 / death - 90).
+
+Scoring (on top of the shared GWizard name/year score):
+  - A given name in another language is the same name (Louis = Luigi).
+  - Names are only ever taken from the record. A record that shares just
+    the surname gets the given name written next to it ("Angelo Rossi")
+    or none; with none it scores at most 40 ("surname only").
+  - A record dated before the person's birth scores 0.4 times as much.
+  - A record naming one of the person's European towns scores 10 more.
+  - Creators written "Surname, Given, 1880-1950" are read that way, with
+    the life years.
+  - The Record Scan keeps matches scoring 50 or more.
+
+
+Request limits and usage counter
+--------------------------------
+Europeana limits the requests each API key may make but publishes no
+numbers. Personal keys have lower limits than project keys, and the
+personal-key limits were reduced step by step until April 2026
+(https://europeana.atlassian.net/wiki/spaces/EF/pages/2462351393/Accessing+the+APIs).
+A Europeana staff member once gave 120 requests per 10 seconds as the
+limit for outside requests (Europeana API forum), but that is not in
+the official documentation. Checked Dec 5, 2026.
+
+What GWizard does (gwizardeuropeanausage.py):
+- Counts every answered request per calendar month (UTC) in
+  <Gramps user folder>/gwizard/europeana/usage.json, for information only;
+  there is no monthly limit, and the windows show "Europeana queries this
+  month: N".
+- After an HTTP 429, pauses Europeana requests for as long as Retry-After
+  asks (EUROPEANA_MAX_PAUSE_SECONDS, an hour, at most), or
+  EUROPEANA_PAUSE_SECONDS (a minute) when it gives none. While paused, the
+  client sends nothing and the Multi-Archive Record Scan skips Europeana
+  (requests_left() returns 0; otherwise None, meaning no allowance).
+- Saves any rate-limit or Retry-After headers with the count.

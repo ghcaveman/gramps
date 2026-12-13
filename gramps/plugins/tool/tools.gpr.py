@@ -787,6 +787,56 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Europeana Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardeuropeana",
+    name=_("GWizard Europeana Merge"),
+    description=_(
+        "Family Tree Processing Tool to search Europeana cultural heritage "
+        "records and compare/merge archival data side-by-side with "
+        "the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardeuropeana.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardEuropeanaMerge",
+    optionclass="GWizardEuropeanaMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardEuropeanaMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Europeana record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardeuropeanasource",
+    name=_("GWizard Europeana record source"),
+    description=_("Lets the GWizard Multi-Archive Record Scan search Europeana."),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardeuropeanasource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
@@ -937,6 +987,30 @@ register(
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     fname="gwizarddplacitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Europeana citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardeuropeanacitesource",
+    name=_("GWizard Europeana citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read Europeana "
+        "citations (IDs/URLs) and judge historical records for a citation."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardeuropeanacitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",
