@@ -159,10 +159,10 @@ except (ImportError, ValueError):
 # -------------------------------------------------------------------------
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.gwizard.gwizardaltmatch import MatchSettings
+from gramps.gen.gwizard.gwizard_filemerge_match import MatchSettings
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
-from gramps.gui.gwizard.gwizardaltcompare import GWizardAltCompareWindow
+from gramps.gui.gwizard.gwizard_filemerge_compare import GWizardFileMergeCompareWindow
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
 
 SOURCE_GED = """0 HEAD
@@ -281,7 +281,7 @@ def _panel() -> dict[str, Any]:
         "tree": MagicMock(),
         "frame": MagicMock(get_label=MagicMock(return_value="Tree")),
         "detail_texts": {},
-        "alt_ready": True,
+        "match_ready": True,
         "base_title": "Tree",
     }
 
@@ -289,7 +289,7 @@ def _panel() -> dict[str, Any]:
 def _harness_class() -> type:
     """A plain class carrying the compare windows' methods, no widgets."""
     members: dict[str, Any] = {}
-    for cls in (GWizardCompareWindow, GWizardAltCompareWindow):
+    for cls in (GWizardCompareWindow, GWizardFileMergeCompareWindow):
         for key, value in vars(cls).items():
             if not key.startswith("__"):
                 members[key] = value
@@ -298,7 +298,7 @@ def _harness_class() -> type:
     members["_clear_details"] = lambda self, panel: None
     members["_update_diff_status"] = lambda self: None
     members["_schedule_reveal"] = lambda self: None
-    return type("AltHarness", (), members)
+    return type("CompareHarness", (), members)
 
 
 def make_person(db: Any, given: str, surname: str, gender: int, year: int) -> Person:
@@ -334,10 +334,10 @@ def make_person(db: Any, given: str, surname: str, gender: int, year: int) -> Pe
 
 # ------------------------------------------------------------
 #
-# AltCompareWindowTest
+# FileMergeCompareWindowTest
 #
 # ------------------------------------------------------------
-class AltCompareWindowTest(unittest.TestCase):
+class FileMergeCompareWindowTest(unittest.TestCase):
     """The compare window's matching and right-panel behaviour."""
 
     def setUp(self) -> None:
@@ -391,7 +391,7 @@ class AltCompareWindowTest(unittest.TestCase):
         window.left_panel = _panel()
         window.right_panel = _panel()
         # Fill the left panel and match, as select_category does.
-        GWizardAltCompareWindow._populate_people(
+        GWizardFileMergeCompareWindow._populate_people(
             window, window.left_panel["store"], window.right_panel["store"]
         )
         return window
@@ -544,7 +544,7 @@ class LauncherTest(unittest.TestCase):
 
         with (
             mock.patch(
-                "gramps.gui.gwizard.gwizardaltcompare.GWizardAltCompareWindow"
+                "gramps.gui.gwizard.gwizard_filemerge_compare.GWizardFileMergeCompareWindow"
             ) as window,
             mock.patch(
                 "gramps.gui.gwizard.gwizardcompare.GWizardCompareWindow"

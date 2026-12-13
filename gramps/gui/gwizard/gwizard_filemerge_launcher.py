@@ -190,8 +190,8 @@ def open_compare_window(
     The comparison window lists only tree people similar to the selected
     incoming person in its right panel.
     """
-    from gramps.gui.gwizard.gwizardaltcompare import (
-        GWizardAltCompareWindow as window_class,
+    from gramps.gui.gwizard.gwizard_filemerge_compare import (
+        GWizardFileMergeCompareWindow as window_class,
     )
 
     window = window_class(uistate, dbstate, gwizard, parent=parent)
@@ -207,13 +207,15 @@ def run_gwizard_merge_flow(uistate: Any, dbstate: Any, parent: Any = None) -> bo
     """
     from gramps.gen.errors import WindowActiveError
     from gramps.gui.dialog import ErrorDialog
-    from gramps.gui.gwizard.gwizardaltcompare import GWizardAltCompareWindow
+    from gramps.gui.gwizard.gwizard_filemerge_compare import (
+        GWizardFileMergeCompareWindow,
+    )
     from gramps.gui.utils import ProgressMeter
 
-    # The compare window is registered under GWizardAltCompareWindow (see
+    # The compare window is registered under GWizardFileMergeCompareWindow (see
     # open_compare_window). If it is already open, bring it to the front
     # instead of asking for and loading another file first.
-    existing = uistate.gwm.get_item_from_id(GWizardAltCompareWindow)
+    existing = uistate.gwm.get_item_from_id(GWizardFileMergeCompareWindow)
     if existing is not None:
         existing.window.present()
         return False
