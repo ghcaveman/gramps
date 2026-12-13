@@ -384,6 +384,7 @@ gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
 gramps/gen/gwizard/gwizardiamerge.py
 gramps/gen/gwizard/gwizardiapages.py
+gramps/gen/gwizard/gwizardiausage.py
 gramps/gen/gwizard/gwizard_filemerge_citeids.py
 gramps/gen/gwizard/gwizard_filemerge_citereport.py
 gramps/gen/gwizard/gwizard_filemerge_citesearch.py
