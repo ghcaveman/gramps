@@ -394,6 +394,7 @@ gramps/gen/gwizard/gwizardgenimerge.py
 gramps/gen/gwizard/gwizardgenipages.py
 gramps/gen/gwizard/gwizardeuropeanamerge.py
 gramps/gen/gwizard/gwizardeuropeanapages.py
+gramps/gen/gwizard/gwizardeuropeanausage.py
 gramps/gen/gwizard/gwizarddplamerge.py
 gramps/gen/gwizard/gwizarddplapages.py
 gramps/gen/gwizard/gwizarddplausage.py
