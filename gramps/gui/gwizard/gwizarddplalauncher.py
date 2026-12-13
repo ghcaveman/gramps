@@ -65,6 +65,7 @@ from gramps.gen.gwizard.gwizarddplamatch import (
     search_window,
 )
 from gramps.gen.lib import NameType, Person, PlaceType
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizarddplamerge import (
     DplaCatalogInterface,
     DplaGWizard,
@@ -751,7 +752,7 @@ class DplaSearchDialog(Gtk.Dialog):
                 self.dbstate,
                 wizard,
                 people[0].handle,
-                self.target_handle,
+                PersonHandle(self.target_handle) if self.target_handle else None,
                 parent=self,
                 # A record has no family to merge.
                 hidden_sections=("family_relations", "children", "families"),

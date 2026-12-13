@@ -27,6 +27,7 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import unittest
+from typing import Any
 
 # -------------------------------------------------------------------------
 #
@@ -111,7 +112,7 @@ class TestGwDplaQueryBuilder(unittest.TestCase):
 
     def test_skip_reasons(self) -> None:
         """People DPLA is unlikely to hold are not searched."""
-        base = {"given": "Oswin", "surnames": ["Thackeray"]}
+        base: dict[str, Any] = {"given": "Oswin", "surnames": ["Thackeray"]}
         self.assertEqual(skip_reason(RecordQuery(given="Oswin")), "name")
         self.assertEqual(skip_reason(RecordQuery(**base)), "dates")
         self.assertEqual(skip_reason(RecordQuery(birth_year=1975, **base)), "recent")
