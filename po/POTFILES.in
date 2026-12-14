@@ -16,6 +16,7 @@ gramps/gen/datehandler/_dateutils.py
 gramps/gen/db/base.py
 gramps/gen/db/exceptions.py
 gramps/gen/db/generic.py
+gramps/gen/db/recovery.py
 gramps/gen/db/upgrade.py
 gramps/gen/display/name.py
 gramps/gen/display/place.py

@@ -95,6 +95,11 @@ gramps/gen/db/utils.py
 gramps/gen/db/conversion_tools/__init__.py
 gramps/gen/db/conversion_tools/conversion_21.py
 #
+# gen.db.test package
+#
+gramps/gen/db/test/__init__.py
+gramps/gen/db/test/recovery_test.py
+#
 # gen.display package
 #
 gramps/gen/display/__init__.py
@@ -201,6 +206,7 @@ gramps/gen/lib/test/merge_test.py
 gramps/gen/lib/test/schema_test.py
 gramps/gen/lib/test/serialize_test.py
 gramps/gen/lib/test/styledtext_test.py
+gramps/gen/lib/test/unknown_class_test.py
 #
 # gen.merge package
 #

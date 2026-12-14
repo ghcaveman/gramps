@@ -36,6 +36,8 @@ import subprocess
 from urllib.parse import urlparse
 import logging
 import re
+import sqlite3
+from typing import Callable
 
 # -------------------------------------------------------------------------
 #
@@ -54,15 +56,16 @@ from gi.repository import Pango
 from .display import display_help
 from gramps.gen.const import URL_WIKISTRING, URL_MANUAL_PAGE
 from .user import User
-from .dialog import ErrorDialog, QuestionDialog, QuestionDialog2, ICON
+from .dialog import ErrorDialog, OkDialog, QuestionDialog, QuestionDialog2, ICON
 from .pluginmanager import GuiPluginManager
 from gramps.cli.clidbman import CLIDbManager, NAME_FILE, time_val, UNAVAILABLE
 from .managedwindow import ManagedWindow
 from .ddtargets import DdTargets
 from gramps.gen.recentfiles import rename_filename, remove_filename
 from .glade import Glade
-from gramps.gen.db.exceptions import DbException
 from gramps.gen.db.utils import make_database, open_database
+from gramps.gen.db.exceptions import DbException
+from gramps.gen.db.recovery import ScanResult, is_tree_locked, repair_tree, scan_tree
 from gramps.gen.config import config
 from .listmodel import ListModel
 from gramps.gen.constfunc import win
@@ -71,6 +74,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gui.widgets.persistenttreeview import PersistentTreeView
 
 _ = glocale.translation.gettext
+ngettext = glocale.translation.ngettext  # else "nearby" comments are ignored
 
 # -------------------------------------------------------------------------
 #
@@ -249,7 +253,13 @@ class DbManager(CLIDbManager, ManagedWindow):
         self.convert_btn.connect("clicked", self.__convert_db_ask)
         self.info_btn.connect("clicked", self.__info_db)
         self.close_btn.connect("clicked", self.__close_db)
-        self.repair_btn.connect("clicked", self.__repair_db)
+        self.repair_btn.connect("clicked", self.cb_repair_db)
+        self.repair_btn.set_tooltip_text(
+            _(
+                "Check a closed Family Tree for data that cannot be loaded, "
+                "and repair it after saving a backup"
+            )
+        )
         self.selection.connect("changed", self.__selection_changed)
         self.dblist.connect("button-press-event", self.__button_press)
         self.dblist.connect("key-press-event", self.__key_press)
@@ -358,12 +368,12 @@ class DbManager(CLIDbManager, ManagedWindow):
             else:
                 self.rcs_btn.set_sensitive(False)
 
-        if store.get_value(node, ICON_COL) == "dialog-error":
-            path = store.get_value(node, PATH_COL)
-            backup = os.path.join(path, "person.gbkp")
-            self.repair_btn.set_sensitive(os.path.isfile(backup))
-        else:
-            self.repair_btn.set_sensitive(False)
+        # Repair works on the SQLite file of a closed Family Tree.
+        self.repair_btn.set_sensitive(
+            not is_rev
+            and store.get_value(node, ICON_COL) != "document-open"
+            and store.get_value(node, BACKEND_COL) == "sqlite"
+        )
 
         self.rename_btn.set_sensitive(True)
         self.info_btn.set_sensitive(True)
@@ -947,86 +957,177 @@ class DbManager(CLIDbManager, ManagedWindow):
         summary = self.get_dbdir_summary(dirname, name)
         Information(self.uistate, summary, track=self.track)
 
-    def __repair_db(self, obj):
+    def cb_repair_db(self, _button: Gtk.Button) -> None:
         """
-        Start the repair process by calling the start_editing option on
-        the line with the cursor.
+        Check the selected (closed) Family Tree for records that cannot be
+        loaded, and repair it after taking a backup.
         """
         store, node = self.selection.get_selected()
-        dirname = store[node][1]
+        name = store[node][NAME_COL]
+        dirname = store[node][PATH_COL]
 
-        # First ask user if he is really sure :-)
-        yes_no = QuestionDialog2(
-            _("Repair Family Tree?"),
-            _(
-                "If you click %(bold_start)sProceed%(bold_end)s, Gramps will "
-                "attempt to recover your Family Tree from the last good "
-                "backup. There are several ways this can cause unwanted "
-                "effects, so %(bold_start)sbackup%(bold_end)s the "
-                "Family Tree first.\nThe Family Tree you have selected "
-                "is stored in %(dirname)s.\n\n"
-                "Before doing a repair, verify that the Family Tree can "
-                "really no longer be opened, as the database back-end can "
-                "recover from some errors automatically.\n\n"
-                "%(bold_start)sDetails:%(bold_end)s Repairing a Family Tree "
-                "actually uses the last backup of the Family Tree, which "
-                "Gramps stored on last use. If you have worked for "
-                "several hours/days without closing Gramps, then all "
-                "this information will be lost! If the repair fails, then "
-                "the original Family Tree will be lost forever, hence "
-                "a backup is needed. If the repair fails, or too much "
-                "information is lost, you can fix the original "
-                "Family Tree manually. For details, see the webpage\n"
-                "%(gramps_wiki_recover_url)s\n"
-                "Before doing a repair, try to open the Family Tree "
-                "in the normal manner. Several errors that trigger the "
-                "repair button can be fixed automatically. "
-                "If this is the case, you can disable the repair button "
-                "by removing the file %(recover_file)s in the "
-                "Family Tree directory."
+        if is_tree_locked(dirname):
+            ErrorDialog(
+                _("Family Tree is locked"),
+                _(
+                    "The Family Tree '%s' is open or locked. Close it first. "
+                    "If no one is using it, load it once to be offered to "
+                    "break the lock, then close it and try again."
+                )
+                % name,
+                parent=self.top,
             )
-            % {
-                "bold_start": "<b>",
-                "bold_end": "</b>",
-                "recover_file": "<i>need_recover</i>",
-                "gramps_wiki_recover_url": URL_WIKISTRING
-                + "Recover_corrupted_family_tree",
-                "dirname": dirname,
-            },
-            _("Proceed, I have taken a backup"),
-            _("Stop"),
-            parent=self.top,
-        )
-        prompt = yes_no.run()
-        if not prompt:
             return
 
-        opened = store[node][OPEN_COL]
-        if opened:
-            self.dbstate.no_database()
-
-        # delete files that are not backup files or the .txt file
-        for filename in os.listdir(dirname):
-            if os.path.splitext(filename)[1] not in (".gbkp", ".txt"):
-                fname = os.path.join(dirname, filename)
-                os.unlink(fname)
-
-        dbase = make_database("sqlite")
-        dbase.load(dirname, None)
-
-        self.__start_cursor(_("Rebuilding database from backup files"))
-
+        self.__start_cursor(_("Checking Family Tree..."))
         try:
-            dbase.restore()
-        except DbException as msg:
-            ErrorDialog(_("Error restoring backup data"), msg, parent=self.top)
+            scan = scan_tree(dirname, callback=self.__pump_events())
+        finally:
+            self.__end_cursor()
 
+        if scan.fatal:
+            ErrorDialog(_("Cannot repair Family Tree"), scan.fatal, parent=self.top)
+            return
+        if not scan.has_problems:
+            OkDialog(
+                _("No problems found"),
+                _(
+                    "All %(count)d records of the Family Tree '%(name)s' can "
+                    "be loaded and the database file is sound."
+                )
+                % {"count": scan.records_checked, "name": name},
+                parent=self.top,
+            )
+            return
+
+        if not QuestionDialog2(
+            _("Repair Family Tree?"),
+            self.__scan_summary(scan)
+            + "\n\n"
+            + _(
+                "Repair first saves a copy of the database file in the "
+                "Family Tree directory:\n%(dirname)s\n\n"
+                "It then removes the data that this version of Gramps cannot "
+                "use, keeping the rest of each record, and writes a report "
+                "that includes the original data of everything it changed. "
+                "For details, see %(url)s"
+            )
+            % {
+                "dirname": dirname,
+                "url": URL_WIKISTRING + "Recover_corrupted_family_tree",
+            },
+            _("_Repair"),
+            _("_Cancel"),
+            parent=self.top,
+        ).run():
+            return
+
+        remove_unreadable = False
+        if scan.unreadable:
+            remove_unreadable = QuestionDialog2(
+                _("Remove records that cannot be loaded?"),
+                ngettext(
+                    "{number} record cannot be loaded even after removing "
+                    "unrecognized data. Removing it lets the rest of the "
+                    "Family Tree be used; its original data is kept in the "
+                    "repair report and the backup. Keeping it leaves the "
+                    "Family Tree as it is now.",
+                    "{number} records cannot be loaded even after removing "
+                    "unrecognized data. Removing them lets the rest of the "
+                    "Family Tree be used; their original data is kept in the "
+                    "repair report and the backup. Keeping them leaves the "
+                    "Family Tree as it is now.",
+                    len(scan.unreadable),
+                ).format(number=len(scan.unreadable)),
+                _("_Remove them"),
+                _("_Keep them"),
+                parent=self.top,
+            ).run()
+
+        self.__start_cursor(_("Repairing Family Tree..."))
+        try:
+            result = repair_tree(
+                dirname,
+                remove_unreadable=remove_unreadable,
+                callback=self.__pump_events(),
+            )
+        except (DbException, OSError, sqlite3.Error) as msg:
+            self.__end_cursor()
+            ErrorDialog(_("Error repairing Family Tree"), str(msg), parent=self.top)
+            return
         self.__end_cursor()
 
-        dbase.close(user=self.user)
-        self.dbstate.no_database()
+        remaining = len(result.remaining.unknown) + len(result.remaining.unreadable)
+        OkDialog(
+            _("Family Tree repaired") if not remaining else _("Repair incomplete"),
+            _(
+                "Records fixed: %(fixed)d\n"
+                "Unreadable records removed: %(removed)d\n"
+                "Unreadable records kept: %(kept)d\n\n"
+                "Backup: %(backup)s\n"
+                "Report: %(report)s\n\n"
+                "Open the Family Tree and run Tools > Family Tree Repair > "
+                "Check and Repair Database to fix any links left behind."
+            )
+            % {
+                "fixed": result.records_fixed,
+                "removed": result.records_removed,
+                "kept": result.records_kept,
+                "backup": result.backup_file,
+                "report": result.report_file,
+            },
+            parent=self.top,
+        )
         self.__populate()
         self._select_default()
+
+    @staticmethod
+    def __scan_summary(scan: ScanResult) -> str:
+        """
+        Describe what a scan found, in a few lines.
+        """
+        lines = []
+        if scan.integrity != "ok":
+            lines.append(
+                _("SQLite reports damage in the database file:\n%s") % scan.integrity
+            )
+        counts = scan.unknown_class_counts()
+        no_name = _("(no type name)")
+        if counts:
+            lines.append(
+                _("Data that this version of Gramps does not recognize:")
+                + "".join(
+                    f"\n    {cls or no_name}: {count}"
+                    for cls, count in sorted(counts.items())
+                )
+            )
+        if scan.unreadable:
+            lines.append(
+                ngettext(
+                    "{number} record cannot be loaded at all.",
+                    "{number} records cannot be loaded at all.",
+                    len(scan.unreadable),
+                ).format(number=len(scan.unreadable))
+            )
+        return "\n\n".join(lines)
+
+    @staticmethod
+    def __pump_events() -> Callable[[], None]:
+        """
+        Return a callback that keeps the window responsive during long work.
+        """
+        count = [0]
+
+        def cb_pump_events() -> None:
+            """
+            Let GTK handle pending events every few hundred records.
+            """
+            count[0] += 1
+            if count[0] % 200 == 0:
+                while Gtk.events_pending():
+                    Gtk.main_iteration()
+
+        return cb_pump_events
 
     def __start_cursor(self, msg):
         """

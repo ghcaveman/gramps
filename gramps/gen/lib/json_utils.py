@@ -25,7 +25,11 @@
 # ------------------------------------------------------------------------
 
 from __future__ import annotations
+import inspect
 import json
+import logging
+from typing import Any
+
 import orjson
 
 # ------------------------------------------------------------------------
@@ -37,6 +41,8 @@ import orjson
 import gramps.gen.lib as lib
 
 NoneType = type(None)
+
+LOG = logging.getLogger(__name__)
 
 
 class DataDict(dict):
@@ -133,10 +139,92 @@ def remove_object(data):
         return data
 
 
-def convert_state_to_object(obj_dict):
+# -------------------------------------------------------------------------
+#
+# UnknownObject
+#
+# -------------------------------------------------------------------------
+class UnknownObject:
+    """
+    Stand-in for a stored object whose class this version of Gramps does not
+    know.
+
+    This happens when a Family Tree was written by a newer Gramps, a
+    development build, or an addon that stored its own object type. Rather
+    than failing to load the whole record, the object is kept exactly as it
+    was stored, so that saving the record writes it back unchanged.
+    """
+
+    def __init__(self, class_name: str, state: dict[str, Any]) -> None:
+        """
+        Create a stand-in holding an object's class name and stored state.
+        """
+        self.class_name = class_name
+        self.state = state
+
+    def get_object_state(self) -> dict[str, Any]:
+        """
+        Return the original stored state, including its class name.
+        """
+        attr_dict = dict(self.state)
+        attr_dict["_class"] = self.class_name
+        return attr_dict
+
+    def set_object_state(self, attr_dict: dict[str, Any]) -> None:
+        """
+        Set the stored state; the class name is kept separately.
+        """
+        attr_dict = dict(attr_dict)
+        self.class_name = attr_dict.pop("_class", self.class_name)
+        self.state = attr_dict
+
+    def __eq__(self, other: object) -> bool:
+        """
+        Return True if other holds the same class name and state.
+        """
+        return (
+            isinstance(other, UnknownObject)
+            and self.class_name == other.class_name
+            and self.state == other.state
+        )
+
+    def __repr__(self) -> str:
+        """
+        Return a short description naming the unknown class.
+        """
+        return f"UnknownObject({self.class_name!r})"
+
+
+# Class names that could not be found while loading data, with a count of how
+# many objects of each were seen. Recovery tools use this to report problems.
+UNKNOWN_CLASSES: dict[str, int] = {}
+
+
+def _note_unknown_class(class_name: str) -> None:
+    """
+    Record and log (once per class name) an object of an unknown class.
+    """
+    if class_name not in UNKNOWN_CLASSES:
+        LOG.warning(
+            "Family Tree contains data of unknown type %r; it is kept "
+            "unchanged but cannot be used by this version of Gramps.",
+            class_name,
+        )
+        UNKNOWN_CLASSES[class_name] = 0
+    UNKNOWN_CLASSES[class_name] += 1
+
+
+def convert_state_to_object(obj_dict: dict[str, Any]) -> Any:
+    """
+    Return the Gramps object for stored state, or an :class:`UnknownObject`
+    if its class is not known to this version of Gramps.
+    """
     _class = obj_dict.pop("_class")
-    cls = lib.__dict__[_class]
-    obj = cls.__new__(cls)
+    cls = lib.__dict__.get(_class) if _class else None
+    if not inspect.isclass(cls):
+        _note_unknown_class(_class)
+        return UnknownObject(_class, obj_dict)
+    obj: Any = cls.__new__(cls)
     obj.set_object_state(obj_dict)
     return obj
 

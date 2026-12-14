@@ -37,6 +37,7 @@ import os
 from io import StringIO
 from collections import defaultdict
 import time
+from typing import Any
 
 # ------------------------------------------------------------------------
 #
@@ -80,6 +81,8 @@ from gramps.gen.lib import (
 )
 from gramps.gen.lib.json_utils import object_to_dict
 from gramps.gen.db import DbTxn, CLASS_TO_KEY_MAP
+from gramps.gen.db.base import DbReadBase
+from gramps.gen.db.recovery import RecordProblem, ScanResult, scan_database
 from gramps.gen.config import config
 from gramps.gen.utils.id import create_id
 from gramps.gen.utils.db import family_name
@@ -164,6 +167,100 @@ def cross_table_duplicates(db, uistate):
     return total_nr_handles > len(all_handles)
 
 
+def scan_for_unreadable_records(db: DbReadBase, uistate: Any) -> ScanResult:
+    """
+    Check that every record in the database can be loaded.
+    """
+    total = sum(
+        getattr(db, f"get_number_of_{name}", lambda: 0)()
+        for name in (
+            "people",
+            "families",
+            "events",
+            "places",
+            "sources",
+            "citations",
+            "repositories",
+            "media",
+            "notes",
+            "tags",
+            "dnatests",
+            "dnamatches",
+        )
+    )
+    parent = uistate.window if uistate else None
+    progress = ProgressMeter(_("Checking Database"), "", parent=parent)
+    progress.set_pass(_("Looking for records that cannot be loaded"), total)
+    try:
+        return scan_database(db, progress.step)
+    finally:
+        progress.close()
+
+
+def _problem_line(problem: RecordProblem) -> str:
+    """
+    Describe a problem record in one line of a report.
+    """
+    return f"    {problem.table} {problem.gramps_id or ''} ({problem.handle})"
+
+
+def unreadable_records_text(scan: ScanResult) -> str:
+    """
+    Explain records that cannot be loaded, for the Check report.
+    """
+    lines = [
+        ngettext(
+            "{number} record in this Family Tree cannot be loaded, so the "
+            "check was stopped before making any changes.",
+            "{number} records in this Family Tree cannot be loaded, so the "
+            "check was stopped before making any changes.",
+            len(scan.unreadable),
+        ).format(number=len(scan.unreadable)),
+        "",
+        _(
+            "To repair the Family Tree, close it, select it in the Family "
+            "Trees manager and click Repair. Repair takes a backup first."
+        ),
+        "",
+    ]
+    for problem in scan.unreadable[:50]:
+        lines.append(_problem_line(problem))
+        lines.append(f"        {problem.error}")
+    if len(scan.unreadable) > 50:
+        lines.append("    ...")
+    return "\n".join(lines) + "\n"
+
+
+def unknown_data_text(scan: ScanResult) -> str:
+    """
+    Explain data of unknown types, for the top of the Check report.
+    """
+    counts = scan.unknown_class_counts()
+    lines = [
+        ngettext(
+            "{number} record contains data that this version of Gramps "
+            "does not recognize:",
+            "{number} records contain data that this version of Gramps "
+            "does not recognize:",
+            len(scan.unknown),
+        ).format(number=len(scan.unknown))
+    ]
+    no_name = _("(no type name)")
+    for name, count in sorted(counts.items()):
+        lines.append(f"    {name or no_name}: {count}")
+    lines += [
+        _(
+            "This usually means the Family Tree was used with a newer "
+            "version of Gramps or with an addon. The data is kept unchanged. "
+            "To remove it, close the Family Tree, select it in the Family "
+            "Trees manager and click Repair."
+        ),
+        "",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 # -------------------------------------------------------------------------
 #
 # runTool
@@ -209,9 +306,37 @@ class Check(tool.BatchTool):
                     cli,
                 )
                 return
+        # Make sure every record can be loaded before checking anything else.
+        # A single record that cannot be loaded would otherwise stop the tool
+        # part way, with its progress window left open.
+        scan = scan_for_unreadable_records(self.db, uistate)
+        if scan.unreadable:
+            CheckReport(uistate, unreadable_records_text(scan), cli)
+            return
+
+        self.checker = None
+        try:
+            self._run_checks(dbstate, uistate, cli, scan)
+        except BaseException:
+            # On failure, don't leave the progress window open forever.
+            if self.checker is not None:
+                try:
+                    self.checker.progress.close()
+                except AttributeError:  # already closed
+                    pass
+            self.db.enable_signals()
+            raise
+
+    def _run_checks(
+        self, dbstate: Any, uistate: Any, cli: bool, scan: ScanResult
+    ) -> None:
+        """
+        Run all the checks and repairs, then report.
+        """
         with DbTxn(_("Check Integrity"), self.db, batch=True) as trans:
             self.db.disable_signals()
             checker = CheckIntegrity(dbstate, uistate, trans)
+            self.checker = checker
             # start with empty objects, broken links can be corrected below
             # then. This is done before fixing encoding and missing photos,
             # since otherwise we will be trying to fix empty records which are
@@ -266,8 +391,11 @@ class Check(tool.BatchTool):
         self.db.request_rebuild()
 
         errs = checker.build_report(uistate)
-        if errs:
-            CheckReport(uistate, checker.text.getvalue(), cli)
+        text = checker.text.getvalue()
+        if scan.unknown:
+            text = unknown_data_text(scan) + text
+        if errs or scan.unknown:
+            CheckReport(uistate, text, cli)
 
 
 # -------------------------------------------------------------------------
