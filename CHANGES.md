@@ -393,6 +393,13 @@ Build and packaging
   Recent NSIS releases stopped installing them to the old path, which caused
   the build to abort. This matches the fix on the upstream `aio-test` branch.
 
+* **AIO build README typos fixed.** `aio/README.md`, which explains how to
+  build and run Gramps on Windows with MSYS2, had typos in its instructions.
+  Its sample VS Code settings set `MSYSTEM` to `URCT64`, a name MSYS2 doesn't
+  recognise; it is now `UCRT64`. The mypy step also named the `types-requests`
+  package wrongly. This is an upstream file and the fix is a candidate for an
+  upstream contribution.
+
 * **Windows installer and programs are branded GoatGramps.** For SignPath
   code signing, the installer and the `.exe` files report GoatGramps as the
   product name and publisher, with a four-part version of
