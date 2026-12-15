@@ -54,6 +54,11 @@ from gramps.plugins.tool.gwizarddplacitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaCiteSource
+#
+# ------------------------------------------------------------
 class TestGwDplaCiteSource(unittest.TestCase):
     """Test suite for DplaCitationSource plugin."""
 

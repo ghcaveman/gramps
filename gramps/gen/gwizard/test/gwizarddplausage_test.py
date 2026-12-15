@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizarddplausage import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaUsage
+#
+# ------------------------------------------------------------
 class TestGwDplaUsage(unittest.TestCase):
     """Test suite for DplaUsage class."""
 

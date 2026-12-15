@@ -95,6 +95,9 @@ def _extract_name_parts(
     surnames: list[str] = []
 
     def add_given(val: str) -> None:
+        """
+        Add a given name unless it is a placeholder or already listed.
+        """
         cleaned = re.sub(r"\s+", " ", val).strip(" .,")
         if (
             cleaned
@@ -104,6 +107,9 @@ def _extract_name_parts(
             given_names.append(cleaned)
 
     def add_surname(val: str) -> None:
+        """
+        Add a surname unless it is unknown or already listed.
+        """
         cleaned = re.sub(r"\(.*?\)|\?", "", val).strip(" .,")
         if cleaned and cleaned.lower() != "unknown" and cleaned not in surnames:
             surnames.append(cleaned)

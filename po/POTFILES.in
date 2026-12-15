@@ -382,6 +382,7 @@ gramps/gen/gwizard/gwizard_filemerge_citationscan.py
 gramps/gen/gwizard/gwizard_base.py
 gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
+gramps/gen/gwizard/gwizarddplamatch.py
 gramps/gen/gwizard/gwizarddplamerge.py
 gramps/gen/gwizard/gwizarddplapages.py
 gramps/gen/gwizard/gwizarddplausage.py

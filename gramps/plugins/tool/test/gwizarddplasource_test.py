@@ -39,6 +39,11 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.plugins.tool.gwizarddplasource import DplaSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaSource
+#
+# ------------------------------------------------------------
 class TestGwDplaSource(unittest.TestCase):
     """Test suite for DplaSource plugin."""
 
