@@ -41,6 +41,11 @@ from gramps.plugins.tool.gwizardgeniquerybuilder import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniQueryBuilder
+#
+# ------------------------------------------------------------
 class TestGwGeniQueryBuilder(unittest.TestCase):
     """Test suite for gwizardgeniquerybuilder functions."""
 

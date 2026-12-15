@@ -44,6 +44,11 @@ from gramps.gen.gwizard.gwizardgenipages import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniPages
+#
+# ------------------------------------------------------------
 class TestGwGeniPages(unittest.TestCase):
     """Test suite for gwizardgenipages functions."""
 

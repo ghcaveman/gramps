@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizardgeniusage import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniUsage
+#
+# ------------------------------------------------------------
 class TestGwGeniUsage(unittest.TestCase):
     """Test suite for GeniUsage class."""
 

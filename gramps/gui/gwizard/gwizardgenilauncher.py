@@ -69,6 +69,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 )
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Search term defaults
@@ -184,7 +185,7 @@ class GeniSearchDialog(Gtk.Dialog):
         self,
         uistate: Any,
         dbstate: Any,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         client: GeniCatalogInterface | None = None,
     ) -> None:
@@ -411,7 +412,10 @@ class GeniSearchDialog(Gtk.Dialog):
         self.parsed_records.clear()
         self.lbl_status.set_text(_("Searching Geni World Family Tree..."))
 
-        def worker() -> None:
+        def cb_search_worker() -> None:
+            """
+            Run the Geni search in the background.
+            """
             resp = self.client.search_profiles(
                 first_name=fn,
                 last_name=ln,
@@ -421,7 +425,10 @@ class GeniSearchDialog(Gtk.Dialog):
                 rows=25,
             )
 
-            def on_finish() -> bool:
+            def cb_search_finish() -> bool:
+                """
+                Show the search results or the failure message.
+                """
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if resp is None:
@@ -431,7 +438,11 @@ class GeniSearchDialog(Gtk.Dialog):
                 raw_hits = GeniCatalogInterface.extract_hits(resp)
                 self._show_hits(raw_hits)
                 self.lbl_status.set_text(
-                    _("Found %(count)d profiles. %(usage)s")
+                    ngettext(
+                        "Found %(count)d profile. %(usage)s",
+                        "Found %(count)d profiles. %(usage)s",
+                        len(raw_hits),
+                    )
                     % {
                         "count": len(raw_hits),
                         "usage": self.client.usage.summary_text(),
@@ -439,9 +450,9 @@ class GeniSearchDialog(Gtk.Dialog):
                 )
                 return False
 
-            GLib.idle_add(on_finish)
+            GLib.idle_add(cb_search_finish)
 
-        self._search_thread = threading.Thread(target=worker, daemon=True)
+        self._search_thread = threading.Thread(target=cb_search_worker, daemon=True)
         self._search_thread.start()
 
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
@@ -592,7 +603,7 @@ class GeniSearchDialog(Gtk.Dialog):
             self.dbstate,
             wizard,
             people[0].handle,
-            PersonHandle(self.target_handle) if self.target_handle else None,
+            self.target_handle or None,
             parent=self,
         )
         try:
@@ -609,7 +620,7 @@ class GeniSearchDialog(Gtk.Dialog):
 def open_geni_record(
     uistate: Any,
     dbstate: Any,
-    person_handle: str,
+    person_handle: PersonHandle,
     hit: dict[str, Any],
     parent: Any = None,
     client: GeniCatalogInterface | None = None,
@@ -626,6 +637,9 @@ def open_geni_record(
     dialog._show_hits([hit], select_id=parsed.get("id", ""))
 
     def cb_open() -> bool:
+        """
+        Open the attach step once the window is showing.
+        """
         if dialog.btn_attach.get_sensitive():
             dialog.cb_attach()
         return False
@@ -651,7 +665,7 @@ def run_gwizard_geni_flow(
         except Exception:
             parent = None
 
-    active_handle: str | None = None
+    active_handle: PersonHandle | None = None
     try:
         active_handle = uistate.get_active("Person")
     except Exception:
