@@ -389,9 +389,13 @@ gramps/gen/gwizard/gwizard_filemerge_media.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
 gramps/gen/gwizard/gwizardlocusage.py
+=======
+gramps/gen/gwizard/gwizardiamatch.py
+>>>>>>> origin/gwizard_internetarchive_merge
 gramps/gen/gwizard/gwizardiamerge.py
 gramps/gen/gwizard/gwizardiapages.py
 gramps/gen/gwizard/gwizardiausage.py

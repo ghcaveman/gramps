@@ -75,6 +75,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 )
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Collections searched unless the Collection box says otherwise.
@@ -185,7 +186,7 @@ class IaSearchDialog(Gtk.Dialog):
         self,
         uistate: Any,
         dbstate: Any,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         client: IaCatalogInterface | None = None,
     ) -> None:
@@ -497,7 +498,10 @@ class IaSearchDialog(Gtk.Dialog):
 
         fulltext = self.build_fulltext_query() if self.chk_fulltext.get_active() else ""
 
-        def worker() -> None:
+        def cb_search_worker() -> None:
+            """
+            Search in the background, inside books first when asked.
+            """
             hits: list[dict[str, Any]] | None = None
             how = _("titles and descriptions")
             if fulltext:
@@ -516,7 +520,10 @@ class IaSearchDialog(Gtk.Dialog):
                     hits = IaCatalogInterface.extract_hits(resp)
                     how = _("titles and descriptions")
 
-            def on_finish() -> bool:
+            def cb_search_finish() -> bool:
+                """
+                Show the search results or the failure message.
+                """
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if hits is None:
@@ -527,7 +534,11 @@ class IaSearchDialog(Gtk.Dialog):
 
                 self._show_hits(hits)
                 self.lbl_status.set_text(
-                    _("Found %(count)d items searching %(how)s. %(usage)s")
+                    ngettext(
+                        "Found %(count)d item searching %(how)s. %(usage)s",
+                        "Found %(count)d items searching %(how)s. %(usage)s",
+                        len(hits),
+                    )
                     % {
                         "count": len(hits),
                         "how": how,
@@ -536,9 +547,9 @@ class IaSearchDialog(Gtk.Dialog):
                 )
                 return False
 
-            GLib.idle_add(on_finish)
+            GLib.idle_add(cb_search_finish)
 
-        self._search_thread = threading.Thread(target=worker, daemon=True)
+        self._search_thread = threading.Thread(target=cb_search_worker, daemon=True)
         self._search_thread.start()
 
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
@@ -712,7 +723,7 @@ def candidate_person(candidate: RecordCandidate) -> dict[str, Any]:
 
 def open_ia_merge(
     dbstate: Any,
-    person_handle: str | None,
+    person_handle: PersonHandle | None,
     hit: dict[str, Any],
     person: dict[str, Any],
     parent: Any = None,
@@ -735,7 +746,7 @@ def open_ia_merge(
             dbstate,
             wizard,
             people[0].handle,
-            PersonHandle(person_handle) if person_handle else None,
+            person_handle or None,
             parent=parent,
             hidden_sections=("family_relations", "children", "families"),
             incoming_title=_("Internet Archive: %s")
@@ -753,7 +764,7 @@ def open_ia_merge(
 def open_ia_record(
     uistate: Any,
     dbstate: Any,
-    person_handle: str,
+    person_handle: PersonHandle,
     hit: dict[str, Any],
     parent: Any = None,
     client: IaCatalogInterface | None = None,
@@ -787,7 +798,7 @@ def run_gwizard_ia_flow(
         except Exception:
             parent = None
 
-    active_handle: str | None = None
+    active_handle: PersonHandle | None = None
     try:
         active_handle = uistate.get_active("Person")
     except Exception:

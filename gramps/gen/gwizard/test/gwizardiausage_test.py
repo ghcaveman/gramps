@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizardiausage import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaUsage
+#
+# ------------------------------------------------------------
 class TestGwIaUsage(unittest.TestCase):
     """Test suite for IaUsage class and helper functions."""
 

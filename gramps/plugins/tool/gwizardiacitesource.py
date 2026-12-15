@@ -51,6 +51,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSource, SourceMatch
 from gramps.gen.lib import Citation
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     PART_RECORD,
     RECORD_NO_MEDIA,
@@ -177,7 +178,7 @@ class IaCitationSource(CitationSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         key: str,
         parent: Any = None,
     ) -> bool:

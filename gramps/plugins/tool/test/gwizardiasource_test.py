@@ -38,6 +38,11 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.plugins.tool.gwizardiasource import IaSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaSource
+#
+# ------------------------------------------------------------
 class TestGwIaSource(unittest.TestCase):
     """Test suite for IaSource plugin."""
 
