@@ -46,6 +46,11 @@ from gramps.gen.gwizard.gwizardlocpages import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocPages
+#
+# ------------------------------------------------------------
 class TestGwLocPages(unittest.TestCase):
     """Test suite for gwizardlocpages functions."""
 

@@ -237,6 +237,11 @@ _NEIGHBOURS = {
 }
 
 
+# ------------------------------------------------------------
+#
+# Candidate
+#
+# ------------------------------------------------------------
 @dataclass
 class Candidate:
     """A person mentioned in a newspaper page or article."""
@@ -268,6 +273,11 @@ class Candidate:
         return self.surname or given
 
 
+# ------------------------------------------------------------
+#
+# MatchResult
+#
+# ------------------------------------------------------------
 @dataclass
 class MatchResult:
     """Confidence and details of a candidate match."""

@@ -76,6 +76,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 from gramps.plugins.tool.gwizardlocquerybuilder import normalize_state, primary_state
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Search term defaults
@@ -253,7 +254,7 @@ class LocSearchDialog(Gtk.Dialog):
         self,
         uistate: Any,
         dbstate: Any,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         client: LocCatalogInterface | None = None,
     ) -> None:
@@ -530,7 +531,10 @@ class LocSearchDialog(Gtk.Dialog):
             _("Searching Library of Congress Chronicling America...")
         )
 
-        def worker() -> None:
+        def cb_search_worker() -> None:
+            """
+            Run the newspaper search in the background.
+            """
             resp = self.client.search_pages(
                 query=q_text,
                 start_year=s_yr,
@@ -542,7 +546,10 @@ class LocSearchDialog(Gtk.Dialog):
                 ops=ops,
             )
 
-            def on_finish() -> bool:
+            def cb_search_finish() -> bool:
+                """
+                Show the search results or the failure message.
+                """
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if resp is None:
@@ -554,7 +561,11 @@ class LocSearchDialog(Gtk.Dialog):
                 raw_hits = LocCatalogInterface.extract_hits(resp)
                 self._show_hits(raw_hits)
                 self.lbl_status.set_text(
-                    _("Found %(count)d pages. %(usage)s")
+                    ngettext(
+                        "Found %(count)d page. %(usage)s",
+                        "Found %(count)d pages. %(usage)s",
+                        len(raw_hits),
+                    )
                     % {
                         "count": len(raw_hits),
                         "usage": self.client.usage.summary_text(),
@@ -562,9 +573,9 @@ class LocSearchDialog(Gtk.Dialog):
                 )
                 return False
 
-            GLib.idle_add(on_finish)
+            GLib.idle_add(cb_search_finish)
 
-        self._search_thread = threading.Thread(target=worker, daemon=True)
+        self._search_thread = threading.Thread(target=cb_search_worker, daemon=True)
         self._search_thread.start()
 
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
@@ -746,7 +757,7 @@ def candidate_person(candidate: RecordCandidate, snippet: str = "") -> dict[str,
 
 def open_loc_merge(
     dbstate: Any,
-    person_handle: str | None,
+    person_handle: PersonHandle | None,
     hit: dict[str, Any],
     person: dict[str, Any],
     parent: Any = None,
@@ -767,7 +778,7 @@ def open_loc_merge(
         dbstate,
         wizard,
         people[0].handle,
-        PersonHandle(person_handle) if person_handle else None,
+        person_handle or None,
         parent=parent,
         hidden_sections=("family_relations", "children", "families"),
         incoming_title=_("Library of Congress: %s")
@@ -785,7 +796,7 @@ def open_loc_merge(
 def open_loc_record(
     uistate: Any,
     dbstate: Any,
-    person_handle: str,
+    person_handle: PersonHandle,
     hit: dict[str, Any],
     parent: Any = None,
     client: LocCatalogInterface | None = None,
@@ -828,7 +839,7 @@ def run_gwizard_loc_flow(
         except Exception:
             parent = None
 
-    active_handle: str | None = None
+    active_handle: PersonHandle | None = None
     try:
         active_handle = uistate.get_active("Person")
     except Exception:

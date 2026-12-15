@@ -38,6 +38,11 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.plugins.tool.gwizardlocsource import LocSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocSource
+#
+# ------------------------------------------------------------
 class TestGwLocSource(unittest.TestCase):
     """Test suite for LocSource plugin."""
 

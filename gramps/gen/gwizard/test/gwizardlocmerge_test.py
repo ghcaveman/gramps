@@ -50,6 +50,11 @@ from gramps.gen.gwizard.gwizardlocmerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocMerge
+#
+# ------------------------------------------------------------
 class TestGwLocMerge(unittest.TestCase):
     """Test suite for LocCatalogInterface, LocGWizard, and LocRecordAttacher."""
 

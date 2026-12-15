@@ -47,6 +47,11 @@ from gramps.gen.gwizard.gwizardlocusage import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocUsage
+#
+# ------------------------------------------------------------
 class TestGwLocUsage(unittest.TestCase):
     """Test suite for LocUsage class and helper functions."""
 

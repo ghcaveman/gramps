@@ -38,6 +38,7 @@ gramps/gen/gwizard/gwizard_filemerge_match.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gen/gwizard/gwizardlocmatch.py
 gramps/gen/gwizard/gwizardiamatch.py
 gramps/gen/gwizard/gwizardgenimatch.py
@@ -54,6 +55,8 @@ gramps/gen/gwizard/gwizardnaramatch.py
 >>>>>>> origin/gwizard_geni_merge
 =======
 >>>>>>> origin/gwizard_internetarchive_merge
+=======
+>>>>>>> origin/gwizard_libraryofcongress_merge
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -137,6 +140,7 @@ gramps/gen/gwizard/test/gwizard_test.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gen/gwizard/test/gwizarddplamatch_test.py
 gramps/gen/gwizard/test/gwizarddplamerge_test.py
 gramps/gen/gwizard/test/gwizarddplapages_test.py
@@ -159,6 +163,12 @@ gramps/gen/gwizard/test/gwizardiamerge_test.py
 gramps/gen/gwizard/test/gwizardiapages_test.py
 gramps/gen/gwizard/test/gwizardiausage_test.py
 >>>>>>> origin/gwizard_internetarchive_merge
+=======
+gramps/gen/gwizard/test/gwizardlocmatch_test.py
+gramps/gen/gwizard/test/gwizardlocmerge_test.py
+gramps/gen/gwizard/test/gwizardlocpages_test.py
+gramps/gen/gwizard/test/gwizardlocusage_test.py
+>>>>>>> origin/gwizard_libraryofcongress_merge
 #
 # gen db API
 #
@@ -523,6 +533,7 @@ gramps/gui/gwizard/test/gwizard_styling_test.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gui/gwizard/test/gwizarddplaattachdialog_test.py
 gramps/gui/gwizard/test/gwizarddplalauncher_test.py
 =======
@@ -537,6 +548,10 @@ gramps/gui/gwizard/test/gwizardgenilauncher_test.py
 gramps/gui/gwizard/test/gwizardiaattachdialog_test.py
 gramps/gui/gwizard/test/gwizardialauncher_test.py
 >>>>>>> origin/gwizard_internetarchive_merge
+=======
+gramps/gui/gwizard/test/gwizardlocattachdialog_test.py
+gramps/gui/gwizard/test/gwizardloclauncher_test.py
+>>>>>>> origin/gwizard_libraryofcongress_merge
 #
 # gui.glade.catalog package
 #
@@ -825,6 +840,7 @@ gramps/plugins/tool/test/gwizardmerge_test.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/plugins/tool/test/gwizarddplacitesource_test.py
 gramps/plugins/tool/test/gwizarddplaquerybuilder_test.py
 gramps/plugins/tool/test/gwizarddplasource_test.py
@@ -843,6 +859,11 @@ gramps/plugins/tool/test/gwizardiacitesource_test.py
 gramps/plugins/tool/test/gwizardiaquerybuilder_test.py
 gramps/plugins/tool/test/gwizardiasource_test.py
 >>>>>>> origin/gwizard_internetarchive_merge
+=======
+gramps/plugins/tool/test/gwizardloccitesource_test.py
+gramps/plugins/tool/test/gwizardlocquerybuilder_test.py
+gramps/plugins/tool/test/gwizardlocsource_test.py
+>>>>>>> origin/gwizard_libraryofcongress_merge
 #
 # Thumbnailers
 #

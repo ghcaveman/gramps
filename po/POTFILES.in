@@ -390,6 +390,10 @@ gramps/gen/gwizard/gwizard_filemerge_media.py
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
+=======
+gramps/gen/gwizard/gwizardlocmatch.py
+>>>>>>> origin/gwizard_libraryofcongress_merge
 gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
 gramps/gen/gwizard/gwizardlocusage.py

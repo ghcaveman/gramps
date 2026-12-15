@@ -46,6 +46,11 @@ from gramps.plugins.tool.gwizardlocquerybuilder import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocQueryBuilder
+#
+# ------------------------------------------------------------
 class TestGwLocQueryBuilder(unittest.TestCase):
     """Test suite for gwizardlocquerybuilder functions."""
 
