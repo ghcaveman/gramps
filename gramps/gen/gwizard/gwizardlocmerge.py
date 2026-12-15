@@ -77,6 +77,12 @@ from gramps.gen.datehandler import parser as dateparser
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.utils.file import create_checksum, media_path, relative_path
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.types import (
+    CitationHandle,
+    MediaHandle,
+    PersonHandle,
+    RepositoryHandle,
+)
 
 # -------------------------------------------------------------------------
 #
@@ -799,15 +805,20 @@ class ImageStatus:
     url: str
     mime_type: str
     status: str = IMAGE_NEW
-    media_handle: str = ""
+    media_handle: MediaHandle = MediaHandle("")
     media_path: str = ""
 
 
+# ------------------------------------------------------------
+#
+# ExistingCitation
+#
+# ------------------------------------------------------------
 @dataclass
 class ExistingCitation:
     """A Chronicling America citation already present on the person."""
 
-    handle: str
+    handle: CitationHandle
     page: str
     source_title: str
     lccn: str
@@ -815,25 +826,38 @@ class ExistingCitation:
     is_this_record: bool = False
 
 
+# ------------------------------------------------------------
+#
+# RecordReview
+#
+# ------------------------------------------------------------
 @dataclass
 class RecordReview:
     """Comparison of a Chronicling America record against the database."""
 
-    citation_handle: str = ""
+    citation_handle: CitationHandle = CitationHandle("")
     citation_on_person: bool = False
     images: list[ImageStatus] = field(default_factory=list)
     person_citations: list[ExistingCitation] = field(default_factory=list)
 
     @property
     def new_images(self) -> list[ImageStatus]:
+        """
+        Return the images not yet in the tree.
+        """
         return [img for img in self.images if img.status == IMAGE_NEW]
 
 
+# ------------------------------------------------------------
+#
+# AttachResult
+#
+# ------------------------------------------------------------
 @dataclass
 class AttachResult:
     """Summary of operations performed when attaching a record."""
 
-    citation_handle: str = ""
+    citation_handle: CitationHandle = CitationHandle("")
     repository_created: bool = False
     source_created: bool = False
     citation_created: bool = False
@@ -885,12 +909,14 @@ class LocRecordAttacher:
         fname = image.filename or f"image_{image.index + 1}.jpg"
         return os.path.join(self.download_folder(str(parsed.get("lccn") or "")), fname)
 
-    def review(self, person_handle: str, parsed: dict[str, Any]) -> RecordReview:
+    def review(
+        self, person_handle: PersonHandle, parsed: dict[str, Any]
+    ) -> RecordReview:
         """Analyze how the record compares with citations and media in the tree."""
         person = self.db.get_person_from_handle(person_handle)
         review = RecordReview()
         citation = self._find_citation(parsed)
-        linked: set[str] = set()
+        linked: set[MediaHandle] = set()
         if citation is not None:
             review.citation_handle = citation.get_handle()
             linked = {ref.ref for ref in citation.get_media_list()}
@@ -920,9 +946,9 @@ class LocRecordAttacher:
 
         return review
 
-    def _media_index(self) -> dict[str, str]:
+    def _media_index(self) -> dict[str, MediaHandle]:
         """Index existing Media objects by URL, path, or object attribute."""
-        idx: dict[str, str] = {}
+        idx: dict[str, MediaHandle] = {}
         for m in self.db.iter_media():
             h = m.get_handle()
             p = str(m.get_path() or "").strip()
@@ -987,7 +1013,9 @@ class LocRecordAttacher:
         result.repository_created = True
         return repo
 
-    def _find_source(self, parsed: dict[str, Any], repo_handle: str) -> Source | None:
+    def _find_source(
+        self, parsed: dict[str, Any], repo_handle: RepositoryHandle
+    ) -> Source | None:
         """Find existing source for the newspaper title."""
         title = parsed.get("newspaper_title") or parsed.get("title") or ""
         for s in self.db.iter_sources():
@@ -1134,7 +1162,7 @@ class LocRecordAttacher:
 
     def attach_record(
         self,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         event_type: EventType | None = None,
         images_to_attach: list[ImageStatus] | None = None,

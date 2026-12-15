@@ -41,23 +41,37 @@ if TYPE_CHECKING:
 # GTK stubbing for headless or non-GTK test environments
 #
 # -------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
+    """Stand-in for Gtk.Dialog."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up the fake dialog."""
         self._content_area = MagicMock()
         self.buttons: dict[int, Any] = {}
 
     def get_content_area(self) -> Any:
+        """Stand-in for Gtk.Dialog.get_content_area()."""
         return self._content_area
 
     def set_default_size(self, w: int, h: int) -> None:
+        """Stand-in for Gtk.Dialog.set_default_size()."""
         pass
 
     def add_button(self, text: str, response: int) -> Any:
+        """Stand-in for Gtk.Dialog.add_button()."""
         btn = MagicMock()
         self.buttons[response] = btn
         return btn
 
     def show_all(self) -> None:
+        """Stand-in for Gtk.Dialog.show_all()."""
         pass
 
 
@@ -93,6 +107,7 @@ _STUB_MODULES.update(
 
 
 def _uses_gtk(name: str) -> bool:
+    """Return True if the module imports GTK and must be stubbed."""
     if ".test." in name or name.endswith(".test"):
         return False
     return (
@@ -106,6 +121,7 @@ _SAVED_MODULES: dict[str, Any] = {}
 
 
 def setUpModule() -> None:
+    """Stub out GTK and import the module under test."""
     _SAVED_MODULES.clear()
     _SAVED_MODULES.update(sys.modules)
     for name in [n for n in sys.modules if _uses_gtk(n)]:
@@ -118,6 +134,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
+    """Restore the real modules."""
     for name in list(sys.modules):
         if name in _STUB_MODULES or _uses_gtk(name):
             del sys.modules[name]
@@ -136,6 +153,11 @@ from gramps.gen.gwizard.gwizardlocmerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocAttachDialog
+#
+# ------------------------------------------------------------
 class TestGwLocAttachDialog(unittest.TestCase):
     """Test suite for gwizardlocattachdialog formatting and status mapping."""
 

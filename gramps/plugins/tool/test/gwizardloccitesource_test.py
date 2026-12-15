@@ -54,6 +54,11 @@ from gramps.plugins.tool.gwizardloccitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocCiteSource
+#
+# ------------------------------------------------------------
 class TestGwLocCiteSource(unittest.TestCase):
     """Test suite for LocCitationSource plugin."""
 

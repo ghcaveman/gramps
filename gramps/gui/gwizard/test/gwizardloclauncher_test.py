@@ -47,8 +47,18 @@ if TYPE_CHECKING:
 # GTK stubbing for headless or non-GTK test environments
 #
 # -------------------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
+    """Stand-in for Gtk.Dialog."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up the fake dialog."""
         self._content_area = MagicMock()
         self._action_area = MagicMock()
         self.default_size: tuple[int, int] | None = None
@@ -59,33 +69,42 @@ class DummyDialog:
         self.handlers: dict[str, Any] = {}
 
     def connect(self, signal: str, handler: Any) -> None:
+        """Stand-in for Gtk.Dialog.connect()."""
         self.handlers[signal] = handler
 
     def get_content_area(self) -> Any:
+        """Stand-in for Gtk.Dialog.get_content_area()."""
         return self._content_area
 
     def get_action_area(self) -> Any:
+        """Stand-in for Gtk.Dialog.get_action_area()."""
         return self._action_area
 
     def set_default_size(self, w: int, h: int) -> None:
+        """Stand-in for Gtk.Dialog.set_default_size()."""
         self.default_size = (w, h)
 
     def set_resizable(self, r: bool) -> None:
+        """Stand-in for Gtk.Dialog.set_resizable()."""
         self.resizable = r
 
     def set_title(self, title: str) -> None:
+        """Stand-in for Gtk.Dialog.set_title()."""
         self.title = title
 
     def set_border_width(self, width: int) -> None:
+        """Stand-in for Gtk.Dialog.set_border_width()."""
         self.border_width = width
 
     def add_button(self, text: str, response: int) -> Any:
+        """Stand-in for Gtk.Dialog.add_button()."""
         btn = MagicMock()
         btn.label = text
         self.buttons[response] = btn
         return btn
 
     def show_all(self) -> None:
+        """Stand-in for Gtk.Dialog.show_all()."""
         pass
 
 
@@ -124,6 +143,7 @@ _STUB_MODULES.update(
 
 
 def _uses_gtk(name: str) -> bool:
+    """Return True if the module imports GTK and must be stubbed."""
     if ".test." in name or name.endswith(".test"):
         return False
     return (
@@ -138,6 +158,7 @@ _city_name: Callable[[Any, Any], str]
 
 
 def setUpModule() -> None:
+    """Stub out GTK and import the module under test."""
     _SAVED_MODULES.clear()
     _SAVED_MODULES.update(sys.modules)
     for name in [n for n in sys.modules if _uses_gtk(n)]:
@@ -156,6 +177,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
+    """Restore the real modules."""
     for name in list(sys.modules):
         if name in _STUB_MODULES or _uses_gtk(name):
             del sys.modules[name]
@@ -184,6 +206,11 @@ from gramps.gen.lib import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocLauncher
+#
+# ------------------------------------------------------------
 class TestGwLocLauncher(unittest.TestCase):
     """Test suite for gwizardloclauncher helper logic and defaults extraction."""
 

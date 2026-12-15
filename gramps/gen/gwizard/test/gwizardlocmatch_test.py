@@ -44,6 +44,11 @@ from gramps.gen.gwizard.gwizardlocmatch import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwLocMatch
+#
+# ------------------------------------------------------------
 class TestGwLocMatch(unittest.TestCase):
     """Test suite for gwizardlocmatch scoring and candidate extraction."""
 

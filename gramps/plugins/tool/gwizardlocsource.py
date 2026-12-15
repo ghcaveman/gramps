@@ -71,6 +71,7 @@ else:
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.errors import HandleError
+from gramps.gen.types import AnyHandle, CitationHandle, PersonHandle
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
@@ -82,7 +83,7 @@ _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
 
-def _lookup(getter: Any, handle: str) -> Any:
+def _lookup(getter: Any, handle: AnyHandle) -> Any:
     """
     Return the object for handle, or None when the handle is dangling (the
     object is no longer in the tree; Check and Repair fixes those).
@@ -177,7 +178,7 @@ class LocSource(RecordSource):
         """Return LCCNs of Chronicling America records already cited by the person."""
         from gramps.gen.gwizard.gwizardlocmerge import LCCN_ATTRIBUTE
 
-        citation_handles: list[str] = list(person.get_citation_list())
+        citation_handles: list[CitationHandle] = list(person.get_citation_list())
         for e_ref in person.get_event_ref_list():
             event = _lookup(db.get_event_from_handle, e_ref.ref)
             if event:
@@ -326,7 +327,7 @@ class LocSource(RecordSource):
         self,
         dbstate: Any,
         uistate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
@@ -355,7 +356,11 @@ class LocSource(RecordSource):
         )
 
     def open_search(
-        self, dbstate: Any, uistate: Any, person_handle: str, parent: Any = None
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
     ) -> bool:
         """Open Chronicling America search dialog targeted at this person."""
         from gramps.gui.gwizard.gwizardloclauncher import LocSearchDialog
