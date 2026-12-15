@@ -78,6 +78,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 )
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Search term defaults
@@ -185,7 +186,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self,
         uistate: Any,
         dbstate: Any,
-        target_handle: str | None = None,
+        target_handle: PersonHandle | None = None,
         parent: Any = None,
         client: EuropeanaCatalogInterface | None = None,
     ) -> None:
@@ -483,6 +484,9 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.lbl_status.set_text(_("Searching Europeana Cultural Heritage..."))
 
         def search(text: str) -> dict[str, Any] | None:
+            """
+            Run one Europeana search with the dialog's filters.
+            """
             return self.client.search_records(
                 query=text,
                 start_year=s_yr,
@@ -492,7 +496,10 @@ class EuropeanaSearchDialog(Gtk.Dialog):
                 rows=25,
             )
 
-        def worker() -> None:
+        def cb_search_worker() -> None:
+            """
+            Search in the background, retrying by town if nothing is found.
+            """
             resp = search(q_text)
             by_town = False
             if (
@@ -504,7 +511,10 @@ class EuropeanaSearchDialog(Gtk.Dialog):
                 if town_resp is not None:
                     resp, by_town = town_resp, True
 
-            def on_finish() -> bool:
+            def cb_search_finish() -> bool:
+                """
+                Show the search results or the failure message.
+                """
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if resp is None:
@@ -518,18 +528,23 @@ class EuropeanaSearchDialog(Gtk.Dialog):
                 raw_hits = EuropeanaCatalogInterface.extract_hits(resp)
                 self._show_hits(raw_hits)
                 if by_town:
-                    found = _(
+                    found = ngettext(
                         "No records with the name; found %(count)d naming "
-                        "the surname with %(towns)s."
+                        "the surname with %(towns)s.",
+                        "No records with the name; found %(count)d naming "
+                        "the surname with %(towns)s.",
+                        len(raw_hits),
                     ) % {"count": len(raw_hits), "towns": ", ".join(towns)}
                 else:
-                    found = _("Found %d records.") % len(raw_hits)
+                    found = ngettext(
+                        "Found %d record.", "Found %d records.", len(raw_hits)
+                    ) % len(raw_hits)
                 self.lbl_status.set_text(f"{found} {self.client.usage.summary_text()}")
                 return False
 
-            GLib.idle_add(on_finish)
+            GLib.idle_add(cb_search_finish)
 
-        self._search_thread = threading.Thread(target=worker, daemon=True)
+        self._search_thread = threading.Thread(target=cb_search_worker, daemon=True)
         self._search_thread.start()
 
     def _record_query(self) -> RecordQuery | None:
@@ -693,7 +708,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             self.dbstate,
             wizard,
             people[0].handle,
-            PersonHandle(self.target_handle) if self.target_handle else None,
+            self.target_handle or None,
             parent=self,
         )
         try:
@@ -711,7 +726,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 def open_europeana_record(
     uistate: Any,
     dbstate: Any,
-    person_handle: str,
+    person_handle: PersonHandle,
     hit: dict[str, Any],
     parent: Any = None,
     client: EuropeanaCatalogInterface | None = None,
@@ -728,6 +743,9 @@ def open_europeana_record(
     dialog._show_hits([hit], select_id=parsed.get("id", ""))
 
     def cb_open() -> bool:
+        """
+        Open the attach step once the window is showing.
+        """
         if dialog.btn_attach.get_sensitive():
             dialog.cb_attach()
         return False
@@ -753,7 +771,7 @@ def run_gwizard_europeana_flow(
         except Exception:
             parent = None
 
-    active_handle: str | None = None
+    active_handle: PersonHandle | None = None
     try:
         active_handle = uistate.get_active("Person")
     except Exception:

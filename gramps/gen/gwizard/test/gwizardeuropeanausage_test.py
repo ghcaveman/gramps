@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizardeuropeanausage import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaUsage
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaUsage(unittest.TestCase):
     """Test suite for EuropeanaUsage class."""
 

@@ -35,6 +35,7 @@ gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gen/gwizard/gwizardlocmatch.py
 gramps/gen/gwizard/gwizardiamatch.py
 gramps/gen/gwizard/gwizardgenimatch.py
@@ -45,6 +46,8 @@ gramps/gen/gwizard/gwizardwikitreenorm.py
 gramps/gen/gwizard/gwizardnaramatch.py
 =======
 >>>>>>> origin/gwizard_dpla_merge
+=======
+>>>>>>> origin/gwizard_europeana_merge
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -125,10 +128,17 @@ gramps/gen/gwizard/test/gwizard_scoring_test.py
 gramps/gen/gwizard/test/gwizard_source_matcher_test.py
 gramps/gen/gwizard/test/gwizard_specificity_test.py
 gramps/gen/gwizard/test/gwizard_test.py
+<<<<<<< HEAD
 gramps/gen/gwizard/test/gwizarddplamatch_test.py
 gramps/gen/gwizard/test/gwizarddplamerge_test.py
 gramps/gen/gwizard/test/gwizarddplapages_test.py
 gramps/gen/gwizard/test/gwizarddplausage_test.py
+=======
+gramps/gen/gwizard/test/gwizardeuropeanamatch_test.py
+gramps/gen/gwizard/test/gwizardeuropeanamerge_test.py
+gramps/gen/gwizard/test/gwizardeuropeanapages_test.py
+gramps/gen/gwizard/test/gwizardeuropeanausage_test.py
+>>>>>>> origin/gwizard_europeana_merge
 #
 # gen db API
 #
@@ -490,8 +500,13 @@ gramps/gui/gwizard/test/gwizard_merge_choice_test.py
 gramps/gui/gwizard/test/gwizard_merge_fields_test.py
 gramps/gui/gwizard/test/gwizard_relative_pairing_test.py
 gramps/gui/gwizard/test/gwizard_styling_test.py
+<<<<<<< HEAD
 gramps/gui/gwizard/test/gwizarddplaattachdialog_test.py
 gramps/gui/gwizard/test/gwizarddplalauncher_test.py
+=======
+gramps/gui/gwizard/test/gwizardeuropeanaattachdialog_test.py
+gramps/gui/gwizard/test/gwizardeuropeanalauncher_test.py
+>>>>>>> origin/gwizard_europeana_merge
 #
 # gui.glade.catalog package
 #
@@ -777,9 +792,15 @@ gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/gwizard_filemerge_scan_test.py
 gramps/plugins/tool/test/gwizard_filemerge_toolutil_test.py
 gramps/plugins/tool/test/gwizardmerge_test.py
+<<<<<<< HEAD
 gramps/plugins/tool/test/gwizarddplacitesource_test.py
 gramps/plugins/tool/test/gwizarddplaquerybuilder_test.py
 gramps/plugins/tool/test/gwizarddplasource_test.py
+=======
+gramps/plugins/tool/test/gwizardeuropeanacitesource_test.py
+gramps/plugins/tool/test/gwizardeuropeanaquerybuilder_test.py
+gramps/plugins/tool/test/gwizardeuropeanasource_test.py
+>>>>>>> origin/gwizard_europeana_merge
 #
 # Thumbnailers
 #

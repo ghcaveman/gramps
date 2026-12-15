@@ -72,6 +72,9 @@ def _extract_name_parts(
     surnames: list[str] = []
 
     def add(target: list[str], val: str) -> None:
+        """
+        Add a name to the list unless it is a placeholder or already listed.
+        """
         cleaned = re.sub(r"\s+", " ", val).strip(" .,")
         if (
             cleaned
@@ -81,6 +84,9 @@ def _extract_name_parts(
             target.append(cleaned)
 
     def add_surname(val: str) -> None:
+        """
+        Add a surname unless it is unknown or already listed.
+        """
         cleaned = re.sub(r"\(.*?\)|\?", "", val).strip(" .,")
         if cleaned and cleaned.lower() != "unknown" and cleaned not in surnames:
             surnames.append(cleaned)
@@ -211,6 +217,9 @@ def build_europeana_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     seen: set[str] = set()
 
     def push_query(q_str: str) -> None:
+        """
+        Add a query with the year filters unless it is already listed.
+        """
         if q_str and q_str not in seen:
             seen.add(q_str)
             q_dict: dict[str, Any] = {"query": q_str, "rows": 20}

@@ -387,6 +387,7 @@ gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizardwikitree.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
 <<<<<<< HEAD
+<<<<<<< HEAD
 gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
 gramps/gen/gwizard/gwizardlocusage.py
@@ -396,6 +397,9 @@ gramps/gen/gwizard/gwizardiausage.py
 gramps/gen/gwizard/gwizardgenimerge.py
 gramps/gen/gwizard/gwizardgenipages.py
 gramps/gen/gwizard/gwizardgeniusage.py
+=======
+gramps/gen/gwizard/gwizardeuropeanamatch.py
+>>>>>>> origin/gwizard_europeana_merge
 gramps/gen/gwizard/gwizardeuropeanamerge.py
 gramps/gen/gwizard/gwizardeuropeanapages.py
 gramps/gen/gwizard/gwizardeuropeanausage.py

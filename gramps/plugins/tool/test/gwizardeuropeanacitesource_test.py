@@ -54,6 +54,11 @@ from gramps.plugins.tool.gwizardeuropeanacitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaCiteSource
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaCiteSource(unittest.TestCase):
     """Test suite for EuropeanaCitationSource plugin."""
 

@@ -50,6 +50,11 @@ from gramps.gen.gwizard.gwizardeuropeanamatch import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaMatch
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaMatch(unittest.TestCase):
     """Test suite for gwizardeuropeanamatch candidate extraction and scoring."""
 
@@ -106,6 +111,11 @@ def _luigi() -> RecordQuery:
     )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaMatchingRules
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaMatchingRules(unittest.TestCase):
     """Matching rules for European catalogue records."""
 

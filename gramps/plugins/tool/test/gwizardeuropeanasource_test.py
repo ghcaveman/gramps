@@ -38,6 +38,11 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.plugins.tool.gwizardeuropeanasource import EuropeanaSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaSource
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaSource(unittest.TestCase):
     """Test suite for EuropeanaSource plugin."""
 

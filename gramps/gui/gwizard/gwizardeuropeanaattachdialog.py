@@ -48,6 +48,7 @@ from gi.repository import Gtk
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.lib import EventType
+from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardeuropeanamerge import (
     IMAGE_IN_TREE,
     IMAGE_LINKED,
@@ -91,7 +92,7 @@ class EuropeanaAttachDialog(Gtk.Dialog):
         self,
         uistate: Any,
         dbstate: Any,
-        person_handle: str,
+        person_handle: PersonHandle,
         parsed: dict[str, Any],
         parent: Any = None,
         attacher: EuropeanaRecordAttacher | None = None,
@@ -290,8 +291,15 @@ class EuropeanaAttachDialog(Gtk.Dialog):
             img for img in self.review.images if img.index in self.selected_indices
         ]
 
-        def worker() -> None:
-            def update_ui(msg: str) -> bool:
+        def cb_attach_worker() -> None:
+            """
+            Attach the record in the background, reporting progress.
+            """
+
+            def cb_attach_progress(msg: str) -> bool:
+                """
+                Show a progress message.
+                """
                 self.lbl_progress.set_text(msg)
                 return False
 
@@ -300,15 +308,18 @@ class EuropeanaAttachDialog(Gtk.Dialog):
                 parsed=self.parsed,
                 event_type=evt_type,
                 images_to_attach=chosen_images,
-                progress_callback=lambda m: GLib.idle_add(update_ui, m),
+                progress_callback=lambda m: GLib.idle_add(cb_attach_progress, m),
             )
             self.result = result
 
-            def on_finish() -> bool:
+            def cb_attach_finish() -> bool:
+                """
+                Close the dialog once the record is attached.
+                """
                 self.response(Gtk.ResponseType.OK)
                 return False
 
-            GLib.idle_add(on_finish)
+            GLib.idle_add(cb_attach_finish)
 
-        t = threading.Thread(target=worker, daemon=True)
+        t = threading.Thread(target=cb_attach_worker, daemon=True)
         t.start()
