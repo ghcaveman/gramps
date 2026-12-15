@@ -44,6 +44,11 @@ from gramps.gen.gwizard.gwizardeuropeanapages import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaPages
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaPages(unittest.TestCase):
     """Test suite for gwizardeuropeanapages functions."""
 

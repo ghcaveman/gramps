@@ -44,6 +44,11 @@ from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaQueryBuilder
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaQueryBuilder(unittest.TestCase):
     """Test suite for gwizardeuropeanaquerybuilder functions."""
 

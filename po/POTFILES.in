@@ -382,6 +382,7 @@ gramps/gen/gwizard/gwizard_filemerge_citationscan.py
 gramps/gen/gwizard/gwizard_base.py
 gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
+gramps/gen/gwizard/gwizardeuropeanamatch.py
 gramps/gen/gwizard/gwizardeuropeanamerge.py
 gramps/gen/gwizard/gwizardeuropeanapages.py
 gramps/gen/gwizard/gwizardeuropeanausage.py

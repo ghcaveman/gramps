@@ -32,7 +32,6 @@ gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
-gramps/gen/gwizard/gwizardeuropeanamatch.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -113,6 +112,10 @@ gramps/gen/gwizard/test/gwizard_scoring_test.py
 gramps/gen/gwizard/test/gwizard_source_matcher_test.py
 gramps/gen/gwizard/test/gwizard_specificity_test.py
 gramps/gen/gwizard/test/gwizard_test.py
+gramps/gen/gwizard/test/gwizardeuropeanamatch_test.py
+gramps/gen/gwizard/test/gwizardeuropeanamerge_test.py
+gramps/gen/gwizard/test/gwizardeuropeanapages_test.py
+gramps/gen/gwizard/test/gwizardeuropeanausage_test.py
 #
 # gen db API
 #
@@ -468,6 +471,8 @@ gramps/gui/gwizard/test/gwizard_merge_choice_test.py
 gramps/gui/gwizard/test/gwizard_merge_fields_test.py
 gramps/gui/gwizard/test/gwizard_relative_pairing_test.py
 gramps/gui/gwizard/test/gwizard_styling_test.py
+gramps/gui/gwizard/test/gwizardeuropeanaattachdialog_test.py
+gramps/gui/gwizard/test/gwizardeuropeanalauncher_test.py
 #
 # gui.glade.catalog package
 #
@@ -746,6 +751,9 @@ gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/gwizard_filemerge_scan_test.py
 gramps/plugins/tool/test/gwizard_filemerge_toolutil_test.py
 gramps/plugins/tool/test/gwizardmerge_test.py
+gramps/plugins/tool/test/gwizardeuropeanacitesource_test.py
+gramps/plugins/tool/test/gwizardeuropeanaquerybuilder_test.py
+gramps/plugins/tool/test/gwizardeuropeanasource_test.py
 #
 # Thumbnailers
 #

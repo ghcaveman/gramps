@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwEuropeanaMerge
+#
+# ------------------------------------------------------------
 class TestGwEuropeanaMerge(unittest.TestCase):
     """Test suite for EuropeanaCatalogInterface, EuropeanaGWizard, and EuropeanaRecordAttacher."""
 
