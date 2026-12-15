@@ -45,6 +45,11 @@ from gramps.plugins.tool.gwizardiaquerybuilder import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaQueryBuilder
+#
+# ------------------------------------------------------------
 class TestGwIaQueryBuilder(unittest.TestCase):
     """Test suite for gwizardiaquerybuilder functions."""
 

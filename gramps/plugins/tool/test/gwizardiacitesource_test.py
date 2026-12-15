@@ -54,6 +54,11 @@ from gramps.plugins.tool.gwizardiacitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaCiteSource
+#
+# ------------------------------------------------------------
 class TestGwIaCiteSource(unittest.TestCase):
     """Test suite for IaCitationSource plugin."""
 

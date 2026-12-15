@@ -210,6 +210,9 @@ def _given_variants(raw_given: str) -> list[str]:
     variants: list[str] = []
 
     def add(val: str) -> None:
+        """
+        Add a given name unless it is a placeholder or already listed.
+        """
         cleaned = re.sub(r"\s+", " ", val).strip(" .,")
         if (
             cleaned
@@ -243,6 +246,9 @@ def _extract_name_parts(
     surnames: list[str] = []
 
     def add_surname(val: str) -> None:
+        """
+        Add a surname unless it is unknown or already listed.
+        """
         cleaned = re.sub(r"\(.*?\)|\?", "", val).strip(" .,")
         if cleaned and cleaned.lower() != "unknown" and cleaned not in surnames:
             surnames.append(cleaned)
@@ -307,6 +313,9 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
         start_yr = ""
 
     def push_query(q_str: str) -> None:
+        """
+        Add a cleaned-up query unless it is already listed.
+        """
         q_clean = re.sub(r"\s+", " ", q_str).strip()
         if q_clean and q_clean not in seen:
             seen.add(q_clean)

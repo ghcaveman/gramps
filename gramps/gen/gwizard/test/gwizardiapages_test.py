@@ -46,6 +46,11 @@ from gramps.gen.gwizard.gwizardiapages import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaPages
+#
+# ------------------------------------------------------------
 class TestGwIaPages(unittest.TestCase):
     """Test suite for gwizardiapages functions."""
 

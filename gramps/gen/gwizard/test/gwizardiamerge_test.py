@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizardiamerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwIaMerge
+#
+# ------------------------------------------------------------
 class TestGwIaMerge(unittest.TestCase):
     """Test suite for IaCatalogInterface, IaGWizard, and IaRecordAttacher."""
 

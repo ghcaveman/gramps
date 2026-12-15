@@ -312,6 +312,9 @@ def candidates_from_record(
     seen: set[tuple[str, str, str]] = set()
 
     def add_candidate(cand: Candidate | None) -> None:
+        """
+        Add a candidate unless it has no name or is already found.
+        """
         if cand is None:
             return
         key = (cand.given.casefold(), cand.middle.casefold(), cand.surname.casefold())
