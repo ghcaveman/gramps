@@ -393,6 +393,14 @@ Build and packaging
   Recent NSIS releases stopped installing them to the old path, which caused
   the build to abort. This matches the fix on the upstream `aio-test` branch.
 
+* **Windows AIO spell checking uses current packages.** `aio/build.sh`
+  pinned old `gspell` and `enchant` packages that no longer load alongside
+  current MSYS2 packages; both pins are gone. The dictionaries now go in
+  `share/hunspell`, where `enchant` 2.8 looks for them, instead of
+  `share/enchant/hunspell`. Files: `aio/build.sh`, `aio/setup.py`,
+  `aio/grampsaio64.nsi.template`. This is a candidate for an upstream
+  contribution.
+
 * **AIO build README typos fixed.** `aio/README.md`, which explains how to
   build and run Gramps on Windows with MSYS2, had typos in its instructions.
   Its sample VS Code settings set `MSYSTEM` to `URCT64`, a name MSYS2 doesn't
