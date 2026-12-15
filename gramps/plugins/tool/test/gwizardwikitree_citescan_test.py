@@ -98,6 +98,7 @@ class WikiTreeCitationScanTest(unittest.TestCase):
         client.get_people.return_value = {}
         source = WikiTreeSource(client=client)
         match = WikiTreeCitationSource().fetch_record(source, "Smith-12")
+        assert match is not None
         self.assertEqual(match.key, "Smith-12")
         self.assertTrue(image_urls(match))
 
