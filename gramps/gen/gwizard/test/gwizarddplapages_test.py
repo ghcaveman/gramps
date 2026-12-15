@@ -44,6 +44,11 @@ from gramps.gen.gwizard.gwizarddplapages import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaPages
+#
+# ------------------------------------------------------------
 class TestGwDplaPages(unittest.TestCase):
     """Test suite for gwizarddplapages functions."""
 

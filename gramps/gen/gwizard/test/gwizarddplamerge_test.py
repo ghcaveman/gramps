@@ -48,6 +48,11 @@ from gramps.gen.gwizard.gwizarddplamerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaMerge
+#
+# ------------------------------------------------------------
 class TestGwDplaMerge(unittest.TestCase):
     """Test suite for DplaCatalogInterface, DplaGWizard, and DplaRecordAttacher."""
 

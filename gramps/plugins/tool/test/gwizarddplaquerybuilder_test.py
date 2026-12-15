@@ -48,6 +48,11 @@ from gramps.plugins.tool.gwizarddplaquerybuilder import (
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaQueryBuilder
+#
+# ------------------------------------------------------------
 class TestGwDplaQueryBuilder(unittest.TestCase):
     """Test suite for gwizarddplaquerybuilder functions."""
 

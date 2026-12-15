@@ -55,6 +55,11 @@ from gramps.gen.gwizard.gwizarddplamatch import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwDplaMatch
+#
+# ------------------------------------------------------------
 class TestGwDplaMatch(unittest.TestCase):
     """Test suite for gwizarddplamatch candidate extraction and scoring."""
 
