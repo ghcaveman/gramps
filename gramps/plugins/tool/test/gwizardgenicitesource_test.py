@@ -54,6 +54,11 @@ from gramps.plugins.tool.gwizardgenicitesource import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniCiteSource
+#
+# ------------------------------------------------------------
 class TestGwGeniCiteSource(unittest.TestCase):
     """Test suite for GeniCitationSource plugin."""
 

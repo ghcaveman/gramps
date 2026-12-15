@@ -52,6 +52,11 @@ from gramps.gen.gwizard.gwizardgenimerge import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniMerge
+#
+# ------------------------------------------------------------
 class TestGwGeniMerge(unittest.TestCase):
     """Test suite for GeniCatalogInterface, GeniGWizard, and GeniRecordAttacher."""
 
@@ -217,6 +222,11 @@ def _client(api_key: str, *responses: MagicMock) -> GeniCatalogInterface:
     return client
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniRefusals
+#
+# ------------------------------------------------------------
 class TestGwGeniRefusals(unittest.TestCase):
     """Geni's refusals are explained and remembered."""
 

@@ -40,6 +40,11 @@ from gramps.gen.gwizard.gwizardgeniusage import GeniUsage
 from gramps.plugins.tool.gwizardgenisource import GeniSource, load_on_reg
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniSource
+#
+# ------------------------------------------------------------
 class TestGwGeniSource(unittest.TestCase):
     """Test suite for GeniSource plugin."""
 

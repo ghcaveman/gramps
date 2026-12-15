@@ -44,6 +44,11 @@ from gramps.gen.gwizard.gwizardgenimatch import (
 )
 
 
+# ------------------------------------------------------------
+#
+# TestGwGeniMatch
+#
+# ------------------------------------------------------------
 class TestGwGeniMatch(unittest.TestCase):
     """Test suite for gwizardgenimatch candidate extraction and scoring."""
 
