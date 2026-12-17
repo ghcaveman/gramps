@@ -520,7 +520,7 @@ register(
         "person on the left, and only the similar people in the Family Tree "
         "on the right, closest first."
     ),
-    version="0.0.1",
+    version="1.0.0",
     gramps_target_version=MODULE_VERSION,
     status=STABLE,
     audience=EVERYONE,

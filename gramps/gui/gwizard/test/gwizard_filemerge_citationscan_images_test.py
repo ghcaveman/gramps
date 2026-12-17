@@ -62,7 +62,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
 )
 from gramps.gen.lib import Citation, Media, MediaRef, Name, Person, Source, Surname
-from gramps.gui.gwizard.test.gwizard_filemerge_citationscandialog_test import (
+from .gwizard_filemerge_citationscandialog_test import (
     _HAS_GTK_DISPLAY,
     FakeMeter,
 )
