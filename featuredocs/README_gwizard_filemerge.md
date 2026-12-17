@@ -31,28 +31,12 @@ GWizard File Merge is a Family Tree Processing tool that compares an external ge
 
 ### Toolbar buttons (left to right)
 
-The main window toolbar contains the following buttons (excluding **Close**). For each button, the subsection below provides detailed steps.
+The main window toolbar contains the following buttons (excluding **Close**). **Previous** and **Next** only move the selection within this window; the buttons that open a dialog have their own section below.
 
 * **Previous** — Move to the previous person that has differences (wraps to the last).
 * **Next** — Move to the next person that has differences (wraps to the first).
 * **Add as New...** — Add the selected incoming person as a new person in your Family Tree.
 * **Merge...** — Open the field-by-field merge dialog for the currently selected matched person pair.
-
-### <Previous>
-
-Make sure a person pair is shown in the compare window. Click **Previous**. The compare window re-highlights the previous person pair with differences and scrolls both panels to it. No new window opens.
-
-![Caption describing what to capture](images/gwizard_filemerge-previous.png)
-
-*Caption: GWizard Compare window after clicking Previous, showing the previous person pair with differences highlighted in both the incoming and matched panels.*
-
-### <Next>
-
-Make sure a person pair is shown in the compare window. Click **Next**. The compare window re-highlights the next person pair with differences and scrolls both panels to it. No new window opens.
-
-![Caption describing what to capture](images/gwizard_filemerge-next.png)
-
-*Caption: GWizard Compare window after clicking Next, showing the next person pair with differences highlighted in both the incoming and matched panels.*
 
 ### <Add as New...>
 
