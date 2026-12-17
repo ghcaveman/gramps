@@ -20,7 +20,7 @@
 
 ## Overview
 
-GWizard File Merge is a Family Tree Processing tool that compares an external genealogy file — GEDCOM, Gramps XML, or any other supported import format — side-by-side with the open Family Tree. You can review each incoming person against a matched person in your tree and merge selected differences person by person, or add an incoming person as a brand-new record. Matches are suggested automatically, differing fields are offered one by one, and references that would otherwise become broken links (notes, media, citations, sources, repositories) are detected and offered for import before anything is written.
+GWizard File Merge is a Family Tree Processing tool that compares an external genealogy file — GEDCOM, Gramps XML, or any other supported import format — side-by-side with the open Family Tree. You can review each incoming person against matched people in your tree and merge selected differences person by person, or add an incoming person as a brand-new record. Matches are suggested automatically, differing fields are offered one by one, and references that would otherwise become broken links (notes, media, citations, sources, repositories) are detected and offered for import before anything is written.
 
 ## Usage
 
@@ -44,7 +44,7 @@ Make sure a person pair is shown in the compare window. Click **Previous**. The 
 
 ![Caption describing what to capture](images/gwizard_filemerge-previous.png)
 
-*Caption: GWizard Compare window after clicking Previous, showing the previous person pair with differences highlighted in both the incoming and tree panels.*
+*Caption: GWizard Compare window after clicking Previous, showing the previous person pair with differences highlighted in both the incoming and matched panels.*
 
 ### <Next>
 
@@ -52,7 +52,7 @@ Make sure a person pair is shown in the compare window. Click **Next**. The comp
 
 ![Caption describing what to capture](images/gwizard_filemerge-next.png)
 
-*Caption: GWizard Compare window after clicking Next, showing the next person pair with differences highlighted in both the incoming and tree panels.*
+*Caption: GWizard Compare window after clicking Next, showing the next person pair with differences highlighted in both the incoming and matched panels.*
 
 ### <Add as New...>
 
