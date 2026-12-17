@@ -14,7 +14,7 @@
 | '''Status''' || {{Stable_branch}}
 |-
 
-| '''Target Version''' || Gramps 6.1
+| '''Target Version''' || Gramps 5.2 to 6.2
 |-
 
 | '''Source Code''' || {{github_url|GWizardFileMerge}}
@@ -123,11 +123,11 @@ No separate tool options dialog appears — the tool's options class defines no 
 * Settings persist until Gramps is closed
 
 == Prerequisites ==
-* Gramps 6.1.x
+* Gramps 5.2 to 6.2
 
 == Issues ==
-* Report bugs or feature requests on the [https://gramps-project.org Gramps Bug Tracker] under the '''Addons''' project.
-* Discuss this addon on the [https://discourse.group Gramps Discourse Forum].
+* Report bugs or feature requests on the [https://gramps-project.org/bugs Gramps Bug Tracker] under the '''Addons''' project.
+* Discuss this addon on the [https://gramps.discourse.group Gramps Discourse Forum].
 
 == See Also ==
 * [[6.1_Addons|List of Gramps 6.1 Addons]]

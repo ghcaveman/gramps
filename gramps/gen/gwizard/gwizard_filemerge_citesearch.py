@@ -595,7 +595,7 @@ _STATE_NAMES = "|".join(sorted(US_STATES, key=len, reverse=True))
 _STATE_RE = re.compile(r"\b(" + _STATE_NAMES + r")\b", re.I)
 # In record titles and citation pages a state is only taken where it is
 # written as a place ("[Pennsylvania]", "State: Ohio", "..., Ohio, USA",
-# "New York - White, Milton"), not inside a name ("Emma Virginia White").
+# "New York - Weaver, John"), not inside a name ("Emma Virginia Weaver").
 _PLACED_STATE_RE = re.compile(
     r"(?:^|\[|\bstate:\s*|\bstate of\s+|,\s*)(" + _STATE_NAMES + r")"
     r"(?=\s*(?:\]|,|;|$|\s[-–]\s|\s(?:USA|United)))",

@@ -725,9 +725,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add person with unindexed birth", target_db) as trans:
                 person = Person()
                 name = Name()
-                name.first_name = "Corinne"
+                name.first_name = "Clara"
                 surn = Surname()
-                surn.set_surname("White")
+                surn.set_surname("Weaver")
                 name.add_surname(surn)
                 person.set_primary_name(name)
                 target_db.add_person(person, trans)
@@ -766,9 +766,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add source person", source_db) as trans:
                 s_person = Person()
                 s_name = Name()
-                s_name.first_name = "Corinne"
+                s_name.first_name = "Clara"
                 s_surn = Surname()
-                s_surn.set_surname("White")
+                s_surn.set_surname("Weaver")
                 s_name.add_surname(s_surn)
                 s_person.set_primary_name(s_name)
                 source_db.add_person(s_person, trans)
@@ -776,9 +776,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add target person", target_db) as trans:
                 t_person = Person()
                 t_name = Name()
-                t_name.first_name = "Corinne"
+                t_name.first_name = "Clara"
                 t_surn = Surname()
-                t_surn.set_surname("White")
+                t_surn.set_surname("Weaver")
                 t_name.add_surname(t_surn)
                 t_person.set_primary_name(t_name)
                 target_db.add_person(t_person, trans)
@@ -846,9 +846,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add source person", source_db) as trans:
                 s_person = Person()
                 s_name = Name()
-                s_name.first_name = "Corinne"
+                s_name.first_name = "Clara"
                 s_surn = Surname()
-                s_surn.set_surname("White")
+                s_surn.set_surname("Weaver")
                 s_name.add_surname(s_surn)
                 s_person.set_primary_name(s_name)
                 source_db.add_person(s_person, trans)
@@ -876,9 +876,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add target person", target_db) as trans:
                 t_person = Person()
                 t_name = Name()
-                t_name.first_name = "Corinne"
+                t_name.first_name = "Clara"
                 t_surn = Surname()
-                t_surn.set_surname("White")
+                t_surn.set_surname("Weaver")
                 t_name.add_surname(t_surn)
                 t_person.set_primary_name(t_name)
                 target_db.add_person(t_person, trans)
@@ -917,9 +917,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add source person", source_db) as trans:
                 s_person = Person()
                 s_name = Name()
-                s_name.first_name = "Corinne"
+                s_name.first_name = "Clara"
                 s_surn = Surname()
-                s_surn.set_surname("White")
+                s_surn.set_surname("Weaver")
                 s_name.add_surname(s_surn)
                 s_person.set_primary_name(s_name)
                 source_db.add_person(s_person, trans)
@@ -927,9 +927,9 @@ class GWizardTest(unittest.TestCase):
             with DbTxn("Add target person", target_db) as trans:
                 t_person = Person()
                 t_name = Name()
-                t_name.first_name = "Corinne"
+                t_name.first_name = "Clara"
                 t_surn = Surname()
-                t_surn.set_surname("White")
+                t_surn.set_surname("Weaver")
                 t_name.add_surname(t_surn)
                 t_person.set_primary_name(t_name)
                 target_db.add_person(t_person, trans)
