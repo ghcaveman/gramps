@@ -546,10 +546,10 @@ register(
         "person on the left, and only the similar people in the Family Tree "
         "on the right, closest first."
     ),
-    version="0.0.1",
+    version="1.0.0",
     gramps_target_version=MODULE_VERSION,
-    status=EXPERIMENTAL,
-    audience=EXPERT,
+    status=STABLE,
+    audience=EVERYONE,
     fname="gwizardmerge.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
