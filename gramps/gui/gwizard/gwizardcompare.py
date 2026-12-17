@@ -314,7 +314,30 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         left_hadj.connect("value-changed", self.cb_left_hscroll_changed)
         right_hadj.connect("value-changed", self.cb_right_hscroll_changed)
 
+        # The window compares with the tree it was opened for, so it closes
+        # when that tree is closed or another one is opened.
+        self._dbstate_keys = [
+            dbstate.connect("database-changed", self.cb_database_changed)
+        ]
+
         self.select_category("person")
+
+    def cb_database_changed(self, *_args: Any) -> None:
+        """Close the window once its tree is no longer the open one."""
+        if not self._dbstate_keys:
+            return
+        if self.dbstate.db is self.gwizard.db and self.dbstate.is_open():
+            return  # the same tree announced again (after an import, say)
+        self._cancel_pending_scroll_sync()
+        self._cancel_pending_reveal()
+        self.close()
+
+    def clean_up(self) -> None:
+        """Stop listening for database changes when the window closes."""
+        keys, self._dbstate_keys = self._dbstate_keys, []
+        for key in keys:
+            self.dbstate.disconnect(key)
+        ManagedWindow.clean_up(self)
 
     def cb_map_event(self, *_args: Any) -> bool:
         """
@@ -2434,7 +2457,10 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         problems = format_link_summary(self.gwizard.context.get("link_summary", []))
         if problems:
             WarningDialog(
-                _("Some relationships were not linked"), problems, parent=self
+                _("Some relationships were not linked"),
+                # The dialog reads this text as Pango markup.
+                GLib.markup_escape_text(problems),
+                parent=self,
             )
 
     def cb_close(self, _button: Gtk.Button) -> None:

@@ -155,13 +155,23 @@ def keep_replaced_name(person: Any, old_name: Any) -> bool:
     :returns: True when the old name was added.
     """
     new_name = person.get_primary_name()
+
+    def full_surname(name: Any) -> str:
+        """Return a name's surnames, each with its prefix ("van Berg")."""
+        return " ".join(
+            part
+            for surname in name.get_surname_list()
+            for part in (surname.get_prefix(), surname.get_surname())
+            if part
+        )
+
     old_given = str(old_name.get_first_name() or "")
-    old_surname = surname_text(old_name)
+    old_surname = full_surname(old_name)
     if not (old_given or old_surname):
         return False
     for name in [new_name] + list(person.get_alternate_names()):
         if name_covers(str(name.get_first_name() or ""), old_given) and name_covers(
-            surname_text(name), old_surname
+            full_surname(name), old_surname
         ):
             return False
     kept = copy.deepcopy(old_name)
@@ -217,6 +227,16 @@ def unique_handles(handles: Any) -> list[Any]:
 def _norm_text(value: Any) -> str:
     """Return ``value`` as text with spaces collapsed and case folded."""
     return " ".join(str(value or "").split()).casefold()
+
+
+def place_text(place: Any) -> str:
+    """
+    Return the text two places are compared by: the title, or the place's
+    name when it has none (hierarchical places usually have no title).
+    """
+    return (place.get_title() or "").strip() or (
+        place.get_name().get_value() or ""
+    ).strip()
 
 
 def extra_label(kind: str) -> str:
@@ -830,12 +850,14 @@ class GedGWizard(GWizardBase):
             )
         )
 
-        # 2c. Compare nickname and call name. They are listed only when the
+        # 2c. Compare nickname, call name, suffix and title. Listed only when the
         # incoming person has one, so a value only the tree has is not a
         # difference to step to.
         for field_type, label, getter in (
             ("nickname", _("Nickname"), "get_nick_name"),
             ("call_name", _("Call Name"), "get_call_name"),
+            ("suffix", _("Suffix"), "get_suffix"),
+            ("title", _("Title"), "get_title"),
         ):
             s_value = getattr(s_person.get_primary_name(), getter)()
             t_value = getattr(t_person.get_primary_name(), getter)()
@@ -905,7 +927,7 @@ class GedGWizard(GWizardBase):
                         if pl_handle:
                             place = safe_get_place(db, pl_handle)
                             if place:
-                                pl_title = place.get_title()
+                                pl_title = place_text(place)
                         return dt_str, pl_title, event.handle
                 except Exception:
                     continue
@@ -979,7 +1001,7 @@ class GedGWizard(GWizardBase):
             if ph:
                 place_obj = safe_get_place(db, ph)
                 if place_obj:
-                    place = place_obj.get_title()
+                    place = place_text(place_obj)
             return dt_str, place
 
         def get_extra_events(
@@ -1127,23 +1149,44 @@ class GedGWizard(GWizardBase):
             """Return a value stripped and lower-cased for comparison."""
             return value.strip().lower()
 
+        def event_text(db: DbWriteBase, event: Event) -> str:
+            """Return a generic event's display value with its place."""
+            place = safe_get_place(db, event.get_place_handle())
+            parts = [generic_event_label(db, event)]
+            if place is not None:
+                parts.append(place_text(place))
+            return ", ".join(part for part in parts if part)
+
         s_generic = collect_generic_events(source_db, s_person)
         t_generic = collect_generic_events(self.db, t_person)
 
-        # First pass: pair events whose display values are identical.
+        def event_place(db: DbWriteBase, event: Event) -> str:
+            """Return the normalized place of an event, '' without one."""
+            place = safe_get_place(db, event.get_place_handle())
+            return _norm(place_text(place)) if place is not None else ""
+
+        # First pass: pair events whose display values are identical. A
+        # different place makes them different events; an incoming event
+        # with no place has nothing to add to one that has it.
         matched_target_idx: set[int] = set()
         s_unmatched: list[tuple[str, str]] = []
         for s_ref, s_ev in s_generic:
             s_label = generic_event_label(source_db, s_ev)
+            s_place = event_place(source_db, s_ev)
             found: int | None = None
             for idx, (t_ref, t_ev) in enumerate(t_generic):
                 if idx in matched_target_idx:
                     continue
-                if _norm(generic_event_label(self.db, t_ev)) == _norm(s_label):
+                if _norm(generic_event_label(self.db, t_ev)) != _norm(s_label):
+                    continue
+                t_place = event_place(self.db, t_ev)
+                if s_place == t_place:
                     found = idx
                     break
+                if not s_place and found is None:
+                    found = idx
             if found is None:
-                s_unmatched.append((s_ref, s_label))
+                s_unmatched.append((s_ref, event_text(source_db, s_ev)))
             else:
                 matched_target_idx.add(found)
                 t_ref, t_ev = t_generic[found]
@@ -1161,7 +1204,7 @@ class GedGWizard(GWizardBase):
         # Second pass: pair leftover source and target events by position.
         # Unequal counts therefore surface as differ/source_only/target_only.
         t_remaining: list[tuple[str, str]] = [
-            (t_ref, generic_event_label(self.db, t_ev))
+            (t_ref, event_text(self.db, t_ev))
             for idx, (t_ref, t_ev) in enumerate(t_generic)
             if idx not in matched_target_idx
         ]
@@ -1304,7 +1347,8 @@ class GedGWizard(GWizardBase):
         families the children already belong to. A family is ruled out
         when a parent slot holds someone other than the person the
         incoming parent maps to (or, when that parent is not in the tree
-        yet, anyone at all).
+        yet, anyone at all), or when that place is empty and the family's
+        children are all people the incoming family does not have.
         """
         candidates: dict[FamilyHandle, Family] = {}
 
@@ -1340,7 +1384,16 @@ class GedGWizard(GWizardBase):
             if t_mother and mother_h == t_mother:
                 score += 2
             members = {ref.ref for ref in fam.get_child_ref_list()}
-            score += sum(1 for handle in t_children if handle in members)
+            shared = sum(1 for handle in t_children if handle in members)
+            if (
+                members
+                and not shared
+                and ((has_father and not father_h) or (has_mother and not mother_h))
+            ):
+                # Its children have an unknown parent, and none of them is in
+                # the incoming family: the incoming parent may not be theirs.
+                continue
+            score += shared
             if score > best_score:
                 best, best_score = fam, score
         return best
@@ -2594,7 +2647,7 @@ class GedGWizard(GWizardBase):
                 # has by now joined the child's family in the tree.)
                 parents = {handle for handle in (t_father, t_mother) if handle}
                 free = len(parents)
-                refused: list[str] = []
+                refused: list[PersonHandle] = []
                 for _ref, t_child in t_children:
                     child = safe_get_person(self.db, t_child)
                     if child is None:
@@ -3019,6 +3072,90 @@ class GedGWizard(GWizardBase):
                 return True
             return False
 
+        def head_families(person: Person) -> list[tuple[Family, PersonHandle | None]]:
+            """
+            Return the tree families ``person`` is a parent in, each with
+            the other parent's handle (None when that place is empty).
+            """
+            found: list[tuple[Family, PersonHandle | None]] = []
+            for family_handle in person.get_family_handle_list():
+                family = safe_get_family(self.db, family_handle)
+                if family is None:
+                    continue
+                father_h, mother_h = (
+                    family.get_father_handle(),
+                    family.get_mother_handle(),
+                )
+                if person.handle == father_h:
+                    found.append((family, mother_h or None))
+                elif person.handle == mother_h:
+                    found.append((family, father_h or None))
+            return found
+
+        def incoming_couple(
+            s_member: PersonHandle,
+        ) -> tuple[PersonHandle | None, set[PersonHandle]]:
+            """
+            Describe the family the incoming person heads that ``s_member``
+            (a spouse or child) belongs to: the incoming other parent, and
+            the tree people its children stand for.
+            """
+            for sf_handle in s_person.get_family_handle_list():
+                s_family = safe_get_family(source_db, sf_handle)
+                if s_family is None:
+                    continue
+                heads = [s_family.get_father_handle(), s_family.get_mother_handle()]
+                kids = [ref.ref for ref in s_family.get_child_ref_list()]
+                if s_member not in heads + kids:
+                    continue
+                other = next((h for h in heads if h and h != s_person.handle), None)
+                return other, {
+                    handle for handle in map(best_target_person, kids) if handle
+                }
+            return None, set()
+
+        def child_family(person: Person, s_child: PersonHandle) -> Family | None:
+            """
+            Return the tree person's family that an incoming child belongs
+            in, or None when a new one is needed. A family with a different
+            other parent than the child's is never used.
+            """
+            s_other, siblings = incoming_couple(s_child)
+            t_other = best_target_person(s_other) if s_other else None
+            families = head_families(person)
+            best: Family | None = None
+            best_score = -1
+            for family, other in families:
+                if s_other and other and other != t_other:
+                    continue
+                shared = sum(ref.ref in siblings for ref in family.get_child_ref_list())
+                if s_other and not other and family.get_child_ref_list() and not shared:
+                    # Children of someone unknown, none of them in the
+                    # incoming family: not known to be this couple's.
+                    continue
+                if not s_other and not shared and len(families) > 1:
+                    # The file names no other parent, and nothing says which
+                    # of the tree's families it is.
+                    continue
+                score = shared + (1000 if other and other == t_other else 0)
+                if score > best_score:
+                    best, best_score = family, score
+            return best
+
+        def not_linked(s_child: PersonHandle, child: Person) -> None:
+            """Report a chosen child who already has other parents."""
+            link_summary.append(
+                {
+                    "status": "conflict",
+                    "family": source_name(s_person.handle),
+                    "detail": _(
+                        "%(name)s was not linked as a child: they already have "
+                        "other parents in the tree"
+                    )
+                    % {"name": name_displayer.display(child) or source_name(s_child)},
+                }
+            )
+
         def add_missing_family_members(
             sf_handle: FamilyHandle, s_obj: Person, trans: Any
         ) -> None:
@@ -3097,7 +3234,6 @@ class GedGWizard(GWizardBase):
                         t_person.get_primary_name().surname_list = copy.deepcopy(
                             s_person.get_primary_name().surname_list
                         )
-                keep_replaced_name(t_person, old_name)
 
                 # 2b. Surname Prefix (a GEDCOM SPFX value lives on the
                 # Surname itself, so only the prefixes of the surnames
@@ -3113,6 +3249,7 @@ class GedGWizard(GWizardBase):
                         # An empty incoming prefix does not clear the tree's.
                         if idx < len(s_list) and s_list[idx].get_prefix().strip():
                             t_surn.set_prefix(s_list[idx].get_prefix())
+                keep_replaced_name(t_person, old_name)
 
                 # 2c. Nickname and call name (an empty incoming value keeps
                 # the tree's: a merge never blanks a field)
@@ -3124,6 +3261,14 @@ class GedGWizard(GWizardBase):
                     s_call = s_person.get_primary_name().get_call_name().strip()
                     if s_call:
                         t_person.get_primary_name().set_call_name(s_call)
+                if resolutions.get("suffix") == "source":
+                    s_suffix = s_person.get_primary_name().get_suffix().strip()
+                    if s_suffix:
+                        t_person.get_primary_name().set_suffix(s_suffix)
+                if resolutions.get("title") == "source":
+                    s_title = s_person.get_primary_name().get_title().strip()
+                    if s_title:
+                        t_person.get_primary_name().set_title(s_title)
 
                 # 2d. Citations on the primary name and on the person
                 if resolutions.get("name_sources") == "source":
@@ -3467,6 +3612,9 @@ class GedGWizard(GWizardBase):
                             continue
                         spouse_fam: Family | None = None
                         occupied = False
+                        _other, couple_children = incoming_couple(
+                            cast(PersonHandle, s_handle)
+                        )
                         for fh in t_person.get_family_handle_list():
                             candidate = safe_get_family(self.db, fh)
                             if not candidate:
@@ -3476,11 +3624,18 @@ class GedGWizard(GWizardBase):
                             if t_rel_h in (father_h, mother_h):
                                 occupied = True
                                 break
-                            if t_person.handle in (father_h, mother_h) and (
-                                father_h is None or mother_h is None
+                            # An empty place is this spouse's only when the
+                            # family's children (if any) are theirs too.
+                            members = {
+                                ref.ref for ref in candidate.get_child_ref_list()
+                            }
+                            if (
+                                spouse_fam is None
+                                and t_person.handle in (father_h, mother_h)
+                                and (not father_h or not mother_h)
+                                and (not members or members & couple_children)
                             ):
                                 spouse_fam = candidate
-                                break
                         if occupied:
                             continue
                         if spouse_fam is None:
@@ -3494,7 +3649,7 @@ class GedGWizard(GWizardBase):
                                 spouse_fam.set_mother_handle(t_rel_h)
                             self.db.add_family(spouse_fam, trans)
                             t_person.add_family_handle(spouse_fam.handle)
-                        elif spouse_fam.get_father_handle() is None:
+                        elif not spouse_fam.get_father_handle():
                             spouse_fam.set_father_handle(t_rel_h)
                         else:
                             spouse_fam.set_mother_handle(t_rel_h)
@@ -3515,26 +3670,19 @@ class GedGWizard(GWizardBase):
                         if t_rel_h == t_person.handle:
                             LOG.warning("Child matches the person itself; skipped")
                             continue
-                        child_fam: Family | None = None
-                        already_child = False
-                        for fh in t_person.get_family_handle_list():
-                            candidate = safe_get_family(self.db, fh)
-                            if not candidate or t_person.handle not in (
-                                candidate.get_father_handle(),
-                                candidate.get_mother_handle(),
-                            ):
-                                continue
-                            if any(
-                                ref.ref == t_rel_h
-                                for ref in candidate.get_child_ref_list()
-                            ):
-                                already_child = True
-                                break
-                            if child_fam is None:
-                                child_fam = candidate
-                        if already_child:
+                        if any(
+                            ref.ref == t_rel_h
+                            for family, _other in head_families(t_person)
+                            for ref in family.get_child_ref_list()
+                        ):
                             LOG.info("Child %s is already in the tree; skipped", key)
                             continue
+                        child = safe_get_person(self.db, t_rel_h)
+                        if child is not None and child.get_parent_family_handle_list():
+                            # Never give a child a second set of parents.
+                            not_linked(cast(PersonHandle, s_handle), child)
+                            continue
+                        child_fam = child_family(t_person, cast(PersonHandle, s_handle))
                         if child_fam is None:
                             child_fam = Family()
                             if t_person.get_gender() == Person.FEMALE:

@@ -489,6 +489,160 @@ class MissingRelativesTest(_MergeTreeTestCase):
 
 # ------------------------------------------------------------
 #
+# RightFamilyTest
+#
+# ------------------------------------------------------------
+class RightFamilyTest(_MergeTreeTestCase):
+    """Children and spouses chosen one by one go in the right family."""
+
+    COUPLES = (
+        "0 @I1@ INDI\n1 NAME Thomas /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1750\n"
+        "1 FAMS @F1@\n1 FAMS @F2@\n"
+        "0 @I2@ INDI\n1 NAME Mary /Cole/\n1 SEX F\n1 BIRT\n2 DATE 1752\n"
+        "1 FAMS @F1@\n"
+        "0 @I3@ INDI\n1 NAME Ann /Webb/\n1 SEX F\n1 BIRT\n2 DATE 1760\n"
+        "1 FAMS @F2@\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n"
+        "0 @F2@ FAM\n1 HUSB @I1@\n1 WIFE @I3@\n"
+    )
+    WILLIAM = (
+        "0 @I4@ INDI\n1 NAME William /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1785\n"
+        "1 FAMC @F%d@\n"
+    )
+    THOMAS = (
+        "0 @I1@ INDI\n1 NAME Thomas /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1750\n"
+        "1 FAMS @F1@\n"
+    )
+
+    def _merge(self, incoming: str, *rows: tuple[str, str, str]) -> GedGWizard:
+        """Merge the incoming Thomas with these rows chosen."""
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        gwizard.run_step("connect", gedcom_path=self._write(HEADER + incoming + TRLR))
+        gwizard.run_step("load")
+        source_db = gwizard.context["source_db"]
+        self.assertTrue(
+            gwizard.run_step(
+                "apply",
+                source_person_handle=self._one(source_db, "Thomas", "Baker").handle,
+                target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+                resolutions={
+                    role + ":" + self._one(source_db, first, surname).handle: "source"
+                    for role, first, surname in rows
+                },
+                add_missing_relatives=True,
+            )
+        )
+        return gwizard
+
+    def _families(self) -> dict[tuple[str, str], list[str]]:
+        """Return the tree's families as {(father, mother): children}."""
+
+        def first(handle: str | None) -> str:
+            """Return a person's given name, '' for nobody."""
+            if not handle:
+                return ""
+            person = self.db.get_person_from_handle(handle)
+            return person.get_primary_name().first_name
+
+        return {
+            (first(f.get_father_handle()), first(f.get_mother_handle())): [
+                first(ref.ref) for ref in f.get_child_ref_list()
+            ]
+            for f in self.db.iter_families()
+        }
+
+    def test_a_child_goes_to_the_right_mother(self) -> None:
+        """William is Ann's son, so he does not join Mary's family."""
+        self._open_tree(self.COUPLES)
+        incoming = self.COUPLES + "1 CHIL @I4@\n" + self.WILLIAM % 2
+        self._merge(incoming, ("child", "William", "Baker"))
+        self.assertEqual(
+            self._families(),
+            {("Thomas", "Mary"): [], ("Thomas", "Ann"): ["William"]},
+        )
+
+    def test_a_child_of_an_unknown_mother_joins_no_wife(self) -> None:
+        """With two wives in the tree and no mother named, none is guessed."""
+        self._open_tree(self.COUPLES)
+        incoming = (
+            self.THOMAS + self.WILLIAM % 1 + "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I4@\n"
+        )
+        self._merge(incoming, ("child", "William", "Baker"))
+        families = self._families()
+        self.assertEqual(families[("Thomas", "Mary")], [])
+        self.assertEqual(families[("Thomas", "Ann")], [])
+
+    def test_a_child_with_other_parents_is_left_and_reported(self) -> None:
+        """William keeps his parents in the tree."""
+        self._open_tree(
+            self.THOMAS.replace("1 FAMS @F1@\n", "")
+            + self.WILLIAM % 9
+            + "0 @I5@ INDI\n1 NAME Henry /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1755\n"
+            + "1 FAMS @F9@\n0 @F9@ FAM\n1 HUSB @I5@\n1 CHIL @I4@\n"
+        )
+        gwizard = self._merge(
+            self.THOMAS + self.WILLIAM % 1 + "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I4@\n",
+            ("child", "William", "Baker"),
+        )
+        self.assertEqual(self._families(), {("Henry", ""): ["William"]})
+        conflicts = [
+            entry["detail"]
+            for entry in gwizard.context["link_summary"]
+            if entry["status"] == "conflict"
+        ]
+        self.assertEqual(len(conflicts), 1, conflicts)
+        self.assertIn("Baker, William", conflicts[0])
+
+    def test_a_wife_is_not_made_mother_of_other_children(self) -> None:
+        """Ann gets her own family, not the one with Henry's unknown mother."""
+        self._open_tree(
+            self.THOMAS
+            + "0 @I6@ INDI\n1 NAME Henry /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1775\n"
+            + "1 FAMC @F1@\n0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I6@\n"
+        )
+        incoming = (
+            self.THOMAS
+            + "0 @I3@ INDI\n1 NAME Ann /Webb/\n1 SEX F\n1 BIRT\n2 DATE 1760\n"
+            + "1 FAMS @F1@\n"
+            + self.WILLIAM % 1
+            + "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I3@\n1 CHIL @I4@\n"
+        )
+        rows = (("child", "William", "Baker"), ("spouse", "Ann", "Webb"))
+        self._merge(incoming, *rows)
+        expected = {("Thomas", ""): ["Henry"], ("Thomas", "Ann"): ["William"]}
+        self.assertEqual(self._families(), expected)
+
+    def test_a_merged_family_is_not_given_other_children(self) -> None:
+        """The same, when every family is merged at once."""
+        self._open_tree(
+            self.THOMAS
+            + "0 @I6@ INDI\n1 NAME Henry /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1775\n"
+            + "1 FAMC @F1@\n0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I6@\n"
+        )
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        incoming = (
+            self.THOMAS
+            + "0 @I3@ INDI\n1 NAME Ann /Webb/\n1 SEX F\n1 BIRT\n2 DATE 1760\n"
+            + "1 FAMS @F1@\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I3@\n"
+        )
+        gwizard.run_step("connect", gedcom_path=self._write(HEADER + incoming + TRLR))
+        gwizard.run_step("load")
+        source_db = gwizard.context["source_db"]
+        gwizard.run_step(
+            "apply",
+            source_person_handle=self._one(source_db, "Thomas", "Baker").handle,
+            target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+            resolutions={"link_families": "source"},
+            add_missing_relatives=True,
+        )
+        expected = {("Thomas", ""): ["Henry"], ("Thomas", "Ann"): []}
+        self.assertEqual(self._families(), expected)
+
+
+# ------------------------------------------------------------
+#
 # ChildOrderTest
 #
 # ------------------------------------------------------------

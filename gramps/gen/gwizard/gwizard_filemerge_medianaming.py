@@ -41,6 +41,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -431,6 +432,31 @@ def numbered_variant(name: str, standard: str) -> int:
 # Putting a downloaded file in place
 #
 # -------------------------------------------------------------------------
+def _move(source: str, target: str) -> None:
+    """
+    Move a file, also to another drive, where a plain rename is refused.
+    The copy gets its final name only once it is complete.
+    """
+    try:
+        os.replace(source, target)
+        return
+    except OSError:
+        if not os.path.isfile(source):
+            raise
+    part = target + ".part"
+    try:
+        shutil.copy2(source, part)
+        os.replace(part, target)
+    except OSError:
+        if os.path.exists(part):
+            os.remove(part)
+        raise
+    try:
+        os.remove(source)
+    except OSError as err:
+        LOG.warning("Could not remove %s after copying it: %s", source, err)
+
+
 def place_file(cache_path: str, wanted_path: str, cache_levels: int = 1) -> str:
     """
     Move a downloaded file from its download cache to ``wanted_path`` and
@@ -461,7 +487,7 @@ def place_file(cache_path: str, wanted_path: str, cache_levels: int = 1) -> str:
             number += 1
             candidate = numbered_name(wanted_path, number)
         os.makedirs(os.path.dirname(candidate) or ".", exist_ok=True)
-        os.replace(cache_path, candidate)
+        _move(cache_path, candidate)
     except OSError as err:
         LOG.warning("Downloaded file %s could not be moved: %s", cache_path, err)
         return cache_path

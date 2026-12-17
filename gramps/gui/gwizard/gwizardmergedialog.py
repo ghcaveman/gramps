@@ -1068,6 +1068,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         for key, label, getter in (
             ("nickname", _("Nickname"), "get_nick_name"),
             ("call_name", _("Call Name"), "get_call_name"),
+            ("suffix", _("Suffix"), "get_suffix"),
+            ("title", _("Title"), "get_title"),
         ):
             left_value = getattr(left_name, getter)()
             right_value = getattr(right_name, getter)()
@@ -1510,220 +1512,37 @@ class GWizardMergeDialog(Gtk.Dialog):
     # ------------------------------------------------------------------
     # Data-loss checks (warning before a merge overwrites better data)
     # ------------------------------------------------------------------
-    def _event_date_and_place(
-        self, db: Any, person: Person, kind: str
-    ) -> tuple[Any | None, str]:
-        """
-        Return (date_object, place_name) for the person's birth/death event.
-
-        ``kind`` is 'birth' or 'death'. Returns (None, '') when there is no
-        such event or no date on it.
-        """
-        if kind == "birth":
-            ref = vital_event_ref(db, person, "birth")
-        else:
-            ref = vital_event_ref(db, person, "death")
-        if not ref:
-            return None, ""
-        event = safe_get_event(db, ref.ref)
-        if not event:
-            return None, ""
-        date_obj = event.get_date_object()
-        place = ""
-        ph = event.get_place_handle()
-        if ph:
-            place_obj = safe_get_place(db, ph)
-            if place_obj:
-                place = place_obj.get_name().get_value() or ""
-        return date_obj, place
-
-    @staticmethod
-    def _date_loses_precision(target_date: Any | None, source_date: Any | None) -> bool:
-        """
-        Return True when the source date is less precise than (or missing
-        compared to) the target date.
-        """
-        if target_date is None:
-            return False
-        if source_date is None:
-            return False
-
-        t_year = target_date.get_year()
-        s_year = source_date.get_year()
-        if not t_year:
-            return False
-        if not s_year:
-            return True
-
-        t_month = target_date.get_month()
-        t_day = target_date.get_day()
-        s_month = source_date.get_month()
-        s_day = source_date.get_day()
-
-        if t_day > 0 and s_day == 0:
-            return True
-        if t_month > 0 and s_month == 0:
-            return True
-        return False
-
-    @staticmethod
-    def _event_date_text(event: Any | None) -> str:
-        """Return a readable date for a data-loss warning."""
-        if event is None:
-            return _("(missing)")
-        date = event.get_date_object()
-        if date is None or date.is_empty():
-            return _("(blank)")
-        return str(glocale.date_displayer.display(date) or "")
-
-    @staticmethod
-    def _event_place_text(db: Any, event: Any | None) -> str:
-        """Return a readable place for a data-loss warning."""
-        if event is None or not event.get_place_handle():
-            return _("(none)")
-        place = safe_get_place(db, event.get_place_handle())
-        return place.get_name().get_value() if place else _("(missing)")
-
-    def _precision_warning(
-        self,
-        event_type: str,
-        target_event: Any,
-        source_event: Any,
-    ) -> str:
-        """Describe exactly which event date would lose precision."""
-        return _(
-            "%(etype)s event %(target_id)s date would lose precision: "
-            "tree has '%(target_date)s', incoming has '%(source_date)s' "
-            "(place: %(place)s)."
-        ) % {
-            "etype": event_type,
-            "target_id": str(target_event.get_gramps_id() or "(no ID)"),
-            "target_date": self._event_date_text(target_event),
-            "source_date": self._event_date_text(source_event),
-            "place": self._event_place_text(self.target_db, target_event),
-        }
 
     def _check_data_loss(self) -> list[str]:
         """
-        Scan accepted resolutions for fields where taking the source value
-        would degrade data already in the target family tree.
+        Return a line for each chosen value that replaces a different one
+        in the tree without keeping it.
+
+        Everything else a merge does keeps what the tree holds: an empty
+        incoming value never clears a field, a replaced given name or
+        surname is kept as an alternate name, the more detailed date and
+        place of a birth or death stay, and other events are added.
         """
         if self.target_person is None:
             return []
-
+        incoming = self.source_person.get_primary_name()
+        current = self.target_person.get_primary_name()
         warnings: list[str] = []
-
-        for key, res in self._resolutions.items():
-            if res != "source":
+        for key, label, getter in (
+            ("nickname", _("Nickname"), "get_nick_name"),
+            ("call_name", _("Call Name"), "get_call_name"),
+            ("suffix", _("Suffix"), "get_suffix"),
+            ("title", _("Title"), "get_title"),
+        ):
+            if self._resolutions.get(key) != "source":
                 continue
-
-            # ---- Birth / death events: date precision and place ----
-            if key in ("birth_event", "death_event"):
-                kind = "birth" if key == "birth_event" else "death"
-                t_date, t_place = self._event_date_and_place(
-                    self.target_db, self.target_person, kind
+            s_val = (getattr(incoming, getter)() or "").strip()
+            t_val = (getattr(current, getter)() or "").strip()
+            if s_val and t_val and s_val != t_val:
+                warnings.append(
+                    _("%(field)s '%(old)s' would be replaced by '%(new)s'.")
+                    % {"field": label, "old": t_val, "new": s_val}
                 )
-                s_date, s_place = self._event_date_and_place(
-                    self.source_db, self.source_person, kind
-                )
-                if self._date_loses_precision(t_date, s_date):
-                    target_ref = vital_event_ref(
-                        self.target_db, self.target_person, kind
-                    )
-                    source_ref = vital_event_ref(
-                        self.source_db, self.source_person, kind
-                    )
-                    target_event = (
-                        safe_get_event(self.target_db, target_ref.ref)
-                        if target_ref is not None
-                        else None
-                    )
-                    source_event = (
-                        safe_get_event(self.source_db, source_ref.ref)
-                        if source_ref is not None
-                        else None
-                    )
-                    warnings.append(
-                        self._precision_warning(
-                            kind.capitalize(),
-                            target_event,
-                            source_event,
-                        )
-                    )
-                elif t_date and s_date:
-                    date_specificity = compare_date_specificity(s_date, t_date)
-                    if date_specificity > 0:
-                        target_ref = vital_event_ref(
-                            self.target_db, self.target_person, kind
-                        )
-                        source_ref = vital_event_ref(
-                            self.source_db, self.source_person, kind
-                        )
-                        target_event = (
-                            safe_get_event(self.target_db, target_ref.ref)
-                            if target_ref is not None
-                            else None
-                        )
-                        source_event = (
-                            safe_get_event(self.source_db, source_ref.ref)
-                            if source_ref is not None
-                            else None
-                        )
-                        if target_event and source_event:
-                            warnings.append(
-                                _(
-                                    "%(kind)s event %(target_id)s date will be "
-                                    "refined from '%(target_date)s' to "
-                                    "'%(source_date)s'. Existing evidence will be "
-                                    "retained and incoming evidence will be added."
-                                )
-                                % {
-                                    "kind": kind.capitalize(),
-                                    "target_id": str(
-                                        target_event.get_gramps_id() or "(no ID)"
-                                    ),
-                                    "target_date": self._event_date_text(target_event),
-                                    "source_date": self._event_date_text(source_event),
-                                }
-                            )
-                if t_place and not s_place:
-                    warnings.append(
-                        _("%(kind)s place would be removed.")
-                        % {"kind": kind.capitalize()}
-                    )
-
-            # ---- Other events: key is 'event:<source event handle>' ----
-            # An incoming non-vital event (Residence, Census, ...) is never
-            # put in place of one the tree already has: applying it adds a
-            # new event, or, when the tree already holds the same event,
-            # merges into it without clearing its date or place (see
-            # upgrade_tree_event in gwizardgedcom.py).  Nothing the tree
-            # holds can be lost, so there is nothing to warn about.
-            elif key.startswith("event:"):
-                continue
-
-            # ---- Name fields: target non-empty, source empty ----
-            elif key in ("given_name", "surname", "nickname", "call_name"):
-                left_name = self.source_person.get_primary_name()
-                right_name = self.target_person.get_primary_name()
-                if key == "given_name":
-                    t_val = right_name.first_name or ""
-                    s_val = left_name.first_name or ""
-                elif key == "surname":
-                    t_val = surname_text(right_name) or ""
-                    s_val = surname_text(left_name) or ""
-                elif key == "nickname":
-                    t_val = right_name.get_nick_name() or ""
-                    s_val = left_name.get_nick_name() or ""
-                else:  # call_name
-                    t_val = right_name.get_call_name() or ""
-                    s_val = left_name.get_call_name() or ""
-                if t_val and not s_val:
-                    warnings.append(
-                        _("%(field)s would be cleared.")
-                        % {"field": key.replace("_", " ").title()}
-                    )
-
         return warnings
 
     # ------------------------------------------------------------------
@@ -1736,7 +1555,16 @@ class GWizardMergeDialog(Gtk.Dialog):
         Build an action button that transfers or merges the source value
         into the current family tree when clicked.
         """
+        # A birth or death is listed twice (Individual Details and Events),
+        # so every button of a field shows and changes the same choice.
+        if not hasattr(self, "_key_buttons"):
+            self._key_buttons: dict[str, list[Gtk.Button]] = {}
+            self._alternate_keys: set[str] = set()
+        if supports_alternate:
+            self._alternate_keys.add(key)
+        supports_alternate = key in self._alternate_keys
         btn = Gtk.Button(label=_("=>"))
+        self._key_buttons.setdefault(key, []).append(btn)
         if supports_alternate:
             btn.set_tooltip_text(
                 _(
@@ -1759,24 +1587,21 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         Record the user's choice to merge or add the source value.
         """
-        if supports_alternate:
-            current = self._resolutions.get(key)
-            if current is None:
-                button.set_label(_("\u2713"))
-                self._resolutions[key] = "source"
-            elif current == "source":
-                button.set_label(_("+ALT"))
-                self._resolutions[key] = "alternate"
-            else:
-                button.set_label(_("=>"))
-                self._resolutions.pop(key, None)
-        elif self._resolutions.get(key) == "source":
-            # A second click takes the choice back (keep the tree value).
-            button.set_label(_("=>"))
-            self._resolutions.pop(key, None)
-        else:
-            button.set_label(_("\u2713"))
+        current = self._resolutions.get(key)
+        if current is None:
+            label = _("\u2713")
             self._resolutions[key] = "source"
+        elif current == "source" and (
+            supports_alternate or key in getattr(self, "_alternate_keys", ())
+        ):
+            label = _("+ALT")
+            self._resolutions[key] = "alternate"
+        else:
+            # The last click takes the choice back (keep the tree value).
+            label = _("=>")
+            self._resolutions.pop(key, None)
+        for shown in getattr(self, "_key_buttons", {}).get(key) or [button]:
+            shown.set_label(label)
 
     def _find_dangling_references(self) -> dict[str, list[str]]:
         """

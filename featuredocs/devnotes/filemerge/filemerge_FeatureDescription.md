@@ -25,13 +25,13 @@ The match percentage is based on given name, surname and birth date, each worth 
 | Show up to | 25 people |
 | Pair each tree person only once | On |
 
-Changed settings stay in effect until Gramps is closed.
+Changed settings stay in effect until Gramps is closed. Matches you pick or reject by hand are kept while the compare window is open.
 
 ## Merging two people
 
 Differing rows are highlighted. Clicking **=>** takes the incoming value, and clicking again takes the choice back. Rows you leave alone do not change. The rows cover:
 
-- **Individual details:** names, surname prefix, nickname, call name, gender, birth, death, FamilySearch ID, and the sources for the name and person
+- **Individual details:** names, surname prefix, nickname, call name, suffix, title, gender, birth, death, FamilySearch ID, and the sources for the name and person
 - **Relatives:** father, mother, spouses and children
 - **Events and other records**
 - **Other details:** alternate names, attributes, addresses, notes, web links, media and LDS ordinances
@@ -44,7 +44,7 @@ Birth and death have a third choice, **+ALT**, which adds the incoming event as 
 - **Empty values never overwrite.** A blank incoming field leaves the tree's value in place.
 - **Names keep their detail.** A shorter form of a name does not replace a fuller one. A name that is replaced is kept as an "Also Known As" name.
 - **Birth and death are combined.** The more specific date and place win, and the incoming citations, notes and media are added. If the dates conflict, the incoming event is added separately.
-- **You are warned first.** The tool asks before applying a choice that looks likely to lose detail, and before importing the notes, media, citations, sources and repositories that the chosen details need.
+- **You are warned first.** The tool asks before replacing a nickname, call name, suffix or title that the tree already has, and before importing the notes, media, citations, sources and repositories that the chosen details need.
 - **Existing records are reused.** Matching sources, citations, repositories, places, notes and media are shared instead of duplicated.
 - **Each merge is one transaction.** If the merge fails with an error, nothing is changed.
 
@@ -57,7 +57,8 @@ Relatives are not linked when the birth years make it implausible, such as a par
 ## Limits
 
 - Merging is person by person; there is no "merge all".
-- A father or mother can be linked only if the tree person has no one in that place.
+- A father or mother can be linked only if the tree person has no one in that place, and a child only if they have no parents in the tree. The tool says when it leaves someone out.
+- The compare window closes when its tree is closed or another one is opened.
 - Media records are merged, but picture files are not copied or moved. That is GWizard Media Fix's job.
 - A note, source or other attached record that cannot be copied is skipped and written to the log.
 - "Everyone" matching is slow on large trees.

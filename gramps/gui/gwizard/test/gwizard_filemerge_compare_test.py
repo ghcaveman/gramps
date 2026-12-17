@@ -527,6 +527,56 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self.assertEqual(pairs[self.by_name["John"]], self.t_exact.handle)
         self.assertEqual(pairs[self.by_name["Johnny"]], self.t_exact.handle)
 
+    # ------------------------------------------------------------------
+    # Decisions kept when the lists are rebuilt (after any merge)
+    # ------------------------------------------------------------------
+    def _rebuild(self) -> None:
+        """Match everyone again, as after a merge."""
+        self.window._populate_people(
+            self.window.left_panel["store"], self.window.right_panel["store"]
+        )
+
+    def test_a_picked_match_survives_a_rebuild(self) -> None:
+        """The person the user picked stays, and is not paired twice."""
+        john = self.by_name["John"]
+        self.window._show_candidates(john)
+        self.window._choose_target(john, self.t_near.handle)
+        self._rebuild()
+        self.assertEqual(self.window._pair_map[john], self.t_near.handle)
+        self.assertNotEqual(
+            self.window._pair_map[self.by_name["Johnny"]], self.t_near.handle
+        )
+
+    def test_not_a_match_survives_a_rebuild(self) -> None:
+        """A person left unmatched is not paired with the next candidate."""
+        john = self.by_name["John"]
+        self.window._show_candidates(john)
+        self.window._reject_pair(john, self.t_exact.handle)
+        self._rebuild()
+        self.assertIsNone(self.window._pair_map[john])
+
+    def test_a_merged_person_stays_paired(self) -> None:
+        """Whoever a person was merged into or added as is their match."""
+        john = self.by_name["John"]
+        self.window._reject_pair(john, self.t_exact.handle)
+        self.gwizard.context["person_map"] = {john: self.t_near.handle}
+        self._rebuild()
+        self.assertEqual(self.window._pair_map[john], self.t_near.handle)
+
+    def test_the_window_closes_with_its_tree(self) -> None:
+        """Closing or switching trees closes it; a repeated signal does not."""
+        window = self.window
+        window.close = MagicMock()
+        window._cancel_pending_scroll_sync = MagicMock()
+        window._cancel_pending_reveal = MagicMock()
+        window._dbstate_keys = [1, 2]
+        window.dbstate.is_open.return_value = True
+        window.cb_database_changed(self.db)
+        window.close.assert_not_called()
+        window.dbstate.db = MagicMock()
+        window.cb_database_changed(window.dbstate.db)
+        window.close.assert_called_once_with()
+
 
 # ------------------------------------------------------------
 #
