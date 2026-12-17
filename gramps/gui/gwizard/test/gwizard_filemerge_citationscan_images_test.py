@@ -82,6 +82,11 @@ def _record(key: str, image: bool) -> SourceMatch:
     )
 
 
+# ------------------------------------------------------------
+#
+# NewsSource
+#
+# ------------------------------------------------------------
 class NewsSource(RecordSource):
     """A newspaper archive: person searches find a page with an image."""
 
@@ -100,6 +105,11 @@ class NewsSource(RecordSource):
         return [_record("P1", True)] if surname == "Smith" else []
 
 
+# ------------------------------------------------------------
+#
+# TreeSource
+#
+# ------------------------------------------------------------
 class TreeSource(RecordSource):
     """An online tree: should not be searched for newspaper citations."""
 
@@ -117,6 +127,11 @@ class TreeSource(RecordSource):
         return []
 
 
+# ------------------------------------------------------------
+#
+# NewsAdapter
+#
+# ------------------------------------------------------------
 class NewsAdapter(CitationSource):
     """The newspaper archive's citation search."""
 
@@ -132,6 +147,11 @@ class NewsAdapter(CitationSource):
         return [_record("P2", False)]
 
 
+# ------------------------------------------------------------
+#
+# CitationScanImagesTest
+#
+# ------------------------------------------------------------
 @unittest.skipUnless(_HAS_GTK_DISPLAY, "needs a Gtk display")
 class CitationScanImagesTest(unittest.TestCase):
     """The window looking for images."""

@@ -385,6 +385,13 @@ def results_csv_name(archive: str, db: Any, person_handle: Any) -> str:
 # Error popups from worker threads
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _MainThreadOnly
+#
+# ------------------------------------------------------------
 class _MainThreadOnly(logging.Filter):
     """
     Logging filter for Gramps' error-popup handler (GtkHandler): a record
@@ -408,6 +415,7 @@ class _MainThreadOnly(logging.Filter):
         handler = self.handler
 
         def show() -> bool:
+            """Handle the record in the main thread."""
             handler.handle(record)
             return False  # run once
 

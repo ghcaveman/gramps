@@ -1471,6 +1471,11 @@ class DiscoverSourcesTest(unittest.TestCase):
         self.assertIs(sources[1], first)
 
 
+# ------------------------------------------------------------
+#
+# MergedLinksTest
+#
+# ------------------------------------------------------------
 class MergedLinksTest(unittest.TestCase):
     """merged_links finds linked records merged into others."""
 

@@ -96,6 +96,11 @@ def _picture(path: str, shade: int = 0) -> None:
     image.save(path)
 
 
+# ------------------------------------------------------------
+#
+# _Response
+#
+# ------------------------------------------------------------
 class _Response:
     """A stand-in for an HTTP response."""
 
@@ -112,6 +117,11 @@ class _Response:
         """Nothing to close."""
 
 
+# ------------------------------------------------------------
+#
+# _Tree
+#
+# ------------------------------------------------------------
 class _Tree(unittest.TestCase):
     """A tree with a base media folder, a person and a citation."""
 
@@ -185,6 +195,11 @@ class _Tree(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# DownloadTest
+#
+# ------------------------------------------------------------
 class DownloadTest(unittest.TestCase):
     """download."""
 
@@ -216,6 +231,11 @@ class DownloadTest(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(folder)), ["one.png"])
 
 
+# ------------------------------------------------------------
+#
+# StagingTest
+#
+# ------------------------------------------------------------
 class StagingTest(unittest.TestCase):
     """StagingIndex."""
 
@@ -258,6 +278,11 @@ class StagingTest(unittest.TestCase):
             self.assertEqual(again.items["b"].status, STAGED_PENDING)
 
 
+# ------------------------------------------------------------
+#
+# DuplicateTest
+#
+# ------------------------------------------------------------
 @unittest.skipUnless(HAVE_PIL, "needs Pillow")
 class DuplicateTest(_Tree):
     """picture_hash and MediaHashIndex."""
@@ -295,6 +320,11 @@ class DuplicateTest(_Tree):
         self.assertGreater(hash_distance(first_hash, other_hash), 6)
 
 
+# ------------------------------------------------------------
+#
+# AttachTest
+#
+# ------------------------------------------------------------
 class AttachTest(_Tree):
     """attach_image, use_existing_image and link_record."""
 
@@ -387,6 +417,11 @@ class AttachTest(_Tree):
         self.assertFalse(use_existing_image(self.db, staged, media.get_handle()))
 
 
+# ------------------------------------------------------------
+#
+# ReportTest
+#
+# ------------------------------------------------------------
 class ReportTest(_Tree):
     """wanted_files, write_wanted_list, snapshot and progress_lines."""
 

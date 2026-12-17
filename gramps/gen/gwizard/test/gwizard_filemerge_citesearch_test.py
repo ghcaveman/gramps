@@ -134,6 +134,11 @@ def _item(handle: str = "c1", work: int = 50, **kwargs: Any) -> CitationItem:
     return item
 
 
+# ------------------------------------------------------------
+#
+# _Source
+#
+# ------------------------------------------------------------
 class _Source(RecordSource):
     """A record source stand-in."""
 
@@ -146,6 +151,11 @@ class _Source(RecordSource):
         return []
 
 
+# ------------------------------------------------------------
+#
+# _Adapter
+#
+# ------------------------------------------------------------
 class _Adapter(CitationSource):
     """An adapter with a citation search and record fetch."""
 
@@ -176,6 +186,11 @@ class _Adapter(CitationSource):
         return _match(key, f"Record {key}", data={"image_url": "http://x/1.jpg"})
 
 
+# ------------------------------------------------------------
+#
+# QueryTest
+#
+# ------------------------------------------------------------
 class QueryTest(unittest.TestCase):
     """build_citation_query and CitationQuery."""
 
@@ -233,6 +248,11 @@ class QueryTest(unittest.TestCase):
             db.close()
 
 
+# ------------------------------------------------------------
+#
+# JudgeTest
+#
+# ------------------------------------------------------------
 class JudgeTest(unittest.TestCase):
     """judge_citation and clue_bonus."""
 
@@ -290,6 +310,11 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(judged, [])
 
 
+# ------------------------------------------------------------
+#
+# CitationFitTest
+#
+# ------------------------------------------------------------
 class CitationFitTest(unittest.TestCase):
     """citation_fit and its effect on judging."""
 
@@ -405,6 +430,11 @@ class CitationFitTest(unittest.TestCase):
         self.assertIn("person", judged[0].label())
 
 
+# ------------------------------------------------------------
+#
+# ImageTest
+#
+# ------------------------------------------------------------
 class ImageTest(unittest.TestCase):
     """image_state, ImagePolicy and image_cell."""
 
@@ -441,6 +471,11 @@ class ImageTest(unittest.TestCase):
         self.assertEqual(image_cell([weak], DOWNLOAD_FILE, 70), "")
 
 
+# ------------------------------------------------------------
+#
+# RoutingTest
+#
+# ------------------------------------------------------------
 class RoutingTest(unittest.TestCase):
     """citation_route and routed_people."""
 
@@ -466,6 +501,11 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(people, ["p1", "p2"])
 
 
+# ------------------------------------------------------------
+#
+# CacheAndScannerTest
+#
+# ------------------------------------------------------------
 class CacheAndScannerTest(unittest.TestCase):
     """CitationCache, plan_citation_jobs and CitationScanner."""
 

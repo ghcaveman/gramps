@@ -48,6 +48,7 @@ from gramps.gen.db.utils import import_as_dict
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.lib import EventType
 from gramps.gen.user import User
+from gramps.gen.types import PersonHandle
 
 HEADER = "0 HEAD\n1 CHAR UTF-8\n"
 TRLR = "0 TRLR\n"
@@ -600,7 +601,7 @@ class RightFamilyTest(_MergeTreeTestCase):
     def _families(self) -> dict[tuple[str, str], list[str]]:
         """Return the tree's families as {(father, mother): children}."""
 
-        def first(handle: str | None) -> str:
+        def first(handle: PersonHandle | None) -> str:
             """Return a person's given name, '' for nobody."""
             if not handle:
                 return ""

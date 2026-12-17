@@ -176,6 +176,11 @@ def staged_id(source_id: str, citation: str, key: str, image_url: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
+# ------------------------------------------------------------
+#
+# StagingIndex
+#
+# ------------------------------------------------------------
 class StagingIndex:
     """The staged images of a Family Tree, kept in index.json in its folder."""
 
@@ -253,6 +258,13 @@ class StagingIndex:
 # ------------------------------------------------------------
 #
 # Downloading
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DownloadError
 #
 # ------------------------------------------------------------
 class DownloadError(RuntimeError):
@@ -374,6 +386,11 @@ def hash_distance(first: int, second: int) -> int:
     return bin(first ^ second).count("1")
 
 
+# ------------------------------------------------------------
+#
+# Duplicate
+#
+# ------------------------------------------------------------
 @dataclass
 class Duplicate:
     """An image the tree already has that is the same as a found one."""
@@ -388,6 +405,11 @@ class Duplicate:
         return self.distance == 0
 
 
+# ------------------------------------------------------------
+#
+# MediaHashIndex
+#
+# ------------------------------------------------------------
 @dataclass
 class MediaHashIndex:
     """
