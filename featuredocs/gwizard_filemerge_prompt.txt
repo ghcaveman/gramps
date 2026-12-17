@@ -70,7 +70,7 @@ Save your output into: C:/gramps_dev/gramps_gwizard_filemerge_plugin/gramps_gwiz
 - featuredocs/gwizard_filemerge_image_audit.txt
 - featuredocs/gwizard_filemerge_prompt.txt
 - featuredocs/images/gwizard_filemerge-add-as-new.png
-- featuredocs/images/gwizard_filemerge-compare.png
+- featuredocs/images/gwizard_filemerge-main.png
 - featuredocs/images/gwizard_filemerge-merge.png
 - featuredocs/script_output.txt
 - gramps/gen/gwizard/__init__.py
@@ -979,9 +979,7 @@ GWizardFileMerge.__init__:
 
 ### Existing Screenshots (already captured in featuredocs/images/; the header's gwizard_filemerge-main.png is not listed):
 - images/gwizard_filemerge-add-as-new.png
-- images/gwizard_filemerge-compare.png
 - images/gwizard_filemerge-merge.png
-- images/gwizard_filemerge-merge_file_picker.png
 
 ### Isolated Feature Diff (against functionality_base):
 diff --git a/gramps/gui/gwizard/__init__.py b/gramps/gui/gwizard/__init__.py

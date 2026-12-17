@@ -24,6 +24,10 @@ gramps_versions = ["5.2.0", "6.2"]
 status = "STABLE"
 audience = "EVERYONE"
 
+# Used by featuredocs/build_feature_docs.py for the wiki page's first sentence.
+[wiki]
+summary = "compares another genealogy file with the open Family Tree and lets you merge it in one person at a time, choosing each detail yourself"
+
 [files]
 modules = [
     "gramps/gen/gwizard/*.py",

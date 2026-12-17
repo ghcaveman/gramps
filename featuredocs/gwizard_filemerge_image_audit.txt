@@ -1,13 +1,13 @@
 
-Image Audit for: C:\gramps_dev\gramps_gwizard_filemerge_plugin\gramps_gwizard_filemerge\featuredocs\gwizard_filemerge.mediawiki
-Checking folder: C:\gramps_dev\gramps_gwizard_filemerge_plugin\gramps_gwizard_filemerge\featuredocs\images
+Image Audit for: C:/gramps_dev/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge/featuredocs/gwizard_filemerge.mediawiki
+Checking folder: C:/gramps_dev/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge/featuredocs/images
 --------------------------------------------------------------------
   [EXISTS]  gwizard_filemerge-main.png
              Capture: GWizard File Merge main interface
   [EXISTS]  gwizard_filemerge-add-as-new.png
-             Capture: Caption describing what to capture
+             Capture: Add as New Person dialog
   [EXISTS]  gwizard_filemerge-merge.png
-             Capture: Caption describing what to capture
+             Capture: GWizard Merge dialog
 --------------------------------------------------------------------
 Summary: 3/3 present, 0 missing.
 
