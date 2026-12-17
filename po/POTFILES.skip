@@ -763,6 +763,7 @@ gramps/plugins/tool/test/gwizardmediafix_idsort_test.py
 gramps/plugins/tool/test/gwizardmediafix_numbered_test.py
 gramps/plugins/tool/test/gwizardmediafix_pickfile_test.py
 gramps/plugins/tool/test/gwizardmediafix_preview_test.py
+gramps/plugins/tool/test/gwizardmediafix_safety_test.py
 gramps/plugins/tool/test/gwizardmediafix_scanlimit_test.py
 gramps/plugins/tool/test/gwizard_mediafix_common_test.py
 gramps/plugins/tool/test/gwizardmediafix_test.py

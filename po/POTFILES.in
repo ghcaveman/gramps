@@ -903,6 +903,7 @@ gramps/plugins/tool/gwizard_filemerge_toolutil.py
 gramps/plugins/tool/mediamanager.py
 gramps/plugins/tool/gw_fixmediareferencesdialog.py
 gramps/plugins/tool/gwizard_mediafix_basepath.py
+gramps/plugins/tool/gwizard_mediafix_common.py
 gramps/plugins/tool/gw_mediapreview.py
 gramps/plugins/tool/gwizardmediafix.py
 gramps/plugins/tool/mergecitations.glade
@@ -997,4 +998,3 @@ data/org.gramps_project.Gramps.metainfo.xml.in
 data/org.gramps_project.Gramps.desktop.in
 data/holidays.xml
 data/tips.xml
-gramps/plugins/tool/gwizard_mediafix_common.py

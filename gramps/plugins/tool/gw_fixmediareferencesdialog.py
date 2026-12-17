@@ -148,11 +148,19 @@ def fill_merged_checksum(db: DbWriteBase, keeper: Any, other: Any) -> None:
 
 
 def find_duplicate_media_groups(
-    db: DbReadBase | None, cache: dict[str, dict[str, str]] | None = None
+    db: DbReadBase | None,
+    cache: dict[str, dict[str, str]] | None = None,
+    planned: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan database for media files referenced by multiple media records.
 
-    Returns a list of dicts describing each shared file and its referencing media records.
+    :param db: The database.
+    :param cache: Reference-context cache shared with other planning steps.
+    :param planned: Full paths to use instead of the stored ones (handle ->
+        path): where 'Accept all hints' will point records it has found files
+        for, so its preview lists the merges that follow from that.
+    :returns: A list of dicts describing each shared file and its referencing
+        media records.
     """
     if not db:
         return []
@@ -180,7 +188,7 @@ def find_duplicate_media_groups(
 
         # full_media_path never raises, so full_path is always bound (it used
         # to be left unset when media_path_full() failed -> UnboundLocalError).
-        full_path = full_media_path(db, raw_path)
+        full_path = (planned or {}).get(m_handle) or full_media_path(db, raw_path)
         key = path_key(full_path)
 
         assoc_str = ""
