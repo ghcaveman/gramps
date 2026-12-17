@@ -79,6 +79,7 @@ from gramps.gen.gwizard.gwizardgedcom import (
     extra_label,
     extra_text,
     format_link_preview,
+    format_link_summary,
     pair_extra_items,
 )
 from gramps.gen.gwizard.gwizard_filemerge_media import media_handles_of, media_note
@@ -97,6 +98,7 @@ from gramps.gen.gwizard.gwizard_base import (
     compare_date_specificity,
     compare_place_specificity,
 )
+from gramps.gui.dialog import WarningDialog
 from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
 
 try:
@@ -2130,6 +2132,15 @@ class GWizardMergeDialog(Gtk.Dialog):
                 parent=self,
             )
             return
+        # The merge is saved; say which chosen relatives it left unlinked.
+        problems = format_link_summary(self.gwizard.context.get("link_summary", []))
+        if problems:
+            WarningDialog(
+                _("Some relationships were not linked"),
+                # The dialog reads this text as Pango markup.
+                GLib.markup_escape_text(problems),
+                parent=self,
+            )
         self.response(Gtk.ResponseType.OK)
 
     @property

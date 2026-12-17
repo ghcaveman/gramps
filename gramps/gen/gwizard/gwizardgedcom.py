@@ -2588,6 +2588,40 @@ class GedGWizard(GWizardBase):
             )
             created = fam is None
             if fam is None:
+                # A child who already has parents in the tree does not join
+                # a new family, so it needs two other members to be worth
+                # making. (A parent chosen on their own in the merge dialog
+                # has by now joined the child's family in the tree.)
+                parents = {handle for handle in (t_father, t_mother) if handle}
+                free = len(parents)
+                refused: list[str] = []
+                for _ref, t_child in t_children:
+                    child = safe_get_person(self.db, t_child)
+                    if child is None:
+                        continue
+                    own_families = [
+                        safe_get_family(self.db, handle)
+                        for handle in child.get_parent_family_handle_list()
+                    ]
+                    if not own_families:
+                        free += 1
+                    elif not any(
+                        own is not None
+                        and parents & {own.get_father_handle(), own.get_mother_handle()}
+                        for own in own_families
+                    ):
+                        refused.append(t_child)
+                if free < 2:
+                    for t_child in refused:
+                        link_summary.append(
+                            {
+                                "status": "conflict",
+                                "family": label,
+                                "detail": _("%s already has other parents in the tree")
+                                % target_name(t_child),
+                            }
+                        )
+                    return
                 fam = Family()
                 self.db.add_family(fam, trans)
             linked: list[str] = []
@@ -2931,6 +2965,60 @@ class GedGWizard(GWizardBase):
                 added_families.append(s_family.handle)
             return new_handle
 
+        def parent_place_taken(
+            t_child: Person | None, role: str, s_parent: PersonHandle | None
+        ) -> bool:
+            """
+            Return True, and say so in the link summary, when the tree person
+            already has someone other than the incoming ``s_parent`` as their
+            father or mother (``role``). Asked before the parent is added, so
+            nobody is added who could not then be linked.
+            """
+            if t_child is None or not s_parent:
+                return False
+            for family_handle in t_child.get_parent_family_handle_list():
+                family = safe_get_family(self.db, family_handle)
+                if family is None:
+                    continue
+                # The family a chosen parent would join: the first one.
+                current = (
+                    family.get_father_handle()
+                    if role == "father"
+                    else family.get_mother_handle()
+                )
+                if not current or current == best_target_person(s_parent):
+                    return False
+                s_family = source_family_with(s_person, s_parent)
+                text = (
+                    _(
+                        "%(name)s was not linked: %(child)s already has a father, "
+                        "%(current)s"
+                    )
+                    if role == "father"
+                    else _(
+                        "%(name)s was not linked: %(child)s already has a mother, "
+                        "%(current)s"
+                    )
+                )
+                link_summary.append(
+                    {
+                        "status": "conflict",
+                        "family": (
+                            family_label(s_family)
+                            if s_family
+                            else source_name(s_parent)
+                        ),
+                        "detail": text
+                        % {
+                            "name": source_name(s_parent),
+                            "child": name_displayer.display(t_child),
+                            "current": target_name(current),
+                        },
+                    }
+                )
+                return True
+            return False
+
         def add_missing_family_members(
             sf_handle: FamilyHandle, s_obj: Person, trans: Any
         ) -> None:
@@ -2943,16 +3031,32 @@ class GedGWizard(GWizardBase):
             for ref in s_family.get_child_ref_list():
                 add_missing_relative(ref.ref, "child", s_obj, trans)
 
-        def add_missing_members(s_obj: Person, trans: Any) -> None:
-            """Add the missing parents, spouses and children of ``s_obj``."""
+        def add_missing_members(
+            s_obj: Person, trans: Any, t_obj: Person | None = None
+        ) -> None:
+            """
+            Add the missing parents, spouses and children of ``s_obj``.
+
+            ``t_obj`` is the tree person ``s_obj`` is merged into, if any.
+            Parents are left out when that person already has another father
+            or mother: the incoming couple is then not the tree's.
+            """
             for sf_handle in s_obj.get_parent_family_handle_list():
                 s_family = safe_get_family(source_db, sf_handle)
                 if s_family is None:
                     continue
-                for handle in (
-                    s_family.get_father_handle(),
-                    s_family.get_mother_handle(),
+                s_parents = (
+                    ("father", s_family.get_father_handle()),
+                    ("mother", s_family.get_mother_handle()),
+                )
+                if any(
+                    [
+                        parent_place_taken(t_obj, role, handle)
+                        for role, handle in s_parents
+                    ]
                 ):
+                    continue
+                for _role, handle in s_parents:
                     add_missing_relative(handle, "parent", s_obj, trans)
             for sf_handle in s_obj.get_family_handle_list():
                 add_missing_family_members(sf_handle, s_obj, trans)
@@ -3319,6 +3423,9 @@ class GedGWizard(GWizardBase):
                     # linked through their best-matching target person.
                     if key.startswith(("father:", "mother:")):
                         role, s_handle = key.split(":", 1)
+                        if parent_place_taken(t_person, role, s_handle):
+                            LOG.warning("%s slot occupied; skipped", key)
+                            continue
                         t_rel_h = add_missing_relative(
                             s_handle, "parent", s_person, trans
                         )
@@ -3453,7 +3560,7 @@ class GedGWizard(GWizardBase):
                 person_map[s_person.handle] = t_person.handle
                 if resolutions.get("link_families") == "source":
                     if add_missing_relatives:
-                        add_missing_members(s_person, trans)
+                        add_missing_members(s_person, trans, t_person)
                     link_families_for(s_person, trans)
                 # Families chosen one by one in the merge dialog; the person
                 # is saved first so the families see their current record.

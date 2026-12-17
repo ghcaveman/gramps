@@ -368,6 +368,99 @@ class MissingRelativesTest(_MergeTreeTestCase):
         self.assertEqual(len(self._people(self.db, "Ruth", "Hale")), 1)
 
     # ------------------------------------------------------------------
+    # A parent's place that is already taken
+    # ------------------------------------------------------------------
+    def _tree_with_parent(self, first: str, surname: str, sex: str, tag: str) -> None:
+        """Open a tree where Thomas already has this one parent."""
+        self._open_tree(
+            THOMAS
+            + "1 FAMC @F9@\n"
+            + "0 @I9@ INDI\n1 NAME %s /%s/\n1 SEX %s\n" % (first, surname, sex)
+            + "1 BIRT\n2 DATE 1725\n1 FAMS @F9@\n"
+            + "0 @F9@ FAM\n1 %s @I9@\n1 CHIL @I1@\n" % tag
+        )
+
+    def _choose(self, *rows: tuple[str, str, str]) -> GedGWizard:
+        """Merge Thomas with these (role, first name, surname) rows chosen."""
+        gwizard = self._wizard()
+        self.assertTrue(
+            gwizard.run_step(
+                "apply",
+                source_person_handle=self._source_handle(gwizard, "Thomas", "Baker"),
+                target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+                resolutions={
+                    role + ":" + self._source_handle(gwizard, first, surname): "source"
+                    for role, first, surname in rows
+                },
+                add_missing_relatives=True,
+            )
+        )
+        return gwizard
+
+    def _conflicts(self, gwizard: GedGWizard) -> list[str]:
+        """Return the details of what the merge could not link."""
+        return [
+            entry["detail"]
+            for entry in gwizard.context["link_summary"]
+            if entry["status"] == "conflict"
+        ]
+
+    def test_a_second_father_is_not_added(self) -> None:
+        """Thomas has a father: Joseph is reported, not added unlinked."""
+        self._tree_with_parent("Albert", "Baker", "M", "HUSB")
+        gwizard = self._choose(("father", "Joseph", "Baker"))
+        self.assertEqual(self.db.get_number_of_people(), 2)
+        self.assertEqual(self.db.get_number_of_families(), 1)
+        self.assertEqual(self._added(gwizard), [])
+        conflicts = self._conflicts(gwizard)
+        self.assertEqual(len(conflicts), 1, conflicts)
+        self.assertIn("Baker, Joseph", conflicts[0])
+        self.assertIn("Baker, Albert", conflicts[0])
+
+    def test_a_second_mother_is_not_added(self) -> None:
+        """Thomas has a mother: Ruth is reported, not added unlinked."""
+        self._tree_with_parent("Susan", "Green", "F", "WIFE")
+        gwizard = self._choose(("mother", "Ruth", "Hale"))
+        self.assertEqual(self.db.get_number_of_people(), 2)
+        self.assertEqual(self.db.get_number_of_families(), 1)
+        self.assertEqual(len(self._conflicts(gwizard)), 1)
+
+    def test_a_mother_joins_the_family_of_another_father(self) -> None:
+        """Ruth fills the empty place, and no second family is made for her."""
+        self._tree_with_parent("Albert", "Baker", "M", "HUSB")
+        gwizard = self._choose(("mother", "Ruth", "Hale"))
+        self.assertEqual(self.db.get_number_of_families(), 1)
+        family, father, mother = self._parents(self._one(self.db, "Thomas", "Baker"))
+        self.assertEqual(father.get_primary_name().first_name, "Albert")
+        self.assertEqual(mother.get_primary_name().first_name, "Ruth")
+        self.assertEqual(mother.get_family_handle_list(), [family.handle])
+        self.assertEqual(self._conflicts(gwizard), [])
+
+    def test_both_parents_chosen_with_one_place_taken(self) -> None:
+        """Ruth is linked; only Joseph is reported, whatever the row order."""
+        rows = (("father", "Joseph", "Baker"), ("mother", "Ruth", "Hale"))
+        for order in (rows, rows[::-1]):
+            with self.subTest(first=order[0][0]):
+                if self.db is not None:
+                    self.db.close()
+                self._tree_with_parent("Albert", "Baker", "M", "HUSB")
+                gwizard = self._choose(*order)
+                self.assertEqual(self._people(self.db, "Joseph", "Baker"), [])
+                self.assertEqual(self.db.get_number_of_families(), 1)
+                self.assertEqual(len(self._conflicts(gwizard)), 1)
+
+    def test_whole_family_linking_adds_no_second_father(self) -> None:
+        """Linking every family at once leaves the second father out too."""
+        self._tree_with_parent("Albert", "Baker", "M", "HUSB")
+        gwizard = self._merge()
+        self.assertEqual(self._people(self.db, "Joseph", "Baker"), [])
+        for family in self.db.iter_families():
+            members = [family.get_father_handle(), family.get_mother_handle()]
+            members += [ref.ref for ref in family.get_child_ref_list()]
+            self.assertGreaterEqual(len([m for m in members if m]), 2)
+        self.assertTrue(self._conflicts(gwizard))
+
+    # ------------------------------------------------------------------
     # Adding the incoming person as new
     # ------------------------------------------------------------------
     def test_add_as_new_brings_the_relatives(self) -> None:
