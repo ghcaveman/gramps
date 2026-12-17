@@ -71,6 +71,7 @@ class PlaceCompareTest(unittest.TestCase):
             handle.write(text)
         self.addCleanup(os.remove, handle.name)
         db = import_as_dict(handle.name, User())
+        assert db is not None
         self.addCleanup(db.close)
         return db
 

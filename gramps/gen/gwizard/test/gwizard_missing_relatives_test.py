@@ -367,6 +367,22 @@ class MissingRelativesTest(_MergeTreeTestCase):
         # The mother still is.
         self.assertEqual(len(self._people(self.db, "Ruth", "Hale")), 1)
 
+    def test_a_conflicting_birth_is_added_once(self) -> None:
+        """Merging again does not add the other birth a second time."""
+        for choice in ("source", "alternate"):
+            with self.subTest(choice=choice):
+                if self.db is not None:
+                    self.db.close()
+                self._open_tree(THOMAS.replace("1753", "1760"))
+                for _time in range(3):
+                    self._merge({"birth_event": choice}, add=False)
+                thomas = self._one(self.db, "Thomas", "Baker")
+                years = [
+                    self.db.get_event_from_handle(ref.ref).get_date_object().get_year()
+                    for ref in thomas.get_event_ref_list()
+                ]
+                self.assertEqual(years, [1760, 1753])
+
     # ------------------------------------------------------------------
     # A parent's place that is already taken
     # ------------------------------------------------------------------
@@ -607,6 +623,54 @@ class RightFamilyTest(_MergeTreeTestCase):
             self._families(),
             {("Thomas", "Mary"): [], ("Thomas", "Ann"): ["William"]},
         )
+
+    def test_a_daughter_is_not_made_a_wife(self) -> None:
+        """The file's wife Ann matches Thomas's daughter Ann: not married."""
+        daughter = (
+            "0 @I7@ INDI\n1 NAME Ann /Webb/\n1 SEX F\n1 BIRT\n2 DATE 1775\n"
+            "1 FAMC @F1@\n"
+        )
+        self._open_tree(
+            self.THOMAS + daughter + "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I7@\n"
+        )
+        gwizard = self._merge(
+            self.THOMAS
+            + "0 @I3@ INDI\n1 NAME Ann /Webb/\n1 SEX F\n1 FAMS @F1@\n"
+            + "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I3@\n",
+            ("spouse", "Ann", "Webb"),
+        )
+        self.assertEqual(self._families(), {("Thomas", ""): ["Ann"]})
+        details = [
+            entry["detail"]
+            for entry in gwizard.context["link_summary"]
+            if entry["status"] == "conflict"
+        ]
+        self.assertEqual(len(details), 1, details)
+        self.assertIn("already related", details[0])
+
+    def test_nobody_becomes_their_own_father(self) -> None:
+        """Thomas is a child in the family his own children match: he stays one."""
+        william = self.WILLIAM % 1
+        self._open_tree(
+            self.THOMAS.replace("FAMS", "FAMC")
+            + william
+            + "0 @F1@ FAM\n1 CHIL @I1@\n1 CHIL @I4@\n"
+        )
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        incoming = self.THOMAS + william + "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I4@\n"
+        gwizard.run_step("connect", gedcom_path=self._write(HEADER + incoming + TRLR))
+        gwizard.run_step("load")
+        source_db = gwizard.context["source_db"]
+        thomas = self._one(source_db, "Thomas", "Baker")
+        gwizard.run_step(
+            "apply",
+            source_person_handle=thomas.handle,
+            target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+            resolutions={"family:" + thomas.get_family_handle_list()[0]: "source"},
+        )
+        self.assertEqual(self._families(), {("", ""): ["Thomas", "William"]})
+        self.assertIn("another role", str(gwizard.context["link_summary"]))
 
     def test_a_child_of_an_unknown_mother_joins_no_wife(self) -> None:
         """With two wives in the tree and no mother named, none is guessed."""

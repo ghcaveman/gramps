@@ -57,7 +57,7 @@ Relatives are not linked when the birth years make it implausible, such as a par
 ## Limits
 
 - Merging is person by person; there is no "merge all".
-- A father or mother can be linked only if the tree person has no one in that place, and a child only if they have no parents in the tree. The tool says when it leaves someone out.
+- A father or mother can be linked only if the tree person has no one in that place, and a child only if they have no parents in the tree. Links that would make someone their own ancestor, or marry a parent to a child, are refused. The tool says when it leaves someone out.
 - The compare window closes when its tree is closed or another one is opened.
 - Media records are merged, but picture files are not copied or moved. That is GWizard Media Fix's job.
 - A note, source or other attached record that cannot be copied is skipped and written to the log.
@@ -88,4 +88,4 @@ The branch also changes two core files: `gramps/gui/dialog.py`, so error text ca
 | Menu tool | `gramps/plugins/tool/gwizardmerge.py` |
 | Addon packaging | `addon_package_filemerge.toml` |
 
-The tool is registered as experimental, for expert users. The addon package targets Gramps 5.2 to 6.2.
+The tool is registered as stable, for everyone. The addon package targets Gramps 5.2 to 6.2.
