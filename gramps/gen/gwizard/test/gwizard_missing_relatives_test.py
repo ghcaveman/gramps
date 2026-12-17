@@ -380,7 +380,7 @@ class MissingRelativesTest(_MergeTreeTestCase):
             + "0 @F9@ FAM\n1 %s @I9@\n1 CHIL @I1@\n" % tag
         )
 
-    def _choose(self, *rows: tuple[str, str, str]) -> GedGWizard:
+    def _choose(self, *rows: tuple[str, str, str], add: bool = True) -> GedGWizard:
         """Merge Thomas with these (role, first name, surname) rows chosen."""
         gwizard = self._wizard()
         self.assertTrue(
@@ -392,7 +392,7 @@ class MissingRelativesTest(_MergeTreeTestCase):
                     role + ":" + self._source_handle(gwizard, first, surname): "source"
                     for role, first, surname in rows
                 },
-                add_missing_relatives=True,
+                add_missing_relatives=add,
             )
         )
         return gwizard
@@ -404,6 +404,52 @@ class MissingRelativesTest(_MergeTreeTestCase):
             for entry in gwizard.context["link_summary"]
             if entry["status"] == "conflict"
         ]
+
+    def test_chosen_relatives_left_out_are_reported(self) -> None:
+        """With adding turned off, each one the tree lacks is named."""
+        self._open_tree(THOMAS)
+        gwizard = self._choose(
+            ("father", "Joseph", "Baker"),
+            ("mother", "Ruth", "Hale"),
+            ("spouse", "Mary", "Cole"),
+            ("child", "William", "Baker"),
+            add=False,
+        )
+        self.assertEqual(self.db.get_number_of_people(), 1)
+        conflicts = self._conflicts(gwizard)
+        self.assertEqual(len(conflicts), 4, conflicts)
+        for name, text in zip(
+            ("Baker, Joseph", "Hale, Ruth", "Cole, Mary", "Baker, William"), conflicts
+        ):
+            self.assertIn(name, text)
+            self.assertIn("turned off", text)
+
+    def test_a_chosen_birth_year_refusal_is_reported_once(self) -> None:
+        """Joseph's namesake, born 1700, is named once, though Ruth is added."""
+        self._open_tree(
+            THOMAS + "0 @I9@ INDI\n1 NAME Joseph /Baker/\n1 SEX M\n"
+            "1 BIRT\n2 DATE 1700\n"
+        )
+        gwizard = self._choose(
+            ("father", "Joseph", "Baker"), ("mother", "Ruth", "Hale")
+        )
+        conflicts = self._conflicts(gwizard)
+        self.assertEqual(len(conflicts), 1, conflicts)
+        self.assertIn("1700", conflicts[0])
+
+    def test_an_impossible_parent_is_reported_once(self) -> None:
+        """A chosen father born three years before his son is named once."""
+        self._open_tree(THOMAS)
+        gwizard = self._wizard(father_birth="1750")
+        key = "father:" + self._source_handle(gwizard, "Joseph", "Baker")
+        gwizard.run_step(
+            "apply",
+            source_person_handle=self._source_handle(gwizard, "Thomas", "Baker"),
+            target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+            resolutions={key: "source"},
+            add_missing_relatives=True,
+        )
+        self.assertEqual(len(self._conflicts(gwizard)), 1)
 
     def test_a_second_father_is_not_added(self) -> None:
         """Thomas has a father: Joseph is reported, not added unlinked."""

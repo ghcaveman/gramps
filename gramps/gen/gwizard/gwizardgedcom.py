@@ -2478,6 +2478,25 @@ class GedGWizard(GWizardBase):
             person = safe_get_person(self.db, handle)
             return name_displayer.display(person) if person else handle
 
+        # Chosen relatives the link summary already says were left out.
+        reported_relatives: set[str] = set()
+
+        def refused_detail(s_rel: PersonHandle, t_rel: PersonHandle) -> str:
+            """Say why a name match was refused for its birth year."""
+            s_year = person_birth_year(source_db, safe_get_person(source_db, s_rel))
+            t_year = person_birth_year(self.db, safe_get_person(self.db, t_rel))
+            return _(
+                "%(tree)s (born %(tyear)d) may be %(incoming)s "
+                "(born %(syear)d), but their birth years are "
+                "%(gap)d years apart; not linked"
+            ) % {
+                "tree": target_name(t_rel),
+                "tyear": t_year,
+                "incoming": source_name(s_rel),
+                "syear": s_year,
+                "gap": abs(s_year - t_year),
+            }
+
         def family_label(s_family: Family) -> str:
             """Return a label naming a source family by its parents or children."""
             parents = [
@@ -2564,24 +2583,13 @@ class GedGWizard(GWizardBase):
                 t_rel = refused_matches.get(s_rel)
                 if not t_rel or t_rel in claimed:
                     continue
-                s_year = person_birth_year(source_db, safe_get_person(source_db, s_rel))
-                t_year = person_birth_year(self.db, safe_get_person(self.db, t_rel))
+                if s_rel in reported_relatives:
+                    continue
                 link_summary.append(
                     {
                         "status": "conflict",
                         "family": label,
-                        "detail": _(
-                            "%(tree)s (born %(tyear)d) may be %(incoming)s "
-                            "(born %(syear)d), but their birth years are "
-                            "%(gap)d years apart; not linked"
-                        )
-                        % {
-                            "tree": target_name(t_rel),
-                            "tyear": t_year,
-                            "incoming": source_name(s_rel),
-                            "syear": s_year,
-                            "gap": abs(s_year - t_year),
-                        },
+                        "detail": refused_detail(s_rel, t_rel),
                     }
                 )
 
@@ -3156,6 +3164,35 @@ class GedGWizard(GWizardBase):
                 }
             )
 
+        def report_left_out(s_rel: PersonHandle, itself: bool = False) -> None:
+            """
+            Say why a relative chosen in the merge dialog was not linked.
+
+            :param itself: The relative's match is the person being merged.
+            """
+            refused = (self.context.get("refused_matches") or {}).get(s_rel)
+            if itself:
+                detail = _(
+                    "%s was not linked: they match the person being merged"
+                ) % source_name(s_rel)
+            elif refused:
+                detail = refused_detail(s_rel, refused)
+            elif not add_missing_relatives:
+                detail = _(
+                    "%s was not linked: they are not in the tree, and adding "
+                    "missing relatives is turned off"
+                ) % source_name(s_rel)
+            else:
+                return  # add_missing_relative has already said why
+            reported_relatives.add(s_rel)
+            link_summary.append(
+                {
+                    "status": "conflict",
+                    "family": source_name(s_person.handle),
+                    "detail": detail,
+                }
+            )
+
         def add_missing_family_members(
             sf_handle: FamilyHandle, s_obj: Person, trans: Any
         ) -> None:
@@ -3576,9 +3613,11 @@ class GedGWizard(GWizardBase):
                         )
                         if not t_rel_h:
                             LOG.warning("No target match for %s; skipped", key)
+                            report_left_out(cast(PersonHandle, s_handle))
                             continue
                         if t_rel_h == t_person.handle:
                             LOG.warning("%s matches the person itself; skipped", key)
+                            report_left_out(cast(PersonHandle, s_handle), itself=True)
                             continue
                         fam = ensure_parent_family(trans)
                         if role == "father" and not fam.get_father_handle():
@@ -3606,9 +3645,11 @@ class GedGWizard(GWizardBase):
                         t_rel = safe_get_person(self.db, t_rel_h) if t_rel_h else None
                         if not t_rel:
                             LOG.warning("No target match for spouse; skipped")
+                            report_left_out(cast(PersonHandle, s_handle))
                             continue
                         if t_rel_h == t_person.handle:
                             LOG.warning("Spouse matches the person itself; skipped")
+                            report_left_out(cast(PersonHandle, s_handle), itself=True)
                             continue
                         spouse_fam: Family | None = None
                         occupied = False
@@ -3666,9 +3707,11 @@ class GedGWizard(GWizardBase):
                         )
                         if not t_rel_h:
                             LOG.warning("No target match for child; skipped")
+                            report_left_out(cast(PersonHandle, s_handle))
                             continue
                         if t_rel_h == t_person.handle:
                             LOG.warning("Child matches the person itself; skipped")
+                            report_left_out(cast(PersonHandle, s_handle), itself=True)
                             continue
                         if any(
                             ref.ref == t_rel_h

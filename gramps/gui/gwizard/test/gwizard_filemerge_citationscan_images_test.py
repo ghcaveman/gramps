@@ -377,6 +377,29 @@ class CitationScanImagesTest(unittest.TestCase):
         self.assertIn("Missing image files: 1 → 0", dialog.progress_text())
         self.assertIn("Papers: 0 → 1", dialog.progress_text())
 
+    def test_images_left_in_staging_can_be_moved(self) -> None:
+        """The button shows only while attached images are in staging."""
+        dialog = self._dialog()
+        self.assertFalse(dialog.btn_stranded.get_visible())
+        assert self.staging.folder
+        os.makedirs(self.staging.folder, exist_ok=True)
+        path = os.path.join(self.staging.folder, "abc.png")
+        with open(path, "wb") as handle:
+            handle.write(b"png")
+        with DbTxn("stranded", self.db) as trans:
+            media = Media()
+            media.set_path(path)
+            media.set_description("Portrait")
+            self.db.add_media(media, trans)
+        dialog._refresh_review_button()
+        self.assertTrue(dialog.btn_stranded.get_visible())
+        self.assertIn("(1)", dialog.btn_stranded.get_label())
+        dialog.cb_move_stranded(None)
+        self.assertFalse(dialog.btn_stranded.get_visible())
+        self.assertIn("Moved 1", dialog.status_label.get_text())
+        moved = self.db.get_media_from_handle(media.get_handle())
+        self.assertTrue(os.path.isfile(os.path.join(self.base, moved.get_path())))
+
     def test_link_only(self) -> None:
         """A link-only archive stages a link, recorded on the citation."""
         dialog = self._dialog()

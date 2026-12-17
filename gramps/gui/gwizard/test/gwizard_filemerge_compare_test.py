@@ -563,6 +563,25 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self._rebuild()
         self.assertEqual(self.window._pair_map[john], self.t_near.handle)
 
+    def test_unlinked_relatives_message_is_escaped(self) -> None:
+        """A name with "&" does not blank the message after Add as New."""
+        window = self.window
+        mary = self.by_name["Mary"]
+        window.present = MagicMock()
+        window._get_selected_pair = lambda: (mary, None)
+        window.select_category = MagicMock()
+        window._return_to_person = MagicMock(return_value=True)
+        entry = {"status": "conflict", "family": "Smith & <Jones>", "detail": "no"}
+        window.gwizard = MagicMock(context={"link_summary": [entry]})
+        dialog = MagicMock()
+        dialog.return_value.run.return_value = Gtk.ResponseType.OK
+        with (
+            patch("gramps.gui.gwizard.gwizardmergedialog.GWizardAddNewDialog", dialog),
+            patch("gramps.gui.dialog.WarningDialog") as warning,
+        ):
+            window.cb_add_new(None)
+        self.assertEqual(warning.call_args.args[1], "Smith &amp; &lt;Jones&gt;: no")
+
     def test_the_window_closes_with_its_tree(self) -> None:
         """Closing or switching trees closes it; a repeated signal does not."""
         window = self.window
