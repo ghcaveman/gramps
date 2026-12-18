@@ -216,7 +216,7 @@ class RegionHelperTest(_PreviewDbTest):
         self.assertIn("Wedding", by_rect[None])
         prefixed = mp.media_reference_regions(self.db, handle, "[O0007]")
         self.assertTrue(all(r["label"].startswith("[O0007]: ") for r in prefixed))
-        self.assertEqual(mp.media_reference_regions(self.db, ""), [])
+        self.assertEqual(mp.media_reference_regions(self.db, MediaHandle("")), [])
 
     def test_number_regions_colors(self) -> None:
         """Colours follow the reference, or the media record when asked."""

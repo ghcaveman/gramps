@@ -173,8 +173,10 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     StagingIndex,
     attached_by_source,
     download,
+    move_stranded_images,
     staged_id,
     staging_dir,
+    stranded_images,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import RateLimiter
 
@@ -830,6 +832,17 @@ class CitationScanDialog(Gtk.Dialog):
         )
         self.btn_review.connect("clicked", self.cb_review_images)
         box.pack_start(self.btn_review, False, False, 0)
+        # Shown only when there is something to move.
+        self.btn_stranded = Gtk.Button(use_underline=True)
+        self.btn_stranded.set_no_show_all(True)
+        self.btn_stranded.set_tooltip_text(
+            _(
+                "These attached images are still in the staging folder. Move "
+                "them into the media folder, and update the tree to match."
+            )
+        )
+        self.btn_stranded.connect("clicked", self.cb_move_stranded)
+        box.pack_start(self.btn_stranded, False, False, 0)
         self.btn_downloads = Gtk.Button(label=_("_Downloads..."), use_underline=True)
         self.btn_downloads.set_tooltip_text(
             _(
@@ -864,6 +877,10 @@ class CitationScanDialog(Gtk.Dialog):
         count = len(self.staging.pending())
         self.btn_review.set_label(_("_Review Images (%d)...") % count)
         self.btn_review.set_sensitive(bool(count) and not self.scanning)
+        stranded = len(stranded_images(self.db, self.staging.folder))
+        self.btn_stranded.set_label(_("_Move Attached Images (%d)") % stranded)
+        self.btn_stranded.set_visible(bool(stranded))
+        self.btn_stranded.set_sensitive(not self.scanning)
 
     def shown(self, source: RecordSource) -> bool:
         """Whether a source's check box is on."""
@@ -2741,6 +2758,26 @@ class CitationScanDialog(Gtk.Dialog):
             self.status_label.set_text(
                 _("Attached or linked images for %d citations.") % len(dialog.changed)
             )
+
+    def cb_move_stranded(self, _button: Gtk.Button) -> None:
+        """Move attached images left in the staging folder to the media folder."""
+        if self.scanning:
+            return
+        try:
+            moved, failed = move_stranded_images(self.db, self.staging)
+        except Exception as err:
+            LOG.exception("Could not move the attached images")
+            self.status_label.set_text(_("Could not move the images: %s") % err)
+            self._refresh_review_button()
+            return
+        message = _("Moved %d images into the media folder.") % moved
+        if failed:
+            message += " " + (
+                _("%d could not be moved; check that the media folder can be used.")
+                % failed
+            )
+        self._refresh_review_button()
+        self.status_label.set_text(message)
 
     def cb_downloads(self, _button: Gtk.Button) -> None:
         """Downloads: choose per source whether images are downloaded."""

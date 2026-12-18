@@ -51,6 +51,10 @@ Either way the media object gets provenance attributes (``GWizard Source``,
 Confidence``). ``link_record`` records a link-only image on the citation
 instead, and ``use_existing_image`` attaches an image the tree already has.
 
+An attached image whose file could not be moved (older versions could not
+move files to another drive) is still in the staging folder;
+``stranded_images`` finds those and ``move_stranded_images`` moves them.
+
 No GTK.
 """
 
@@ -65,6 +69,7 @@ import json
 import logging
 import mimetypes
 import os
+import shutil
 import threading
 import time
 import urllib.request
@@ -171,6 +176,11 @@ def staged_id(source_id: str, citation: str, key: str, image_url: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
+# ------------------------------------------------------------
+#
+# StagingIndex
+#
+# ------------------------------------------------------------
 class StagingIndex:
     """The staged images of a Family Tree, kept in index.json in its folder."""
 
@@ -248,6 +258,13 @@ class StagingIndex:
 # ------------------------------------------------------------
 #
 # Downloading
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# DownloadError
 #
 # ------------------------------------------------------------
 class DownloadError(RuntimeError):
@@ -369,6 +386,11 @@ def hash_distance(first: int, second: int) -> int:
     return bin(first ^ second).count("1")
 
 
+# ------------------------------------------------------------
+#
+# Duplicate
+#
+# ------------------------------------------------------------
 @dataclass
 class Duplicate:
     """An image the tree already has that is the same as a found one."""
@@ -383,6 +405,11 @@ class Duplicate:
         return self.distance == 0
 
 
+# ------------------------------------------------------------
+#
+# MediaHashIndex
+#
+# ------------------------------------------------------------
 @dataclass
 class MediaHashIndex:
     """
@@ -616,6 +643,80 @@ def attach_image(
             db.commit_citation(citation, trans)
     staged.path = full
     return MediaHandle(media.get_handle())
+
+
+def stranded_images(db: Any, folder: str | None) -> dict[MediaHandle, str]:
+    """
+    Return the tree's images whose file is still in the staging ``folder``,
+    as {media handle: full path}.
+    """
+    if not folder:
+        return {}
+    base = media_path(db)
+    inside = os.path.normcase(os.path.abspath(folder)) + os.sep
+    found: dict[MediaHandle, str] = {}
+    for media in db.iter_media():
+        path = str(media.get_path() or "")
+        if not path or path.lower().startswith(("http://", "https://")):
+            continue
+        # An absolute path replaces the base in the join.
+        full = os.path.abspath(os.path.join(base, path))
+        if os.path.normcase(full).startswith(inside) and os.path.isfile(full):
+            found[MediaHandle(media.get_handle())] = full
+    return found
+
+
+def move_stranded_images(db: Any, staging: StagingIndex) -> tuple[int, int]:
+    """
+    Move attached images still in the staging folder into the base media
+    folder, under their Media Fix names, and point the tree at them. Return
+    how many were moved and how many could not be.
+    """
+    attached = {
+        os.path.normcase(os.path.abspath(item.path)): item
+        for item in staging.items.values()
+        if item.path and item.status == STAGED_ACCEPTED
+    }
+    by_file: dict[str, list[MediaHandle]] = {}
+    for handle, full in stranded_images(db, staging.folder).items():
+        by_file.setdefault(full, []).append(handle)
+    moved = failed = 0
+    for full, handles in by_file.items():
+        item = attached.get(os.path.normcase(full))
+        media = db.get_media_from_handle(handles[0])
+        person = year = None
+        if item is not None:
+            if item.person and db.has_person_handle(item.person):
+                person = db.get_person_from_handle(item.person)
+            if db.has_citation_handle(item.citation):
+                year = _citation_year(db.get_citation_from_handle(item.citation))
+        placed, recorded = place_in_tree(
+            db,
+            StagedImage("", CitationHandle(""), "", "", "", "", path=full),
+            str(media.get_description() or ""),
+            person,
+            year or "",
+            MediaGrampsID(str(media.get_gramps_id() or "")),
+        )
+        if os.path.normcase(placed) == os.path.normcase(full):
+            failed += len(handles)
+            continue
+        try:
+            with DbTxn(_("GWizard Citation Scan: move images"), db) as trans:
+                for handle in handles:
+                    media = db.get_media_from_handle(handle)
+                    media.set_path(recorded)
+                    db.commit_media(media, trans)
+        except Exception:
+            # The tree still names the staging file, so put it back.
+            shutil.copy2(placed, full)
+            raise
+        if item is not None:
+            item.path = placed
+            staging.dirty = True
+        moved += len(handles)
+    staging.save()
+    return moved, failed
 
 
 def use_existing_image(db: Any, staged: StagedImage, existing: MediaHandle) -> bool:
