@@ -258,7 +258,7 @@ class ChecksumHelperTest(_ChecksumDbTest):
 
 # ------------------------------------------------------------
 #
-# ContentMatchTest (1.1)
+# ContentMatchTest
 #
 # ------------------------------------------------------------
 class ContentMatchTest(_ChecksumDbTest):
@@ -416,7 +416,7 @@ class ContentMatchTest(_ChecksumDbTest):
 
 # ------------------------------------------------------------
 #
-# ChecksumMaintenanceTest (1.2)
+# ChecksumMaintenanceTest
 #
 # ------------------------------------------------------------
 class ChecksumMaintenanceTest(_ChecksumDbTest):

@@ -185,10 +185,10 @@ def open_compare_window(
     parent: Any = None,
 ) -> Any:
     """
-    Open the side-by-side comparison window for a loaded session.
+    Open the comparison window for a loaded session.
 
-    The comparison window lists only tree people similar to the selected
-    incoming person in its right panel.
+    Its left panel lists everyone in the incoming file; its right panel
+    lists only the tree people similar to the selected incoming person.
     """
     from gramps.gui.gwizard.gwizard_filemerge_compare import (
         GWizardFileMergeCompareWindow as window_class,

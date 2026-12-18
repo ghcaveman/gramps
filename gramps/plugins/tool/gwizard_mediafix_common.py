@@ -52,7 +52,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
-from gramps.gen.types import MediaHandle, NoteHandle
+from gramps.gen.types import AnyGrampsID, MediaGrampsID, MediaHandle, NoteHandle
 from gramps.gen.utils.file import create_checksum, media_path_full
 
 # SelectableLabel moved to gwizard_filemerge so the merge window can use it;
@@ -97,9 +97,8 @@ def reports_apply_errors(method: _Method) -> _Method:
         """Run the method, showing any error in a dialog instead of raising it."""
         try:
             return method(self, *args, **kwargs)
-        except Exception as error:  # pylint: disable=broad-except
+        except Exception as error:
             LOG.exception("Apply failed in %s", type(self).__name__)
-            # pylint: disable-next=import-outside-toplevel
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(
@@ -287,7 +286,7 @@ IMPORT_NOTE_PREFIX = "Records not imported into OBJE"
 _GRAMPS_ID_RE = re.compile(r"^(\D*)(\d+)(.*)$")
 
 
-def gramps_id_key(gid: str) -> tuple[str, int, str]:
+def gramps_id_key(gid: AnyGrampsID) -> tuple[str, int, str]:
     """Sort key that orders Gramps IDs by their number, so M7 comes before M17.
 
     :param gid: A Gramps ID such as ``M7`` or ``I00012``.
@@ -1041,6 +1040,35 @@ class MoveLog:
             return ""
         return _append_log_rows(self.path, self.rows)
 
+    def roll_back(self) -> list[str]:
+        """
+        Put moved files back after the run's database changes were rolled back.
+
+        Copies are left where they are: the records point at the originals
+        again.  When a file cannot be put back, the run is written to the log
+        so 'Undo last file moves' can finish the job.
+
+        :returns: Messages for the files that could not be put back.
+        """
+        problems: list[str] = []
+        done: set[str] = set()
+        for row in reversed(self.rows):
+            key = path_key(row["new_full"])
+            if row["action"] != "move" or key in done:
+                continue
+            done.add(key)
+            _move_back(
+                MediaGrampsID(row["gramps_id"]),
+                row["new_full"],
+                row["old_full"],
+                problems,
+            )
+        if problems:
+            err = self.write()
+            if err:
+                problems.append(_("the file-move log could not be written: %s") % err)
+        return problems
+
 
 def _append_log_rows(path: str, rows: list[dict[str, str]]) -> str:
     """
@@ -1077,11 +1105,26 @@ def read_move_log(path: str) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def last_logged_run(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def _media_or_none(db: DbReadBase, handle: MediaHandle) -> Any:
+    """Return a media record, or ``None`` when the tree does not have it."""
+    try:
+        return db.get_media_from_handle(handle)
+    except Exception:
+        return None
+
+
+def last_logged_run(
+    rows: list[dict[str, str]], db: DbReadBase | None = None
+) -> list[dict[str, str]]:
     """
     Return the rows of the most recent run that has not been undone.
 
+    The log is kept in the media folder, which several family trees can share
+    (or one tree, deleted and imported again with new records).  With *db*,
+    runs that changed none of that tree's records are passed over.
+
     :param rows: Result of :func:`read_move_log`.
+    :param db: The database whose runs are wanted, or ``None`` for any.
     :returns: That run's rows, oldest first (empty if there is none).
     """
     undone = {r["gramps_id"] for r in rows if r.get("action") == "undone"}
@@ -1090,14 +1133,63 @@ def last_logged_run(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         rid = row.get("run_id", "")
         if row.get("action") != "undone" and rid not in undone and rid not in runs:
             runs.append(rid)
-    if not runs:
-        return []
-    last = runs[-1]
-    return [r for r in rows if r.get("run_id") == last and r.get("action") != "undone"]
+    for rid in reversed(runs):
+        run = [
+            r for r in rows if r.get("run_id") == rid and r.get("action") != "undone"
+        ]
+        if db is None or any(
+            _media_or_none(db, MediaHandle(r.get("handle", ""))) for r in run
+        ):
+            return run
+    return []
+
+
+def _files_to_move_back(
+    db: DbReadBase, run: list[dict[str, str]], problems: list[str]
+) -> set[str]:
+    """
+    Choose which of a run's moved files may go back to their old location.
+
+    A file goes back only when one of the records the run changed still
+    stores its new path (or already its old one, after Edit > Undo), and no
+    other record uses it where it is now.
+
+    :param db: The database.
+    :param run: The run's rows.
+    :param problems: Messages are appended here.
+    :returns: The :func:`path_key` of each file that may be moved back.
+    """
+    wanted: set[str] = set()
+    logged: dict[str, set[str]] = {}
+    for row in run:
+        if row.get("action") != "move":
+            continue
+        key = path_key(row.get("new_full", ""))
+        logged.setdefault(key, set()).add(row.get("handle", ""))
+        media = _media_or_none(db, MediaHandle(row.get("handle", "")))
+        if media is not None and path_key(str(media.get_path() or "")) in (
+            path_key(row.get("new_db_path", "")),
+            path_key(row.get("old_db_path", "")),
+        ):
+            wanted.add(key)
+    if not wanted:
+        return wanted
+    for media in db.iter_media():
+        key = path_key(full_media_path(db, str(media.get_path() or "")))
+        if key in wanted and str(media.get_handle() or "") not in logged[key]:
+            wanted.discard(key)
+            problems.append(
+                "[%s] %s"
+                % (
+                    media.get_gramps_id(),
+                    _("also uses a moved file now; the file was left in place"),
+                )
+            )
+    return wanted
 
 
 def _move_back(
-    gid: str, new_full: str, old_full: str, problems: list[str]
+    gid: MediaGrampsID, new_full: str, old_full: str, problems: list[str]
 ) -> tuple[bool, bool]:
     """
     Move one logged file back to its old location, never overwriting.
@@ -1145,12 +1237,17 @@ def undo_logged_run(db: DbWriteBase, log_path: str) -> tuple[int, int, list[str]
 
     Safe by design:
 
-    - a moved file is moved back only if it is still at its new location and
-      nothing has taken its old one; a file is never overwritten or deleted
-      (copies are left in place; only the records are repointed);
+    - only a run that changed this family tree's records is reversed (the
+      media folder, and so the log, can be shared with another tree);
+    - a moved file is moved back only if it is still at its new location,
+      nothing has taken its old one and only the run's own records use it; a
+      file is never overwritten or deleted (copies are left in place; only the
+      records are repointed);
     - a record is repointed only if its path is still the one the run stored
       (or already the old one, e.g. after Edit > Undo); a record changed
-      since is left alone and reported.
+      since is left alone and reported;
+    - if anything fails, the files are moved forward again, to match the
+      rolled-back database.
 
     The run is then marked as undone in the log, so the next call reverses
     the run before it.
@@ -1159,7 +1256,7 @@ def undo_logged_run(db: DbWriteBase, log_path: str) -> tuple[int, int, list[str]
     :param log_path: The move log file.
     :returns: ``(files moved back, records repointed, problems)``.
     """
-    run = last_logged_run(read_move_log(log_path))
+    run = last_logged_run(read_move_log(log_path), db)
     if not run:
         return 0, 0, []
     files_back = 0
@@ -1168,24 +1265,26 @@ def undo_logged_run(db: DbWriteBase, log_path: str) -> tuple[int, int, list[str]
     # For each moved file: is it (back) at its old location?  A record is only
     # repointed to the old location when its file is really there.
     file_back: dict[str, bool] = {}
-    with DbTxn(_("Undo GWizard file moves"), db) as trans:
+    movable = _files_to_move_back(db, run, problems)
+    moved_back: list[tuple[str, str]] = []
+
+    def reverse_run(trans: DbTxn) -> None:
+        """Move the files back and repoint the records in one transaction."""
+        nonlocal files_back, records_back
         for row in reversed(run):
-            gid = row.get("gramps_id", "")
+            gid = MediaGrampsID(row.get("gramps_id", ""))
             old_full, new_full = row.get("old_full", ""), row.get("new_full", "")
             is_move = row.get("action") == "move"
             key = path_key(new_full)
-            if is_move and key not in file_back:
-                file_back[key], moved = _move_back(gid, new_full, old_full, problems)
-                files_back += int(moved)
-            if is_move and not file_back.get(key, False):
-                continue  # keep the record on the file's actual location
-            try:
-                media = db.get_media_from_handle(row.get("handle", ""))
-            except Exception:
-                media = None
+            media = _media_or_none(db, MediaHandle(row.get("handle", "")))
             if media is None:
                 problems.append("[%s] %s" % (gid, _("record no longer exists")))
                 continue
+            if is_move and key in movable and key not in file_back:
+                file_back[key], moved = _move_back(gid, new_full, old_full, problems)
+                files_back += int(moved)
+                if moved:
+                    moved_back.append((old_full, new_full))
             current = clean_path(str(media.get_path() or ""))
             old_db = row.get("old_db_path", "")
             if path_key(current) == path_key(old_db):
@@ -1193,12 +1292,24 @@ def undo_logged_run(db: DbWriteBase, log_path: str) -> tuple[int, int, list[str]
             if path_key(current) != path_key(row.get("new_db_path", "")):
                 problems.append("[%s] %s" % (gid, _("path changed since; left alone")))
                 continue
+            if is_move and not file_back.get(key, False):
+                continue  # keep the record on the file's actual location
             media.set_path(old_db)
             # The record may now point at a different file than the one its
             # checksum describes (e.g. a copy is left behind).
             refresh_checksum(media, full_media_path(db, old_db))
             commit_object(db, media, trans)
             records_back += 1
+
+    try:
+        with DbTxn(_("Undo GWizard file moves"), db) as trans:
+            reverse_run(trans)
+    except Exception:
+        for old_full, new_full in reversed(moved_back):
+            ok, err = relocate_file(old_full, new_full)
+            if not ok:
+                LOG.error("Could not restore '%s': %s", new_full, err)
+        raise
     marker = {field: "" for field in MOVE_LOG_FIELDS}
     marker.update(
         {
