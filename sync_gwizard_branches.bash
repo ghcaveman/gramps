@@ -146,7 +146,9 @@ fail() {
 # ------------------------------------------------------------
 # Resolve a stopped merge of origin/$1 whose conflicts are all in
 # REGISTRY_FILES. Starts from this branch's version of each file (HEAD) and
-# applies the parent's changes since the merge base:
+# applies the parent's changes since the merge base (every merge base, when
+# there is more than one). A registry file git merged without a conflict
+# keeps git's result:
 #   tools.gpr.py  - register() blocks the parent added are added (tools and
 #                   record sources just before the Multi-Archive Record
 #                   Scan, citation sources after the last citation source:
@@ -162,25 +164,29 @@ fail() {
 resolve_registries() {
     local parent="$1" f
     local conflicted
+    local -a files
     conflicted=$(git diff --name-only --diff-filter=U)
     [[ -n "$conflicted" ]] || return 1
     while IFS= read -r f; do
         [[ " ${REGISTRY_FILES[*]} " == *" $f "* ]] || return 1
     done <<< "$conflicted"
+    mapfile -t files <<< "$conflicted"
 
     echo "-- conflicts only in the registry files; applying origin/$parent's changes"
-    python - "origin/$parent" "${REGISTRY_FILES[@]}" << 'PY' || return 1
+    python - "origin/$parent" "${files[@]}" << 'PY' || return 1
 import re
 import subprocess
 import sys
 
 theirs_rev, paths = sys.argv[1], sys.argv[2:]
-base_rev = subprocess.run(
-    ["git", "merge-base", "HEAD", theirs_rev],
+# A chain of merged branches can have several merge bases, and one of them may
+# predate a block or line the others have, so all of them are compared.
+base_revs = subprocess.run(
+    ["git", "merge-base", "--all", "HEAD", theirs_rev],
     capture_output=True,
     check=True,
     encoding="utf-8",
-).stdout.strip()
+).stdout.split()
 GPR = "gramps/plugins/tool/tools.gpr.py"
 SEP = "# " + "-" * 72
 
@@ -219,14 +225,18 @@ def block_id(block):
 
 def resolve_gpr():
     ours = blocks(show("HEAD", GPR))
-    base = {block_id(b): b for b in blocks(show(base_rev, GPR)) if block_id(b)}
+    base = {}
+    for rev in base_revs:
+        for b in blocks(show(rev, GPR)):
+            if block_id(b):
+                base.setdefault(block_id(b), set()).add(b)
     theirs = {block_id(b): b for b in blocks(show(theirs_rev, GPR)) if block_id(b)}
     gone = [i for i in base if i not in theirs]
-    changed = [i for i in theirs if i in base and theirs[i] != base[i]]
+    changed = [i for i in theirs if i in base and theirs[i] not in base[i]]
     ours = [b for b in ours if block_id(b) not in gone]
     ours = [
         theirs[block_id(b)]
-        if block_id(b) in changed and b == base[block_id(b)]
+        if block_id(b) in changed and b in base[block_id(b)]
         else b
         for b in ours
     ]
@@ -262,7 +272,8 @@ def resolve_gpr():
 def resolve_list(path):
     ours = show("HEAD", path).split("\n")
     theirs = show(theirs_rev, path).split("\n")
-    gone = {x for x in set(show(base_rev, path).split("\n")) - set(theirs) if x}
+    base = {x for rev in base_revs for x in show(rev, path).split("\n")}
+    gone = {x for x in base - set(theirs) if x}
     removed = sum(1 for x in ours if x in gone)
     ours = [x for x in ours if x not in gone]
     have = set(ours)
@@ -280,7 +291,7 @@ def resolve_list(path):
 for path in paths:
     resolve_gpr() if path == GPR else resolve_list(path)
 PY
-    git add -- "${REGISTRY_FILES[@]}" || return 1
+    git add -- "${files[@]}" || return 1
     [[ -z $(git diff --name-only --diff-filter=U) ]] || return 1
     git commit -q --no-edit || return 1
     echo "-- merged origin/$parent (registry files resolved)"
