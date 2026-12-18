@@ -938,9 +938,14 @@ def suggest_repository(
 
 _YEAR_TOKEN = re.compile(r"^(?:1[5-9]\d\d|20\d\d|\d{3,4}s|current|present)$")
 _LOOSE_WORDS = {"records", "record", "database", "and", "the", "of", "in", "a"}
+# Words for how a collection is presented, not what it covers. They are
+# ignored only for two sources in the same repository.
+_FORM_WORDS = {"index", "indexes", "collection", "collections"}
 
 
-def same_collection_titles(title_a: str, title_b: str) -> bool:
+def same_collection_titles(
+    title_a: str, title_b: str, shared_repository: bool = False
+) -> bool:
     """Return True only when two source titles name the same collection.
 
     A fuzzy title match is not enough to merge sources: "California Birth
@@ -956,6 +961,11 @@ def same_collection_titles(title_a: str, title_b: str) -> bool:
       Certificates" do not), and
     * their years agree (see ``years_compatible``): the census of 1900 and
       1940 differ, while "1852-1968" and "1852-1970" agree.
+
+    With ``shared_repository`` (both sources are in one repository), "index"
+    and "collection" are ignored too, so "California Death Index" and
+    "California Death Records" match. The event and place must still agree:
+    a "Birth Index" is never a "Death Index".
     """
     key_a = normalize_source_title(title_a or "")
     key_b = normalize_source_title(title_b or "")
@@ -963,13 +973,15 @@ def same_collection_titles(title_a: str, title_b: str) -> bool:
         return False
     if not years_compatible(title_a or "", title_b or ""):
         return False
+    ignored = _LOOSE_WORDS | _FORM_WORDS if shared_repository else _LOOSE_WORDS
 
     def words(key: str) -> set[str]:
         """Return the significant words of a title key, without years."""
+        # The key has already lost "U.S."; drop its long form as well.
         return {
             word
-            for word in key.split()
-            if word not in _LOOSE_WORDS and not _YEAR_TOKEN.match(word)
+            for word in key.replace("united states", " ").split()
+            if word not in ignored and not _YEAR_TOKEN.match(word)
         }
 
     return words(key_a) == words(key_b)
@@ -1063,8 +1075,11 @@ def suggest_source_merge_target(
                 else 0.0
             )
             shared_repos = src_repos & target_repos
-            if not shared_repos and not same_collection_titles(title, target_title):
-                # Similar wording is not enough: different collections stay apart.
+            if not same_collection_titles(
+                title, target_title, shared_repository=bool(shared_repos)
+            ):
+                # Similar wording is not enough, even in one repository:
+                # different collections stay apart.
                 continue
             if shared_repos and ratio >= 0.70:
                 score = 1000 + int(ratio * 100) + target_cites * 5
