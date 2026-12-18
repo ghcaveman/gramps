@@ -601,10 +601,10 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
                 [
                     row
                     for row in build_link_citation_media_rows(db, link_stats)
-                    if row.get("status") in ("ambiguous", "conflict")
+                    if row.get("status") == "ambiguous"
                 ]
             ),
-            str(_("candidate media links require review or have potential conflicts.")),
+            str(_("candidate media links need review before they are linked.")),
         )
         add(
             label,
