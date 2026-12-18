@@ -24,6 +24,10 @@ gramps_versions = ["5.2.0", "6.2"]
 status = "STABLE"
 audience = "EVERYONE"
 
+# Used by featuredocs/build_feature_docs.py for the wiki page's first sentence.
+[wiki]
+summary = "cleans up the repositories, sources, citations and notes in the open Family Tree, one reviewed step at a time"
+
 [files]
 modules = [
     "gramps/plugins/tool/gwizardcitation*.py",
