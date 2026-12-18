@@ -243,17 +243,16 @@ def build_link_citation_media_rows(
             default_action = "link"
 
         # Only safe matches are linked by default (and by Accept hints);
-        # Review and Conflict rows start on Skip until the user picks.
+        # Review rows start on Skip until the user picks. A pair with any
+        # conflict (a different year or surname, say) is never a candidate.
         if compat.status != "safe":
             default_action = "skip"
 
         # Status icon & text
         if compat.status == "safe":
             status_display = "🟢 " + str(_("Safe"))
-        elif compat.status == "ambiguous":
-            status_display = "🟡 " + str(_("Review"))
         else:
-            status_display = "🔴 " + str(_("Conflict"))
+            status_display = "🟡 " + str(_("Review"))
 
         # Citation display string
         cit_parts = []
@@ -318,9 +317,8 @@ def build_link_citation_media_rows(
         stats["media_problems"] = sorted(
             failed.values(), key=lambda p: str(p["gramps_id"])
         )
-    # Sort: safe first, then review, then conflict
-    order = {"safe": 0, "ambiguous": 1, "conflict": 2}
-    rows.sort(key=lambda r: (order.get(r["status"], 3), -r["score"]))
+    # Sort: safe first, then review
+    rows.sort(key=lambda r: (r["status"] != "safe", -r["score"]))
     return rows
 
 
@@ -506,7 +504,6 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         # Header summary counts
         n_safe = sum(1 for r in self.rows if r["status"] == "safe")
         n_review = sum(1 for r in self.rows if r["status"] == "ambiguous")
-        n_conf = sum(1 for r in self.rows if r["status"] == "conflict")
 
         content = self.get_content_area()
         content.set_border_width(12)
@@ -533,13 +530,11 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         stat_label = SelectableLabel(
             label=ngettext(
                 "Found {number_of} candidate media link: {safe} Safe 🟢, {review} "
-                "Review 🟡, {conflict} Conflict 🔴",
+                "Review 🟡",
                 "Found {number_of} candidate media links: {safe} Safe 🟢, {review} "
-                "Review 🟡, {conflict} Conflict 🔴",
+                "Review 🟡",
                 len(self.rows),
-            ).format(
-                number_of=len(self.rows), safe=n_safe, review=n_review, conflict=n_conf
-            ),
+            ).format(number_of=len(self.rows), safe=n_safe, review=n_review),
             wrap=False,
         )
         content.pack_start(stat_label, False, False, 0)
@@ -709,11 +704,7 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
 
         # Score markup. Every value from the database is escaped, so a "&"
         # or "<" in a file name or source title cannot break the markup.
-        score_color = (
-            "#2E8B57"
-            if compat.status == "safe"
-            else ("#B8860B" if compat.status == "ambiguous" else "#B22222")
-        )
+        score_color = "#2E8B57" if compat.status == "safe" else "#B8860B"
         self.preview_score.set_markup(
             "<b>{label}</b> <span foreground='{color}'><b>{score}/100 "
             "({status})</b></span>".format(
@@ -765,17 +756,6 @@ class GWLinkCitationMediaDialog(Gtk.Dialog):
         if compat.reasons:
             lines += ["", heading(_("Matching factors:"))]
             lines += ["  ✓ %s" % escape_markup(reason) for reason in compat.reasons]
-
-        if compat.conflicts:
-            lines += [
-                "",
-                "<span foreground='#B22222'>%s</span>"
-                % heading(_("Conflict warnings:")),
-            ]
-            lines += [
-                "  <span foreground='#B22222'>⚠ %s</span>" % escape_markup(conflict)
-                for conflict in compat.conflicts
-            ]
 
         self.preview_text.set_markup("\n".join(lines))
 
