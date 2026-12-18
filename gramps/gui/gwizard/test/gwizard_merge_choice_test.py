@@ -1,7 +1,7 @@
 #
 # Gramps - a GTK+/GNOME based genealogy program
 #
-# Copyright (C) 2026       GWizard contributors
+# Copyright (C) 2026  Kevin White
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -76,6 +76,26 @@ class MergeChoiceTest(unittest.TestCase):
         self.assertEqual(self.dialog._resolutions, {"birth_event": "alternate"})
         self.click("birth_event", alternate=True)
         self.assertEqual(self.dialog._resolutions, {})
+
+    def test_both_birth_buttons_show_one_choice(self) -> None:
+        """
+        A birth's two arrows (Individual Details and Events) stay in step, so
+        the choice shown is always the one that is merged.
+        """
+        top, event_row = Mock(), Mock()
+        self.dialog._key_buttons = {"birth_event": [top, event_row]}
+        self.dialog._alternate_keys = {"birth_event"}
+        for button, label, choice in (
+            (top, "\u2713", {"birth_event": "source"}),
+            (event_row, "+ALT", {"birth_event": "alternate"}),
+            (event_row, "=>", {}),
+        ):
+            GWizardMergeDialog.cb_field_clicked(
+                self.dialog, button, "birth_event"  # type: ignore[arg-type]
+            )
+            self.assertEqual(self.dialog._resolutions, choice)
+            top.set_label.assert_called_with(label)
+            event_row.set_label.assert_called_with(label)
 
 
 if __name__ == "__main__":

@@ -380,6 +380,11 @@ def waits_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
     return " ".join(notes)
 
 
+# ------------------------------------------------------------
+#
+# WaitState
+#
+# ------------------------------------------------------------
 class WaitState:
     """
     The wait a scan is in, if any: set from the worker thread (on_wait),
@@ -1888,9 +1893,12 @@ class RecordScanDialog(Gtk.Dialog):
                 text = _("Linked to %s") % scan.linked_key + "\n" + text
             cited = self.cited_found.get((source.source_id, handle), 0)
             if cited:
-                text += "\n" + _(
-                    "%(count)d record(s) found are already cited by this "
-                    "person and are not counted."
+                text += "\n" + ngettext(
+                    "%(count)d record found is already cited by this "
+                    "person and is not counted.",
+                    "%(count)d records found are already cited by this "
+                    "person and are not counted.",
+                    cited,
                 ) % {"count": cited}
         tooltip.set_text(text)
         tree.set_tooltip_cell(tooltip, path, hit[1], None)

@@ -34,6 +34,7 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 # -------------------------------------------------------------------------
 #
@@ -57,6 +58,7 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     ATTR_RECORD,
     ATTR_SOURCE,
     KIND_LINK,
+    STAGED_ACCEPTED,
     STAGED_PENDING,
     STAGED_REJECTED,
     DownloadError,
@@ -68,8 +70,10 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     download,
     hash_distance,
     link_record,
+    move_stranded_images,
     picture_hash,
     provenance_of,
+    stranded_images,
     use_existing_image,
 )
 from gramps.gen.lib import Citation, Media, MediaRef, Name, Person, Source, Surname
@@ -92,6 +96,11 @@ def _picture(path: str, shade: int = 0) -> None:
     image.save(path)
 
 
+# ------------------------------------------------------------
+#
+# _Response
+#
+# ------------------------------------------------------------
 class _Response:
     """A stand-in for an HTTP response."""
 
@@ -108,6 +117,11 @@ class _Response:
         """Nothing to close."""
 
 
+# ------------------------------------------------------------
+#
+# _Tree
+#
+# ------------------------------------------------------------
 class _Tree(unittest.TestCase):
     """A tree with a base media folder, a person and a citation."""
 
@@ -181,6 +195,11 @@ class _Tree(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# DownloadTest
+#
+# ------------------------------------------------------------
 class DownloadTest(unittest.TestCase):
     """download."""
 
@@ -212,6 +231,11 @@ class DownloadTest(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(folder)), ["one.png"])
 
 
+# ------------------------------------------------------------
+#
+# StagingTest
+#
+# ------------------------------------------------------------
 class StagingTest(unittest.TestCase):
     """StagingIndex."""
 
@@ -254,6 +278,11 @@ class StagingTest(unittest.TestCase):
             self.assertEqual(again.items["b"].status, STAGED_PENDING)
 
 
+# ------------------------------------------------------------
+#
+# DuplicateTest
+#
+# ------------------------------------------------------------
 @unittest.skipUnless(HAVE_PIL, "needs Pillow")
 class DuplicateTest(_Tree):
     """picture_hash and MediaHashIndex."""
@@ -291,6 +320,11 @@ class DuplicateTest(_Tree):
         self.assertGreater(hash_distance(first_hash, other_hash), 6)
 
 
+# ------------------------------------------------------------
+#
+# AttachTest
+#
+# ------------------------------------------------------------
 class AttachTest(_Tree):
     """attach_image, use_existing_image and link_record."""
 
@@ -330,6 +364,48 @@ class AttachTest(_Tree):
         self.assertEqual(found[ATTR_SOURCE], "NARA")
         self.assertEqual(attached_by_source(self.db), {"NARA": 2})
 
+    def test_stranded_image_is_moved(self) -> None:
+        """An image attached but left in staging gets its place and name."""
+        os.makedirs(self.stage)
+        path = os.path.join(self.stage, "abc.png")
+        with open(path, "wb") as out:
+            out.write(b"picture")
+        staging = StagingIndex(self.stage)
+        item = self.staged(self.citation, path)
+        # As older versions did when the move to another drive was refused.
+        with mock.patch(
+            "gramps.gen.gwizard.gwizard_filemerge_medianaming._move",
+            side_effect=OSError("cross-device"),
+        ):
+            handle = attach_image(self.db, item, self.missing.get_handle())
+            staging.add(item)
+            staging.set_status(item.staged_id, STAGED_ACCEPTED)
+            self.assertEqual(stranded_images(self.db, self.stage), {handle: path})
+            # Still refused: nothing changes.
+            self.assertEqual(move_stranded_images(self.db, staging), (0, 1))
+            self.assertTrue(os.path.isfile(path))
+        self.assertEqual(move_stranded_images(self.db, staging), (1, 0))
+        self.assertFalse(os.path.exists(path))
+        media = self.db.get_media_from_handle(handle)
+        self.assertEqual(os.path.dirname(media.get_path()), "")
+        self.assertIn("Smith_John", media.get_path())
+        full = os.path.join(self.base, media.get_path())
+        self.assertTrue(os.path.isfile(full))
+        self.assertEqual(provenance_of(media)[ATTR_SOURCE], "NARA")
+        self.assertEqual(stranded_images(self.db, self.stage), {})
+        self.assertEqual(StagingIndex(self.stage).items[item.staged_id].path, full)
+
+    def test_other_images_are_not_stranded(self) -> None:
+        """Files elsewhere, and images waiting for review, are left alone."""
+        os.makedirs(self.stage)
+        waiting = os.path.join(self.stage, "waiting.png")
+        with open(waiting, "wb") as out:
+            out.write(b"picture")
+        staging = StagingIndex(self.stage)
+        staging.add(self.staged(self.citation, waiting))
+        self.assertEqual(move_stranded_images(self.db, staging), (0, 0))
+        self.assertTrue(os.path.isfile(waiting))
+
     def test_use_existing(self) -> None:
         """An image the tree has is attached once."""
         with DbTxn("test", self.db) as trans:
@@ -341,6 +417,11 @@ class AttachTest(_Tree):
         self.assertFalse(use_existing_image(self.db, staged, media.get_handle()))
 
 
+# ------------------------------------------------------------
+#
+# ReportTest
+#
+# ------------------------------------------------------------
 class ReportTest(_Tree):
     """wanted_files, write_wanted_list, snapshot and progress_lines."""
 
