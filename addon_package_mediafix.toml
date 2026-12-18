@@ -28,6 +28,10 @@ gramps_versions = ["5.2.0", "6.2"]
 status = "STABLE"
 audience = "EVERYONE"
 
+# Used by featuredocs/build_feature_docs.py for the wiki page's first sentence.
+[wiki]
+summary = "finds missing media files, merges duplicate media records, and gives media files consistent names and locations"
+
 [files]
 # Listed explicitly: in the citation-fix tree gw_*.py also matches the
 # citation-fix dialogs. gwizard_mediafix_common.py is owned by this addon; CitationFix
