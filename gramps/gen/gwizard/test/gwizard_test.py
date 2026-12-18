@@ -600,7 +600,7 @@ class GWizardTest(unittest.TestCase):
         """
         Verify reordered given names score as near-exact.
         """
-        self.assertEqual(score_given_names("Edna Dorothy", "Dorothy Edna"), 0.9)
+        self.assertEqual(score_given_names("Mary Ann", "Ann Mary"), 0.9)
 
     def test_score_given_names_embedded_nickname(self) -> None:
         """

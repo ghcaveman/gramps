@@ -153,7 +153,7 @@ def person_other_names(db: Any, person: Any) -> list[tuple[str, str]]:
     These are the person's alternate names (a married name, "also known
     as", ...) and, for a wife, her husband's surname with her own given
     names, since a married name is often not entered as an alternate name
-    ("EdnaWeaver_portrait" for Edna Dorothy Schmid, wife of Gilbert Weaver).
+    ("MaryWeaver_portrait" for Mary Ann Jones, wife of Gilbert Weaver).
 
     :param db: The database, for the person's families; may be None.
     :param person: The person; may be None.
