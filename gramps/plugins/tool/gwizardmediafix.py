@@ -52,6 +52,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME, USER_PICTURES
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
 from gramps.gen.types import (
+    AnyGrampsID,
     AnyHandle,
     CitationHandle,
     EventHandle,
@@ -779,12 +780,12 @@ def missing_content_index(
 
 
 def suggest_missing_matches(
-    rows: list[tuple[str, str, str]],
+    rows: list[tuple[MediaHandle, str, str]],
     base_dir: str,
     name_index: dict[str, list[str]] | None,
     content_index: dict[str, list[str]] | None,
     in_use: set[str] | None = None,
-) -> dict[str, dict[str, str]]:
+) -> dict[MediaHandle, dict[str, str]]:
     """
     Suggest a file for each missing record: by content first, then by name.
 
@@ -812,7 +813,7 @@ def suggest_missing_matches(
         (the file that was found, if any) and ``hint`` (text for the user,
         ``""`` when nothing was found).
     """
-    result: dict[str, dict[str, str]] = {}
+    result: dict[MediaHandle, dict[str, str]] = {}
     for handle, raw, checksum in rows:
         name = missing_file_name(raw)
         hits = content_index.get(checksum, []) if checksum and content_index else []
@@ -929,7 +930,7 @@ def match_missing_media(
         return []
     name_index = media_dir_index(db, base_dir)
     rows = [
-        (str(media.get_handle() or ""), raw, media_checksum(media))
+        (MediaHandle(media.get_handle() or ""), raw, media_checksum(media))
         for media, raw in missing
     ]
     content_index = (
@@ -945,7 +946,8 @@ def match_missing_media(
         rows, base_dir, name_index, content_index, files_in_use(db)
     )
     return [
-        (media, raw, matches[str(media.get_handle() or "")]) for media, raw in missing
+        (media, raw, matches[MediaHandle(media.get_handle() or "")])
+        for media, raw in missing
     ]
 
 
@@ -1206,6 +1208,28 @@ def scan_unreadable_media(
         else:
             missing.append((gid, desc, raw))
     return missing, denied
+
+
+# What missing_media_evidence() calls each detail, and how the report shows it.
+# The report looks details up by the English label, so only the text shown is
+# translated.
+EVIDENCE_LABELS = {
+    "Citation": _("Citation"),
+    "Citation date": _("Citation date"),
+    "Citation note": _("Citation note"),
+    "Event": _("Event"),
+    "Event date": _("Event date"),
+    "Individual": _("Individual"),
+    "Page/detail": _("Page/detail"),
+    "Repository": _("Repository"),
+    "Source": _("Source"),
+}
+
+
+def evidence_text(detail: str) -> str:
+    """Return a detail from missing_media_evidence() with its label translated."""
+    label, _sep, value = detail.partition(": ")
+    return "%s: %s" % (EVIDENCE_LABELS.get(label, label), value)
 
 
 def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
@@ -1530,14 +1554,15 @@ def _person_matches(person: Any, surname: str, given: str) -> bool:
     return any(_name_matches(n, surname, given) for n in _person_names(person))
 
 
-def _gid_of(obj: Any) -> str:
+def _gid_of(obj: Any) -> AnyGrampsID:
     """
-    Return an object's Gramps ID as a string, for stable sorting.
+    Return an object's Gramps ID, for stable sorting.
 
     :param obj: Any Gramps primary object.
     :returns: The Gramps ID, or ``""``.
     """
-    return str(obj.get_gramps_id() or "")
+    gramps_id: AnyGrampsID = obj.get_gramps_id() or MediaGrampsID("")
+    return gramps_id
 
 
 def _name_score(person: Any, surname: str, given: str) -> float:
@@ -1621,10 +1646,10 @@ def _order_backlinks(
     ("Surname, Given - ..."), only backlinks leading to that person are kept, so
     a file shared by several people is named after the one it is *of*."""
 
-    def gid(b: tuple[str, AnyHandle]) -> str:
+    def gid(b: tuple[str, AnyHandle]) -> AnyGrampsID:
         """Return the Gramps ID of a backlinked object, for sorting."""
         obj = _db_get(db, b[0], b[1])
-        return str(obj.get_gramps_id() or "") if obj is not None else ""
+        return _gid_of(obj) if obj is not None else MediaGrampsID("")
 
     ordered = sorted(backlinks, key=lambda b: (b[0], gramps_id_key(gid(b)), b[1]))
     sur, giv, _rest = parse_name_from_text(text or "")
@@ -2527,9 +2552,9 @@ def plan_consolidation_moves(
     db: DbReadBase,
     base_dir: str,
     template: str,
-    effective: dict[str, str] | None = None,
-    gone: set[str] | None = None,
-    found_handles: set[str] | None = None,
+    effective: dict[MediaHandle, str] | None = None,
+    gone: set[MediaHandle] | None = None,
+    found_handles: set[MediaHandle] | None = None,
     cache: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """
@@ -2560,7 +2585,7 @@ def plan_consolidation_moves(
 
     groups: dict[str, list[tuple[Any, str, str]]] = {}
     for media in list(db.iter_media()):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         if handle in gone:
             continue
         raw = effective.get(handle) or clean_path(str(media.get_path() or ""))
@@ -2708,14 +2733,14 @@ def build_accept_all_plan(
     cache: dict[str, dict[str, str]] = {}
 
     # Step 1: find missing (by content first, then by file name)
-    effective: dict[str, str] = {}
-    found_handles: set[str] = set()
+    effective: dict[MediaHandle, str] = {}
+    found_handles: set[MediaHandle] = set()
     for media in list(db.iter_media()):
         raw = clean_path(str(media.get_path() or ""))
         if raw:
-            effective[str(media.get_handle() or "")] = raw
+            effective[MediaHandle(media.get_handle() or "")] = raw
     for media, raw, match in match_missing_media(db, base_dir, parent):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         gid = str(media.get_gramps_id() or "")
         if match["how"] == "ambiguous":
             plan["ambiguous"].append((gid, raw, match["file"]))
@@ -2729,7 +2754,7 @@ def build_accept_all_plan(
         found_handles.add(handle)
 
     # Step 2: references
-    gone: set[str] = set()
+    gone: set[MediaHandle] = set()
     merged_gids: set[str] = set()
     # Judge duplicates by where step 1 will point each record, as the run does.
     planned = {
@@ -2810,7 +2835,7 @@ def build_accept_all_plan(
 
     # Step 4: checksums for records whose file can be read but has none yet
     for media in list(db.iter_media()):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         if handle in gone or media_checksum(media):
             continue
         raw = effective.get(handle, "")
@@ -3131,12 +3156,12 @@ def _join_old_folder(root: str, names: list[str]) -> str:
 
 
 def find_in_chosen_folder(
-    rows: list[tuple[str, str, str]],
+    rows: list[tuple[MediaHandle, str, str]],
     folder: str,
     name_index: dict[str, list[str]],
     content_index: dict[str, list[str]] | None = None,
     in_use: set[str] | None = None,
-) -> dict[str, dict[str, str]]:
+) -> dict[MediaHandle, dict[str, str]]:
     """
     Find missing files in a folder the user chose (searched recursively).
 
@@ -3197,7 +3222,7 @@ def find_in_chosen_folder(
         for key in {k for k, _f in found}:
             support[key] = support.get(key, 0) + 1
 
-    result: dict[str, dict[str, str]] = {}
+    result: dict[MediaHandle, dict[str, str]] = {}
     for handle, raw, checksum in rows:
         root, names = _folder_segments(raw)
         entry = {
@@ -3270,9 +3295,9 @@ def find_in_chosen_folder(
 
 
 def format_folder_search(
-    results: dict[str, dict[str, str]],
+    results: dict[MediaHandle, dict[str, str]],
     folder: str,
-    labels: dict[str, str],
+    labels: dict[MediaHandle, str],
     limit: int = 6,
 ) -> tuple[str, int]:
     """
@@ -5439,7 +5464,7 @@ def generate_media_fix_report(
             lines.append(f"  [{gid}] {desc}")
             lines.append(field(_("Path:"), path))
             for detail in missing_evidence.get(gid, []):
-                lines.append(field(_("Search detail:"), detail))
+                lines.append(field(_("Search detail:"), evidence_text(detail)))
         lines.append("")
 
         # A compact, search-oriented view follows the diagnostic view.  Keep
@@ -5983,8 +6008,14 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
                 keeper = group["keeper"]
                 if not is_bare_media(keeper["media"], db):
                     errors.append(
-                        "[%s] unreferenced, but has notes/attributes/tags/date - "
-                        "kept; review manually" % keeper.get("gramps_id", "")
+                        "[%s] %s"
+                        % (
+                            keeper.get("gramps_id", ""),
+                            _(
+                                "unreferenced, but has notes, attributes, tags or "
+                                "a date - kept; review manually"
+                            ),
+                        )
                     )
                     continue
                 try:
@@ -6345,7 +6376,9 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
                 % len(perm_denied)
             )
             for gid, desc, path, inaccess in perm_denied[:5]:
-                manual_items.append(f"      - [{gid}] {path} (blocked at: {inaccess})")
+                manual_items.append(
+                    "      - [%s] %s (%s)" % (gid, path, _("blocked at: %s") % inaccess)
+                )
             if len(perm_denied) > 5:
                 manual_items.append(
                     ngettext(

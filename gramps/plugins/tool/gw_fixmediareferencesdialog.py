@@ -150,7 +150,7 @@ def fill_merged_checksum(db: DbWriteBase, keeper: Any, other: Any) -> None:
 def find_duplicate_media_groups(
     db: DbReadBase | None,
     cache: dict[str, dict[str, str]] | None = None,
-    planned: dict[str, str] | None = None,
+    planned: dict[MediaHandle, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Scan database for media files referenced by multiple media records.
 
@@ -188,7 +188,9 @@ def find_duplicate_media_groups(
 
         # full_media_path never raises, so full_path is always bound (it used
         # to be left unset when media_path_full() failed -> UnboundLocalError).
-        full_path = (planned or {}).get(m_handle) or full_media_path(db, raw_path)
+        full_path = (planned or {}).get(MediaHandle(m_handle)) or full_media_path(
+            db, raw_path
+        )
         key = path_key(full_path)
 
         assoc_str = ""
@@ -1034,8 +1036,11 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                             expected = new_rel
                         if not os.path.exists(src_full):
                             errors.append(
-                                "[%s] source file not found: %s"
-                                % (rec["gramps_id"], src_full)
+                                "[%s] %s"
+                                % (
+                                    rec["gramps_id"],
+                                    _("source file not found: %s") % src_full,
+                                )
                             )
                             continue
                         dest_full = unique_destination(expected, claimed, src_full)

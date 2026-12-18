@@ -216,27 +216,28 @@ class FileInUseTest(_SafetyTestCase):
 
     def test_look_in_folder_gives_no_match(self) -> None:
         """'Look in folder' holds the file back too."""
+        handle = MediaHandle("h")
         result = mf.find_in_chosen_folder(
-            [("h", "C:/Jones/sub/scan1.jpg", "")],
+            [(handle, "C:/Jones/sub/scan1.jpg", "")],
             self.base,
             {"scan1.jpg": [self.used]},
             None,
             mf.files_in_use(self.db),
         )
         # The old-folder match is still offered: it is more than a name.
-        self.assertEqual(result["h"]["how"], "folder")
+        self.assertEqual(result[handle]["how"], "folder")
         nested = os.path.join(self.base, "other")
         os.makedirs(nested)
         moved = shutil.move(self.used, os.path.join(nested, "scan1.jpg"))
         result = mf.find_in_chosen_folder(
-            [("h", "C:/Jones/scan1.jpg", "")],
+            [(handle, "C:/Jones/scan1.jpg", "")],
             self.base,
             {"scan1.jpg": [moved]},
             None,
             {gc.path_key(moved)},
         )
-        self.assertEqual(result["h"]["file"], "")
-        self.assertIn("already uses", result["h"]["note"])
+        self.assertEqual(result[handle]["file"], "")
+        self.assertIn("already uses", result[handle]["note"])
 
     def test_same_content_is_found_and_merge_is_previewed(self) -> None:
         """A checksum match is safe; the merge it leads to is in the preview."""
@@ -547,6 +548,35 @@ class AcceptAllStepFailsTest(_SafetyTestCase):
         self.assertIn("Stopped at 'Consolidate media location': disk error", text)
         self.assertNotIn("fully resolved", text)
         self.assertEqual(self.path_of(self.db, handle), "a.jpg")
+
+
+# ------------------------------------------------------------
+#
+# EvidenceLabelTest
+#
+# ------------------------------------------------------------
+class EvidenceLabelTest(_SafetyTestCase):
+    """The details of a missing file are shown with translated labels."""
+
+    def test_labels_are_translated_but_still_found(self) -> None:
+        """The lookup sheet still finds the person behind a translated label."""
+        self.add(self.db, "C:/x/a.jpg", "Anna", "Smith")
+        media = next(iter(self.db.iter_media()))
+        details = mf.missing_media_evidence(self.db, media)
+        for detail in details:
+            self.assertIn(detail.split(": ", 1)[0], mf.EVIDENCE_LABELS)
+        with patch.dict(mf.EVIDENCE_LABELS, {"Individual": "Personne"}):
+            report = mf.generate_media_fix_report(self.db)
+        self.assertRegex(report, r"Search detail: Personne: Anna Smith")
+        self.assertRegex(report, r"INDIVIDUAL: Anna Smith")
+
+    def test_text_with_a_colon_is_kept(self) -> None:
+        """Only the label is replaced, never the text after it."""
+        self.assertEqual(
+            mf.evidence_text("Citation note: see: page 4"),
+            "Citation note: see: page 4",
+        )
+        self.assertEqual(mf.evidence_text("Other: x"), "Other: x")
 
 
 if __name__ == "__main__":

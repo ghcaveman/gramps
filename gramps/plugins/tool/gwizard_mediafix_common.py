@@ -52,7 +52,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Tag
-from gramps.gen.types import MediaHandle, NoteHandle
+from gramps.gen.types import AnyGrampsID, MediaGrampsID, MediaHandle, NoteHandle
 from gramps.gen.utils.file import create_checksum, media_path_full
 
 # SelectableLabel moved to gwizard_filemerge so the merge window can use it;
@@ -97,9 +97,8 @@ def reports_apply_errors(method: _Method) -> _Method:
         """Run the method, showing any error in a dialog instead of raising it."""
         try:
             return method(self, *args, **kwargs)
-        except Exception as error:  # pylint: disable=broad-except
+        except Exception as error:
             LOG.exception("Apply failed in %s", type(self).__name__)
-            # pylint: disable-next=import-outside-toplevel
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(
@@ -287,7 +286,7 @@ IMPORT_NOTE_PREFIX = "Records not imported into OBJE"
 _GRAMPS_ID_RE = re.compile(r"^(\D*)(\d+)(.*)$")
 
 
-def gramps_id_key(gid: str) -> tuple[str, int, str]:
+def gramps_id_key(gid: AnyGrampsID) -> tuple[str, int, str]:
     """Sort key that orders Gramps IDs by their number, so M7 comes before M17.
 
     :param gid: A Gramps ID such as ``M7`` or ``I00012``.
@@ -1058,7 +1057,12 @@ class MoveLog:
             if row["action"] != "move" or key in done:
                 continue
             done.add(key)
-            _move_back(row["gramps_id"], row["new_full"], row["old_full"], problems)
+            _move_back(
+                MediaGrampsID(row["gramps_id"]),
+                row["new_full"],
+                row["old_full"],
+                problems,
+            )
         if problems:
             err = self.write()
             if err:
@@ -1101,10 +1105,10 @@ def read_move_log(path: str) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def _media_or_none(db: DbReadBase, handle: str) -> Any:
+def _media_or_none(db: DbReadBase, handle: MediaHandle) -> Any:
     """Return a media record, or ``None`` when the tree does not have it."""
     try:
-        return db.get_media_from_handle(MediaHandle(handle))
+        return db.get_media_from_handle(handle)
     except Exception:
         return None
 
@@ -1133,7 +1137,9 @@ def last_logged_run(
         run = [
             r for r in rows if r.get("run_id") == rid and r.get("action") != "undone"
         ]
-        if db is None or any(_media_or_none(db, r.get("handle", "")) for r in run):
+        if db is None or any(
+            _media_or_none(db, MediaHandle(r.get("handle", ""))) for r in run
+        ):
             return run
     return []
 
@@ -1160,7 +1166,7 @@ def _files_to_move_back(
             continue
         key = path_key(row.get("new_full", ""))
         logged.setdefault(key, set()).add(row.get("handle", ""))
-        media = _media_or_none(db, row.get("handle", ""))
+        media = _media_or_none(db, MediaHandle(row.get("handle", "")))
         if media is not None and path_key(str(media.get_path() or "")) in (
             path_key(row.get("new_db_path", "")),
             path_key(row.get("old_db_path", "")),
@@ -1183,7 +1189,7 @@ def _files_to_move_back(
 
 
 def _move_back(
-    gid: str, new_full: str, old_full: str, problems: list[str]
+    gid: MediaGrampsID, new_full: str, old_full: str, problems: list[str]
 ) -> tuple[bool, bool]:
     """
     Move one logged file back to its old location, never overwriting.
@@ -1266,11 +1272,11 @@ def undo_logged_run(db: DbWriteBase, log_path: str) -> tuple[int, int, list[str]
         """Move the files back and repoint the records in one transaction."""
         nonlocal files_back, records_back
         for row in reversed(run):
-            gid = row.get("gramps_id", "")
+            gid = MediaGrampsID(row.get("gramps_id", ""))
             old_full, new_full = row.get("old_full", ""), row.get("new_full", "")
             is_move = row.get("action") == "move"
             key = path_key(new_full)
-            media = _media_or_none(db, row.get("handle", ""))
+            media = _media_or_none(db, MediaHandle(row.get("handle", "")))
             if media is None:
                 problems.append("[%s] %s" % (gid, _("record no longer exists")))
                 continue
