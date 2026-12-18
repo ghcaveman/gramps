@@ -702,6 +702,39 @@ class SourceYearRuleTest(unittest.TestCase):
             suggest_source_merge_target(census_1930, [census_1900], self.db)
         )
 
+    def test_shared_repository_does_not_merge_different_collections(self) -> None:
+        """Similar titles in one repository stay apart if event or place differ."""
+        pairs = [
+            ("California, Birth Index", "California, Death Index"),
+            ("Ohio, Marriage Records", "Iowa, Marriage Records"),
+            (
+                "Pennsylvania, Birth Records, 1852-1968",
+                "Pennsylvania, Death Records, 1852-1970",
+            ),
+            ("Parish Register, Volume 1", "Parish Register, Volume 2"),
+        ]
+        for title_a, title_b in pairs:
+            with self.subTest(a=title_a, b=title_b):
+                first, second = self._sources("Ancestry.com", title_a, title_b)
+                self.assertIsNone(suggest_source_merge_target(first, [second], self.db))
+                self.assertIsNone(suggest_source_merge_target(second, [first], self.db))
+
+    def test_accept_all_hints_keeps_different_collections_apart(self) -> None:
+        """Fix Sources' no-review path does not merge births into deaths."""
+        titles = ["California, Birth Index", "California, Death Index"]
+        self._sources("Ancestry.com", *titles)
+        auto_fix_sources(self.db)
+        self.assertEqual(sorted(s.get_title() for s in self.db.iter_sources()), titles)
+
+    def test_index_and_records_match_only_in_one_repository(self) -> None:
+        """'Index' is ignored only when both sources are in one repository."""
+        title_a = "California Death Index, 1940-1997"
+        title_b = "California Death Records 1940-1997"
+        self.assertFalse(same_collection_titles(title_a, title_b))
+        self.assertTrue(
+            same_collection_titles(title_a, title_b, shared_repository=True)
+        )
+
     def test_accept_all_hints_keeps_census_years_apart(self) -> None:
         """Fix Sources' no-review path leaves both census sources in place."""
         self._sources(
