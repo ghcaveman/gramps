@@ -52,6 +52,7 @@ from gi.repository import Gdk, Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase
 from gramps.gen.mime import get_type
+from gramps.gen.types import MediaHandle
 from gramps.gen.utils.db import navigation_label
 from gramps.gen.utils.thumbnails import SIZE_LARGE, get_thumbnail_image
 
@@ -118,7 +119,7 @@ def region_of(rect: Any) -> Region | None:
 
 
 def media_reference_regions(
-    db: DbReadBase | None, media_handle: str, record_label: str = ""
+    db: DbReadBase | None, media_handle: MediaHandle, record_label: str = ""
 ) -> list[dict[str, Any]]:
     """
     List every reference to a media record, with its region.
@@ -416,7 +417,7 @@ class PreviewRowsMixin:
         self.preview_target = None
         self._focus_rows: dict[Any, dict[str, Any]] = {}
         self._watched_grids: list[Any] = []
-        self._region_cache: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._region_cache: dict[tuple[MediaHandle, str], list[dict[str, Any]]] = {}
 
     def watch_row(self, grid: Any, widgets: list[Any], target: dict[str, Any]) -> None:
         """
@@ -478,7 +479,7 @@ class PreviewRowsMixin:
         return paned
 
     def regions_for(
-        self, media_handle: str, record_label: str = ""
+        self, media_handle: MediaHandle, record_label: str = ""
     ) -> list[dict[str, Any]]:
         """
         Return a media record's references (cached for the dialog's life).

@@ -812,18 +812,18 @@ class GWizardMediaFixTest(unittest.TestCase):
 
     def test_deduplicate_name_and_document_year(self) -> None:
         """Redundant names in descriptions are stripped and document year takes precedence over birth year."""
-        with DbTxn("Create Murrow media", self.db) as trans:
+        with DbTxn("Create Carsen media", self.db) as trans:
             m = Media()
-            m.set_description("Murrow, Edna - 1900Census")
-            m.set_path("Media/Murrow, Edna - 1900Census.jpg")
+            m.set_description("Carsen, Helen - 1900Census")
+            m.set_path("Media/Carsen, Helen - 1900Census.jpg")
             m_h = self.db.add_media(m, trans)
 
             p = Person()
             n = Name()
             s = Surname()
-            s.set_surname("Morrow")
+            s.set_surname("Carson")
             n.add_surname(s)
-            n.set_first_name("Edna")
+            n.set_first_name("Helen")
             p.set_primary_name(n)
 
             # Person's birth event is 1885
@@ -844,8 +844,8 @@ class GWizardMediaFixTest(unittest.TestCase):
 
         media = self.db.get_media_from_handle(m_h)
         ctx = resolve_media_reference_context(self.db, media)
-        self.assertEqual(ctx["surname"], "Morrow")
-        self.assertEqual(ctx["given"], "Edna")
+        self.assertEqual(ctx["surname"], "Carson")
+        self.assertEqual(ctx["given"], "Helen")
         # Document year 1900 from description overrides birth year 1885
         self.assertEqual(ctx["year"], "1900")
         self.assertEqual(ctx["doc_type"], "Census")
@@ -855,7 +855,7 @@ class GWizardMediaFixTest(unittest.TestCase):
             std,
             os.path.join(
                 "Media",
-                f"{ctx['ref_id']}_Morrow_Edna-Census-1900.jpg",
+                f"{ctx['ref_id']}_Carson_Helen-Census-1900.jpg",
             ),
         )
 

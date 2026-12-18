@@ -13,7 +13,7 @@ branch = "gwizard_filemerge"
 [registration]
 id = "gwizardmerge"
 name = "GWizard File Merge"
-description = "Family Tree Processing Tool to compare another genealogy file (GEDCOM, Gramps XML, ...) side-by-side with the open Family Tree and merge selected differences person by person."
+description = "Family Tree Processing Tool to match the people in another genealogy file (GEDCOM, Gramps XML, ...) with similar people in the open Family Tree, compare each pair side by side, and merge selected differences person by person."
 fname = "gwizardmerge.py"
 toolclass = "GWizardFileMerge"
 optionclass = "GWizardFileMergeOptions"
@@ -21,6 +21,12 @@ authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
 gramps_versions = ["5.2.0", "6.2"]
+status = "STABLE"
+audience = "EVERYONE"
+
+# Used by featuredocs/build_feature_docs.py for the wiki page's first sentence.
+[wiki]
+summary = "compares another genealogy file with the open Family Tree and lets you merge it in one person at a time, choosing each detail yourself"
 
 [files]
 modules = [

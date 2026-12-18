@@ -100,6 +100,11 @@ def _kinds(text: str) -> dict[str, str]:
     return {rid.kind: rid.key for rid in extract_ids(text)}
 
 
+# ------------------------------------------------------------
+#
+# GapTest
+#
+# ------------------------------------------------------------
 class GapTest(unittest.TestCase):
     """gap_kind."""
 
@@ -114,6 +119,11 @@ class GapTest(unittest.TestCase):
         self.assertEqual(gap_kind(["no_page"], 0), GAP_THIN)
 
 
+# ------------------------------------------------------------
+#
+# ExtractIdsTest
+#
+# ------------------------------------------------------------
 class ExtractIdsTest(unittest.TestCase):
     """extract_ids."""
 
@@ -189,6 +199,11 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(keys, {"nara": ["123456"], "wikitree": ["Smith-1"]})
 
 
+# ------------------------------------------------------------
+#
+# FileNameTest
+#
+# ------------------------------------------------------------
 class FileNameTest(unittest.TestCase):
     """file_name, file_folder, name_date."""
 
@@ -202,6 +217,11 @@ class FileNameTest(unittest.TestCase):
         self.assertEqual(name_date("1898-13-45"), "")
 
 
+# ------------------------------------------------------------
+#
+# RecordTypeTest
+#
+# ------------------------------------------------------------
 class RecordTypeTest(unittest.TestCase):
     """record_type and route."""
 
@@ -234,6 +254,11 @@ class RecordTypeTest(unittest.TestCase):
         self.assertEqual(route(TYPE_NEWSPAPER, "nara", ids), ROUTE_YES)
 
 
+# ------------------------------------------------------------
+#
+# TextDateTest
+#
+# ------------------------------------------------------------
 class TextDateTest(unittest.TestCase):
     """text_date and citation_record_type."""
 
@@ -271,6 +296,11 @@ class TextDateTest(unittest.TestCase):
         )
 
 
+# ------------------------------------------------------------
+#
+# _NaraLike
+#
+# ------------------------------------------------------------
 class _NaraLike(CitationSource):
     """An adapter whose own keys are NAID attributes."""
 
@@ -285,6 +315,11 @@ class _NaraLike(CitationSource):
         ]
 
 
+# ------------------------------------------------------------
+#
+# ReadCitationTest
+#
+# ------------------------------------------------------------
 class ReadCitationTest(unittest.TestCase):
     """read_citation fills in the gap, identifiers and type."""
 

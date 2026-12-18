@@ -114,11 +114,14 @@ class NameMergeTest(unittest.TestCase):
         self._paths.append(handle.name)
         return handle.name
 
-    def _merge(self, incoming: str, resolutions: dict[str, str]) -> Any:
+    def _merge(
+        self,
+        incoming: str,
+        resolutions: dict[str, str],
+        tree: str = "Thomas Edward /Baker/",
+    ) -> Any:
         """Merge the incoming person's name; return the tree's person."""
-        self.db = import_as_dict(
-            self._write(person_ged("Thomas Edward /Baker/")), User()
-        )
+        self.db = import_as_dict(self._write(person_ged(tree)), User())
         self.gwizard = GedGWizard(self.db)
         self.gwizard.run_step("connect", gedcom_path=self._write(person_ged(incoming)))
         self.gwizard.run_step("load")
@@ -178,6 +181,46 @@ class NameMergeTest(unittest.TestCase):
         self.assertEqual(
             self._names(person), [("Thomas Edward", "Baker", NameType.AKA)]
         )
+
+    def test_a_replaced_surname_keeps_its_prefix(self) -> None:
+        """Replacing "van Berg" keeps it, as the new name has no "van"."""
+        person = self._merge(
+            "Jan /Berg Larsen/\n2 GIVN Jan\n2 SURN Berg Larsen",
+            {"surname": "source"},
+            tree="Jan /van Berg/\n2 GIVN Jan\n2 SPFX van\n2 SURN Berg",
+        )
+        self.assertEqual(person.get_primary_name().get_surname(), "Berg Larsen")
+        (kept,) = person.get_alternate_names()
+        self.assertEqual(kept.get_surname_list()[0].get_prefix(), "van")
+
+    def test_suffix_and_title_are_compared_and_merged(self) -> None:
+        """Jr and Dr are differences, and merging takes them."""
+        person = self._merge(
+            "Thomas Edward /Baker/ Jr\n2 NPFX Dr\n2 NSFX Jr", {"suffix": "source"}
+        )
+        self.assertEqual(person.get_primary_name().get_suffix(), "Jr")
+        self.assertEqual(person.get_primary_name().get_title(), "")
+        assert self.gwizard is not None
+        (s_handle,) = self.gwizard.context["source_db"].iter_person_handles()
+        rows = {
+            row.field_type: row.status
+            for row in self.gwizard.run_step(
+                "compare",
+                source_person_handle=s_handle,
+                target_person_handle=person.handle,
+            )
+        }
+        self.assertEqual(rows["suffix"], "match")
+        self.assertEqual(rows["title"], "source_only")
+
+    def test_an_empty_suffix_does_not_clear_the_tree(self) -> None:
+        """The tree's Jr stays when the incoming person has none."""
+        person = self._merge(
+            "Thomas Edward /Baker/",
+            {"suffix": "source", "title": "source"},
+            tree="Thomas Edward /Baker/ Jr\n2 NSFX Jr",
+        )
+        self.assertEqual(person.get_primary_name().get_suffix(), "Jr")
 
 
 if __name__ == "__main__":
