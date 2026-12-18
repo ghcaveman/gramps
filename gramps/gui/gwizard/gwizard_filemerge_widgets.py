@@ -352,7 +352,7 @@ def results_csv_name(archive: str, db: Any, person_handle: Any) -> str:
 
     With a target person the name says whose search it was, as
     <archive>_<Gramps ID>_<FirstnameSurname>_results.csv, such as
-    familysearch_I00092_MiltonWhite_results.csv (first given name and
+    familysearch_I00092_JohnWeaver_results.csv (first given name and
     primary surname). Without one, or if the person can't be read, it
     is <archive>_results.csv.
 
@@ -385,6 +385,13 @@ def results_csv_name(archive: str, db: Any, person_handle: Any) -> str:
 # Error popups from worker threads
 #
 # ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# _MainThreadOnly
+#
+# ------------------------------------------------------------
 class _MainThreadOnly(logging.Filter):
     """
     Logging filter for Gramps' error-popup handler (GtkHandler): a record
@@ -408,6 +415,7 @@ class _MainThreadOnly(logging.Filter):
         handler = self.handler
 
         def show() -> bool:
+            """Handle the record in the main thread."""
             handler.handle(record)
             return False  # run once
 

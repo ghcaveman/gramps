@@ -112,13 +112,13 @@ class FakeSource(RecordSource):
     min_interval = 0.0
 
     def __init__(self) -> None:
-        """Two candidates for White, one for Pennebaker."""
+        """Two candidates for Weaver, one for Parsons."""
         self.records = {
-            "White": [
-                _match("W1", "Kevin", "White", 1958),
-                _match("W2", "Kevin", "White", None),
+            "Weaver": [
+                _match("W1", "Martin", "Weaver", 1948),
+                _match("W2", "Martin", "Weaver", None),
             ],
-            "Pennebaker": [_match("D1", "Thomas", "Pennebaker", 1842)],
+            "Parsons": [_match("D1", "Thomas", "Parsons", 1842)],
         }
         self.opened: list[tuple[str, str]] = []
         self.delay = 0.0
@@ -220,8 +220,8 @@ class CellValuesTest(unittest.TestCase):
             cell_values,
         )
 
-        query = RecordQuery(given="Kevin", surnames=["White"], birth_year=1958)
-        scored = score_matches(query, [_match("W1", "Kevin", "White", 1958)])
+        query = RecordQuery(given="Martin", surnames=["Weaver"], birth_year=1948)
+        scored = score_matches(query, [_match("W1", "Martin", "Weaver", 1948)])
         scan = PersonScan("fake", PersonHandle("h"), STATUS_OK, matches=[])
         self.assertEqual(cell_values(None, [], TIER_GS, 80)[0], "")
         self.assertEqual(cell_values(scan, [], TIER_GS, 80)[0], "–")
@@ -274,11 +274,11 @@ class CellValuesTest(unittest.TestCase):
         """The tooltip names what is missing, in the tree or the records."""
         from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import tier_gap
 
-        query = RecordQuery(given="Kevin", surnames=["White"], birth_year=1958)
-        scored = score_matches(query, [_match("W1", "Kevin", "White", 1958)])
+        query = RecordQuery(given="Martin", surnames=["Weaver"], birth_year=1948)
+        scored = score_matches(query, [_match("W1", "Martin", "Weaver", 1948)])
         self.assertIn("no middle name in the tree", tier_gap(query, scored, TIER_GMSB))
         query.middle = "Lee"
-        scored = score_matches(query, [_match("W1", "Kevin", "White", 1958)])
+        scored = score_matches(query, [_match("W1", "Martin", "Weaver", 1948)])
         self.assertIn("records found has a middle", tier_gap(query, scored, TIER_GMSB))
         query.birth_year = None
         self.assertIn("no birth year in the tree", tier_gap(query, scored, TIER_GSB))
@@ -406,8 +406,8 @@ class RecordScanDialogTest(unittest.TestCase):
         self.handles: dict[str, str] = {}
         with DbTxn("people", self.db) as trans:
             for given, surname in (
-                ("Kevin", "White"),
-                ("Thomas", "Pennebaker"),
+                ("Martin", "Weaver"),
+                ("Thomas", "Parsons"),
                 ("Ann", "Abbot"),
             ):
                 person = Person()
@@ -468,10 +468,10 @@ class RecordScanDialogTest(unittest.TestCase):
             [self.source], list(dialog.items.values()), True, FakeMeter
         )
         self.assertEqual(done, 3)
-        self.assertEqual(self._cell(dialog, "White", TIER_GS), "2 · 100%")
-        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "1 · 100%")
+        self.assertEqual(self._cell(dialog, "Weaver", TIER_GS), "2 · 100%")
+        self.assertEqual(self._cell(dialog, "Parsons", TIER_GS), "1 · 100%")
         self.assertEqual(self._cell(dialog, "Abbot", TIER_GS), "–")
-        self.assertEqual(self._cell(dialog, "White", TIER_GMSB), "n/a")
+        self.assertEqual(self._cell(dialog, "Weaver", TIER_GMSB), "n/a")
         self.assertIn("3 of 3 scanned", dialog.summary_label.get_text())
         self.assertIn("2 g/s", dialog.summary_label.get_text())
 
@@ -481,7 +481,7 @@ class RecordScanDialogTest(unittest.TestCase):
         dialog = self._dialog()
         group = dialog.columns[0]
         column = group.extras["place"]
-        row = dialog.rows[self.handles["Pennebaker"]]
+        row = dialog.rows[self.handles["Parsons"]]
         self.assertEqual(dialog.store.get_value(row, column), "Thomas:-")
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
         text = dialog.store.get_value(row, column)
@@ -516,7 +516,7 @@ class RecordScanDialogTest(unittest.TestCase):
             dialog.usage_labels["fake"].get_text(), "(7 of 10 queries used)"
         )
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        self.assertEqual(self._cell(dialog, "White", TIER_SCORE), "2 · 100%")
+        self.assertEqual(self._cell(dialog, "Weaver", TIER_SCORE), "2 · 100%")
         self.assertEqual(self._cell(dialog, "Abbot", TIER_SCORE), "–")
         self.assertIn("2 Match", dialog.summary_label.get_text())
         path = os.path.join(self.tmp.name, "scan.csv")
@@ -538,22 +538,22 @@ class RecordScanDialogTest(unittest.TestCase):
             def cited_keys(self, db: Any, person: Any) -> list[str]:
                 """Return the records each surname already cites."""
                 surname = person.get_primary_name().get_surname()
-                return {"White": ["W1"], "Pennebaker": ["D1"]}.get(surname, [])
+                return {"Weaver": ["W1"], "Parsons": ["D1"]}.get(surname, [])
 
         self.source = CitingSource()
         dialog = self._dialog()
         group = dialog.columns[0]
-        row = dialog.rows[self.handles["White"]]
+        row = dialog.rows[self.handles["Weaver"]]
         self.assertEqual(dialog.store.get_value(row, group.linked), "1 cited")
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        # White: W2 is new, W1 is already cited.
-        self.assertEqual(self._cell(dialog, "White", TIER_GS), "1 · 100%")
-        # Pennebaker: the only record found is already cited.
-        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "cited")
+        # Weaver: W2 is new, W1 is already cited.
+        self.assertEqual(self._cell(dialog, "Weaver", TIER_GS), "1 · 100%")
+        # Parsons: the only record found is already cited.
+        self.assertEqual(self._cell(dialog, "Parsons", TIER_GS), "cited")
         self.assertEqual(self._cell(dialog, "Abbot", TIER_GS), "–")
-        dialog.offer_matches(self.handles["White"], self.source, TIER_GS)
-        self.assertEqual(self.source.opened, [(self.handles["White"], "W2")])
-        dialog.offer_matches(self.handles["Pennebaker"], self.source, TIER_GS)
+        dialog.offer_matches(self.handles["Weaver"], self.source, TIER_GS)
+        self.assertEqual(self.source.opened, [(self.handles["Weaver"], "W2")])
+        dialog.offer_matches(self.handles["Parsons"], self.source, TIER_GS)
         self.assertIn("already cited", dialog.status_label.get_text())
 
     def test_skip_cited_people(self) -> None:
@@ -570,9 +570,9 @@ class RecordScanDialogTest(unittest.TestCase):
             skip_cited = True
 
             def cited_keys(self, db: Any, person: Any) -> list[str]:
-                """Return the record a Pennebaker already cites."""
+                """Return the record a Parsons already cites."""
                 surname = person.get_primary_name().get_surname()
-                return ["D1"] if surname == "Pennebaker" else []
+                return ["D1"] if surname == "Parsons" else []
 
             def search(self, query: RecordQuery) -> list[SourceMatch]:
                 """Record the surname searched for."""
@@ -583,22 +583,22 @@ class RecordScanDialogTest(unittest.TestCase):
         self.source = SkippingSource()
         dialog = self._dialog()
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        self.assertNotIn("Pennebaker", self.source.searched_names)
-        self.assertEqual(self._cell(dialog, "Pennebaker", TIER_GS), "cited")
+        self.assertNotIn("Parsons", self.source.searched_names)
+        self.assertEqual(self._cell(dialog, "Parsons", TIER_GS), "cited")
 
     def test_saved_results_shown_on_open(self) -> None:
         """Results saved by one window are shown by the next."""
         first = self._dialog()
         first.run_scan([self.source], list(first.items.values()), True, FakeMeter)
         second = self._dialog()
-        self.assertEqual(self._cell(second, "White", TIER_GS), "2 · 100%")
+        self.assertEqual(self._cell(second, "Weaver", TIER_GS), "2 · 100%")
 
     def test_threshold_and_filter(self) -> None:
         """A higher threshold redraws; matches-only hides empty rows."""
         dialog = self._dialog()
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
         dialog.threshold_spin.set_value(100)
-        self.assertEqual(self._cell(dialog, "White", TIER_GS), "2 · 100%")
+        self.assertEqual(self._cell(dialog, "Weaver", TIER_GS), "2 · 100%")
         dialog.matches_only_check.set_active(True)
         self.assertEqual(len(dialog.filter_model), 2)
         dialog.matches_only_check.set_active(False)
@@ -620,14 +620,14 @@ class RecordScanDialogTest(unittest.TestCase):
         """One match opens directly; the source records the merge."""
         dialog = self._dialog()
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
-        dialog.offer_matches(self.handles["Pennebaker"], self.source, TIER_GSB)
-        self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
-        # Two matches for White: a menu is offered and nothing opens yet.
-        dialog.offer_matches(self.handles["White"], self.source, TIER_GS)
+        dialog.offer_matches(self.handles["Parsons"], self.source, TIER_GSB)
+        self.assertEqual(self.source.opened, [(self.handles["Parsons"], "D1")])
+        # Two matches for Weaver: a menu is offered and nothing opens yet.
+        dialog.offer_matches(self.handles["Weaver"], self.source, TIER_GS)
         self.assertEqual(len(self.source.opened), 1)
-        scored = dialog.scored[("fake", self.handles["White"])]
-        dialog.cb_menu_merge(None, self.handles["White"], self.source, scored[0])
-        self.assertEqual(self.source.opened[-1][0], self.handles["White"])
+        scored = dialog.scored[("fake", self.handles["Weaver"])]
+        dialog.cb_menu_merge(None, self.handles["Weaver"], self.source, scored[0])
+        self.assertEqual(self.source.opened[-1][0], self.handles["Weaver"])
 
     def test_action_buttons_keep_window_open(self) -> None:
         """
@@ -651,7 +651,7 @@ class RecordScanDialogTest(unittest.TestCase):
             self.assertIs(dialog.get_widget_for_response(response), button)
         dialog.run_scan([self.source], list(dialog.items.values()), True, FakeMeter)
         path = Gtk.TreePath(
-            [r.path[0] for r in dialog.sort_model if r[1] == "Pennebaker"][0]
+            [r.path[0] for r in dialog.sort_model if r[1] == "Parsons"][0]
         )
         dialog.tree_view.get_selection().select_path(path)
         dialog.tree_view.set_cursor(path, None, False)
@@ -673,8 +673,8 @@ class RecordScanDialogTest(unittest.TestCase):
 
         GLib.timeout_add(50, cb_step)
         self.assertEqual(dialog.run(), Gtk.ResponseType.CLOSE)
-        self.assertEqual(self.source.searched, [self.handles["Pennebaker"]])
-        self.assertEqual(self.source.opened, [(self.handles["Pennebaker"], "D1")])
+        self.assertEqual(self.source.searched, [self.handles["Parsons"]])
+        self.assertEqual(self.source.opened, [(self.handles["Parsons"], "D1")])
 
     def test_merged_links_are_shown_and_updated(self) -> None:
         """
@@ -683,10 +683,10 @@ class RecordScanDialogTest(unittest.TestCase):
         """
         from gramps.gen.gwizard.gwizard_filemerge_recordscan import MERGED_FROM
 
-        links = {self.handles["White"]: "OLD-1"}
+        links = {self.handles["Weaver"]: "OLD-1"}
 
         class LinkingSource(FakeSource):
-            """Links White to a record merged into NEW-1."""
+            """Links Weaver to a record merged into NEW-1."""
 
             has_links = True
 
@@ -696,7 +696,7 @@ class RecordScanDialogTest(unittest.TestCase):
 
             def lookup(self, key: str) -> SourceMatch | None:
                 """OLD-1 was merged into NEW-1."""
-                survivor = _match("NEW-1", "Kevin", "White", 1958)
+                survivor = _match("NEW-1", "Martin", "Weaver", 1948)
                 if key == "OLD-1":
                     survivor.data = {MERGED_FROM: "OLD-1"}
                 return survivor
@@ -724,10 +724,10 @@ class RecordScanDialogTest(unittest.TestCase):
             return False
 
         self.assertEqual(dialog.update_merged_links(decline), 0)
-        self.assertEqual(links[self.handles["White"]], "OLD-1")
+        self.assertEqual(links[self.handles["Weaver"]], "OLD-1")
         self.assertEqual(dialog.update_merged_links(lambda lines: True), 1)
         self.assertIn("OLD-1 → NEW-1", asked[0][0])
-        self.assertEqual(links[self.handles["White"]], "NEW-1")
+        self.assertEqual(links[self.handles["Weaver"]], "NEW-1")
         self.assertEqual(dialog.merged(), [])
         self.assertFalse(dialog.merged_bar.get_visible())
         # The next scan looks up the new link: nothing merged any more.

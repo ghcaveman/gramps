@@ -74,7 +74,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     file_name,
     gap_text,
 )
-from gramps.gen.types import CitationHandle, MediaHandle
+from gramps.gen.types import CitationHandle, MediaHandle, PrimaryObjectHandle
 from gramps.gen.utils.file import media_path
 
 _ = glocale.translation.sgettext
@@ -84,6 +84,13 @@ LOG = logging.getLogger(__name__)
 # ------------------------------------------------------------
 #
 # Wanted list
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# WantedFile
 #
 # ------------------------------------------------------------
 @dataclass
@@ -118,7 +125,7 @@ def _display(person: Any) -> str:
         return str(person.get_gramps_id() or "")
 
 
-def _people_of(db: Any, obj_class: str, handle: str) -> list[str]:
+def _people_of(db: Any, obj_class: str, handle: PrimaryObjectHandle) -> list[str]:
     """Return the people an object (person, event, family, citation) is about."""
     if obj_class == "Person":
         person = db.get_person_from_handle(handle)
@@ -287,6 +294,11 @@ def baseline_path(db: Any) -> str:
     return os.path.join(USER_DATA, "gwizard", "citescan", f"{safe}_baseline.json")
 
 
+# ------------------------------------------------------------
+#
+# BaselineStore
+#
+# ------------------------------------------------------------
 class BaselineStore:
     """The baseline snapshot of a Family Tree."""
 
@@ -339,6 +351,7 @@ def progress_lines(before: dict[str, Any] | None, now: dict[str, Any]) -> list[s
     lines = [_("Since the baseline of %s:") % when]
 
     def get(snap: dict[str, Any], *keys: str) -> Any:
+        """Return a nested value of a snapshot, or 0."""
         value: Any = snap
         for key in keys:
             value = (value or {}).get(key, 0)

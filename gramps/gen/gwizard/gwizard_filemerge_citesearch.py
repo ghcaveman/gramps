@@ -109,7 +109,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSourceThrottled,
     SourceMatch,
 )
-from gramps.gen.types import CitationHandle, PersonHandle
+from gramps.gen.types import CitationHandle, PersonHandle, PlaceHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -188,7 +188,7 @@ def _iso_date(date: Any) -> str:
     return f"{year:04d}"
 
 
-def _place_title(db: Any, place_handle: str) -> str:
+def _place_title(db: Any, place_handle: PlaceHandle) -> str:
     """Return a place's full title, or ''."""
     if not place_handle:
         return ""
@@ -371,6 +371,11 @@ def settings_path() -> str:
     return os.path.join(USER_DATA, "gwizard", "citescan", "settings.json")
 
 
+# ------------------------------------------------------------
+#
+# ImagePolicy
+#
+# ------------------------------------------------------------
 class ImagePolicy:
     """
     Per record source, whether its images are downloaded (DOWNLOAD_FILE)
@@ -590,7 +595,7 @@ _STATE_NAMES = "|".join(sorted(US_STATES, key=len, reverse=True))
 _STATE_RE = re.compile(r"\b(" + _STATE_NAMES + r")\b", re.I)
 # In record titles and citation pages a state is only taken where it is
 # written as a place ("[Pennsylvania]", "State: Ohio", "..., Ohio, USA",
-# "New York - White, Milton"), not inside a name ("Emma Virginia White").
+# "New York - Weaver, John"), not inside a name ("Emma Virginia Weaver").
 _PLACED_STATE_RE = re.compile(
     r"(?:^|\[|\bstate:\s*|\bstate of\s+|,\s*)(" + _STATE_NAMES + r")"
     r"(?=\s*(?:\]|,|;|$|\s[-–]\s|\s(?:USA|United)))",
@@ -811,6 +816,11 @@ STATUS_ERROR = "error"
 STATUS_UNSUPPORTED = "unsupported"
 
 
+# ------------------------------------------------------------
+#
+# CitationSearch
+#
+# ------------------------------------------------------------
 @dataclass
 class CitationSearch:
     """
@@ -882,6 +892,11 @@ def is_stale(searched_at: float, max_age_days: float, now: float | None = None) 
     return now - searched_at > max_age_days * 86400.0
 
 
+# ------------------------------------------------------------
+#
+# CitationCache
+#
+# ------------------------------------------------------------
 class CitationCache:
     """
     Citation searches and record fetches kept between sessions, one JSON
@@ -907,7 +922,7 @@ class CitationCache:
                 LOG.warning("Ignoring unreadable citation scan cache %s: %s", path, err)
 
     @staticmethod
-    def _entry_id(kind: str, handle: str, key: str) -> str:
+    def _entry_id(kind: str, handle: CitationHandle, key: str) -> str:
         """Return where a result is kept."""
         return f"fetch:{key}" if kind == KIND_FETCH else f"search:{handle}"
 
@@ -995,6 +1010,13 @@ class CitationCache:
 # ------------------------------------------------------------
 #
 # Planning and running citation searches
+#
+# ------------------------------------------------------------
+
+
+# ------------------------------------------------------------
+#
+# CitationJob
 #
 # ------------------------------------------------------------
 @dataclass
@@ -1137,6 +1159,11 @@ def ask(job: CitationJob) -> CitationSearch:
     return result
 
 
+# ------------------------------------------------------------
+#
+# CitationScanner
+#
+# ------------------------------------------------------------
 class CitationScanner:
     """
     Run citation jobs, using and filling the cache, with each source's
