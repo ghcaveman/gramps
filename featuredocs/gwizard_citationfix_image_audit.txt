@@ -18,8 +18,6 @@ Checking folder: C:/gramps_dev/gramps_gwizard_citationfix_plugin/gramps_gwizard_
              Capture: The Fix Sources dialog showing source cleanup suggestions
   [EXISTS]  gwizard_citationfix-unpack-conflated-citation.png
              Capture: The Unpack Conflated Citation dialog showing citation-field suggestions
-  [EXISTS]  gwizard_citationfix-fix-citations.png
-             Capture: The Fix Citations dialog showing page, date, and confidence suggestions
   [EXISTS]  gwizard_citationfix-citation-attributes.png
              Capture: The Citation Attributes dialog showing suggested citation attributes
   [EXISTS]  gwizard_citationfix-link-citation-media.png
@@ -31,5 +29,5 @@ Checking folder: C:/gramps_dev/gramps_gwizard_citationfix_plugin/gramps_gwizard_
   [EXISTS]  gwizard_citationfix-accept-all-hints-complete.png
              Capture: The Accept All Hints Complete window showing the run results
 --------------------------------------------------------------------
-Summary: 14/14 present, 0 missing.
+Summary: 13/13 present, 0 missing.
 
