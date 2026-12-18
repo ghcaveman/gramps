@@ -21,6 +21,8 @@ authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardCitationFix_Tool"
 gramps_versions = ["5.2.0", "6.2"]
+status = "STABLE"
+audience = "EVERYONE"
 
 [files]
 modules = [
