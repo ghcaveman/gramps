@@ -62,7 +62,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     SourceMatch,
 )
 from gramps.gen.lib import Citation, Media, MediaRef, Name, Person, Source, Surname
-from gramps.gui.gwizard.test.gwizard_filemerge_citationscandialog_test import (
+from .gwizard_filemerge_citationscandialog_test import (
     _HAS_GTK_DISPLAY,
     FakeMeter,
 )
@@ -82,6 +82,11 @@ def _record(key: str, image: bool) -> SourceMatch:
     )
 
 
+# ------------------------------------------------------------
+#
+# NewsSource
+#
+# ------------------------------------------------------------
 class NewsSource(RecordSource):
     """A newspaper archive: person searches find a page with an image."""
 
@@ -100,6 +105,11 @@ class NewsSource(RecordSource):
         return [_record("P1", True)] if surname == "Smith" else []
 
 
+# ------------------------------------------------------------
+#
+# TreeSource
+#
+# ------------------------------------------------------------
 class TreeSource(RecordSource):
     """An online tree: should not be searched for newspaper citations."""
 
@@ -117,6 +127,11 @@ class TreeSource(RecordSource):
         return []
 
 
+# ------------------------------------------------------------
+#
+# NewsAdapter
+#
+# ------------------------------------------------------------
 class NewsAdapter(CitationSource):
     """The newspaper archive's citation search."""
 
@@ -132,6 +147,11 @@ class NewsAdapter(CitationSource):
         return [_record("P2", False)]
 
 
+# ------------------------------------------------------------
+#
+# CitationScanImagesTest
+#
+# ------------------------------------------------------------
 @unittest.skipUnless(_HAS_GTK_DISPLAY, "needs a Gtk display")
 class CitationScanImagesTest(unittest.TestCase):
     """The window looking for images."""
@@ -376,6 +396,29 @@ class CitationScanImagesTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.base, media.get_path())))
         self.assertIn("Missing image files: 1 → 0", dialog.progress_text())
         self.assertIn("Papers: 0 → 1", dialog.progress_text())
+
+    def test_images_left_in_staging_can_be_moved(self) -> None:
+        """The button shows only while attached images are in staging."""
+        dialog = self._dialog()
+        self.assertFalse(dialog.btn_stranded.get_visible())
+        assert self.staging.folder
+        os.makedirs(self.staging.folder, exist_ok=True)
+        path = os.path.join(self.staging.folder, "abc.png")
+        with open(path, "wb") as handle:
+            handle.write(b"png")
+        with DbTxn("stranded", self.db) as trans:
+            media = Media()
+            media.set_path(path)
+            media.set_description("Portrait")
+            self.db.add_media(media, trans)
+        dialog._refresh_review_button()
+        self.assertTrue(dialog.btn_stranded.get_visible())
+        self.assertIn("(1)", dialog.btn_stranded.get_label())
+        dialog.cb_move_stranded(None)
+        self.assertFalse(dialog.btn_stranded.get_visible())
+        self.assertIn("Moved 1", dialog.status_label.get_text())
+        moved = self.db.get_media_from_handle(media.get_handle())
+        self.assertTrue(os.path.isfile(os.path.join(self.base, moved.get_path())))
 
     def test_link_only(self) -> None:
         """A link-only archive stages a link, recorded on the citation."""

@@ -30,6 +30,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 # -------------------------------------------------------------------------
 #
@@ -385,6 +386,24 @@ class PlaceFileTest(unittest.TestCase):
         cache = self._download(b"same picture", "WikiTree")
         self.assertEqual(place_file(cache, wanted), wanted)
         self.assertFalse(os.path.exists(cache))
+        self.assertEqual(os.listdir(self.base), ["I1_Smith_John-Photo-1880.jpg"])
+
+    def test_moves_to_another_drive(self) -> None:
+        """Where a plain rename is refused, the file is copied and removed."""
+        cache = self._download(b"one", "staging")
+        wanted = os.path.join(self.base, "I1_Smith_John-Photo-1880.jpg")
+        real_replace = os.replace
+
+        def replace(source: str, target: str) -> None:
+            """Refuse to rename out of the staging folder."""
+            if "staging" in source:
+                raise OSError(18, "Invalid cross-device link")
+            real_replace(source, target)
+
+        with mock.patch("os.replace", replace):
+            self.assertEqual(place_file(cache, wanted), wanted)
+        with open(wanted, "rb") as handle:
+            self.assertEqual(handle.read(), b"one")
         self.assertEqual(os.listdir(self.base), ["I1_Smith_John-Photo-1880.jpg"])
 
 

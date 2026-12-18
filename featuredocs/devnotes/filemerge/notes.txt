@@ -40,6 +40,26 @@ Rule for every merge: a merge must never reduce data. An incoming value
 that is shorter or emptier than the tree's (a missing middle name, say)
 must not replace it.
 
+The compare window (gramps/gui/gwizard)
+---------------------------------------
+gwizard_filemerge_compare.py
+    GWizardFileMergeCompareWindow, the window users see. Document the
+    feature from this file. Top to bottom:
+    - a settings bar (Minimum match, Birth years within, Look in, Show up
+      to, Pair each tree person only once) with an Apply button;
+    - the toolbar: the Differences counter, Previous, Next, Add as New...
+      (Not a Match while a matched pair is selected), Merge... and Close;
+    - left panel: everyone in the incoming file, grouped by surname;
+    - right panel: a flat list of only the tree people similar to the person
+      selected on the left, closest first, with a Match percentage. It is
+      not a view of the whole Family Tree. Clicking a row compares with that
+      person instead;
+    - the details of both people, beneath each panel.
+gwizardcompare.py
+    GWizardCompareWindow, the base class: panels, details, toolbar and
+    actions. Never opened itself. Its methods for the older right panel (the
+    whole tree, scrolling with the left one) are marked "Replaced".
+
 Matching and scoring (gwizard_base.py)
 --------------------------------------
 score_record() gives 0 to 100 from the given, middle and surnames (name
