@@ -101,6 +101,10 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
     # updates them so the user's tolerances carry over.
     _session_settings = MatchSettings()
 
+    # Matches the user decided in this window: incoming person -> tree person,
+    # or None for nobody. Kept when the lists are rebuilt after a merge.
+    _chosen: dict[PersonHandle, PersonHandle | None] | None = None
+
     def __init__(
         self,
         uistate: Any,
@@ -408,6 +412,36 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         score, handle = ranked[0]
         return handle, score
 
+    def _remember_choice(
+        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+    ) -> None:
+        """Keep a match the user decided for the rest of the session."""
+        if self._chosen is None:
+            self._chosen = {}
+        self._chosen[source_handle] = target_handle
+
+    def _fixed_pairs(self) -> dict[PersonHandle, PersonHandle | None]:
+        """
+        Return the matches automatic matching must not change: those the
+        user decided, then the people already merged or added.
+        """
+        chosen = self._chosen or {}
+        done = self.gwizard.context.get("person_map") or {}
+        fixed: dict[PersonHandle, PersonHandle | None] = {}
+        for pairs in (chosen, done):
+            for source_handle, target_handle in pairs.items():
+                if source_handle in fixed:
+                    continue
+                if target_handle is None:
+                    # Left unmatched, unless since added as a new person.
+                    if source_handle not in done:
+                        fixed[source_handle] = None
+                elif target_handle not in self._rejected.get(
+                    source_handle, set()
+                ) and safe_get_person(self.dbstate.db, target_handle):
+                    fixed[source_handle] = PersonHandle(target_handle)
+        return fixed
+
     def _match_people(self, matcher: CandidateMatcher, progress: _Progress) -> None:
         """
         Rank every incoming person's candidates and choose the automatic
@@ -423,6 +457,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             self._ranked,
             source_db.iter_person_handles(),
             one_to_one=self._settings.one_to_one,
+            fixed=self._fixed_pairs(),
         )
         # Shared with the apply step so relatives link to the people shown
         # as paired here (see the base compare window).
@@ -631,6 +666,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         target_person_handle = (
             PersonHandle(target_handle) if target_handle is not None else None
         )
+        self._remember_choice(source_handle, target_person_handle)
         old = self._pair_map.get(source_handle)
         if old != target_handle:
             if old and self._pair_map_rev.get(old) == source_handle:
@@ -640,6 +676,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
                 if owner and owner != source_handle and self._settings.one_to_one:
                     # The tree person moves to this incoming person.
                     self._pair_map[owner] = None
+                    if self._chosen and self._chosen.get(owner) == target_handle:
+                        del self._chosen[owner]
                     self._set_diff_entry(owner, None)
                 self._pair_map_rev[target_person_handle] = source_handle
             self._pair_map[source_handle] = target_person_handle
@@ -766,6 +804,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         """
         target_person_handle = PersonHandle(target_handle)
         self._rejected.setdefault(source_handle, set()).add(target_handle)
+        self._remember_choice(source_handle, None)
         ranked = self._ranked.get(source_handle)
         if ranked is not None:
             self._ranked[source_handle] = [

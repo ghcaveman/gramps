@@ -73,6 +73,7 @@ from gramps.cli.grampscli import CLIManager
 from .user import User
 from .plug import tool
 from gramps.gen.plug import START
+from gramps.gen.plug import PluginData
 from gramps.gen.plug import REPORT
 from gramps.gen.plug.report._constants import standalone_categories
 from .plug import PluginWindows, ReportPluginDialog, ToolPluginDialog
@@ -187,7 +188,7 @@ _GWIZARD_TOOL_ORDER = (
 )
 
 
-def _plugin_menu_sort_key(pdata):
+def _plugin_menu_sort_key(pdata: PluginData) -> tuple[str, int]:
     """
     Sort key for a Tools/Reports menu entry: by name, except that the GWizard
     tools sort as one group, where "GWizard" falls, in _GWIZARD_TOOL_ORDER.

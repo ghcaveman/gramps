@@ -41,6 +41,7 @@ import hashlib
 import logging
 import os
 import re
+import shutil
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -101,15 +102,15 @@ def _person_name_patterns(surname: str, given: str) -> list[str]:
     Return the patterns that strip a person's name from a document type.
 
     The name is already in the file name ({surname}_{given}), so a
-    description that repeats it ("Gilbert White 1910 Census" for Gilbert
-    Warner White) should not repeat it again. A description often gives
+    description that repeats it ("Gilbert Weaver 1910 Census" for Gilbert
+    Warner Weaver) should not repeat it again. A description often gives
     only the first given name, or adds middle names or initials, so
-    "Gilbert White", "Gilbert Warner White" and "Gilbert W. White" all
-    match, and so do names run together in CamelCase ("GilbertWhite",
-    "RandyPittaluga"), and so does a file's earlier standard name used as
+    "Gilbert Weaver", "Gilbert Warner Weaver" and "Gilbert W. Weaver" all
+    match, and so do names run together in CamelCase ("GilbertWeaver",
+    "JohnWeaver"), and so does a file's earlier standard name used as
     its description ("I00012_Smith_John-portrait" loses
-    "I00012_Smith_John-"). A name only matches as whole words ("White" does
-    not match "Whitehall", "Rose Wood" does not match "Rosewood").
+    "I00012_Smith_John-"). A name only matches as whole words ("Weaver" does
+    not match "Weaverton", "Rose Wood" does not match "Rosewood").
 
     :param surname: The person's surname.
     :param given: The person's given names (may be empty).
@@ -130,7 +131,7 @@ def _person_name_patterns(surname: str, given: str) -> list[str]:
     # the surname ("Warner", "W.").
     middle = r"(?:\s+[^\W\d_][\w'.\-]*){0,2}?"
     # Between the given names and the surname: a space, or nothing when the
-    # surname starts with a capital ("RandyPittaluga").
+    # surname starts with a capital ("JohnWeaver").
     join = r"(?:\s+|(?-i:(?=[A-Z\u00c0-\u00d6\u00d8-\u00de])))"
     return [
         rf"(?i)^\s*{std_id}{sur}_{giv_std}{end}{sep}",
@@ -152,7 +153,7 @@ def person_other_names(db: Any, person: Any) -> list[tuple[str, str]]:
     These are the person's alternate names (a married name, "also known
     as", ...) and, for a wife, her husband's surname with her own given
     names, since a married name is often not entered as an alternate name
-    ("EdnaWhite_portrait" for Edna Dorothy Schmid, wife of Gilbert White).
+    ("MaryWeaver_portrait" for Mary Ann Jones, wife of Gilbert Weaver).
 
     :param db: The database, for the person's families; may be None.
     :param person: The person; may be None.
@@ -431,6 +432,31 @@ def numbered_variant(name: str, standard: str) -> int:
 # Putting a downloaded file in place
 #
 # -------------------------------------------------------------------------
+def _move(source: str, target: str) -> None:
+    """
+    Move a file, also to another drive, where a plain rename is refused.
+    The copy gets its final name only once it is complete.
+    """
+    try:
+        os.replace(source, target)
+        return
+    except OSError:
+        if not os.path.isfile(source):
+            raise
+    part = target + ".part"
+    try:
+        shutil.copy2(source, part)
+        os.replace(part, target)
+    except OSError:
+        if os.path.exists(part):
+            os.remove(part)
+        raise
+    try:
+        os.remove(source)
+    except OSError as err:
+        LOG.warning("Could not remove %s after copying it: %s", source, err)
+
+
 def place_file(cache_path: str, wanted_path: str, cache_levels: int = 1) -> str:
     """
     Move a downloaded file from its download cache to ``wanted_path`` and
@@ -461,7 +487,7 @@ def place_file(cache_path: str, wanted_path: str, cache_levels: int = 1) -> str:
             number += 1
             candidate = numbered_name(wanted_path, number)
         os.makedirs(os.path.dirname(candidate) or ".", exist_ok=True)
-        os.replace(cache_path, candidate)
+        _move(cache_path, candidate)
     except OSError as err:
         LOG.warning("Downloaded file %s could not be moved: %s", cache_path, err)
         return cache_path

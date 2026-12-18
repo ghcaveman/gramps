@@ -90,7 +90,7 @@ class _Store:
 def _window(diff_handles: list[str], diff_index: int) -> Any:
     """
     Return a stand-in compare window whose left panel lists, by surname
-    group, Adams (a1), Baker (b1, b2) and White (w1).
+    group, Adams (a1), Baker (b1, b2) and Weaver (w1).
     """
     store = _Store(
         [

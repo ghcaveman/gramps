@@ -19,8 +19,20 @@
 #
 
 """
-Large top-level comparison window showing the incoming GEDCOM file side by
-side with the existing Gramps tree (destination on the right).
+Shared base class of the GWizard compare window. Not a window users open.
+
+The window users see is GWizardFileMergeCompareWindow, in
+gwizard_filemerge_compare.py: describe the feature from that module. Its
+left panel lists every person in the incoming file. Its right panel is a
+list of only the tree people similar to the person selected on the left,
+closest first, with a match percentage. It is not a view of the whole
+Family Tree, and it has no surname groups to expand.
+
+This module holds what that window is built from: the two panels, the
+detail sections beneath them, the toolbar, the difference list, and the
+Merge and Add as New actions. The older right panel, which listed the whole
+tree and scrolled along with the left one, is replaced by the subclass; the
+methods that only served it say "Replaced" in their docstrings.
 """
 
 # -------------------------------------------------------------------------
@@ -185,10 +197,15 @@ class _Progress:
 # ------------------------------------------------------------
 class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     """
-    Side-by-side comparison of a loaded GEDCOM tree (left) against the
-    current Gramps tree (destination, right), with Previous/Next
-    navigation between records that contain differences and a Merge
-    button that opens the existing "Compare Differences" merge wizard.
+    Base class of GWizardFileMergeCompareWindow, the compare window users
+    see (gwizard_filemerge_compare.py); never opened itself.
+
+    Provides the incoming people (left), the details of the two people being
+    compared, Previous/Next between the incoming people that differ or have
+    no match, Not a Match, Add as New, and Merge, which opens the
+    field-by-field merge dialog. The subclass adds the match settings bar
+    and fills the right panel with the tree people similar to the selected
+    incoming person.
     """
 
     # Default match threshold – can be overridden by a configuration file or
@@ -314,7 +331,30 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         left_hadj.connect("value-changed", self.cb_left_hscroll_changed)
         right_hadj.connect("value-changed", self.cb_right_hscroll_changed)
 
+        # The window compares with the tree it was opened for, so it closes
+        # when that tree is closed or another one is opened.
+        self._dbstate_keys = [
+            dbstate.connect("database-changed", self.cb_database_changed)
+        ]
+
         self.select_category("person")
+
+    def cb_database_changed(self, *_args: Any) -> None:
+        """Close the window once its tree is no longer the open one."""
+        if not self._dbstate_keys:
+            return
+        if self.dbstate.db is self.gwizard.db and self.dbstate.is_open():
+            return  # the same tree announced again (after an import, say)
+        self._cancel_pending_scroll_sync()
+        self._cancel_pending_reveal()
+        self.close()
+
+    def clean_up(self) -> None:
+        """Stop listening for database changes when the window closes."""
+        keys, self._dbstate_keys = self._dbstate_keys, []
+        for key in keys:
+            self.dbstate.disconnect(key)
+        ManagedWindow.clean_up(self)
 
     def cb_map_event(self, *_args: Any) -> bool:
         """
@@ -634,6 +674,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         Populate both people lists as surname-grouped trees (like the
         main Gramps People view) and compute the difference list.
+
+        Replaced in GWizardFileMergeCompareWindow: only the left panel lists
+        everyone there; the right one lists the similar people.
         """
         target_db = self.dbstate.db
         source_db = self.source_db
@@ -693,7 +736,12 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self._compare_people(left_store, right_store)
 
     def _match_people(self, matcher: CandidateMatcher, progress: _Progress) -> None:
-        """Pair each incoming person with the best person in the tree."""
+        """
+        Pair each incoming person with the best person in the tree.
+
+        Replaced in GWizardFileMergeCompareWindow, which ranks every similar
+        person and keeps the matches the user decided.
+        """
         source_db = self.source_db
 
         # Compute records with differences: matched pairs where compare
@@ -1037,7 +1085,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     # ------------------------------------------------------------------
     def _build_toolbar(self) -> Gtk.Widget:
         """
-        Build the top control bar with Previous, Next, Merge and Close.
+        Build the control bar: Previous, Next, Add as New (Not a Match while
+        a matched pair is selected), Merge and Close. The window users see
+        has the match settings bar above it (see the subclass).
         """
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         bar.set_border_width(6)
@@ -1501,6 +1551,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         The right panel shows the matched person, or scrolls to the
         alphabetical insertion point (left unselected) when the person is
         missing from the tree.
+
+        Replaced in GWizardFileMergeCompareWindow, whose right panel lists
+        the similar people instead.
         """
         if not (0 <= self.diff_index < len(self.diff_list)):
             return
@@ -1659,6 +1712,10 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         """
         Handle a record selection change; update the detail pane, mirror
         the selection to the other panel, and update the buttons.
+
+        Replaced for people in GWizardFileMergeCompareWindow: selecting on
+        the left lists the similar people on the right, and selecting on the
+        right chooses who to compare with.
         """
         model, tree_iter = tree_selection.get_selected()
         if not tree_iter:
@@ -2434,7 +2491,10 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         problems = format_link_summary(self.gwizard.context.get("link_summary", []))
         if problems:
             WarningDialog(
-                _("Some relationships were not linked"), problems, parent=self
+                _("Some relationships were not linked"),
+                # The dialog reads this text as Pango markup.
+                GLib.markup_escape_text(problems),
+                parent=self,
             )
 
     def cb_close(self, _button: Gtk.Button) -> None:
@@ -2488,6 +2548,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         When a person is selected in the left panel, scroll the right panel
         to show the matched counterpart (if any), or the alphabetical
         insertion point when no match exists.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_selection:
             return
@@ -2504,6 +2566,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         When a person is selected in the right panel, scroll the left panel
         to show the matched counterpart (if any), or the alphabetical
         insertion point when no match exists.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_selection:
             return
@@ -2587,6 +2651,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
 
         Schedules a sync after scrolling stops (200ms debounce) to avoid
         excessive processing during continuous scroll operations.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_scroll or self._suppress_scroll_sync:
             return
@@ -2598,6 +2664,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
 
         Schedules a sync after scrolling stops (200ms debounce) to avoid
         excessive processing during continuous scroll operations.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_scroll or self._suppress_scroll_sync:
             return
@@ -2693,6 +2761,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     def cb_left_hscroll_changed(self, adj: Gtk.Adjustment) -> None:
         """
         Debounced horizontal scroll sync from left to right.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_scroll or self._suppress_scroll_sync:
             return
@@ -2701,6 +2771,8 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     def cb_right_hscroll_changed(self, adj: Gtk.Adjustment) -> None:
         """
         Debounced horizontal scroll sync from right to left.
+
+        Replaced: GWizardFileMergeCompareWindow does no panel mirroring.
         """
         if self._syncing_scroll or self._suppress_scroll_sync:
             return
