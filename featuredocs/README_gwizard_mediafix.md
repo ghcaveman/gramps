@@ -5,7 +5,7 @@ GWizard Media Fix is a Gramps tool that inspects all media records in your famil
 
 ## Usage
 
-Open a family tree in Gramps, then choose **Tools** → **Family Tree Processing** → **GWizard Media Fix** [VERIFY MENU PATH]. The **GWizard Media Fix** window opens.
+Open a family tree in Gramps, then choose **Tools** → **Family Tree Processing** → **GWizard Media Fix**. The **GWizard Media Fix** window opens.
 
 The main window has one button per fix step, plus an action-area button. Every button except **Close**:
 
@@ -156,4 +156,4 @@ The following controls appear in the GWizard Media Fix dialogs:
 
 5. When finished, the **Accept All Hints Complete** report opens, summarizing all changes and listing any items that still need human intervention.
 
-   ![Accept All Hints Complete report summarizing all fixes applied](images/gwizard_mediafix-accept-all-hints-complete.png)
+   ![Accept All Hints Complete report summarizing all fixes applied](images/gwizard_mediafix-accept-all-hints-complete.png)

@@ -28,7 +28,10 @@ Tests that Media Fix never loses track of a file or mixes two files up.
    the rolled-back database says they are.
 3. Undo only reverses a run of the open family tree, and leaves a file alone
    when another record has started to use it.
-4. A media record that points at a folder never moves the folder.
+4. A media record that points at a folder never moves the folder, and the
+   report lists it, like a record with no path, as having no file.
+5. The hints of Find missing media follow a change of the base folder.
+6. An error in one step of Accept all hints is reported, with what was done.
 """
 
 # -------------------------------------------------------------------------
@@ -382,6 +385,14 @@ class FolderRecordTest(_SafetyTestCase):
         self.assertIn("a folder, not a file", problems[0][2])
         self.assertTrue(os.path.isfile(self.inside))
 
+    def test_record_without_a_path(self) -> None:
+        """An empty path (stored as ".") never means the media folder."""
+        empty = self.add(self.db, "", "Bob", "Jones")
+        _count, problems = self.tool(self.db)._auto_consolidate_location(self.db)
+        self.assertIn("(no file path)", [p[2] for p in problems])
+        self.assertTrue(os.path.isdir(self.base))
+        self.assertEqual(self.path_of(self.db, empty), ".")
+
     def test_dialog_refuses_it(self) -> None:
         """The Consolidate dialog lists the record as not changed."""
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=_DbState(self.db))
@@ -391,6 +402,151 @@ class FolderRecordTest(_SafetyTestCase):
         self.assertIn("not a file", shown.call_args[0][1])
         self.assertEqual(self.path_of(self.db, self.handle), self.album)
         self.assertTrue(os.path.isfile(self.inside))
+
+    def test_report_lists_records_without_a_file(self) -> None:
+        """A folder or an empty path is not counted as a file on disk."""
+        self.add(self.db, "", "Bob", "Jones")
+        self.write(self.base, "c.jpg", "c")
+        self.add(self.db, "c.jpg", "Cora", "Smith")
+        report = mf.generate_media_fix_report(self.db)
+        for label, count in (
+            ("Total media records:", 3),
+            ("Files found on disk:", 1),
+            ("Files missing on disk:", 0),
+            ("Records without a file:", 2),
+        ):
+            self.assertRegex(report, r"%s +%d\n" % (label, count))
+        section = report.split("RECORDS WITHOUT A FILE (2 items):")[1]
+        self.assertIn("(a folder)", section)
+        self.assertIn("(none)", section)
+
+
+# ------------------------------------------------------------
+#
+# BaseFolderChangedTest
+#
+# ------------------------------------------------------------
+class BaseFolderChangedTest(_SafetyTestCase):
+    """Hints found in one base folder are not used in another."""
+
+    def setUp(self) -> None:
+        """Two base folders hold different files with the same name."""
+        super().setUp()
+        self.right = self.write(self.base, "scan.jpg", "right file")
+        self.other = os.path.join(self.tmp, "Other")
+        os.makedirs(self.other)
+        self.wrong = self.write(self.other, "scan.jpg", "another photo")
+        self.handle = self.add(
+            self.db, "C:/x/scan.jpg", "Anna", "Smith", gc.file_checksum(self.right)
+        )
+        self.dlg = mf.FindMissingMediaDialog(dbstate=_DbState(self.db))
+        self.assertEqual(self.dlg.rows[0]["suggested_path"], "scan.jpg")
+
+    def change_base(self, folder: str) -> None:
+        """Type another base folder."""
+        self.dlg.path_entry.set_text(folder)
+        self.dlg.cb_set_mediapath()
+
+    def press(self, *names: str) -> None:
+        """Press dialog buttons, ignoring the messages."""
+        with patch.object(mf, "OkDialog"):
+            for name in names:
+                getattr(self.dlg, name)(MagicMock())
+
+    def linked_file(self) -> str:
+        """Return the file the record points at."""
+        return gc.path_key(
+            gc.full_media_path(self.db, self.path_of(self.db, self.handle))
+        )
+
+    def test_hints_are_found_again(self) -> None:
+        """Accept hints searches the new folder instead of using old hints."""
+        self.change_base(self.other)
+        self.assertEqual(self.dlg.rows[0]["suggested_path"], "")
+        self.press("cb_accept_hints")
+        self.assertEqual(self.dlg.row_targets[0]["path_entry"].get_text(), "")
+        self.assertIn("different content", self.dlg.rows[0]["hint_text"])
+
+    def test_match_in_the_new_folder_is_used(self) -> None:
+        """A good file in the new folder is suggested and stored."""
+        self.write(self.other, "scan.jpg", "right file")
+        self.change_base(self.other)
+        self.press("cb_accept_hints", "cb_apply")
+        self.assertEqual(self.linked_file(), gc.path_key(self.wrong))
+        self.assertEqual(self.path_of(self.db, self.handle), "scan.jpg")
+
+    def test_accepted_hint_keeps_its_file(self) -> None:
+        """A hint accepted before the change still means the same file."""
+        self.press("cb_accept_hints")
+        self.change_base(self.other)
+        self.press("cb_apply")
+        self.assertEqual(self.linked_file(), gc.path_key(self.right))
+
+    def test_folder_button_searches_at_once(self) -> None:
+        """Choosing a folder with the button refreshes the hints."""
+        self.write(self.other, "scan.jpg", "right file")
+        chooser = MagicMock()
+        chooser.run.return_value = mf.Gtk.ResponseType.OK
+        chooser.get_filename.return_value = self.other
+        with (
+            patch.object(mf.Gtk, "FileChooserDialog", return_value=chooser),
+            patch.object(mf, "OkDialog"),
+        ):
+            self.dlg.cb_select_mediapath()
+        self.assertEqual(self.dlg.rows[0]["suggested_path"], "scan.jpg")
+        self.assertFalse(self.dlg._hints_stale)
+
+    def test_base_change_warns_about_undo(self) -> None:
+        """The message says Edit > Undo does not restore the base path."""
+        self.assertIn("Edit > Undo", mf.base_change_summary(1))
+        self.assertEqual(mf.base_change_summary(0), "")
+
+
+# ------------------------------------------------------------
+#
+# AcceptAllStepFailsTest
+#
+# ------------------------------------------------------------
+class AcceptAllStepFailsTest(_SafetyTestCase):
+    """An error in one step does not lose the summary of the others."""
+
+    def test_failure_is_reported(self) -> None:
+        """The progress window closes and the summary names the step."""
+        self.write(self.base, "a.jpg", "a")
+        handle = self.add(self.db, "C:/x/a.jpg", "Anna", "Smith")
+        closed: list[str] = []
+
+        class _Meter:
+            """Records that it was closed."""
+
+            def __init__(self, title: str, *_args: Any) -> None:
+                """Keep the title."""
+                self.title = title
+
+            def step(self) -> None:
+                """Do nothing."""
+
+            def close(self) -> None:
+                """Note the meter as closed."""
+                closed.append(self.title)
+
+        tool = self.tool(self.db)
+        with (
+            patch.object(mf, "_Progress", _Meter),
+            patch.object(mf, "confirm_plan", return_value=True),
+            patch.object(mf, "AcceptAllHintsReportDialog") as report,
+            patch.object(
+                tool, "_auto_consolidate_location", side_effect=OSError("disk error")
+            ),
+            self.assertLogs(mf.LOG, "ERROR"),
+        ):
+            tool.cb_auto_all()
+        self.assertIn("Applying fixes", closed)
+        text = report.call_args[1]["report_text"]
+        self.assertIn("1 missing path found", text)
+        self.assertIn("Stopped at 'Consolidate media location': disk error", text)
+        self.assertNotIn("fully resolved", text)
+        self.assertEqual(self.path_of(self.db, handle), "a.jpg")
 
 
 if __name__ == "__main__":
