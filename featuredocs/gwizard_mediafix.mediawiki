@@ -1,29 +1,30 @@
 {{Third-party plugin}}
-{{Languages|Addon:gwizard_mediafix}}
+{{Languages|Addon:GWizardMediaFix Tool}}
 
 {| class="wikitable" style="float:right; margin-left: 1em; width: 280px;"
 ! colspan="2" style="background:#e8eef5; text-align:center;" | GWizard Media Fix
 |-
 
-| '''Addon ID''' || <code><plugin_id></code>
+| '''Addon ID''' || <code>gwizardmediafix</code>
 |-
 
-| '''Type''' || <Gramplet / Report / Tool / View>
+| '''Type''' || Tool
 |-
 
 | '''Status''' || {{Stable_branch}}
 |-
 
-| '''Target Version''' || Gramps 6.1
+| '''Target Version''' || Gramps 5.2 to 6.2
 |-
 
-| '''Source Code''' || {{github_url|<PluginDirectory>}}
+| '''Source Code''' || {{github_url|MediaFix}}
 |}
 
-'''GWizard Media Fix''' is a third-party [[Addons|addon]] that <one-sentence summary of the genealogical problem it solves>.
+'''GWizard Media Fix''' is a third-party [[Addons|addon]] that <Summary>.
 
 [[File:gwizard_mediafix-main.png|thumb|right|350px|GWizard Media Fix main interface]]
 
+= GWizard Media Fix Tool Manual =
 
 == Overview ==
 
@@ -35,56 +36,84 @@ Open a family tree in Gramps, then choose '''Tools''' → '''Family Tree Process
 
 The main window has one button per fix step, plus an action-area button. Every button except '''Close''':
 
-* '''Generate report''' — Scans every media record and writes a text report listing missing files, non-standard filenames, duplicates, permission errors, and more.
-* '''Find missing media''' — Opens the Find Missing Media dialog to locate missing files and repoint media records at them.
-* '''Fix media references''' — Opens the Fix Media References dialog to merge duplicate records, delete unreferenced records, correct description names, and remove import notes.
-* '''Consolidate media location''' — Opens the Consolidate Media Location dialog to move or copy files into the media folder with standard filenames.
-* '''Undo last file moves''' — Reverses the most recent logged file move or copy operation, moving files back and repointing records.
-* '''Accept all hints''' — Runs every automatic fix across all media fix layers at once, after showing a preview of what will change.
+# '''Generate report''' — Scans every media record and writes a text report listing missing files, non-standard filenames, duplicates, permission errors, and more. Clicking this opens the Save Media Fix Report file chooser. [[File:gwizard_mediafix-report-save.png|thumb|Save Media Fix Report dialog]]
+# '''Find missing media''' — Opens the Find Missing Media dialog to locate missing files and repoint media records at the correct files. Files are matched by content checksum (when files have been renamed or moved) or by file name in the media directory. [[File:gwizard_mediafix-find-missing.png|thumb|Find Missing Media dialog]]
+# '''Fix media references''' — Opens the Fix Media References dialog to merge duplicate records, delete unreferenced records, correct description names, and remove import notes. Issues handled: duplicate file groups, unreferenced image tags, name mismatches, and leftover import notes. [[File:gwizard_mediafix-fix-references.png|thumb|Fix Media References dialog]]
+# '''Consolidate media location''' — Opens the Consolidate Media Location dialog to move or copy files into the media folder with standard filenames. Records sharing a file are handled as a group. [[File:gwizard_mediafix-consolidate.png|thumb|Consolidate Media Location dialog]]
+# '''Undo last file moves''' — Reverses the most recent logged file move or copy operation, moving files back and repointing records. If no logged moves exist, a message says so and nothing happens. [[File:gwizard_mediafix-undo-last-file-moves.png|thumb|Undo last file moves confirmation]]
+# '''Accept all hints''' — The action-area button (to the left of '''Close'''). Runs every automatic fix across all media fix layers at once, after showing a preview of what will change. If no base media path is set, a prompt appears offering to choose a folder. [[File:gwizard_mediafix-accept-all-hints.png|thumb|Accept all hints preview]]
 
 === Generate report ===
 
 # Click '''Generate report''' on the main window. The '''Save Media Fix Report''' file chooser opens.
-
-   [[File:gwizard_mediafix-report-save.png|thumb|Save the generated media fix report]]
-
-# Choose a folder and file name (the default is <code>GWizardMediaFixReport.txt</code>). Optionally tick '''Check file contents against stored checksums (slower)''' to also list files that were edited or replaced since their checksum was stored. Click '''Save'''.
-
-# The report is generated and opened in the '''Media Fix Report''' viewer. If the scan hit its file limit, you are asked whether to scan all files this time or always from now on; choose to keep the current report or re-scan.
-
-   [[File:gwizard_mediafix-report.png|thumb|Media Fix Report viewer showing the scan results]]
-
-# After reading the report, if any files no longer match their stored checksum, you are offered to '''Update changed checksums''' or '''Keep old checksums'''. Choosing '''Update checksums''' stores the new checksums (this can be undone with Edit > Undo).
+# Choose a folder and file name (the default is <code>GWizardMediaFixReport.txt</code>). Optionally tick '''Check file contents against stored checksums (slower)''' to also list files that were edited or replaced since their checksum was stored.
+# Click '''Save'''. The report is generated and opened in the Media Fix Report viewer. If the scan hit its file limit, you are asked whether to scan all files this time or always from now on; choose to keep the current report or re-scan.
 
 === Find missing media ===
 
 # Click '''Find missing media''' on the main window. The '''Find Missing Media''' dialog opens and lists every media record whose file cannot be found on disk.
-
-   [[File:gwizard_mediafix-find-missing.png|thumb|Find Missing Media dialog listing records with missing files]]
-
 # Review each row. The '''Hint''' column suggests where the file may be, found either by content (same checksum) or by file name in the media directory.
-
 # For any row, type a corrected relative path in the '''New Path''' field, or click the folder button next to the row to choose the actual file.
-
 # Click '''Look in folder…''' to search a folder and its subfolders for many missing files at once (useful after moving a whole folder of media). Choose the folder to search; found files are matched by content or by name and offered as hints.
-
 # Click '''Accept hints (%d)''' to set every row's suggested action at once, then review each row.
-
 # Click '''Apply''' to repoint each media record at its chosen file. Records whose files are found are tagged <code>GWizard: MediaFixed</code>. A message reports how many media paths were updated.
+
+=== Fix media references ===
+
+# Click '''Fix media references''' on the main window. The '''Fix Media References''' dialog opens and scans for four kinds of issues: media files shared by multiple records, unreferenced image tags, descriptions that misspell the linked person's name, and leftover import notes.
+# Review each row. The '''Resolution''' column offers actions specific to the issue type:
+#* '''Duplicate file groups''': Merge into keeper, Create separate file copies, or Keep shared (no change).
+#* '''Unreferenced image tags''': Delete unreferenced record or Keep unreferenced (no change). Bare records with no notes, attributes, tags, citations, or date are suggested for deletion by default.
+#* '''Name mismatches''': Use the linked person's name or Keep description (no change).
+#* '''Import notes''': Delete leftover import notes or Keep notes (no change). Records readable again after a GEDCOM import can have their stale "Records not imported into OBJE" notes removed.
+# Click '''Accept hints (%d)''' to set every row to its suggested action, then review each row.
+# Click '''Apply''' to perform the chosen actions. Duplicate records are merged, separate copies are created, unreferenced records are deleted, descriptions are corrected, and import notes are removed. A message reports the results.
+
+=== Consolidate media location ===
+
+# Click '''Consolidate media location''' on the main window. The '''Consolidate Media Location''' dialog opens and lists media records whose files use absolute or non-standard paths.
+# Choose a '''Naming Template''' from the dropdown (or edit it directly). The presets are:
+#* Reference ID + Community Standard (<code>{ref_id}_{surname}_{given}-{doc_type}-{year}</code>)
+#* Community Standard (<code>{surname}_{given}-{doc_type}-{year}</code>)
+#* Reference ID + Document Type (<code>{ref_id}_{doc_type}-{year}</code>)
+#* Media ID + Document Type (<code>{id}_{doc_type}-{year}</code>)
+#* Media ID + Original Name (<code>{id}_{orig}</code>)
+#* Sanitized Original Name (<code>{orig}</code>)
+#* Community Standard + content hash (never clashes for different files)
+# Choose the '''Naming style''': '''Use naming standard''' (default) or '''Keep original filename'''.
+# Choose the '''File operation''': '''Move files''' (default) or '''Make a copy'''.
+# Review each row's '''New Path''' field and edit it if needed. Shared files are listed once and moved once, with every record repointed.
+# Click '''Accept hints (%d)''' to set every path to its standard suggestion, then review each row.
+# Click '''Apply''' to move or copy the files and repoint every record. Files with identical content already in the media folder are reused. A message reports how many media file paths were consolidated.
+
+=== Undo last file moves ===
+
+# Click '''Undo last file moves''' on the main window. If no file moves have been logged, a message says so and nothing happens.
+# Otherwise the '''Undo last file moves''' confirmation opens, showing the time of the last run, how many files were moved or copied, and how many media records were repointed.
+# Click '''Undo moves''' to reverse the run: moved files go back to their original locations (copies are kept), and records are repointed to their previous paths. Records changed since the run are left alone and listed. Click '''Cancel''' to abort.
+# A '''File moves undone''' message reports how many files were moved back and how many records were repointed, together with any items needing review.
+
+=== Accept all hints ===
+
+# Click '''Accept all hints''' on the main window (the action-area button to the left of '''Close'''). If no base media path is set, the '''No base media path''' prompt appears, offering to choose a folder (saved as the family tree's base media path) or continue without consolidation.
+# A preview of every planned change is shown in the '''Accept all hints - preview''' dialog. Review the list of changes across find missing media, fix references, and consolidate steps.
+# Click '''Accept all''' to run all fixes. Missing files are repointed, references are fixed, files are consolidated, checksums are stored, and a move log is written.
+# When finished, the '''Accept All Hints Complete''' report opens, summarizing all changes and listing any items that still need human intervention. [[File:gwizard_mediafix-accept-all-hints-complete.png|thumb|Accept All Hints Complete]]
+
 == Configure Options ==
 
 The following controls appear in the GWizard Media Fix dialogs:
 
-'''Consolidate Media Location dialog'''
+=== Consolidate Media Location dialog ===
 
-* '''Naming Template''' — Dropdown with entry; choose or edit the filename standard applied to consolidated files. Presets: Reference ID + Community Standard (<code>{ref_id}_{surname}_{given}-{doc_type}-{year}</code>), Community Standard (<code>{surname}_{given}-{doc_type}-{year}</code>), Reference ID + Document Type (<code>{ref_id}_{doc_type}-{year}</code>), Media ID + Document Type (<code>{id}_{doc_type}-{year}</code>), Media ID + Original Name (<code>{id}_{orig}</code>), Sanitized Original Name (<code>{orig}</code>), Community Standard + content hash (never clashes for different files).
+* '''Naming Template''' — Dropdown with entry; choose or edit the filename standard applied to consolidated files. Presets: Reference ID + Community Standard, Community Standard, Reference ID + Document Type, Media ID + Document Type, Media ID + Original Name, Sanitized Original Name, Community Standard + content hash.
 * '''Naming style''' — Radio buttons: '''Use naming standard''' (default) or '''Keep original filename'''.
 * '''File operation''' — Radio buttons: '''Move files''' (default) or '''Make a copy'''.
 * '''Accept hints (%d)''' — Sets every row to its suggested standard path or action.
 * '''Apply''' — Moves or copies files and repoints all media records according to the chosen paths.
 * '''Close''' — Closes the dialog.
 
-'''Find Missing Media dialog'''
+=== Find Missing Media dialog ===
 
 * '''Base media path''' — Entry field showing the folder relative paths are resolved against, with a folder selector button to choose a different folder.
 * '''Accept hints (%d)''' — Sets every row to its suggested file match.
@@ -92,9 +121,9 @@ The following controls appear in the GWizard Media Fix dialogs:
 * '''Apply''' — Repoints each media record at its chosen file.
 * '''Close''' — Closes the dialog.
 
-'''Generate report save dialog'''
+=== Generate report save dialog ===
 
-* '''Check file contents against stored checksums (slower)''' — Checkbox; when enabled, reads every media file that has a checksum and lists files that were edited or replaced since, then offers to store their new checksums after the report is read.
+* '''Check file contents against stored checksums (slower)''' — Checkbox; when enabled, reads every media file that has a checksum and lists the ones that were edited or replaced since, then offers to store their new checksums after the report is read.
 
 == Features ==
 
@@ -111,85 +140,12 @@ The following controls appear in the GWizard Media Fix dialogs:
 * Generate a comprehensive text report summarizing all media issues in the family tree, with an optional slower content-checksum comparison.
 * Accept all automatic hints across every fix layer in a single run, with a preview of all planned changes before they are applied.
 
-=== Fix media references ===
-
-# Click '''Fix media references''' on the main window. The '''Fix Media References''' dialog opens and scans for four kinds of issues: media files shared by multiple records, unreferenced image tags, descriptions that misspell the linked person's name, and leftover import notes.
-
-   [[File:gwizard_mediafix-fix-references.png|thumb|Fix Media References dialog showing duplicate and unreferenced media]]
-
-# Review each row. The '''Resolution''' column offers actions specific to the issue type:
-
-* '''Duplicate file groups''': Merge into keeper, Create separate file copies, or Keep shared (no change).
-* '''Unreferenced image tags''': Delete unreferenced record or Keep unreferenced (no change). Bare records with no notes, attributes, tags, citations, or date are suggested for deletion by default.
-* '''Name mismatches''': Use the linked person's name or Keep description (no change).
-* '''Import notes''': Delete leftover import notes or Keep notes (no change). Records readable again after a GEDCOM import can have their stale "Records not imported into OBJE" notes removed.
-
-   [[File:gwizard_mediafix-clean-import-notes.png|thumb|Fix Media References dialog with import notes cleanup]]
-
-# Click '''Accept hints (%d)''' to set every row to its suggested action, then review each row.
-
-# Click '''Apply''' to perform the chosen actions. Duplicate records are merged, separate copies are created, unreferenced records are deleted, descriptions are corrected, and import notes are removed. A message reports the results.
-
-=== Consolidate media location ===
-
-# Click '''Consolidate media location''' on the main window. The '''Consolidate Media Location''' dialog opens and lists media records whose files use absolute or non-standard paths.
-
-   [[File:gwizard_mediafix-consolidate.png|thumb|Consolidate Media Location dialog showing files to move or rename]]
-
-# Choose a '''Naming Template''' from the dropdown (or edit it directly). The presets are:
-
-* Reference ID + Community Standard (<code>{ref_id}_{surname}_{given}-{doc_type}-{year}</code>)
-* Community Standard (<code>{surname}_{given}-{doc_type}-{year}</code>)
-* Reference ID + Document Type (<code>{ref_id}_{doc_type}-{year}</code>)
-* Media ID + Document Type (<code>{id}_{doc_type}-{year}</code>)
-* Media ID + Original Name (<code>{id}_{orig}</code>)
-* Sanitized Original Name (<code>{orig}</code>)
-* Community Standard + content hash (never clashes for different files)
-
-# Choose the '''Naming style''': '''Use naming standard''' (default) or '''Keep original filename'''.
-
-# Choose the '''File operation''': '''Move files''' (default) or '''Make a copy'''.
-
-# Review each row's '''New Path''' field and edit it if needed. Shared files are listed once and moved once, with every record repointed.
-
-# Click '''Accept hints (%d)''' to set every path to its standard suggestion, then review each row.
-
-# Click '''Apply''' to move or copy the files and repoint every record. Files with identical content already in the media folder are reused. A message reports how many media file paths were consolidated.
-
-=== Undo last file moves ===
-
-# Click '''Undo last file moves''' on the main window. If no file moves have been logged, a message says so and nothing happens.
-
-# Otherwise the '''Undo last file moves''' confirmation opens, showing the time of the last run, how many files were moved or copied, and how many media records were repointed.
-
-   [[File:gwizard_mediafix-undo-last-file-moves.png|thumb|Undo last file moves confirmation dialog]]
-
-# Click '''Undo moves''' to reverse the run: moved files go back to their original locations (copies are left in place), and records are repointed to their previous paths. Records changed since the run are left alone and listed. Click '''Cancel''' to abort.
-
-# A '''File moves undone''' message reports how many files were moved back and how many records were repointed, together with any items needing review.
-
-=== Accept all hints ===
-
-# Click '''Accept all hints''' on the main window (the action-area button to the left of '''Close''').
-
-# If no base media path is set, the '''No base media path''' prompt appears, offering to choose a folder (saved as the family tree's base media path) or continue without consolidation.
-
-# A preview of every planned change is shown in the '''Accept all hints - preview''' dialog. Review the list of changes across find missing media, fix references, and consolidate steps.
-
-   [[File:gwizard_mediafix-accept-all-hints.png|thumb|Accept all hints preview showing every planned change]]
-
-# Click '''Accept all''' to run all fixes. Missing files are repointed, references are fixed, files are consolidated, checksums are stored, and a move log is written.
-
-# When finished, the '''Accept All Hints Complete''' report opens, summarizing all changes and listing any items that still need human intervention.
-
-   [[File:gwizard_mediafix-accept-all-hints-complete.png|thumb|Accept All Hints Complete report summarizing all fixes applied]]
 == Prerequisites ==
-* Gramps 6.1.x
-* <Optional external Python dependencies, e.g., Pillow, networkx — omit if none>
+* Gramps 5.2 to 6.2
 
 == Issues ==
-* Report bugs or feature requests on the [https://gramps-project.org Gramps Bug Tracker] under the '''Addons''' project.
-* Discuss this addon on the [https://discourse.group Gramps Discourse Forum].
+* Report bugs or feature requests on the [https://gramps-project.org/bugs Gramps Bug Tracker] under the '''Addons''' project.
+* Discuss this addon on the [https://gramps.discourse.group Gramps Discourse Forum].
 
 == See Also ==
 * [[6.1_Addons|List of Gramps 6.1 Addons]]
