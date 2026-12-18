@@ -142,7 +142,9 @@ class _FolderTest(unittest.TestCase):
         index = gc.build_basename_index(self.look)
         files = [p for paths in index.values() for p in paths]
         content = mf.missing_content_index(files, [(r, c) for _h, r, c in records])
-        return mf.find_in_chosen_folder(list(records), self.look, index, content)
+        rows = [(MediaHandle(h), r, c) for h, r, c in records]
+        found = mf.find_in_chosen_folder(rows, self.look, index, content)
+        return {str(handle): match for handle, match in found.items()}
 
 
 # ------------------------------------------------------------
@@ -253,7 +255,9 @@ class FindInChosenFolderTest(_FolderTest):
             ("h4", "D:/OldPC/Docs/letter.pdf", ""),
             ("h5", "D:/OldPC/Docs/will.pdf", ""),
         )
-        text, count = mf.format_folder_search(res, self.look, {})
+        text, count = mf.format_folder_search(
+            {MediaHandle(h): match for h, match in res.items()}, self.look, {}
+        )
         self.assertEqual(count, 3)
         self.assertIn("D:/OldPC/Pictures  ->  %s: 2 records" % self.look, text)
         self.assertIn("Found by content (renamed or moved files): 1", text)

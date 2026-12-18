@@ -52,6 +52,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME, USER_PICTURES
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
 from gramps.gen.types import (
+    AnyGrampsID,
     AnyHandle,
     CitationHandle,
     EventHandle,
@@ -205,6 +206,10 @@ StaleNote = tuple[MediaHandle, MediaGrampsID, NoteHandle, NoteGrampsID]
 
 # The filename template setting (registered by the shared naming module).
 CONFIG_TEMPLATE_KEY = FILENAME_TEMPLATE_KEY
+
+# A media record without a path: Gramps stores an empty one as "." (which
+# would otherwise mean the base media folder itself).
+NO_PATH = ("", ".")
 
 # Most media files the report's search for unreferenced files reads before it
 # stops (0 = no limit).  When the limit is hit, Generate report offers to scan
@@ -685,7 +690,7 @@ def find_in_media_dir(
         hits = index.get(basename.lower(), [])
         return to_db_path(hits[0], base_dir) if len(hits) == 1 else ""
     flat = os.path.join(base_dir, basename)
-    return basename if os.path.exists(flat) else ""
+    return basename if os.path.isfile(flat) else ""
 
 
 def ambiguous_matches(
@@ -710,6 +715,25 @@ def ambiguous_matches(
         for handle, _raw, found in candidates
         if len(origins[path_key(found)]) > 1
     }
+
+
+def files_in_use(db: DbReadBase) -> set[str]:
+    """
+    Return the files that media records point at now.
+
+    A file found by name alone must not be one of these: the record looking
+    for it may be for a different file of the same name, and the two records
+    would then be merged as duplicates.
+
+    :param db: The database.
+    :returns: The :func:`path_key` of each existing file a record points at.
+    """
+    used: set[str] = set()
+    for media in db.iter_media():
+        full = full_media_path(db, str(media.get_path() or ""))
+        if full and os.path.isfile(full):
+            used.add(path_key(full))
+    return used
 
 
 def media_dir_index(db: DbReadBase, base_dir: str) -> dict[str, list[str]] | None:
@@ -756,11 +780,12 @@ def missing_content_index(
 
 
 def suggest_missing_matches(
-    rows: list[tuple[str, str, str]],
+    rows: list[tuple[MediaHandle, str, str]],
     base_dir: str,
     name_index: dict[str, list[str]] | None,
     content_index: dict[str, list[str]] | None,
-) -> dict[str, dict[str, str]]:
+    in_use: set[str] | None = None,
+) -> dict[MediaHandle, dict[str, str]]:
     """
     Suggest a file for each missing record: by content first, then by name.
 
@@ -770,6 +795,8 @@ def suggest_missing_matches(
       file name; otherwise the user chooses.
     - Otherwise a unique file with the record's file name is suggested,
       unless the record's checksum shows that file has different content.
+    - A file found by name alone is held back when another record already
+      uses it (*in_use*).
     - The :func:`ambiguous_matches` rule then holds back any file that would
       be given to several different records.
 
@@ -779,13 +806,14 @@ def suggest_missing_matches(
         of *base_dir* only).
     :param content_index: Result of :func:`missing_content_index`, or
         ``None``.
+    :param in_use: Result of :func:`files_in_use`, or ``None``.
     :returns: handle -> dict with ``path`` (the suggestion, or ``""``),
-        ``how`` (``"content"``, ``"name"``, ``"ambiguous"`` when the
-        :func:`ambiguous_matches` rule held it back, or ``""``), ``file``
+        ``how`` (``"content"``, ``"name"``, ``"ambiguous"`` when it was held
+        back because other records match or use the file, or ``""``), ``file``
         (the file that was found, if any) and ``hint`` (text for the user,
         ``""`` when nothing was found).
     """
-    result: dict[str, dict[str, str]] = {}
+    result: dict[MediaHandle, dict[str, str]] = {}
     for handle, raw, checksum in rows:
         name = missing_file_name(raw)
         hits = content_index.get(checksum, []) if checksum and content_index else []
@@ -813,8 +841,9 @@ def suggest_missing_matches(
         if not rel:
             result[handle] = {"path": "", "how": "", "file": "", "hint": ""}
             continue
+        found_full = rel if is_absolute_path(rel) else os.path.join(base_dir, rel)
+        digest = ""
         if checksum:
-            found_full = rel if is_absolute_path(rel) else os.path.join(base_dir, rel)
             digest = file_checksum(found_full)
             if digest and digest != checksum:
                 result[handle] = {
@@ -828,6 +857,18 @@ def suggest_missing_matches(
                     % rel,
                 }
                 continue
+        if not digest and in_use and path_key(found_full) in in_use:
+            result[handle] = {
+                "path": "",
+                "how": "ambiguous",
+                "file": rel,
+                "hint": _(
+                    "'%s' is already used by another media record: choose the path "
+                    "manually if it is the same file"
+                )
+                % rel,
+            }
+            continue
         result[handle] = {
             "path": rel,
             "how": "name",
@@ -889,7 +930,7 @@ def match_missing_media(
         return []
     name_index = media_dir_index(db, base_dir)
     rows = [
-        (str(media.get_handle() or ""), raw, media_checksum(media))
+        (MediaHandle(media.get_handle() or ""), raw, media_checksum(media))
         for media, raw in missing
     ]
     content_index = (
@@ -901,9 +942,12 @@ def match_missing_media(
         if name_index
         else None
     )
-    matches = suggest_missing_matches(rows, base_dir, name_index, content_index)
+    matches = suggest_missing_matches(
+        rows, base_dir, name_index, content_index, files_in_use(db)
+    )
     return [
-        (media, raw, matches[str(media.get_handle() or "")]) for media, raw in missing
+        (media, raw, matches[MediaHandle(media.get_handle() or "")])
+        for media, raw in missing
     ]
 
 
@@ -967,7 +1011,7 @@ def repoint_media(db: DbWriteBase, media: Any, new_path: str, trans: Any) -> boo
     :returns: Whether the record was repointed.
     """
     new_full = full_media_path(db, new_path)
-    if not os.path.exists(new_full):
+    if not os.path.exists(new_full) or os.path.isdir(new_full):
         return False
     media.set_path(new_path)
     refresh_checksum(media, new_full)
@@ -1005,6 +1049,8 @@ def relocate_media_records(
         When *dest_full* already holds a file with the same content, that
         file is used and nothing is moved or copied.
     """
+    if not os.path.isfile(src_full):
+        return False, str(_("not a file"))  # never move a whole folder
     reuse = path_key(src_full) != path_key(dest_full) and (
         os.path.isfile(dest_full) and same_content(src_full, dest_full)
     )
@@ -1162,6 +1208,28 @@ def scan_unreadable_media(
         else:
             missing.append((gid, desc, raw))
     return missing, denied
+
+
+# What missing_media_evidence() calls each detail, and how the report shows it.
+# The report looks details up by the English label, so only the text shown is
+# translated.
+EVIDENCE_LABELS = {
+    "Citation": _("Citation"),
+    "Citation date": _("Citation date"),
+    "Citation note": _("Citation note"),
+    "Event": _("Event"),
+    "Event date": _("Event date"),
+    "Individual": _("Individual"),
+    "Page/detail": _("Page/detail"),
+    "Repository": _("Repository"),
+    "Source": _("Source"),
+}
+
+
+def evidence_text(detail: str) -> str:
+    """Return a detail from missing_media_evidence() with its label translated."""
+    label, _sep, value = detail.partition(": ")
+    return "%s: %s" % (EVIDENCE_LABELS.get(label, label), value)
 
 
 def missing_media_evidence(db: DbReadBase, media: Any) -> list[str]:
@@ -1486,14 +1554,15 @@ def _person_matches(person: Any, surname: str, given: str) -> bool:
     return any(_name_matches(n, surname, given) for n in _person_names(person))
 
 
-def _gid_of(obj: Any) -> str:
+def _gid_of(obj: Any) -> AnyGrampsID:
     """
-    Return an object's Gramps ID as a string, for stable sorting.
+    Return an object's Gramps ID, for stable sorting.
 
     :param obj: Any Gramps primary object.
     :returns: The Gramps ID, or ``""``.
     """
-    return str(obj.get_gramps_id() or "")
+    gramps_id: AnyGrampsID = obj.get_gramps_id() or MediaGrampsID("")
+    return gramps_id
 
 
 def _name_score(person: Any, surname: str, given: str) -> float:
@@ -1501,7 +1570,7 @@ def _name_score(person: Any, surname: str, given: str) -> float:
     Score how well a person matches the name written in a description.
 
     An exact (normalised) match scores 2.0; a close surname spelling variant
-    ("Murrow" for "Morrow") with a compatible given name scores the surname
+    ("Carsen" for "Carson") with a compatible given name scores the surname
     similarity (0.75 - 1.0); anything else scores 0.0.
 
     :param person: The candidate person.
@@ -1577,10 +1646,10 @@ def _order_backlinks(
     ("Surname, Given - ..."), only backlinks leading to that person are kept, so
     a file shared by several people is named after the one it is *of*."""
 
-    def gid(b: tuple[str, AnyHandle]) -> str:
+    def gid(b: tuple[str, AnyHandle]) -> AnyGrampsID:
         """Return the Gramps ID of a backlinked object, for sorting."""
         obj = _db_get(db, b[0], b[1])
-        return str(obj.get_gramps_id() or "") if obj is not None else ""
+        return _gid_of(obj) if obj is not None else MediaGrampsID("")
 
     ordered = sorted(backlinks, key=lambda b: (b[0], gramps_id_key(gid(b)), b[1]))
     sur, giv, _rest = parse_name_from_text(text or "")
@@ -1624,7 +1693,7 @@ def replace_name_in_text(text: str, surname: str, given: str) -> str:
 
 def find_name_mismatch_records(db: DbReadBase) -> list[dict[str, Any]]:
     """Media whose description names someone ("Surname, Given - ...") who is not
-    among the people it is attached to, e.g. 'Murrow' vs 'Morrow'.
+    among the people it is attached to, e.g. 'Carsen' vs 'Carson'.
 
     A person's alternate names count: if "Smyth, Anna" is an alternate name
     of Anna Smith, the record is not a mismatch.
@@ -2086,7 +2155,7 @@ def _resolve_media_reference_context_uncached(
     )
     if extracted_year:
         context["year"] = extracted_year
-    # Empty when the description is only the person's name ("RandyPittaluga"):
+    # Empty when the description is only the person's name ("JohnSmith"):
     # the default document type below is used then.
     context["doc_type"] = clean_dt
 
@@ -2444,6 +2513,15 @@ def base_change_summary(fixed: int) -> str:
             )
             % fixed
         )
+        parts.append(
+            str(
+                _(
+                    "Edit > Undo would restore the records but not the base media "
+                    "path. If you undo this change, also set the old path again in "
+                    "Edit > Preferences > Family Tree."
+                )
+            )
+        )
     return "\n\n".join(parts)
 
 
@@ -2474,9 +2552,9 @@ def plan_consolidation_moves(
     db: DbReadBase,
     base_dir: str,
     template: str,
-    effective: dict[str, str] | None = None,
-    gone: set[str] | None = None,
-    found_handles: set[str] | None = None,
+    effective: dict[MediaHandle, str] | None = None,
+    gone: set[MediaHandle] | None = None,
+    found_handles: set[MediaHandle] | None = None,
     cache: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """
@@ -2507,7 +2585,7 @@ def plan_consolidation_moves(
 
     groups: dict[str, list[tuple[Any, str, str]]] = {}
     for media in list(db.iter_media()):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         if handle in gone:
             continue
         raw = effective.get(handle) or clean_path(str(media.get_path() or ""))
@@ -2544,9 +2622,10 @@ def plan_consolidation_moves(
         ):
             claimed.add(path_key(src_full))
             continue
-        if not os.path.exists(src_full):
+        if not os.path.isfile(src_full):
             # Missing or unreadable: reported once, with the right reason,
-            # by scan_unreadable_media().
+            # by scan_unreadable_media().  A folder is never moved; see
+            # media_on_folders().
             continue
         final, how = consolidation_destination(dest_full, claimed, src_full)
         moves.append(
@@ -2562,6 +2641,50 @@ def plan_consolidation_moves(
             }
         )
     return moves
+
+
+def media_on_folders(db: DbReadBase) -> list[tuple[str, str, str]]:
+    """
+    List media records that point at a folder instead of a file.
+
+    :param db: The database.
+    :returns: ``(gramps_id, description, stored path)`` of each record.
+    """
+    found: list[tuple[str, str, str]] = []
+    for media in db.iter_media():
+        raw = clean_path(str(media.get_path() or ""))
+        if raw and os.path.isdir(full_media_path(db, raw)):
+            found.append((_gid_of(media), str(media.get_description() or ""), raw))
+    return found
+
+
+def moves_failed_message(error: Exception, problems: list[str]) -> str:
+    """
+    Describe a consolidation that stopped part way and was reversed.
+
+    :param error: What went wrong.
+    :param problems: Result of ``MoveLog.roll_back()``.
+    :returns: Text for the user.
+    """
+    if not problems:
+        return str(
+            _(
+                "Something went wrong, so nothing was changed: the files were put "
+                "back where they were. The details are in the Gramps log.\n\n%s"
+            )
+        ) % (error,)
+    return (
+        str(
+            _(
+                "Something went wrong and the database was not changed, but these "
+                "files could not be put back. Try 'Undo last file moves' to put "
+                "them back.\n\n%s"
+            )
+        )
+        % (error,)
+        + "\n\n"
+        + "\n".join(problems[:10])
+    )
 
 
 # ------------------------------------------------------------
@@ -2610,14 +2733,14 @@ def build_accept_all_plan(
     cache: dict[str, dict[str, str]] = {}
 
     # Step 1: find missing (by content first, then by file name)
-    effective: dict[str, str] = {}
-    found_handles: set[str] = set()
+    effective: dict[MediaHandle, str] = {}
+    found_handles: set[MediaHandle] = set()
     for media in list(db.iter_media()):
         raw = clean_path(str(media.get_path() or ""))
         if raw:
-            effective[str(media.get_handle() or "")] = raw
+            effective[MediaHandle(media.get_handle() or "")] = raw
     for media, raw, match in match_missing_media(db, base_dir, parent):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         gid = str(media.get_gramps_id() or "")
         if match["how"] == "ambiguous":
             plan["ambiguous"].append((gid, raw, match["file"]))
@@ -2631,9 +2754,13 @@ def build_accept_all_plan(
         found_handles.add(handle)
 
     # Step 2: references
-    gone: set[str] = set()
+    gone: set[MediaHandle] = set()
     merged_gids: set[str] = set()
-    for group in find_duplicate_media_groups(db, cache):
+    # Judge duplicates by where step 1 will point each record, as the run does.
+    planned = {
+        handle: os.path.join(base_dir, effective[handle]) for handle in found_handles
+    }
+    for group in find_duplicate_media_groups(db, cache, planned):
         keeper = group["keeper"]
         if group.get("type", "duplicate") == "duplicate":
             others = [r for r in group["records"] if r["handle"] != keeper["handle"]]
@@ -2708,7 +2835,7 @@ def build_accept_all_plan(
 
     # Step 4: checksums for records whose file can be read but has none yet
     for media in list(db.iter_media()):
-        handle = str(media.get_handle() or "")
+        handle = MediaHandle(media.get_handle() or "")
         if handle in gone or media_checksum(media):
             continue
         raw = effective.get(handle, "")
@@ -2785,8 +2912,8 @@ def format_plan(plan: dict[str, Any], limit: int = 6) -> str:
         section(
             str(
                 _(
-                    "Find missing media: NOT repointed, several different "
-                    "records match the same file (%d):"
+                    "Find missing media: NOT repointed, other records match "
+                    "or already use the same file (%d):"
                 )
             )
             % len(plan["ambiguous"]),
@@ -3029,11 +3156,12 @@ def _join_old_folder(root: str, names: list[str]) -> str:
 
 
 def find_in_chosen_folder(
-    rows: list[tuple[str, str, str]],
+    rows: list[tuple[MediaHandle, str, str]],
     folder: str,
     name_index: dict[str, list[str]],
     content_index: dict[str, list[str]] | None = None,
-) -> dict[str, dict[str, str]]:
+    in_use: set[str] | None = None,
+) -> dict[MediaHandle, dict[str, str]]:
     """
     Find missing files in a folder the user chose (searched recursively).
 
@@ -3046,7 +3174,8 @@ def find_in_chosen_folder(
     2. **Same content**: a file with the record's stored checksum.
     3. **Same file name**: a unique file with the record's file name.
 
-    A record with a checksum is never given a file whose content differs,
+    A record with a checksum is never given a file whose content differs, a
+    file found by name alone is not used when another record already uses it,
     and the :func:`ambiguous_matches` rule holds back any file found for
     several different records.
 
@@ -3055,6 +3184,7 @@ def find_in_chosen_folder(
     :param name_index: :func:`build_basename_index` of *folder*.
     :param content_index: :func:`missing_content_index` of *folder*'s files,
         or ``None``.
+    :param in_use: Result of :func:`files_in_use`, or ``None``.
     :returns: handle -> dict with ``file`` (full path, or ``""``), ``how``
         (``"folder"``, ``"content"``, ``"name"`` or ``""``), ``old_folder``
         (the record's old folder, for grouping) and, for a folder-layout
@@ -3092,7 +3222,7 @@ def find_in_chosen_folder(
         for key in {k for k, _f in found}:
             support[key] = support.get(key, 0) + 1
 
-    result: dict[str, dict[str, str]] = {}
+    result: dict[MediaHandle, dict[str, str]] = {}
     for handle, raw, checksum in rows:
         root, names = _folder_segments(raw)
         entry = {
@@ -3125,6 +3255,7 @@ def find_in_chosen_folder(
             elif len(hits) > 1:
                 entry["note"] = str(_("%d files with this name")) % len(hits)
         # A checksum proves a file is the record's file -- or that it is not.
+        digest = ""
         if entry["how"] in ("folder", "name") and checksum:
             digest = file_checksum(entry["file"])
             if digest and digest != checksum:
@@ -3134,6 +3265,17 @@ def find_in_chosen_folder(
                     mapped_from="",
                     note=str(_("a file with this name has different content")),
                 )
+        if (
+            entry["how"] == "name"
+            and not digest
+            and in_use
+            and path_key(entry["file"]) in in_use
+        ):
+            entry.update(
+                file="",
+                how="",
+                note=str(_("another media record already uses the file")),
+            )
 
     unsafe = ambiguous_matches(
         [
@@ -3153,9 +3295,9 @@ def find_in_chosen_folder(
 
 
 def format_folder_search(
-    results: dict[str, dict[str, str]],
+    results: dict[MediaHandle, dict[str, str]],
     folder: str,
-    labels: dict[str, str],
+    labels: dict[MediaHandle, str],
     limit: int = 6,
 ) -> tuple[str, int]:
     """
@@ -3290,7 +3432,6 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
             else get_media_base_path(None)
         )
         self.base_dir = base_dir
-        name_index = media_dir_index(dbstate.db, base_dir)
         for media in dbstate.db.iter_media():
             m_handle = str(media.get_handle() or "")
             m_gid = str(media.get_gramps_id() or "")
@@ -3332,31 +3473,10 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
                     }
                 )
 
-        # Look for each readable-but-missing file in the media directory
-        # (recursively when a media base path is configured): by content when
-        # the record has a checksum, then by file name.
-        searchable = [r for r in self.rows if not r["perm_denied"]]
-        content_index = (
-            missing_content_index(
-                [p for paths in name_index.values() for p in paths],
-                [(r["raw_path"], r["checksum"]) for r in searchable],
-                transient_for,
-            )
-            if name_index
-            else None
-        )
-        matches = suggest_missing_matches(
-            [(r["handle"], r["raw_path"], r["checksum"]) for r in searchable],
-            base_dir,
-            name_index,
-            content_index,
-        )
-        for r in searchable:
-            found = matches[r["handle"]]
-            r["suggested_path"] = found["path"]
-            r["match"] = found["how"]
-            if found["hint"]:
-                r["hint_text"] = found["hint"]
+        for row in self.rows:
+            row["reason"] = row["hint_text"]  # why it is missing, without a match
+        self._hints_stale = False
+        self._find_suggestions(media_dir_index(dbstate.db, base_dir), transient_for)
 
         n_hints = sum(1 for r in self.rows if r.get("suggested_path"))
         self.accept_button = Gtk.Button(label=str(_("Accept hints (%d)")) % n_hints)
@@ -3472,6 +3592,91 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
         )
         if self.row_targets:
             self.show_row_preview(self.row_targets[0])
+
+    def _find_suggestions(
+        self, name_index: dict[str, list[str]] | None, parent: Any
+    ) -> None:
+        """
+        Look for each readable-but-missing file in the media directory.
+
+        Files are searched for recursively when there is an index: by content
+        when the record has a checksum, then by file name.
+
+        :param name_index: The files of :attr:`base_dir`, or ``None`` to look
+            in its top level only.
+        :param parent: Parent window for the progress meter.
+        """
+        searchable = [r for r in self.rows if not r["perm_denied"]]
+        content_index = (
+            missing_content_index(
+                [p for paths in name_index.values() for p in paths],
+                [(r["raw_path"], r["checksum"]) for r in searchable],
+                parent,
+            )
+            if name_index
+            else None
+        )
+        matches = suggest_missing_matches(
+            [(r["handle"], r["raw_path"], r["checksum"]) for r in searchable],
+            self.base_dir,
+            name_index,
+            content_index,
+            files_in_use(self.dbstate.db) if searchable else None,
+        )
+        for r in searchable:
+            found = matches[r["handle"]]
+            r["suggested_path"] = found["path"]
+            r["match"] = found["how"]
+            r["hint_text"] = found["hint"] or r["reason"]
+
+    def _show_hints(self) -> None:
+        """Show each row's current hint and how many there are to accept."""
+        for target in self.row_targets:
+            if not target["path_entry"].get_text():
+                target["hint_label"].set_text(target["entry"].get("hint_text", ""))
+            self.refresh_preview(target)
+        if self._hints_stale:
+            self.accept_button.set_label(str(_("Accept hints")))
+            self.accept_button.set_sensitive(bool(self.rows))
+            return
+        n_hints = sum(1 for r in self.rows if r.get("suggested_path"))
+        self.accept_button.set_label(str(_("Accept hints (%d)")) % n_hints)
+        self.accept_button.set_sensitive(n_hints > 0)
+
+    def _drop_hints(self) -> None:
+        """
+        Forget the hints: they were found in another base folder.
+
+        The new folder is searched when 'Accept hints' is pressed (or at once
+        when it was chosen with the folder button), not at every key typed.
+        """
+        self._hints_stale = True
+        for row in self.rows:
+            if row["perm_denied"]:
+                continue
+            row["suggested_path"] = row["match"] = ""
+            row["hint_text"] = str(
+                _(
+                    "The base media path changed: press 'Accept hints' to look "
+                    "in the new folder"
+                )
+            )
+        self._show_hints()
+
+    def refresh_hints(self) -> None:
+        """Search the current base folder again and show what was found."""
+        if not self.rows:
+            return
+        self._find_suggestions(
+            (
+                build_basename_index(self.base_dir)
+                if self._mediapath_text and os.path.isdir(self.base_dir)
+                else None
+            ),
+            self,
+        )
+        self._hints_stale = False
+        self._show_hints()
 
     def build_rows(self, entries: list[dict[str, Any]]) -> Gtk.ScrolledWindow:
         """
@@ -3609,10 +3814,18 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
 
         :param _button: The button that was clicked.
         """
+        if self._hints_stale:
+            self.refresh_hints()
         count = 0
         for target in self.row_targets:
             sug = target["entry"].get("suggested_path", "")
             if sug and not target["path_entry"].get_text():
+                # Remember the file itself, as for a chosen file: the base
+                # path may still be changed before Apply.
+                target["picked"] = (
+                    sug if is_absolute_path(sug) else os.path.join(self.base_dir, sug)
+                )
+                target["picked_text"] = clean_path(sug)
                 target["path_entry"].set_text(sug)
                 count += 1
         OkDialog(
@@ -3771,7 +3984,10 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
         text = clean_path(self.path_entry.get_text())
         self._mediapath_text = text
         # Saved as None when emptied; resolved exactly as Gramps will.
+        old_base = self.base_dir
         self.base_dir = expand_base_path(text or None, self.dbstate.db)
+        if path_key(self.base_dir) != path_key(old_base):
+            self._drop_hints()
         self.base_path_label.set_markup(
             "<b>%s</b> %s"
             % (escape_markup(_("Base media path:")), escape_markup(self.base_dir))
@@ -3808,6 +4024,8 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
             # and base folder are current before saving.
             self.cb_set_mediapath()
             self.save_mediapath()
+            if self._hints_stale:
+                self.refresh_hints()
 
     def save_mediapath(self) -> int:
         """
@@ -3889,7 +4107,9 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
             [(raw, checksum) for _h, raw, checksum in rows],
             self,
         )
-        results = find_in_chosen_folder(rows, folder, index, content_index)
+        results = find_in_chosen_folder(
+            rows, folder, index, content_index, files_in_use(self.dbstate.db)
+        )
         labels = {
             t["entry"].get("handle", ""): "[%s] %s"
             % (
@@ -4483,64 +4703,80 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         base = self.base_dir
 
         move_log = MoveLog(base, "Consolidate")
-        with DbTxn(_("Consolidate Media Locations"), db) as trans:
-            for target in self.row_targets:
-                new_path = clean_path(target["path_entry"].get_text())
-                if not new_path:
-                    continue
-                entry = target["entry"]
-                gid = entry.get("gramps_id", "")
-                records = []
-                for handle in entry.get("handles") or [entry.get("handle")]:
-                    try:
-                        found = db.get_media_from_handle(handle)
-                    except Exception:
-                        found = None
-                    if found is not None:
-                        records.append(found)
-                if not records:
-                    continue
+        try:
+            with DbTxn(_("Consolidate Media Locations"), db) as trans:
+                for target in self.row_targets:
+                    new_path = clean_path(target["path_entry"].get_text())
+                    if not new_path:
+                        continue
+                    entry = target["entry"]
+                    gid = entry.get("gramps_id", "")
+                    records = []
+                    for handle in entry.get("handles") or [entry.get("handle")]:
+                        try:
+                            found = db.get_media_from_handle(handle)
+                        except Exception:
+                            found = None
+                        if found is not None:
+                            records.append(found)
+                    if not records:
+                        continue
 
-                src_full = entry.get("src_full", "")
-                dest_full = (
-                    new_path
-                    if is_absolute_path(new_path)
-                    else os.path.join(base, new_path)
-                )
-                if not src_full or not os.path.exists(src_full):
-                    failures.append(
-                        "[%s] %s: %s"
-                        % (gid, entry.get("raw_path", ""), _("source file not found"))
+                    src_full = entry.get("src_full", "")
+                    dest_full = (
+                        new_path
+                        if is_absolute_path(new_path)
+                        else os.path.join(base, new_path)
                     )
-                    continue
-
-                standard_full = dest_full
-                dest_full, how = consolidation_destination(dest_full, claimed, src_full)
-                ok, err = relocate_media_records(
-                    db, records, src_full, dest_full, base, move_log, trans, is_copy
-                )
-                if not ok:
-                    failures.append(
-                        "[%s] %s: %s" % (gid, entry.get("raw_path", ""), err)
-                    )
-                    continue
-                if how == "reuse":
-                    files_reused += 1
-                elif path_key(src_full) != path_key(dest_full):
-                    if is_copy:
-                        files_copied += 1
-                    else:
-                        files_moved += 1
-                if how == "renamed":
-                    renamed.append(
-                        "[%s] %s -> %s"
-                        % (
-                            gid,
-                            os.path.basename(standard_full),
-                            os.path.basename(dest_full),
+                    if not src_full or not os.path.exists(src_full):
+                        failures.append(
+                            "[%s] %s: %s"
+                            % (
+                                gid,
+                                entry.get("raw_path", ""),
+                                _("source file not found"),
+                            )
                         )
+                        continue
+
+                    standard_full = dest_full
+                    dest_full, how = consolidation_destination(
+                        dest_full, claimed, src_full
                     )
-                applied += len(records)
+                    ok, err = relocate_media_records(
+                        db, records, src_full, dest_full, base, move_log, trans, is_copy
+                    )
+                    if not ok:
+                        failures.append(
+                            "[%s] %s: %s" % (gid, entry.get("raw_path", ""), err)
+                        )
+                        continue
+                    if how == "reuse":
+                        files_reused += 1
+                    elif path_key(src_full) != path_key(dest_full):
+                        if is_copy:
+                            files_copied += 1
+                        else:
+                            files_moved += 1
+                    if how == "renamed":
+                        renamed.append(
+                            "[%s] %s -> %s"
+                            % (
+                                gid,
+                                os.path.basename(standard_full),
+                                os.path.basename(dest_full),
+                            )
+                        )
+                    applied += len(records)
+        except Exception as error:
+            # The database is rolled back; put the files back to match it.
+            LOG.exception("Consolidate failed: %s", error)
+            OkDialog(
+                str(_("Media locations not consolidated")),
+                moves_failed_message(error, move_log.roll_back()),
+                parent=self,
+            )
+            return
 
         if applied == 0 and not failures:
             OkDialog(
@@ -4816,6 +5052,7 @@ def generate_media_fix_report(
     missing_evidence: dict[str, list[str]] = {}
     missing_lookup: list[tuple[str, str, str, list[str]]] = []
     perm_denied_list: list[tuple[str, str, str, str]] = []
+    no_file_list: list[tuple[str, str, str]] = []
     abs_list: list[tuple[str, str, str]] = []
     non_std_list: list[tuple[str, str, str, str, str]] = []
     outside_default_list: list[tuple[str, str, str]] = []
@@ -4865,6 +5102,11 @@ def generate_media_fix_report(
 
         for raw_path in raw_paths:
             clean_raw = clean_path(raw_path)
+            # No path, or a folder instead of a file: there is no file to
+            # find, rename or move, so the other checks do not apply.
+            if not clean_raw or os.path.isdir(full_media_path(db, clean_raw)):
+                no_file_list.append((m_gid, desc, raw_path))
+                continue
             # Check default path location
             if is_in_default_path(clean_raw, base_dir):
                 in_default_path += 1
@@ -5023,6 +5265,7 @@ def generate_media_fix_report(
         metric(_("Files found on disk:"), found),
         metric(_("Files missing on disk:"), missing),
         metric(_("Permission denied files:"), permission_denied),
+        metric(_("Records without a file:"), len(no_file_list)),
         metric(_("Absolute file paths:"), absolute_paths),
         metric(_("Non-standard filenames:"), non_standard),
         metric(_("Unreferenced path files:"), unref_value),
@@ -5191,13 +5434,37 @@ def generate_media_fix_report(
         )
     lines.append("")
 
+    if no_file_list:
+        heading(_("RECORDS WITHOUT A FILE (%d items):") % len(no_file_list))
+        lines.append(
+            "  "
+            + _(
+                "These records have no file path, or the path is a folder. Edit "
+                "the media record in Gramps to choose its file."
+            )
+        )
+        lines.append("")
+        for gid, desc, path in no_file_list:
+            lines.append(f"  [{gid}] {desc or unnamed}")
+            lines.append(
+                field(
+                    _("Path:"),
+                    (
+                        _("(none)")
+                        if clean_path(path) in NO_PATH
+                        else "%s (%s)" % (path, _("a folder"))
+                    ),
+                )
+            )
+        lines.append("")
+
     if missing_list:
         heading(_("MISSING FILES (%d items):") % len(missing_list))
         for gid, desc, path in missing_list:
             lines.append(f"  [{gid}] {desc}")
             lines.append(field(_("Path:"), path))
             for detail in missing_evidence.get(gid, []):
-                lines.append(field(_("Search detail:"), detail))
+                lines.append(field(_("Search detail:"), evidence_text(detail)))
         lines.append("")
 
         # A compact, search-oriented view follows the diagnostic view.  Keep
@@ -5741,8 +6008,14 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
                 keeper = group["keeper"]
                 if not is_bare_media(keeper["media"], db):
                     errors.append(
-                        "[%s] unreferenced, but has notes/attributes/tags/date - "
-                        "kept; review manually" % keeper.get("gramps_id", "")
+                        "[%s] %s"
+                        % (
+                            keeper.get("gramps_id", ""),
+                            _(
+                                "unreferenced, but has notes, attributes, tags or "
+                                "a date - kept; review manually"
+                            ),
+                        )
                     )
                     continue
                 try:
@@ -5785,24 +6058,44 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         moves = plan_consolidation_moves(db, base_dir, curr_tmpl)
 
         move_log = MoveLog(base_dir, "Accept all hints")
-        with DbTxn(_("Auto Consolidate Media Locations"), db) as trans:
-            for move in moves:
-                ok, err = relocate_media_records(
-                    db,
-                    move["media"],
-                    move["src_full"],
-                    move["dest_full"],
-                    base_dir,
-                    move_log,
-                    trans,
-                )
-                if not ok:
-                    unconsolidated.append(
-                        (move["gids"], "", "%s (%s)" % (move["raw"], err))
+        try:
+            with DbTxn(_("Auto Consolidate Media Locations"), db) as trans:
+                for move in moves:
+                    ok, err = relocate_media_records(
+                        db,
+                        move["media"],
+                        move["src_full"],
+                        move["dest_full"],
+                        base_dir,
+                        move_log,
+                        trans,
                     )
-                    continue
-                consolidated_count += 1
+                    if not ok:
+                        unconsolidated.append(
+                            (move["gids"], "", "%s (%s)" % (move["raw"], err))
+                        )
+                        continue
+                    consolidated_count += 1
+        except Exception as error:
+            # The database is rolled back; put the files back to match it.
+            LOG.exception("Auto consolidate failed: %s", error)
+            self.last_consolidate_error = moves_failed_message(
+                error, move_log.roll_back()
+            )
+            return 0, []
 
+        unconsolidated += [
+            (
+                gid,
+                desc,
+                (
+                    _("(no file path)")
+                    if raw in NO_PATH
+                    else "%s (%s)" % (raw, _("a folder, not a file"))
+                ),
+            )
+            for gid, desc, raw in media_on_folders(db)
+        ]
         self.last_move_log_note = move_log_summary(move_log)
         self.last_consolidate_reused = sum(1 for m in moves if m["reuse"])
         self.last_consolidate_renamed = [
@@ -5826,11 +6119,12 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         """
         db = self.dbstate.db
         log_path = os.path.join(get_media_base_path(db), MOVE_LOG_NAME)
-        run = last_logged_run(read_move_log(log_path))
+        run = last_logged_run(read_move_log(log_path), db)
         if not run:
             OkDialog(
                 str(_("No file moves to undo")),
-                str(_("No logged file moves were found in %s.")) % log_path,
+                str(_("No logged file moves of this family tree were found in %s."))
+                % log_path,
                 parent=self.window,
             )
             return
@@ -5852,7 +6146,17 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         )
         if not confirm.run():
             return
-        files_back, records_back, problems = undo_logged_run(db, log_path)
+        try:
+            files_back, records_back, problems = undo_logged_run(db, log_path)
+        except Exception as error:
+            LOG.exception("Undo of file moves failed: %s", error)
+            OkDialog(
+                str(_("File moves not undone")),
+                str(_("Something went wrong, so the run was not undone: %s"))
+                % (error,),
+                parent=self.window,
+            )
+            return
         msg = _("Files moved back: %(files)d\nMedia records repointed: %(records)d") % {
             "files": files_back,
             "records": records_back,
@@ -5915,47 +6219,65 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         if not confirm_plan(self.window, format_plan(plan)):
             return
 
-        prog = _Progress(str(_("Applying fixes")), 6, self.window)
-
-        # Step 1: Find missing media
-        missing_count, _unused_missing, _unused_denied = self._auto_find_missing(db)
-        prog.step()
-
-        # Step 2: Fix media references (must run before consolidation)
-        merged_count, deleted_count, ref_errors = self._auto_fix_references(db)
-        prog.step()
-
-        # Step 2b: misspelled names, before consolidation names the files.
-        # Uses the same code as Fix media references.
-        renamed_count = 0
-        for group in find_name_fix_groups(db):
-            try:
-                renamed_count += int(apply_name_fix(db, group))
-            except Exception as err:
-                LOG.exception("Auto name fix failed: %s", err)
-                ref_errors.append("[%s] %s" % (group["keeper"]["gramps_id"], err))
-        prog.step()
-
-        # Step 3: Consolidate media locations
+        missing_count = merged_count = deleted_count = renamed_count = 0
+        consolidated_count = checksum_count = notes_count = 0
+        ref_errors: list[str] = []
+        unconsolidated: list[tuple[str, str, str]] = []
         self.last_move_log_note = ""
         self.last_consolidate_reused = 0
         self.last_consolidate_renamed = []
-        consolidated_count, unconsolidated = self._auto_consolidate_location(db)
-        prog.step()
-
-        # Step 4: checksums, so files renamed later can still be found
-        checksum_count = self._auto_store_checksums(db)
-        prog.step()
-
-        # Step 5: leftover import notes, now that files are found and moved
-        notes_count = 0
+        self.last_consolidate_error = ""
+        stopped = ""
+        step = ""
+        prog = _Progress(str(_("Applying fixes")), 6, self.window)
         try:
-            notes_count = remove_import_notes(db, find_stale_import_notes(db))
+            step = str(_("Find missing media"))
+            missing_count, _unused_missing, _unused_denied = self._auto_find_missing(db)
+            prog.step()
+
+            # Must run before consolidation.
+            step = str(_("Fix media references"))
+            merged_count, deleted_count, ref_errors = self._auto_fix_references(db)
+            prog.step()
+
+            # Misspelled names, before consolidation names the files.
+            # Uses the same code as Fix media references.
+            for group in find_name_fix_groups(db):
+                try:
+                    renamed_count += int(apply_name_fix(db, group))
+                except Exception as err:
+                    LOG.exception("Auto name fix failed: %s", err)
+                    ref_errors.append("[%s] %s" % (group["keeper"]["gramps_id"], err))
+            prog.step()
+
+            step = str(_("Consolidate media location"))
+            consolidated_count, unconsolidated = self._auto_consolidate_location(db)
+            prog.step()
+
+            # So files renamed later can still be found.
+            step = str(_("Store checksums"))
+            checksum_count = self._auto_store_checksums(db)
+            prog.step()
+
+            # Leftover import notes, now that files are found and moved
+            try:
+                notes_count = remove_import_notes(db, find_stale_import_notes(db))
+            except Exception as err:
+                LOG.exception("Auto import-note cleanup failed: %s", err)
+                ref_errors.append(str(err))
+            prog.step()
         except Exception as err:
-            LOG.exception("Auto import-note cleanup failed: %s", err)
-            ref_errors.append(str(err))
-        prog.step()
-        prog.close()
+            # Each step saves its own changes, so the earlier ones stand.
+            LOG.exception("Accept all hints stopped at '%s': %s", step, err)
+            stopped = str(
+                _(
+                    "  • Stopped at '%(step)s': %(error)s. The steps after it "
+                    "were not run; what was done before is listed above. The "
+                    "details are in the Gramps log."
+                )
+            ) % {"step": step, "error": err}
+        finally:
+            prog.close()
 
         # Final rescan: current state only, each file listed once with its real reason
         unresolved_missing, perm_denied = scan_unreadable_media(db)
@@ -6023,7 +6345,7 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         if self.last_move_log_note:
             lines += [self.last_move_log_note.strip(), ""]
 
-        manual_items: list[str] = []
+        manual_items: list[str] = [stopped] if stopped else []
         if unresolved_missing:
             manual_items.append(
                 _(
@@ -6054,7 +6376,9 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
                 % len(perm_denied)
             )
             for gid, desc, path, inaccess in perm_denied[:5]:
-                manual_items.append(f"      - [{gid}] {path} (blocked at: {inaccess})")
+                manual_items.append(
+                    "      - [%s] %s (%s)" % (gid, path, _("blocked at: %s") % inaccess)
+                )
             if len(perm_denied) > 5:
                 manual_items.append(
                     ngettext(
@@ -6071,6 +6395,14 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
             )
             for ref_error in ref_errors[:5]:
                 manual_items.append(f"      - {ref_error}")
+
+        if self.last_consolidate_error:
+            manual_items.append(
+                "  • "
+                + str(_("Consolidate media location stopped."))
+                + " "
+                + self.last_consolidate_error
+            )
 
         if unconsolidated:
             manual_items.append(
