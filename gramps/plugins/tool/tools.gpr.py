@@ -571,11 +571,12 @@ register(
     id="gwizardcitationfix",
     name=_("GWizard Citation Fix"),
     description=_(
-        "Open the GWizard Citation Fix dialog to generate " "and view citation reports."
+        "Wizard-style cleanup of repositories, sources, citations and notes "
+        "in the open Family Tree."
     ),
-    version="0.0.1",
+    version="1.0.0",
     gramps_target_version=MODULE_VERSION,
-    status=EXPERIMENTAL,
+    status=STABLE,
     fname="gwizardcitationfix.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
