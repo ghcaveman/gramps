@@ -432,7 +432,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
             "p450": _Person("p450", "I00450", "Barton", "Walter James"),
             "pE": _Person("pE", "ZZ9Z-ZZZ", "Barton", "Henry C"),
             "pL": _Person("pL", "I00054", "Barton", "Clara"),
-            "p451": _Person("p451", "I00451", "Morrow", "Edna"),
+            "p451": _Person("p451", "I00451", "Carson", "Helen"),
         }
         self.e_map = {
             "e1": _Event("e1", "E1", "Census", 1910),
@@ -510,7 +510,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
         other = tmp / "old"
         other.mkdir()
         (other / "Barton, Walter James - 1910Census.jpg").write_text("WALTER CENSUS")
-        (base / "sub" / "Murrow, Edna - 1900Census.jpg").write_text("EDNA CENSUS")
+        (base / "sub" / "Carsen, Helen - 1900Census.jpg").write_text("HELEN CENSUS")
 
         m0 = _Media(
             "m0",
@@ -521,8 +521,8 @@ class GWizardMediaFixExTest(unittest.TestCase):
         m3 = _Media(
             "m3",
             "O00003",
-            "Murrow, Edna - 1900Census",
-            "Murrow, Edna - 1900Census.jpg",
+            "Carsen, Helen - 1900Census",
+            "Carsen, Helen - 1900Census.jpg",
         )
         back = dict(self.base_back)
         back["m0"] = [("Citation", "c3"), ("Citation", "c1"), ("Citation", "c2")]
@@ -568,7 +568,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
         other = tmp / "old"
         other.mkdir()
         (other / "Barton, Walter James - 1910Census.jpg").write_text("WALTER CENSUS")
-        (base / "sub" / "Murrow, Edna - 1900Census.jpg").write_text("EDNA CENSUS")
+        (base / "sub" / "Carsen, Helen - 1900Census.jpg").write_text("HELEN CENSUS")
         (other / "orphan.jpg").write_text("o")
         (other / "kept.jpg").write_text("k")
 
@@ -581,8 +581,8 @@ class GWizardMediaFixExTest(unittest.TestCase):
         m3 = _Media(
             "m3",
             "O00003",
-            "Murrow, Edna - 1900Census",
-            "Murrow, Edna - 1900Census.jpg",
+            "Carsen, Helen - 1900Census",
+            "Carsen, Helen - 1900Census.jpg",
         )
         m4 = _Media("m4", "O00004", "Orphan - 1900Census", str(other / "orphan.jpg"))
         m5 = _Media(
@@ -626,7 +626,7 @@ class GWizardMediaFixExTest(unittest.TestCase):
         self.assertEqual([f[0] for f in plan["find"]], ["O00003"])
         self.assertEqual(
             plan["find"][0][2].replace("\\", "/"),
-            "sub/Murrow, Edna - 1900Census.jpg",
+            "sub/Carsen, Helen - 1900Census.jpg",
         )
         self.assertEqual([d[0] for d in plan["delete"]], ["O00004"])
         self.assertEqual([k[0] for k in plan["keep_unref"]], ["O00005"])

@@ -79,7 +79,8 @@ class GWizardFileMerge(tool.Tool):
     Launch the GWizard Data Merge flow.
 
     Thin wrapper around the shared launcher: ask for a source file,
-    load it, and open the side-by-side compare window.
+    load it, and open the compare window (incoming people on the left, the
+    similar people in the Family Tree on the right).
     """
 
     def __init__(

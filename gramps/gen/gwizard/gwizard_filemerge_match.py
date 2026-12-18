@@ -185,6 +185,7 @@ def pair_greedy(
     ranked: dict[Any, list[tuple[float, Any]]],
     order: Iterable[Any],
     one_to_one: bool = True,
+    fixed: dict[Any, Any] | None = None,
 ) -> tuple[dict[Any, Any], dict[Any, Any]]:
     """
     Choose the automatic match of every incoming person.
@@ -199,6 +200,8 @@ def pair_greedy(
     :param order: Every incoming person's handle, in display order; ties
         go to the one earlier in this order.
     :param one_to_one: Pair each tree person at most once.
+    :param fixed: Matches already decided (incoming handle -> tree handle, or
+        None for nobody), kept whatever the scores say.
     :returns: ``(pair_map, pair_map_rev)``: incoming handle -> tree handle
         (None when unmatched), and tree handle -> incoming handle.
     """
@@ -212,6 +215,12 @@ def pair_greedy(
     pairs.sort(key=lambda item: (-item[0], position.get(item[1], len(order))))
     pair_map: dict[Any, Any] = {}
     pair_map_rev: dict[Any, Any] = {}
+    for source, target in (fixed or {}).items():
+        if target is not None:
+            if one_to_one and target in pair_map_rev:
+                continue
+            pair_map_rev.setdefault(target, source)
+        pair_map[source] = target
     for _score, source, target in pairs:
         if source in pair_map:
             continue

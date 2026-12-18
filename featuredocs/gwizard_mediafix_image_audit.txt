@@ -5,23 +5,19 @@ Checking folder: C:/gramps_dev/gramps_gwizard_mediafix_plugin/gramps_gwizard_med
   [EXISTS]  gwizard_mediafix-main.png
              Capture: GWizard Media Fix main interface
   [EXISTS]  gwizard_mediafix-report-save.png
-             Capture: Save the generated media fix report
-  [EXISTS]  gwizard_mediafix-report.png
-             Capture: Media Fix Report viewer showing the scan results
+             Capture: Save Media Fix Report dialog
   [EXISTS]  gwizard_mediafix-find-missing.png
-             Capture: Find Missing Media dialog listing records with missing files
+             Capture: Find Missing Media dialog
   [EXISTS]  gwizard_mediafix-fix-references.png
-             Capture: Fix Media References dialog showing duplicate and unreferenced media
-  [EXISTS]  gwizard_mediafix-clean-import-notes.png
-             Capture: Fix Media References dialog with import notes cleanup
+             Capture: Fix Media References dialog
   [EXISTS]  gwizard_mediafix-consolidate.png
-             Capture: Consolidate Media Location dialog showing files to move or rename
+             Capture: Consolidate Media Location dialog
   [EXISTS]  gwizard_mediafix-undo-last-file-moves.png
-             Capture: Undo last file moves confirmation dialog
+             Capture: Undo last file moves confirmation
   [EXISTS]  gwizard_mediafix-accept-all-hints.png
-             Capture: Accept all hints preview showing every planned change
+             Capture: Accept all hints preview
   [EXISTS]  gwizard_mediafix-accept-all-hints-complete.png
-             Capture: Accept All Hints Complete report summarizing all fixes applied
+             Capture: Accept All Hints Complete
 --------------------------------------------------------------------
-Summary: 10/10 present, 0 missing.
+Summary: 8/8 present, 0 missing.
 
