@@ -25,6 +25,8 @@ authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardMediaFix_Tool"
 gramps_versions = ["5.2.0", "6.2"]
+status = "STABLE"
+audience = "EVERYONE"
 
 [files]
 # Listed explicitly: in the citation-fix tree gw_*.py also matches the
