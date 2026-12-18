@@ -829,7 +829,7 @@ def _date_text(date: Any) -> str:
 
 def build_citation_items(
     db: Any,
-    handles: Iterable[str] | None = None,
+    handles: Iterable[CitationHandle] | None = None,
     adapters: Mapping[str, CitationSource] | None = None,
     progress: Callable[[int], Any] | None = None,
 ) -> list[CitationItem]:

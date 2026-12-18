@@ -292,7 +292,7 @@ class ErrorDialog(Gtk.MessageDialog):
             parent.set_modal(True)
 
     @staticmethod
-    def _make_labels_selectable(widget) -> None:
+    def _make_labels_selectable(widget: Gtk.Widget) -> None:
         """Recursively make all Gtk.Label children selectable."""
         if isinstance(widget, Gtk.Label):
             widget.set_selectable(True)

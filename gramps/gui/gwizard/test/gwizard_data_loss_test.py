@@ -101,17 +101,32 @@ class GWizardDataLossTest(unittest.TestCase):
 
     def test_later_fields_are_still_checked(self) -> None:
         """
-        An accepted event does not stop the check: a given name the incoming
-        person lacks is still reported as cleared.
+        An accepted event does not stop the check: a nickname that replaces
+        the tree's is still reported, with both values.
         """
+        source, target = _person("John", "Smith"), _person("John", "Smith")
+        source.get_primary_name().set_nick_name("Jack")
+        target.get_primary_name().set_nick_name("Johnny")
         dlg = _dialog(
-            {"event:incoming-residence": "source", "given_name": "source"},
-            _person("", "Smith"),
-            _person("John", "Smith"),
+            {"event:incoming-residence": "source", "nickname": "source"},
+            source,
+            target,
         )
         warnings = GWizardMergeDialog._check_data_loss(dlg)
         self.assertEqual(len(warnings), 1)
-        self.assertIn("Given Name", warnings[0])
+        self.assertIn("Johnny", warnings[0])
+        self.assertIn("Jack", warnings[0])
+
+    def test_what_the_merge_keeps_is_not_reported(self) -> None:
+        """
+        Births, deaths and names are merged without losing the tree's values,
+        and an empty incoming value clears nothing, so none of them warn.
+        """
+        source, target = _person("", "Smyth"), _person("John", "Smith")
+        target.get_primary_name().set_suffix("Jr")
+        keys = ("birth_event", "death_event", "given_name", "surname", "suffix")
+        dlg = _dialog(dict.fromkeys(keys, "source"), source, target)
+        self.assertEqual(GWizardMergeDialog._check_data_loss(dlg), [])
 
     def test_no_target_person_warns_nothing(self) -> None:
         """Adding as a new person cannot lose anything in the tree."""
