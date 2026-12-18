@@ -55,6 +55,16 @@ jobs:
       with:
         msystem: UCRT64
         update: true
+    - name: Set GoatGramps release number from the tag
+      run: |
+        # gg-6.1.0-7 makes this build report itself as 6.1.0+gg.7. Builds
+        # not made from a gg- tag keep the number in gramps/version.py.
+        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)$ ]]; then
+          release="${BASH_REMATCH[1]}"
+          sed -E "s/^(GOATGRAMPS_RELEASE = )[0-9]+/\1$release/" gramps/version.py > version.tmp
+          mv version.tmp gramps/version.py
+          grep -E "^GOATGRAMPS_RELEASE = $release([^0-9]|$)" gramps/version.py
+        fi
     - name: Build
       env:
         BUILD_NUMBER: ${{ inputs.build-number }}

@@ -416,6 +416,12 @@ Build and packaging
   the same as Gramps, because the two cannot be installed side by side.
   Files: `aio/grampsaio64.nsi.template`, `aio/setup.py`, `aio/build.sh`.
 
+* **Release number comes from the tag.** The Windows, Mac and Linux
+  workflows set `GOATGRAMPS_RELEASE` in `gramps/version.py` from the tag
+  before building, so a build of `gg-6.1.0-7` reports itself as
+  `6.1.0+gg.7`. The number in the file itself only matters for local builds.
+  Files: `.github/workflows/windows-aio.yml`, `build_mac.yml`, `build_deb.yml`.
+
 * **SignPath code signing policy.** `CODE_SIGNING_POLICY.md`, a GoatGramps
   section at the top of `README.md`, and release notes from
   `deploy-releases.yml` that describe GoatGramps and link to the policy.
