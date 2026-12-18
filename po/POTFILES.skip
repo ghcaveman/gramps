@@ -818,7 +818,6 @@ gramps/plugins/thumbnailer/imagethumb.py
 # Development tools
 #
 gramps/plugins/tool/__init__.py
-gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/citationsfixdialog_test.py
 gramps/plugins/tool/test/gwizardcitationfix_test.py
 gramps/plugins/tool/test/sourceconsolidatedialog_test.py
@@ -873,7 +872,6 @@ gramps/gui/glade/gramps.glade
 gramps/plugins/tool/check.glade
 gramps/plugins/tool/removespaces.glade
 gramps/plugins/tool/gwizardwikitreeprovenance.py
-gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py
 gramps/plugins/tool/test/gwizardmediafix_fixes_test.py
 gramps/plugins/tool/test/gw_citationattributesdialog_test.py
