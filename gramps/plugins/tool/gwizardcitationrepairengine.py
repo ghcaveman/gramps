@@ -392,7 +392,7 @@ class GWizardCitationRepairEngine:
         discard_handle: str,
         trans: Any = None,
     ) -> bool:
-        """Merge one repository into another, re-pointing every source."""
+        """Merge one repository into another, re-pointing sources and note links."""
         if trans is None:
             with DbTxn(_("Merge repositories"), db) as new_trans:
                 return self.merge_repositories(
@@ -411,6 +411,16 @@ class GWizardCitationRepairEngine:
             if source is not None:
                 source.replace_repo_references(discard_handle, keeper_handle)
                 db.commit_source(source, trans)
+        # Notes can link to a repository from their text.
+        for _cls, note_handle in list(
+            db.find_backlink_handles(discard_handle, ["Note"])
+        ):
+            note = db.get_note_from_handle(note_handle)
+            if note is not None:
+                note.replace_handle_reference(
+                    "Repository", discard_handle, keeper_handle
+                )
+                db.commit_note(note, trans)
         keeper.merge(discard)
         db.commit_repository(keeper, trans)
         db.remove_repository(discard_handle, trans)
@@ -603,7 +613,7 @@ class GWizardCitationRepairEngine:
         discard_handle: str,
         trans: Any = None,
     ) -> bool:
-        """Merge one source into another, re-pointing every citation."""
+        """Merge one source into another, re-pointing citations and note links."""
         if trans is None:
             with DbTxn(_("Merge sources"), db) as new_trans:
                 return self.merge_sources(db, keeper_handle, discard_handle, new_trans)
@@ -626,6 +636,14 @@ class GWizardCitationRepairEngine:
             if citation is not None:
                 citation.set_reference_handle(keeper_handle)
                 db.commit_citation(citation, trans)
+        # Notes can link to a source from their text.
+        for _cls, note_handle in list(
+            db.find_backlink_handles(discard_handle, ["Note"])
+        ):
+            note = db.get_note_from_handle(note_handle)
+            if note is not None:
+                note.replace_handle_reference("Source", discard_handle, keeper_handle)
+                db.commit_note(note, trans)
         keeper.merge(discard)
         # Source.merge keeps notes, media, tags and repositories but not the
         # text fields, so fill any the keeper lacks from the discarded source.

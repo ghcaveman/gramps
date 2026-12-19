@@ -289,33 +289,41 @@ def consolidation_summary(result: dict[str, Any]) -> str:
     :param result: The dict returned by :func:`apply_repo_consolidations`.
     :returns: One sentence per kind of change, or a single "nothing" line.
     """
+    merged, created = result.get("merged", 0), result.get("created", 0)
+    removed, moved = result.get("removed", 0), result.get("moved", 0)
     sentences = []
-    for key, singular, plural in (
-        (
-            "merged",
-            "Merged {number_of} duplicate repository.",
-            "Merged {number_of} duplicate repositories.",
-        ),
-        (
-            "created",
-            "Created {number_of} gold-standard repository.",
-            "Created {number_of} gold-standard repositories.",
-        ),
-        (
-            "removed",
-            "Removed {number_of} repeated address line.",
-            "Removed {number_of} repeated address lines.",
-        ),
-        (
-            "moved",
-            "Moved {number_of} place detail into a note.",
-            "Moved {number_of} place details into notes.",
-        ),
-    ):
-        if result.get(key):
-            sentences.append(
-                ngettext(singular, plural, result[key]).format(number_of=result[key])
-            )
+    if merged:
+        sentences.append(
+            ngettext(
+                "Merged {number_of} duplicate repository.",
+                "Merged {number_of} duplicate repositories.",
+                merged,
+            ).format(number_of=merged)
+        )
+    if created:
+        sentences.append(
+            ngettext(
+                "Created {number_of} gold-standard repository.",
+                "Created {number_of} gold-standard repositories.",
+                created,
+            ).format(number_of=created)
+        )
+    if removed:
+        sentences.append(
+            ngettext(
+                "Removed {number_of} repeated address line.",
+                "Removed {number_of} repeated address lines.",
+                removed,
+            ).format(number_of=removed)
+        )
+    if moved:
+        sentences.append(
+            ngettext(
+                "Moved {number_of} place detail into a note.",
+                "Moved {number_of} place details into notes.",
+                moved,
+            ).format(number_of=moved)
+        )
     if not sentences:
         return _("No repositories needed consolidating.")
     return " ".join(sentences)
