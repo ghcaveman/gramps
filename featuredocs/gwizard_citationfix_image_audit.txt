@@ -5,29 +5,27 @@ Checking folder: C:/gramps_dev/gramps_gwizard_citationfix_plugin/gramps_gwizard_
   [EXISTS]  gwizard_citationfix-main.png
              Capture: GWizard Citation Fix main interface
   [EXISTS]  gwizard_citationfix-generate-report-save.png
-             Capture: The Save Citation Fix Report file chooser with the report filename
+             Capture: Report save file chooser
   [EXISTS]  gwizard_citationfix-generate-report.png
-             Capture: The GWizard Citation Fix report window displaying the generated report
+             Capture: Report generated
   [EXISTS]  gwizard_citationfix-unpack-conflated-source.png
-             Capture: The Unpack Conflated Source dialog showing source-field suggestions
+             Capture: Unpack conflated source dialog
   [EXISTS]  gwizard_citationfix-repository-consolidate.png
-             Capture: The Repository Consolidate dialog showing repositories to consolidate
-  [EXISTS]  gwizard_citationfix-fix-repositories.png
-             Capture: The Fix Repositories dialog showing source and repository suggestions
+             Capture: Repository consolidate dialog
   [EXISTS]  gwizard_citationfix-fix-sources.png
-             Capture: The Fix Sources dialog showing source cleanup suggestions
+             Capture: Fix sources dialog
   [EXISTS]  gwizard_citationfix-unpack-conflated-citation.png
-             Capture: The Unpack Conflated Citation dialog showing citation-field suggestions
+             Capture: Unpack conflated citation dialog
   [EXISTS]  gwizard_citationfix-citation-attributes.png
-             Capture: The Citation Attributes dialog showing suggested citation attributes
+             Capture: Citation attributes dialog
   [EXISTS]  gwizard_citationfix-link-citation-media.png
-             Capture: The Link Citation Media dialog showing media-to-citation link suggestions
+             Capture: Link citation media dialog
   [EXISTS]  gwizard_citationfix-fix-notes.png
-             Capture: The Fix Notes dialog showing citation notes for review
-  [EXISTS]  gwizard_citationfix-accept-all-hints.png
-             Capture: The Accept all hints confirmation dialog
+             Capture: Fix notes dialog
   [EXISTS]  gwizard_citationfix-accept-all-hints-complete.png
-             Capture: The Accept All Hints Complete window showing the run results
+             Capture: Accept all hints complete
+  [EXISTS]  gwizard_citationfix-accept-all-hints.png
+             Capture: Accept all hints
 --------------------------------------------------------------------
-Summary: 13/13 present, 0 missing.
+Summary: 12/12 present, 0 missing.
 

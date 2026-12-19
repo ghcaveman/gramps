@@ -1,144 +1,130 @@
 {{Third-party plugin}}
-{{Languages|Addon:gwizard_citationfix}}
+{{Languages|Addon:GWizardCitationFix Tool}}
 
 {| class="wikitable" style="float:right; margin-left: 1em; width: 280px;"
 ! colspan="2" style="background:#e8eef5; text-align:center;" | GWizard Citation Fix
 |-
 
-| '''Addon ID''' || <code><plugin_id></code>
+| '''Addon ID''' || <code>gwizardcitationfix</code>
 |-
 
-| '''Type''' || <Gramplet / Report / Tool / View>
+| '''Type''' || Tool
 |-
 
 | '''Status''' || {{Stable_branch}}
 |-
 
-| '''Target Version''' || Gramps 6.1
+| '''Target Version''' || Gramps 5.2 to 6.2
 |-
 
-| '''Source Code''' || {{github_url|<PluginDirectory>}}
+| '''Source Code''' || {{github_url|CitationFix}}
 |}
 
-'''GWizard Citation Fix''' is a third-party [[Addons|addon]] that <one-sentence summary of the genealogical problem it solves>.
+'''GWizard Citation Fix''' is a third-party [[Addons|addon]] that cleans up the repositories, sources, citations and notes in the open Family Tree, one reviewed step at a time.
 
 [[File:gwizard_citationfix-main.png|thumb|right|350px|GWizard Citation Fix main interface]]
 
 == Overview ==
 
-'''GWizard Citation Fix''' provides review steps for cleaning citation-related data in the active Family Tree. You can inspect suggested changes for sources, repositories, citations, citation attributes, citation media, and notes before applying them. The tool can also create a citation analysis report or run all cleanup steps without reviewing each set of hints.
+The '''GWizard Citation Fix''' tool provides a wizard-style interface for cleaning up repositories, sources, citations, and notes in the open Family Tree. It guides the user through eight sequential cleanup layers, each applying automated fixes or presenting a review dialog where the user can accept or modify suggestions before proceeding. The layers are:
+
+# '''Unpack Conflated Source''' – Parse mixed text headers, extract repository entries, and separate publication info from source titles.
+# '''Repository Consolidate''' – Merge duplicate repositories into gold-standard ones and clean repeated address lines.
+# '''Fix Repositories''' – Link sources to best-guess repositories and create missing repository entries.
+# '''Fix Sources''' – Merge near-duplicate sources, trim whitespace, quarantine non-sources, and flag titles that are file names for review.
+# '''Unpack Conflated Citation''' – Extract dates and URLs mixed into volume/page fields or notes, unpack citation fields, and remove repeated links to the same citation.
+# '''Citation Attributes''' – Assign Genealogical Proof Standard (GPS) quality attributes (Source Type, Information Type, Evidence Type) and QUAY confidence ratings to citations, lowering online-tree citations to Low confidence.
+# '''Link Citation Media''' – Discover and link documentary media from galleries, sources, or orphan files to citations, following Media Fix rules.
+# '''Fix Notes''' – Remove import debris and empty notes, list each note only once per record, trim whitespace, and merge citations that this makes identical.
+
+Each layer is one undo step (Edit > Undo), and the full "Accept all hints" run applies all eight layers in sequence, each as a single transaction.
 
 == Usage ==
 
-# In Gramps, open '''Tools > Family Tree Processing > GWizard Citation Fix'''. '''[VERIFY MENU PATH]'''
-# In the '''GWizard Citation Fix''' window, choose a button below to open its report or cleanup step.
-# Review the suggestions in a cleanup dialog and use '''Apply''' to apply its changes. To run steps without reviewing them individually, use '''Accept all hints'''.
-# Close the open window or dialog when you are finished.
+The tool is launched from the '''Tools''' menu in Gramps: '''Tools''' → '''GWizard Citation Fix'''. The main window titled '''"GWizard Citation Fix"''' opens with the following buttons, in the order they appear on screen. Note that '''Close/Cancel''' are not listed; only the action-area buttons are included:
 
-Main-window buttons, in screen order:
-
-* '''Generate report''' — choose a file for the citation analysis report; the saved report then opens in a report window.
-* '''Unpack Conflated Source''' — review suggestions to unpack mixed source text and prepare source fields.
-* '''Repository Consolidate''' — review suggestions for consolidating repositories.
-* '''Fix Repositories''' — review suggestions to create missing repositories and link sources to repositories.
-* '''Fix Sources''' — review suggestions to merge near-duplicate sources and quarantine non-sources.
-* '''Unpack Conflated Citation''' — review suggestions to extract dates and URLs from citation fields or notes.
-* '''Citation Attributes''' — review suggested GPS quality attributes and confidence ratings, including lowering the confidence of online family-tree citations.
-* '''Link Citation Media''' — review suggestions for linking media to citations.
-* '''Fix Notes''' — review suggested removal of import debris and empty notes, and whitespace trimming.
-* '''Accept all hints''' — confirm and run the cleanup steps without reviewing each step's hints.
+# '''Generate report''' – Prompts for a save location and writes a CitationFixReport.txt file containing the analysis of the family tree, including statistics, remediation summaries, and before/after comparisons. The report filename is <code>CitationFixReport.txt</code>.
+# '''Unpack Conflated Source''' – Opens the ''Unpack Conflated Source'' dialog, which displays source titles that contain mixed text (repository name, title, publication info). The user can press '''Accept hints''' to populate suggested repository, title, and publication-info fields, then '''Apply''' to commit the changes to the database.
+# '''Repository Consolidate''' – Opens the ''Repository Consolidate'' grid dialog, showing problem repositories with their associated sources. Each row has a dropdown to select a golden-standard target repository. '''Accept hints''' sets each dropdown to its suggested target; '''Apply''' merges and consolidates according to the chosen targets.
+# '''Fix Repositories''' – Opens the ''Fix Repositories'' merge dialog, distinct from Repository Consolidate; focuses on repointing sources to repositories.
+# '''Fix Sources''' – Opens the ''Fix Sources'' grid dialog, showing problem sources (near-duplicates, whitespace issues, orphan sources). Each row has a dropdown with options to merge into a keeper source, trim whitespace, or quarantine the source. '''Accept hints''' sets dropdowns to suggested targets; '''Apply''' merges, trims, or quarantines as chosen.
+# '''Unpack Conflated Citation''' – Opens the ''Unpack Conflated Citation'' dialog, showing citations with conflated page/date/URL text or repeated links. The user can press '''Accept hints''' to populate suggested volume/page, date, and notes fields, then '''Apply''' to commit the changes.
+# '''Citation Attributes''' – Opens the ''Citation Attributes'' grid dialog, showing citations without complete Genealogical Proof Standard (GPS) attributes. Each row has entry boxes for Source Type, Information Type, Evidence Type, and QUAY confidence. '''Accept hints''' populates suggestions based on keyword matching; '''Apply''' writes the attributes to the citations.
+# '''Link Citation Media''' – Opens the ''Link Citation Media'' dialog, showing candidate media-to-citation links with status indicators (🟢 Safe, 🟡 Review). Each row has a choice dropdown ('''Link to Citation''', '''Skip / Ignore''', and '''Link & Detach from Owner''' when applicable). '''Accept safe hints''' sets safe rows to '''Link'''; '''Apply''' links the chosen media to their citations.
+# '''Accept all hints''' – Runs all eight cleanup layers automatically, using the same code as each dialog's '''Accept hints''' and '''Apply''', inside one transaction per layer. A confirmation dialog appears before starting; the result window shows a summary of changes, remediation before/after counts, and post-processing comparison. Each step is one undo step (up to 8 undos).
+=== Button subsections ===
 
 === Generate report ===
-
-# Click '''Generate report'''. The '''Save Citation Fix Report''' file chooser opens.
-   [[File:gwizard_citationfix-generate-report-save.png|thumb|The Save Citation Fix Report file chooser with the report filename]]
-# Choose a location and file name. The default name is <code>CitationFixReport.txt</code>. Click '''Save'''.
-# When the report has been written, the '''GWizard Citation Fix report''' window opens with its contents.
-   [[File:gwizard_citationfix-generate-report.png|thumb|The GWizard Citation Fix report window displaying the generated report]]
-# Click '''Close''' to return to the main window.
+Prompts for a save location and writes the CitationFixReport.txt.
+[[File:gwizard_citationfix-generate-report-save.png|thumb|Report save file chooser]]
+[[File:gwizard_citationfix-generate-report.png|thumb|Report generated]]
 
 === Unpack Conflated Source ===
-
-# Click '''Unpack Conflated Source'''. The '''Unpack Conflated Source''' dialog opens.
-   [[File:gwizard_citationfix-unpack-conflated-source.png|thumb|The Unpack Conflated Source dialog showing source-field suggestions]]
-# Review the suggested changes for mixed source text, repository entries, and publication information.
-# Click '''Apply''' to apply the selected changes, or '''Close''' to leave the dialog.
+Opens the ''Unpack Conflated Source'' dialog.
+[[File:gwizard_citationfix-unpack-conflated-source.png|thumb|Unpack conflated source dialog]]
 
 === Repository Consolidate ===
-
-# Click '''Repository Consolidate'''. The '''Repository Consolidate''' dialog opens.
-   [[File:gwizard_citationfix-repository-consolidate.png|thumb|The Repository Consolidate dialog showing repositories to consolidate]]
-# Review the repository suggestions and select the intended target where needed.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Repository Consolidate'' dialog.
+[[File:gwizard_citationfix-repository-consolidate.png|thumb|Repository consolidate dialog]]
 
 === Fix Repositories ===
-
-# Click '''Fix Repositories'''. The '''Fix Repositories''' dialog opens.
-   [[File:gwizard_citationfix-fix-repositories.png|thumb|The Fix Repositories dialog showing source and repository suggestions]]
-# Review the suggested repository links and any missing repository entries.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Fix Repositories'' merge dialog (distinct from Repository Consolidate; focuses on repointing sources to repositories).
+_No existing screenshot; this dialog reuses the repository-consolidate visual pattern but is a separate dialog_.
 
 === Fix Sources ===
-
-# Click '''Fix Sources'''. The '''Fix Sources''' dialog opens.
-   [[File:gwizard_citationfix-fix-sources.png|thumb|The Fix Sources dialog showing source cleanup suggestions]]
-# Review the suggested source merges and any entries identified as non-sources.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Fix Sources'' dialog.
+[[File:gwizard_citationfix-fix-sources.png|thumb|Fix sources dialog]]
 
 === Unpack Conflated Citation ===
-
-# Click '''Unpack Conflated Citation'''. The '''Unpack Conflated Citation''' dialog opens.
-   [[File:gwizard_citationfix-unpack-conflated-citation.png|thumb|The Unpack Conflated Citation dialog showing citation-field suggestions]]
-# Review the suggestions for extracting dates and URLs from volume/page fields or notes.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Unpack Conflated Citation'' dialog.
+[[File:gwizard_citationfix-unpack-conflated-citation.png|thumb|Unpack conflated citation dialog]]
 
 === Citation Attributes ===
-
-# Click '''Citation Attributes'''. The '''Citation Attributes''' dialog opens.
-   [[File:gwizard_citationfix-citation-attributes.png|thumb|The Citation Attributes dialog showing suggested citation attributes]]
-# Review the suggested Genealogical Proof Standard (GPS) attributes—Source Type, Information Type, and Evidence Type—and confidence ratings. Confidence is only ever lowered, never raised; citations of online family trees are lowered to Low.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Citation Attributes'' dialog.
+[[File:gwizard_citationfix-citation-attributes.png|thumb|Citation attributes dialog]]
 
 === Link Citation Media ===
-
-# Click '''Link Citation Media'''. The '''Link Citation Media''' dialog opens.
-   [[File:gwizard_citationfix-link-citation-media.png|thumb|The Link Citation Media dialog showing media-to-citation link suggestions]]
-# Review the proposed media links. Only Safe matches are set to link; Review and Conflict rows start on Skip. Select a row and click '''Inspect''' to examine that link in the inspector.
-# Click '''Apply''' to apply the selected links, or '''Close''' to leave the dialog.
+Opens the ''Link Citation Media'' dialog.
+[[File:gwizard_citationfix-link-citation-media.png|thumb|Link citation media dialog]]
 
 === Fix Notes ===
-
-# Click '''Fix Notes'''. The '''Fix Notes''' dialog opens.
-   [[File:gwizard_citationfix-fix-notes.png|thumb|The Fix Notes dialog showing citation notes for review]]
-# Review the notes suggested for cleanup.
-# Click '''Apply''' to apply the changes, or '''Close''' to leave the dialog.
+Opens the ''Fix Notes'' dialog.
+[[File:gwizard_citationfix-fix-notes.png|thumb|Fix notes dialog]]
 
 === Accept all hints ===
-
-# Click '''Accept all hints'''. The '''Accept all hints''' confirmation dialog explains that the steps will run without individual review.
-   [[File:gwizard_citationfix-accept-all-hints.png|thumb|The Accept all hints confirmation dialog]]
-# Click '''Accept all''' to proceed, or '''Cancel''' to return to the main window. Each step accepts the same hints its own dialog's '''Accept hints''' button fills in, then applies them.
-# After the run, the '''Accept All Hints Complete''' window shows the results and any changes requiring human intervention.
-   [[File:gwizard_citationfix-accept-all-hints-complete.png|thumb|The Accept All Hints Complete window showing the run results]]
-# Click '''Close''' to return to the main window.
+Runs all eight cleanup layers automatically. After completion, shows the ''Accept All Hints Complete'' window.
+[[File:gwizard_citationfix-accept-all-hints-complete.png|thumb|Accept all hints complete]]
+[[File:gwizard_citationfix-accept-all-hints.png|thumb|Accept all hints]]
 
 == Configure Options ==
 
-* The main window has no configurable options such as checkboxes, fields, or preferences.
+The GWizard Citation Fix tool has no user-configurable options dialog; all behavior is controlled by the wizard layers. The options class <code>GWizardCitationFixOptions</code> is minimal:
+
+* The options dictionary is initialized empty (<code>self.options_dict = {}</code>)
+* The options help dictionary is initialized empty (<code>self.options_help = {}</code>)
+* No preference settings or configurable controls are exposed to the user
+
+The tool's behavior is determined by the eight fix layers (<code>AUTO_STEP_LAYERS</code>) that run in sequence when '''Accept all hints''' is pressed. Each layer uses its own headless auto-fix function (e.g., <code>auto_fix_sources</code>, <code>auto_consolidate_repositories</code>) that applies the same logic as the dialog's '''Accept hints''' and '''Apply''' buttons.
 
 == Features ==
 
-* Reviews cleanup suggestions for source titles and fields, repositories, sources, citation fields, citation attributes, citation media, and notes.
-* Provides an individual review dialog for each cleanup step, with '''Apply''' and '''Close''' controls.
-* Generates a citation analysis report at a location and file name you choose, then displays the saved report.
-* '''Accept all hints''' runs the cleanup steps without individual review and displays a results window, including items that need human intervention.
+* '''Eight-step wizard''' – Guides the user through a logical cleanup sequence: sources → repositories → citations → media → notes.
+* '''Accept all hints''' – Runs all eight layers automatically, each as a single Edit > Undo step, with a complete report at the end.
+* '''Review before commit''' – Every layer presents a dialog where the user can accept suggestions or modify values before applying.
+* '''Gold-standard repository matching''' – Automatically matches repository names against a catalog of gold-standard genealogy repositories (FamilySearch, Ancestry.com, etc.) for type and URL assignment.
+* '''GPS attribute assignment''' – Infers and assigns Source Type, Information Type, Evidence Type, and QUAY confidence based on keyword matching in citation text.
+* '''Media linking''' – Detects and links documentary media (photos, vital records scans, etc.) from person/event galleries, source-level attachments, or orphan files to citations, with compatibility scoring and conflict detection.
+* '''Conflated text unpacking''' – Separates mixed source titles and citation field text into their proper repository, title, page, date, and note components.
+* '''Note deduplication and cleanup''' – Removes import debris, purging empty notes, listing each note only once per record, and merging citations that become identical after note fixes.
+* '''Comprehensive reporting''' – Generates a CitationFixReport.txt with statistics, remediation summaries (before/after counts for citations missing source, page, GPS attributes, etc.), and post-processing comparisons.
+* '''No configuration required''' – The tool has no user-configurable options; it operates on the open family tree database with built-in gold-standard mappings.
+
 == Prerequisites ==
-* Gramps 6.1.x
-* <Optional external Python dependencies, e.g., Pillow, networkx — omit if none>
+* Gramps 5.2 to 6.2
 
 == Issues ==
-* Report bugs or feature requests on the [https://gramps-project.org Gramps Bug Tracker] under the '''Addons''' project.
-* Discuss this addon on the [https://discourse.group Gramps Discourse Forum].
+* Report bugs or feature requests on the [https://gramps-project.org/bugs Gramps Bug Tracker] under the '''Addons''' project.
+* Discuss this addon on the [https://gramps.discourse.group Gramps Discourse Forum].
 
 == See Also ==
 * [[6.1_Addons|List of Gramps 6.1 Addons]]
