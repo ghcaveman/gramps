@@ -32,7 +32,6 @@ from __future__ import annotations
 import difflib
 import logging
 import os
-import re
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -126,39 +125,6 @@ def rank_golden_repo_matches(
     scored.sort(key=lambda item: item[0], reverse=True)
     ranked = [candidate for _score, candidate in scored]
     return ranked if limit is None else ranked[:limit]
-
-
-def infer_repository_name(source_title: str, golden: list[str] | None = None) -> str:
-    """Infer a repository name from a source title.
-
-    A golden name is selected only when its normalized or compact form is
-    present in the title. If no golden name is identifiable, return the
-    source title so the information is preserved for later review.
-    """
-    title = source_title.strip()
-    if golden is None:
-        golden = get_golden_repository_names()
-    normalized_title = normalize_repo_name(title)
-    compact_title = normalized_title.replace(" ", "")
-    for candidate in golden:
-        normalized_candidate = normalize_repo_name(candidate)
-        if not normalized_candidate:
-            continue
-        aliases = [normalized_candidate]
-        aliases.extend(
-            normalize_repo_name(alias)
-            for alias in re.findall(r"\(([^)]+)\)", candidate)
-        )
-        entry = GoldStandardRepositories.get_by_name(candidate)
-        if entry is not None:
-            url = entry.get("url", "")
-            host = url.split("//", 1)[-1].split("/", 1)[0].removeprefix("www.")
-            aliases.append(normalize_repo_name(host))
-        for alias in aliases:
-            compact_alias = alias.replace(" ", "")
-            if alias and (alias in normalized_title or compact_alias in compact_title):
-                return candidate
-    return title
 
 
 def build_repo_merge_rows(
@@ -673,24 +639,6 @@ def get_report_path(base_dir: str | None = None) -> str:
     return os.path.join(base_dir, REPORT_FILENAME)
 
 
-def report_exists(path: str | None = None) -> bool:
-    """Return True when the CitationFixReport.txt file exists."""
-    if path is None:
-        path = get_report_path()
-    return os.path.isfile(path)
-
-
-def parse_report_header(text: str) -> tuple[str, str]:
-    """Split the first report line into (title, timestamp) parts."""
-    first = text.splitlines()[0] if text else ""
-    chunks = first.rsplit(None, 2)
-    if len(chunks) >= 3 and len(chunks[-2]) == 10 and len(chunks[-1]) == 8:
-        timestamp = f"{chunks[-2]} {chunks[-1]}"
-        title = first[: len(first) - len(timestamp)].rstrip()
-        return (title, timestamp)
-    return (first.strip(), "")
-
-
 def _safe_iter(db: DbReadBase, name: str) -> list[Any]:
     """Return list(db.<name>()) or an empty list when unavailable."""
     try:
@@ -1144,12 +1092,6 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
         report_dialog.show_all()
         report_dialog.run()
         report_dialog.destroy()
-
-    def update_view_button(self) -> None:
-        """Kept for backward compatibility if called; view button is removed."""
-        button = self.buttons.get("view")
-        if button is not None:
-            button.set_sensitive(report_exists(self.report_path or get_report_path()))
 
     def _pump_events(self) -> None:
         """Let pending GTK events run so the meter stays responsive."""

@@ -27,7 +27,6 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
-import re
 from collections import defaultdict
 from typing import Any
 
@@ -55,11 +54,7 @@ from gramps.plugins.tool.gwizardcitationshared import (
     clean_source_title,
     detect_title_elements,
     golden_repository_for,
-    is_debris_text,
-    is_tree_source_title,
     normalize_repo_name,
-    normalize_source_title,
-    note_text,
     split_conflated_title,
     unpacked_abbreviation,
 )
@@ -426,44 +421,6 @@ class GWizardCitationRepairEngine:
         db.remove_repository(discard_handle, trans)
         return True
 
-    def consolidate_duplicate_repositories(self, db: DbWriteBase) -> int:
-        """Merge repositories whose names normalize to the same text.
-
-        Name-only scripting helper. The GUI steps use the hint-based
-        ``auto_consolidate_repositories`` in gw_repoconsolidatedialog instead.
-        """
-        groups: dict[str, list[Any]] = defaultdict(list)
-        for repo in db.iter_repositories():
-            key = normalize_repo_name(str(repo.get_name() or ""))
-            if key:
-                groups[key].append(repo)
-
-        golden_names = set(GoldStandardRepositories.get_names())
-
-        def rank(repo: Any) -> tuple[Any, ...]:
-            """Sort key: standard names first, then most used, then by ID."""
-            uses = len(list(db.find_backlink_handles(repo.get_handle(), ["Source"])))
-            return (
-                str(repo.get_name() or "") not in golden_names,
-                -uses,
-                str(repo.get_gramps_id() or ""),
-            )
-
-        merged = 0
-        with DbTxn(_("Consolidate Repositories"), db) as trans:
-            for group in groups.values():
-                if len(group) < 2:
-                    continue
-                group.sort(key=rank)
-                keeper = group[0]
-                for duplicate in group[1:]:
-                    if self.merge_repositories(
-                        db, keeper.get_handle(), duplicate.get_handle(), trans
-                    ):
-                        merged += 1
-            self.apply_gold_standard_details(db, trans)
-        return merged
-
     def apply_gold_standard_details(self, db: DbWriteBase, trans: Any = None) -> int:
         """Give repositories matching the golden list its type and web address.
 
@@ -726,113 +683,6 @@ class GWizardCitationRepairEngine:
         keeper.add_note(db.add_note(note, trans))
         return True
 
-    def consolidate_duplicate_sources(self, db: DbWriteBase) -> int:
-        """Merge sources whose titles normalize to the same text.
-
-        Title-only scripting helper. The GUI steps use the hint-based
-        ``auto_fix_sources`` in gw_sourcesfixdialog instead.
-        """
-        groups: dict[str, list[Any]] = defaultdict(list)
-        for source in db.iter_sources():
-            key = normalize_source_title(str(source.get_title() or ""))
-            if key:
-                groups[key].append(source)
-
-        def rank(source: Any) -> tuple[Any, ...]:
-            """
-            Sort key preferring the source to keep: most repositories, a "U.S." title, most citations, then lowest ID.
-            """
-            cites = len(
-                list(db.find_backlink_handles(source.get_handle(), ["Citation"]))
-            )
-            return (
-                -len(list(source.get_reporef_list())),
-                -int(bool(re.search(r"\bU\.S\.", str(source.get_title() or "")))),
-                -cites,
-                str(source.get_gramps_id() or ""),
-            )
-
-        merged = 0
-        with DbTxn(_("Consolidate Sources"), db) as trans:
-            for group in groups.values():
-                if len(group) < 2:
-                    continue
-                group.sort(key=rank)
-                keeper = group[0]
-                for duplicate in group[1:]:
-                    if self.merge_sources(
-                        db, keeper.get_handle(), duplicate.get_handle(), trans
-                    ):
-                        merged += 1
-        return merged
-
-    # ------------------------------------------------------------
-    # Step 4: citations
-    # ------------------------------------------------------------
-    def clean_and_rate_citations(self, db: DbWriteBase) -> int:
-        """Downrate user-tree citations and tidy the Volume/Page text.
-
-        Scripting helper. In the GUI, user-tree confidence is lowered by
-        Citation Attributes (``auto_citation_attributes``) instead.
-        """
-        tree_handles = {
-            str(src.get_handle())
-            for src in db.iter_sources()
-            if is_tree_source_title(str(src.get_title() or ""))
-        }
-        fixed = 0
-        with DbTxn(_("Clean Citations and Confidence"), db) as trans:
-            for citation in list(db.iter_citations()):
-                modified = False
-                if str(citation.get_reference_handle() or "") in tree_handles:
-                    # Gramps confidence: 0 Very Low ... 4 Very High. User trees
-                    # are lowered to Low (1), as Citation Attributes does.
-                    if int(citation.get_confidence_level()) >= 3:
-                        citation.set_confidence_level(1)
-                        modified = True
-                page = str(citation.get_page() or "")
-                if page:
-                    cleaned = re.sub(r"^[,\.\s;]+|[,\.\s;]+$", "", page.strip())
-                    cleaned = re.sub(r"\s+", " ", cleaned)
-                    if cleaned != page:
-                        citation.set_page(cleaned)
-                        modified = True
-                if modified:
-                    db.commit_citation(citation, trans)
-                    fixed += 1
-        return fixed
-
-    # ------------------------------------------------------------
-    # Step 5: notes
-    # ------------------------------------------------------------
-    def purge_import_debris_notes(self, db: DbWriteBase) -> int:
-        """Remove import-debris notes and every reference to them.
-
-        Scripting helper. The GUI steps use ``auto_fix_notes`` in
-        gw_notesfixdialog instead.
-        """
-        purged = 0
-        with DbTxn(_("Purge Import Debris Notes"), db) as trans:
-            for note in list(db.iter_notes()):
-                if not is_debris_text(note_text(note).strip()):
-                    continue
-                note_handle = note.get_handle()
-                for cls_name, parent_handle in list(
-                    db.find_backlink_handles(note_handle)
-                ):
-                    getter = getattr(db, "get_%s_from_handle" % cls_name.lower(), None)
-                    commit = getattr(db, "commit_%s" % cls_name.lower(), None)
-                    if getter is None or commit is None:
-                        LOG.warning("Cannot detach note from %s", cls_name)
-                        continue
-                    parent = getter(parent_handle)
-                    if parent is not None:
-                        parent.remove_handle_references("Note", [note_handle])
-                        commit(parent, trans)
-                db.remove_note(note_handle, trans)
-                purged += 1
-        return purged
-
     # ------------------------------------------------------------
     # Step: media to citation linking & auditing
     # ------------------------------------------------------------
@@ -903,9 +753,3 @@ class GWizardCitationRepairEngine:
                     linked_count += 1
 
         return linked_count
-
-    def audit_citation_media_links(self, db: DbReadBase) -> list[dict[str, Any]]:
-        """Audit existing citation media links for potential mismatches or conflicts."""
-        from .gwizardcitationmediaengine import audit_existing_citation_media_links
-
-        return audit_existing_citation_media_links(db)
