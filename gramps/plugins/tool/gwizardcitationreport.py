@@ -55,11 +55,6 @@ ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 
-def _count(singular: str, plural: str, number: int, **values: Any) -> str:
-    """Translate a sentence with a count, filling ``{number_of}`` and ``values``."""
-    return ngettext(singular, plural, number).format(number_of=number, **values)
-
-
 LONG_NOTE_CHARS = 2000
 
 _VITAL_EVENT_PRIORITY_ORDER = (
@@ -630,7 +625,6 @@ class GWizardCitationReport:
                 return list(getattr(db, method_name)())
             except Exception as exc:
                 self._errors.record("database iteration (%s)" % method_name, exc, None)
-                return []
                 return []
 
         people = _safe_list("iter_people")
@@ -1442,14 +1436,13 @@ class GWizardCitationReport:
             return [_("Scan health: every check completed without errors."), ""]
         total = sum(e["count"] for e in errors)
         lines = [
-            _count(
+            ngettext(
                 "Scan health: {number_of} error in {places} place(s). Counts below "
                 "for the affected steps may be incomplete.",
                 "Scan health: {number_of} errors in {places} place(s). Counts below "
                 "for the affected steps may be incomplete.",
                 total,
-                places=len(errors),
-            )
+            ).format(number_of=total, places=len(errors))
         ]
         for err in errors[:10]:
             first_seen = (
@@ -1500,13 +1493,13 @@ class GWizardCitationReport:
         if frag_total:
             out.append(
                 "- "
-                + _count(
+                + ngettext(
                     "Citation pages that start mid-sentence (text cut from the "
                     "source title): {number_of}.",
                     "Citation pages that start mid-sentence (text cut from the "
                     "source title): {number_of}.",
                     frag_total,
-                )
+                ).format(number_of=frag_total)
             )
             out += [on_source(n, label) for label, n in frag[:3]]
         if get("page_access_dates"):
@@ -1535,13 +1528,13 @@ class GWizardCitationReport:
         if like_src:
             out.append(
                 "- "
-                + _count(
+                + ngettext(
                     "Citation pages that read like a collection name (belongs in "
                     "the source title?): {number_of} source affected.",
                     "Citation pages that read like a collection name (belongs in "
                     "the source title?): {number_of} sources affected.",
                     len(like_src),
-                )
+                ).format(number_of=len(like_src))
             )
             for label, pages in list(like_src.items())[:4]:
                 out.append("  ↳ %s: %s" % (label, "; ".join(pages[:2])[:100]))
@@ -1587,11 +1580,11 @@ class GWizardCitationReport:
                     "  ↳ %s (%s)"
                     % (
                         id_title(row, 60),
-                        _count(
+                        ngettext(
                             "{number_of} citation",
                             "{number_of} citations",
                             row["citations"],
-                        ),
+                        ).format(number_of=row["citations"]),
                     )
                 )
         non_titles = get("sources_non_titles", [])
@@ -1610,14 +1603,13 @@ class GWizardCitationReport:
             cites = sum(r["citations"] for r in placeholders)
             out.append(
                 "- "
-                + _count(
+                + ngettext(
                     "Placeholder sources ('Unknown' / blank): {sources}, holding "
                     "{number_of} citation.",
                     "Placeholder sources ('Unknown' / blank): {sources}, holding "
                     "{number_of} citations.",
                     cites,
-                    sources=len(placeholders),
-                )
+                ).format(number_of=cites, sources=len(placeholders))
             )
         unused = get("sources_unused", [])
         if unused:
@@ -2160,7 +2152,6 @@ class GWizardCitationReport:
         sources_no_repo = len(get("sources_no_repo", []))
         sources_with_repo = max(0, total_sources - sources_no_repo)
         conflated_sources = len(get("conflated_sources", []))
-        clean_sources = max(0, total_sources - conflated_sources)
 
         total_media = get("media", 0)
         media_found = get("media_found_count", 0)
@@ -2464,7 +2455,6 @@ class GWizardCitationReport:
         )
 
         total_media = get("media", 0)
-        media_found = get("media_found_count", 0)
         media_missing = get("media_missing_count", 0)
 
         # 1. Database Totals Block
@@ -2581,13 +2571,13 @@ class GWizardCitationReport:
         conflated = get("conflated_sources", [])
         lines.append(
             "- "
-            + _count(
+            + ngettext(
                 "Conflated fields: {number_of} source mixes repository, source "
                 "and citation text.",
                 "Conflated fields: {number_of} sources mix repository, source "
                 "and citation text.",
                 len(conflated),
-            )
+            ).format(number_of=len(conflated))
         )
         for row in conflated[:10]:
             lines.append(
@@ -2661,11 +2651,11 @@ class GWizardCitationReport:
         debris = get("notes_debris", [])
         lines.append(
             "- "
-            + _count(
+            + ngettext(
                 "Import debris and migration logs inside notes: {number_of} note.",
                 "Import debris and migration logs inside notes: {number_of} notes.",
                 len(debris),
-            )
+            ).format(number_of=len(debris))
         )
         for row in debris[:5]:
             lines.append(
@@ -2678,13 +2668,13 @@ class GWizardCitationReport:
         repeated_citations = get("citations_repeated", [])
         lines.append(
             "- "
-            + _count(
+            + ngettext(
                 "Citations listed more than once on the same record: "
                 "{number_of} citation.",
                 "Citations listed more than once on the same record: "
                 "{number_of} citations.",
                 len(repeated_citations),
-            )
+            ).format(number_of=len(repeated_citations))
         )
         for row in repeated_citations[:5]:
             lines.append(
@@ -2699,11 +2689,11 @@ class GWizardCitationReport:
         repeated_notes = get("notes_repeated", [])
         lines.append(
             "- "
-            + _count(
+            + ngettext(
                 "Notes listed more than once on the same record: {number_of} note.",
                 "Notes listed more than once on the same record: {number_of} notes.",
                 len(repeated_notes),
-            )
+            ).format(number_of=len(repeated_notes))
         )
         for row in repeated_notes[:5]:
             lines.append(
@@ -2744,37 +2734,37 @@ class GWizardCitationReport:
         if promotable_count:
             lines.append(
                 "  ↳ "
-                + _count(
+                + ngettext(
                     "Document scans in Person/Event galleries matching "
                     "citations: {number_of} item.",
                     "Document scans in Person/Event galleries matching "
                     "citations: {number_of} items.",
                     promotable_count,
-                )
+                ).format(number_of=promotable_count)
             )
 
         unpackable_count = get("media_on_sources_unpackable", 0)
         if unpackable_count:
             lines.append(
                 "  ↳ "
-                + _count(
+                + ngettext(
                     "Media on top-level sources that belongs on specific "
                     "citations: {number_of} item.",
                     "Media on top-level sources that belongs on specific "
                     "citations: {number_of} items.",
                     unpackable_count,
-                )
+                ).format(number_of=unpackable_count)
             )
 
         suspect = get("suspect_citation_media", [])
         if suspect:
             lines.append(
                 "- "
-                + _count(
+                + ngettext(
                     "Suspect media attachments on citations: {number_of} conflict.",
                     "Suspect media attachments on citations: {number_of} conflicts.",
                     len(suspect),
-                )
+                ).format(number_of=len(suspect))
             )
             for item in suspect[:5]:
                 lines.append(

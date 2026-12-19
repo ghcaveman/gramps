@@ -1,4 +1,5 @@
 addon_package_citationfix.toml
+changed_files.txt
 featuredocs/README_gwizard_citationfix.md
 featuredocs/create_gwizard_citationfix_wiki.bash
 featuredocs/devnotes/citationfix/CitationAttributes_GoogleAi.md
