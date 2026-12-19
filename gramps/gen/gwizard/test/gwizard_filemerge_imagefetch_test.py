@@ -380,7 +380,11 @@ class AttachTest(_Tree):
             handle = attach_image(self.db, item, self.missing.get_handle())
             staging.add(item)
             staging.set_status(item.staged_id, STAGED_ACCEPTED)
-            self.assertEqual(stranded_images(self.db, self.stage), {handle: path})
+            # media_path() lower-cases the base media folder on Windows, so the
+            # same file can come back as "d:/..." instead of "D:/...".
+            stranded = stranded_images(self.db, self.stage)
+            self.assertEqual(list(stranded), [handle])
+            self.assertEqual(os.path.normcase(stranded[handle]), os.path.normcase(path))
             # Still refused: nothing changes.
             self.assertEqual(move_stranded_images(self.db, staging), (0, 1))
             self.assertTrue(os.path.isfile(path))
@@ -393,7 +397,8 @@ class AttachTest(_Tree):
         self.assertTrue(os.path.isfile(full))
         self.assertEqual(provenance_of(media)[ATTR_SOURCE], "NARA")
         self.assertEqual(stranded_images(self.db, self.stage), {})
-        self.assertEqual(StagingIndex(self.stage).items[item.staged_id].path, full)
+        moved = StagingIndex(self.stage).items[item.staged_id].path
+        self.assertEqual(os.path.normcase(moved), os.path.normcase(full))
 
     def test_other_images_are_not_stranded(self) -> None:
         """Files elsewhere, and images waiting for review, are left alone."""
