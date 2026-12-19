@@ -65,7 +65,16 @@ from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
 )
 from gramps.gen.errors import HandleError
-from gramps.gen.lib import Address, Repository, Source, RepoRef
+from gramps.gen.lib import (
+    Address,
+    Note,
+    RepoRef,
+    Repository,
+    Source,
+    StyledText,
+    StyledTextTag,
+    StyledTextTagType,
+)
 from gramps.plugins.tool.gw_repoconsolidatedialog import (
     RepoConsolidateDialog,
     apply_repo_consolidations,
@@ -347,6 +356,41 @@ class RepoConsolidateSafetyTest(unittest.TestCase):
             apply_repo_consolidations(self.db, [(gone1, keep), (gone2, keep2)], engine)
         self.assertEqual(len(calls), 2)
         self.assertEqual(self._names(), before)
+
+
+# ------------------------------------------------------------
+#
+# RepositoryNoteLinkTest
+#
+# ------------------------------------------------------------
+class RepositoryNoteLinkTest(unittest.TestCase):
+    """Links to a repository inside note text survive a merge."""
+
+    def test_note_link_follows_the_merge(self) -> None:
+        """The link points at the repository that was kept."""
+        db: DbWriteBase = make_database("sqlite")
+        db.load(":memory:", None)
+        self.addCleanup(db.close)
+        with DbTxn("Add records", db) as trans:
+            keeper, discard = Repository(), Repository()
+            keeper.set_name("Kept")
+            discard.set_name("Merged away")
+            keep_handle = db.add_repository(keeper, trans)
+            discard_handle = db.add_repository(discard, trans)
+            tag = StyledTextTag(
+                StyledTextTagType.LINK,
+                "gramps://Repository/handle/%s" % discard_handle,
+                [(0, 3)],
+            )
+            note = Note()
+            note.set_styledtext(StyledText("See this record.", [tag]))
+            note_handle = db.add_note(note, trans)
+        engine = GWizardCitationRepairEngine()
+        self.assertTrue(engine.merge_repositories(db, keep_handle, discard_handle))
+        self.assertEqual(
+            db.get_note_from_handle(note_handle).get_referenced_handles(),
+            [("Repository", keep_handle)],
+        )
 
 
 # Test discovery imports every test module before running any, so take the
