@@ -47,6 +47,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gui.dialog import OkDialog
 from gramps.plugins.tool.gwizard_mediafix_common import (
+    IMPORT_NOTE_PREFIX,
     HeaderLabel,
     SelectableLabel,
     TableLabel,
@@ -82,6 +83,9 @@ def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
     """
     Find notes with problems: import debris, empty, listed more than once on
     the same record, or padded with spaces.
+
+    A "Records not imported into OBJE" note is never offered for trimming:
+    Media Fix removes it once the media file it is about can be found.
     """
     rows: list[dict[str, Any]] = []
     for note in db.iter_notes():
@@ -120,7 +124,7 @@ def build_note_fix_rows(db: DbReadBase) -> list[dict[str, Any]]:
             hint_text = _repeat_hint(holders)
             problem = "repeated"
             action_code = "dedupe"
-        elif raw_text != stripped:
+        elif raw_text != stripped and not stripped.startswith(IMPORT_NOTE_PREFIX):
             # Leading or trailing whitespace
             suggested_action = _("Trim")
             suggested_text = stripped

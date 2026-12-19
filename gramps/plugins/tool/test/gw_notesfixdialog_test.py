@@ -398,6 +398,18 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
         self.assertEqual(auto_fix_notes(self.db), (0, 0))
         self.assertEqual(len(list(self.db.iter_citation_handles())), 2)
 
+    def test_media_import_note_is_left_to_media_fix(self) -> None:
+        """A media import log is not offered, although it ends in blank lines."""
+        text = (
+            "Records not imported into OBJE (multi-media object) Gramps ID M0001:"
+            "\n\nLine 12: Could not import school_photo.jpg\n\n"
+        )
+        with DbTxn("Add note", self.db) as trans:
+            handle = self._note(text, trans)
+        self.assertEqual(build_note_fix_rows(self.db), [])
+        self.assertEqual(auto_fix_notes(self.db), (0, 0))
+        self.assertEqual(self.db.get_note_from_handle(handle).get(), text)
+
     def test_repeated_note_is_found_with_its_record(self) -> None:
         """The row suggests Dedupe and names the citation."""
         with DbTxn("Add note", self.db) as trans:
