@@ -73,7 +73,6 @@ ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 REPORT_FILENAME = "CitationFixReport.txt"
-REPORT_TITLE = "Citation analysis file"
 REPORT_LINE_WIDTH = 78
 
 
@@ -1215,7 +1214,8 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 )
 
             text = (
-                f"{_(REPORT_TITLE)}\t\t\t{self.report_datetime}\n"
+                _("Citation analysis file")
+                + f"\t\t\t{self.report_datetime}\n"
                 + ("=" * REPORT_LINE_WIDTH)
                 + "\n\n"
                 + report_body
