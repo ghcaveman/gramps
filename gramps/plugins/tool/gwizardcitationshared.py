@@ -76,14 +76,6 @@ DEBRIS_INDICATORS = (
     "tag recognized but not supported",
 )
 
-# Fragments that often mark an import artefact but can also hold real facts
-# (a birth date, a remark about a death). These should be shown for review and
-# never deleted automatically.
-REVIEW_NOTE_INDICATORS = (
-    "birth type:",
-    "passed away exactly on his",
-)
-
 
 # ------------------------------------------------------------
 #
@@ -212,12 +204,6 @@ def is_debris_text(text: str) -> bool:
     """Return True when note text looks like automated import debris."""
     lowered = (text or "").lower()
     return any(indicator in lowered for indicator in DEBRIS_INDICATORS)
-
-
-def is_review_note_text(text: str) -> bool:
-    """Return True when a note may be an import artefact that holds real data."""
-    lowered = (text or "").lower()
-    return any(indicator in lowered for indicator in REVIEW_NOTE_INDICATORS)
 
 
 def unpacked_abbreviation(
@@ -1221,11 +1207,6 @@ def reference_list_holders(obj: Any, kind: str) -> list[Any]:
         if hasattr(item, children):
             pending.extend(getattr(item, children)())
     return holders
-
-
-def note_list_holders(obj: Any) -> list[Any]:
-    """Return ``obj`` and every object inside it that has its own note list."""
-    return reference_list_holders(obj, "Note")
 
 
 def _backlink_objects(db: DbReadBase, handle: str) -> list[Any]:
