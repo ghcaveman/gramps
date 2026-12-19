@@ -511,6 +511,25 @@ class RepeatedCitationLinksTest(unittest.TestCase):
         marriage = self.db.get_event_from_handle(event_handle)
         self.assertEqual(marriage.get_citation_list(), [cite])
 
+    def test_page_in_shared_source_is_not_copied_to_every_citation(self) -> None:
+        """A page kept on a source is offered only if one citation uses it."""
+        with DbTxn("Add records", self.db) as trans:
+            handles = []
+            for title in ("1920 Census", "1930 Census"):
+                source = Source()
+                source.set_title(title)
+                source.set_publication_info("page 7 line 22")
+                handles.append(self.db.add_source(source, trans))
+            for handle in (handles[0], handles[1], handles[1]):
+                citation = Citation()
+                citation.set_reference_handle(handle)
+                self.db.add_citation(citation, trans)
+        rows = plan_unpack_conflated_citations(self.db)
+        self.assertEqual(
+            [(row["source_title"], row["suggested_page"]) for row in rows],
+            [("1920 Census", "page 7 line 22")],
+        )
+
 
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps
