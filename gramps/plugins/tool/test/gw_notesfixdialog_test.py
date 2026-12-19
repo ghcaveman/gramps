@@ -402,7 +402,8 @@ class RepeatedNoteReferencesTest(unittest.TestCase):
         """A media import log is not offered, although it ends in blank lines."""
         text = (
             "Records not imported into OBJE (multi-media object) Gramps ID M0001:"
-            "\n\nLine 12: Could not import school_photo.jpg\n\n"
+            "\n\nLine 11: Tag recognized but not supported"
+            "\nLine 12: Could not import school_photo.jpg\n\n"
         )
         with DbTxn("Add note", self.db) as trans:
             handle = self._note(text, trans)
