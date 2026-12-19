@@ -491,8 +491,3 @@ class GoldStandardRepositories:
         if "." in description:
             description = description.split(".", 1)[0] + "."
         return f"{entry['name']} -- {description} [{entry['url']}]"
-
-    @classmethod
-    def as_dict(cls) -> dict[str, dict[str, str]]:
-        """Return the catalog keyed by repository name."""
-        return {entry["name"]: dict(entry) for entry in cls.GENEALOGY_REPOSITORIES}
