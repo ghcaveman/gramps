@@ -62,7 +62,16 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.errors import HandleError
-from gramps.gen.lib import Source, Citation, Repository, RepoRef
+from gramps.gen.lib import (
+    Citation,
+    Note,
+    RepoRef,
+    Repository,
+    Source,
+    StyledText,
+    StyledTextTag,
+    StyledTextTagType,
+)
 from gramps.plugins.tool.gw_sourcesfixdialog import (
     SourceFixDialog,
     auto_fix_sources,
@@ -71,6 +80,9 @@ from gramps.plugins.tool.gw_sourcesfixdialog import (
     plan_missing_source_repairs,
     apply_source_fixes,
     source_fix_summary,
+)
+from gramps.plugins.tool.gwizardcitationrepairengine import (
+    GWizardCitationRepairEngine,
 )
 from gramps.plugins.tool.gwizardcitationshared import (
     YEAR_TOLERANCE,
@@ -778,6 +790,41 @@ class SourceFixTransactionTest(unittest.TestCase):
             )
         finally:
             db.close()
+
+
+# ------------------------------------------------------------
+#
+# SourceNoteLinkTest
+#
+# ------------------------------------------------------------
+class SourceNoteLinkTest(unittest.TestCase):
+    """Links to a source inside note text survive a merge."""
+
+    def test_note_link_follows_the_merge(self) -> None:
+        """The link points at the source that was kept."""
+        db: DbWriteBase = make_database("sqlite")
+        db.load(":memory:", None)
+        self.addCleanup(db.close)
+        with DbTxn("Add records", db) as trans:
+            keeper, discard = Source(), Source()
+            keeper.set_title("Kept")
+            discard.set_title("Merged away")
+            keep_handle = db.add_source(keeper, trans)
+            discard_handle = db.add_source(discard, trans)
+            tag = StyledTextTag(
+                StyledTextTagType.LINK,
+                "gramps://Source/handle/%s" % discard_handle,
+                [(0, 3)],
+            )
+            note = Note()
+            note.set_styledtext(StyledText("See this record.", [tag]))
+            note_handle = db.add_note(note, trans)
+        engine = GWizardCitationRepairEngine()
+        self.assertTrue(engine.merge_sources(db, keep_handle, discard_handle))
+        self.assertEqual(
+            db.get_note_from_handle(note_handle).get_referenced_handles(),
+            [("Source", keep_handle)],
+        )
 
 
 # Test discovery imports every test module before running any, so take the

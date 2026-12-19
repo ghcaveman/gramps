@@ -31,6 +31,7 @@ notes), and to remove repeated links to the same citation.
 from __future__ import annotations
 import logging
 import re
+from collections import Counter
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -160,8 +161,13 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
         pub = str(src.get_publication_info() or "")
         source_titles[s_handle] = (title, gid, pub)
 
+    citations = list(db.iter_citations())
+    citations_per_source = Counter(
+        str(cit.get_reference_handle() or "") for cit in citations
+    )
+
     plan: list[dict[str, Any]] = []
-    for cit in db.iter_citations():
+    for cit in citations:
         c_handle = str(cit.get_handle() or "")
         c_gid = str(cit.get_gramps_id() or "")
         raw_page = str(cit.get_page() or "").strip()
@@ -231,8 +237,10 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                     is_conflated = True
                     suggested_date = date_in_page
 
-        # Check if source pub info contains citation-style volume/page fragments
-        if not raw_page and src_pub:
+        # Check if source pub info contains citation-style volume/page fragments.
+        # When several citations share the source, nothing says which of them
+        # the page belongs to, so it is not offered.
+        if not raw_page and src_pub and citations_per_source[s_handle] == 1:
             from gramps.plugins.tool.gwizardcitationshared import (
                 FIELD_CITATION_PATTERNS,
             )
