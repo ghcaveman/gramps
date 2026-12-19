@@ -484,17 +484,6 @@ def _source_display(row: dict[str, Any]) -> str:
     return "%s (%s, %s)" % (title, row.get("gramps_id", "??"), cite_str)
 
 
-def _dedupe_handles(handles: list[SourceHandle]) -> list[SourceHandle]:
-    """De-duplicate handles, preserving order."""
-    seen = set()
-    out = []
-    for handle in handles:
-        if handle and handle not in seen:
-            seen.add(handle)
-            out.append(handle)
-    return out
-
-
 def _title_rank(title: Any) -> int:
     """Return 1 for a title containing "U.S.", the newer database naming."""
     return 1 if re.search(r"\bU\.S\.", str(title or "")) else 0
