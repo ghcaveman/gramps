@@ -1069,32 +1069,6 @@ def apply_link_media_to_citation(
     return True
 
 
-def apply_unlink_media_from_citation(
-    db: DbWriteBase, trans: Any, citation_handle: str, media_handle: str
-) -> bool:
-    """Detach a Media object from a Citation."""
-    if not db or not citation_handle or not media_handle:
-        return False
-
-    cit = (
-        db.get_citation_from_handle(citation_handle)
-        if hasattr(db, "get_citation_from_handle")
-        else None
-    )
-    if not cit:
-        return False
-
-    m_list = list(cit.get_media_list() or [])
-    new_list = [r for r in m_list if str(getattr(r, "ref", "")) != media_handle]
-    if len(new_list) == len(m_list):
-        return False
-
-    cit.set_media_list(new_list)
-    if hasattr(db, "commit_citation"):
-        db.commit_citation(cit, trans)
-    return True
-
-
 def apply_promote_media_to_citation(
     db: DbWriteBase,
     trans: Any,
