@@ -55,7 +55,7 @@ import os
 import re
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Mapping
 
 # -------------------------------------------------------------------------
@@ -108,6 +108,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSourceUnavailable,
     RecordSourceThrottled,
     SourceMatch,
+    has_surname,
 )
 from gramps.gen.types import CitationHandle, PersonHandle, PlaceHandle
 
@@ -1049,6 +1050,20 @@ def can_fetch_records(source: RecordSource, adapter: CitationSource) -> bool:
     )
 
 
+def searchable_query(query: CitationQuery) -> CitationQuery | None:
+    """
+    Return a citation's query with only the people who have a surname, or
+    None when its main person has none: they are skipped, as in the person
+    scan. A citation with no people is searched by its other details.
+    """
+    if not query.people:
+        return query
+    if not has_surname(query.people[0]):
+        return None
+    people = [person for person in query.people if has_surname(person)]
+    return query if len(people) == len(query.people) else replace(query, people=people)
+
+
 def plan_citation_jobs(
     items: Iterable[CitationItem],
     sources: Iterable[RecordSource],
@@ -1065,7 +1080,8 @@ def plan_citation_jobs(
     Return the citation searches and record fetches to make, worst
     citations first, and how many were left out by ``max_new`` (0: no
     limit). Fetches of named records come before searches. Jobs with a good
-    saved result are included (they cost nothing) and do not count.
+    saved result are included (they cost nothing) and do not count. A
+    citation whose main person has no surname is not searched for.
     """
     ordered = sorted(items, key=CitationItem.sort_key)
     jobs: list[CitationJob] = []
@@ -1115,7 +1131,10 @@ def plan_citation_jobs(
                 and citation_route(item, source.source_id, adapter) == ROUTE_NO
             ):
                 continue
-            add(CitationJob(source, adapter, item.handle, KIND_SEARCH, queries(item)))
+            query = searchable_query(queries(item))
+            if query is None:
+                continue
+            add(CitationJob(source, adapter, item.handle, KIND_SEARCH, query))
     return jobs, skipped
 
 
