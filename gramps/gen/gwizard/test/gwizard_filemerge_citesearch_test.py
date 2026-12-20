@@ -581,6 +581,46 @@ class CacheAndScannerTest(unittest.TestCase):
         self.assertEqual(adapter.fetches, 1)
         self.assertEqual(adapter.searches, 3)
 
+    def test_no_surname_is_not_searched(self) -> None:
+        """
+        A citation whose person has no surname is not searched for, others
+        without one are left out of the search, and a record the citation
+        names is still fetched.
+        """
+        smith = RecordQuery(given="John", surnames=["Smith"])
+        bare = RecordQuery(given="Mary")
+        wife = RecordQuery(given="Mary", surnames=["Smith"], surname_missing=True)
+        people = {
+            "c1": [bare, smith],
+            "c2": [wife],
+            "c3": [smith, wife, bare],
+            "c4": [],
+        }
+        items = [_item(handle) for handle in people]
+        items[0].record_keys = {"test": ["K1"]}
+
+        def queries(item: CitationItem) -> CitationQuery:
+            """The query with each citation's people."""
+            return CitationQuery(item.handle, people=people[item.handle])
+
+        jobs, skipped = plan_citation_jobs(
+            items,
+            [_Source()],
+            {"test": _Adapter()},
+            queries,
+            CitationCache(None),
+            min_work=0,
+            max_new=0,
+        )
+        self.assertEqual(skipped, 0)
+        self.assertEqual(
+            [(j.kind, j.handle) for j in jobs],
+            [(KIND_FETCH, "c1"), (KIND_SEARCH, "c3"), (KIND_SEARCH, "c4")],
+        )
+        assert jobs[1].query is not None
+        self.assertEqual(jobs[1].query.people, [smith])
+        self.assertEqual(len(people["c3"]), 3)
+
     def test_signed_out_stops_source(self) -> None:
         """A refused sign-in stops the source after one request; nothing cached."""
         source = _Source()

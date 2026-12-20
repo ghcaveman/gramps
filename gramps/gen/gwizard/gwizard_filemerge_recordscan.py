@@ -65,6 +65,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -541,16 +542,54 @@ def estimated_birth_year(db: Any, person: Person) -> int | None:
     return None
 
 
+# What people type for a surname they do not know, as is_surname compares it:
+# lower case, with punctuation and brackets read as spaces. "na" is left out,
+# as Na is a real surname ("n/a" is "n a" here).
+PLACEHOLDER_SURNAMES = {
+    "last name unknown",
+    "lnu",
+    "maiden name unknown",
+    "missing surname",
+    "mnu",
+    "n a",
+    "n n",
+    "nn",
+    "no last name",
+    "no surname",
+    "none",
+    "not known",
+    "surname unknown",
+    "unidentified",
+    "unk",
+    "unkn",
+    "unknown",
+    "unknown last name",
+    "unknown maiden name",
+    "unknown surname",
+    "unnamed",
+}
+
+
+def is_surname(text: str) -> bool:
+    """
+    Return whether text is a real surname: not blank, not only punctuation
+    ("?", "___", "[--?--]") and not a placeholder such as "Unknown".
+    """
+    words = re.findall(r"[^\W_]+", str(text or "").casefold())
+    return bool(words) and " ".join(words) not in PLACEHOLDER_SURNAMES
+
+
 def married_surnames(db: Any, person: Person) -> list[str]:
     """
     Return the person's married surnames: those of Married Name alternate
-    names and, for a woman, the surname of each husband.
+    names and, for a woman, the surname of each husband. Placeholders such
+    as "Unknown" are left out.
     """
     found: list[str] = []
     for alt_name in person.get_alternate_names():
         if int(alt_name.get_type()) == NameType.MARRIED:
             married = surname_text(alt_name).strip()
-            if married and married not in found:
+            if is_surname(married) and married not in found:
                 found.append(married)
     if person.get_gender() != Person.FEMALE:
         return found
@@ -565,7 +604,7 @@ def married_surnames(db: Any, person: Person) -> list[str]:
         husband = db.get_person_from_handle(husband_handle)
         if husband:
             married = surname_text(husband.get_primary_name()).strip()
-            if married and married not in found:
+            if is_surname(married) and married not in found:
                 found.append(married)
     return found
 
@@ -695,6 +734,7 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
         spouses=spouse_names(db, person),
         places=places,
         tags=tags,
+        surname_missing=not is_surname(birth_surname),
     )
 
 
@@ -927,11 +967,15 @@ def _wants_search(source: RecordSource, query: RecordQuery) -> bool:
 
 def has_surname(query: RecordQuery) -> bool:
     """
-    Return whether the person has a surname. People without one are
+    Return whether the person has a surname of their own, other than a
+    placeholder such as "Unknown" (see is_surname). People without one are
     skipped by every record source: a given name alone finds too many
-    strangers to be worth a request.
+    strangers to be worth a request, and so does a wife's given name with
+    only her husband's surname.
     """
-    return any(str(surname).strip() for surname in query.surnames)
+    if query.surname_missing:
+        return False
+    return any(is_surname(surname) for surname in query.surnames)
 
 
 def skipped_scan(source_id: str, item: ScanItem) -> PersonScan:
