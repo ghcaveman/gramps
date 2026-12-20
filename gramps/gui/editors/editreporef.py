@@ -39,6 +39,8 @@ from gramps.gen.const import URL_MANUAL_SECT2
 
 from .displaytabs import NoteTab, AddrEmbedList, WebEmbedList, SourceBackRefList
 from ..widgets import MonitoredEntry, PrivacyButton, MonitoredDataType
+from .citationentrycheck import repository_issues, repository_names, tidy_repository
+from .citationentrydialog import review_entry
 from .editreference import RefTab, EditReference
 from ..glade import Glade
 
@@ -133,6 +135,7 @@ class EditRepoRef(EditReference):
             self.source.set_name,
             self.source.get_name,
             self.db.readonly,
+            autolist=repository_names(self.db),
         )
 
         self.type_selector = MonitoredDataType(
@@ -228,17 +231,45 @@ class EditRepoRef(EditReference):
         return (_("Repo Reference Editor"), submenu_label)
 
     def ok_clicked(self, obj):
+        tidy_repository(self.source)
+        original = None
+        if self.source.handle:
+            original = self.db.get_repository_from_handle(self.source.handle)
+        decision = review_entry(
+            self.db,
+            self.source,
+            original,
+            repository_issues,
+            parent=self.window,
+            can_use_existing=not self.source.handle,
+        )
+        if decision.existing is not None:
+            self.source = decision.existing
+            self.source_ref.ref = self.source.handle
+            if self.update:
+                self.update((self.source_ref, self.source))
+            self.close()
+            return
+        if not decision.save:
+            return
+
         if self.source.handle:
             # only commit if it has changed
             if self.source.serialize() != self.original:
                 with DbTxn(_("Modify Repository"), self.db) as trans:
                     self.db.commit_repository(self.source, trans)
+                    decision.apply(self.db, trans, self.source.handle)
         else:
             if self.check_for_duplicate_id("Repository"):
                 return
             with DbTxn(_("Add Repository"), self.db) as trans:
                 self.db.add_repository(self.source, trans)
+                decision.apply(self.db, trans, self.source.handle)
             self.source_ref.ref = self.source.handle
+
+        if decision.fixes:
+            # The fixes were made to the saved record; pass on that version.
+            self.source = self.db.get_repository_from_handle(self.source.handle)
 
         if self.update:
             self.update((self.source_ref, self.source))

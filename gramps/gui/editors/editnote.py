@@ -48,6 +48,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 
 _ = glocale.translation.sgettext
 from gramps.gen.config import config
+from .citationentrycheck import strip_styledtext
 from .editprimary import EditPrimary
 from .displaytabs import GrampsTab, NoteBackRefList
 from ..widgets import (
@@ -332,6 +333,22 @@ class EditNote(EditPrimary):
             self.obj.set_styledtext(text)
             _LOG.debug(str(text))
 
+    def trim_note(self) -> None:
+        """
+        Remove blank space around the note's text, keeping its formatting.
+
+        Notes that Media Fix is waiting on are matched by their exact text.
+        """
+        # Imported here: the GWizard tools import the editors.
+        from gramps.plugins.tool.gwizard_mediafix_common import IMPORT_NOTE_PREFIX
+
+        styled = self.obj.get_styledtext()
+        plain = styled.get_string()
+        text = plain.strip()
+        if not text or text == plain or text.startswith(IMPORT_NOTE_PREFIX):
+            return
+        self.obj.set_styledtext(strip_styledtext(styled))
+
     def close(self, *obj):
         """Called when cancel button clicked."""
         self.update_note()
@@ -342,8 +359,10 @@ class EditNote(EditPrimary):
         self.ok_button.set_sensitive(False)
 
         self.update_note()
+        self.trim_note()
 
-        if self.object_is_empty():
+        # A note with no text is empty, whatever its type or tags.
+        if self.object_is_empty() or not self.obj.get().strip():
             ErrorDialog(
                 _("Cannot save note"),
                 _(

@@ -35,6 +35,7 @@ from gi.repository import GObject, GLib
 from gramps.gen.lib import SrcAttribute
 from gramps.gen.errors import WindowActiveError
 from ...ddtargets import DdTargets
+from ..citationentrycheck import GPS_ATTRIBUTE_TYPES
 from .srcattrmodel import SrcAttrModel
 from .embeddedlist import EmbeddedList, TEXT_COL, MARKUP_COL, ICON_COL, TEXT_EDIT_COL
 
@@ -89,7 +90,10 @@ class SrcAttrEmbedList(EmbeddedList):
         return EditSrcAttribute
 
     def get_user_values(self):
-        return self.dbstate.db.get_source_attribute_types()
+        types = list(self.dbstate.db.get_source_attribute_types())
+        # Offer the names Citation Fix looks for, so they are always spelled
+        # the same way.
+        return types + [name for name in GPS_ATTRIBUTE_TYPES if name not in types]
 
     def get_icon_name(self):
         return "gramps-attribute"

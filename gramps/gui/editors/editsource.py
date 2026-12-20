@@ -46,6 +46,8 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 from gramps.gen.lib import NoteType, Source
 from gramps.gen.db import DbTxn
+from .citationentrycheck import source_issues, tidy_source
+from .citationentrydialog import review_entry
 from .editprimary import EditPrimary
 
 from .displaytabs import (
@@ -243,6 +245,7 @@ class EditSource(EditPrimary):
 
     def save(self, *obj):
         self.ok_button.set_sensitive(False)
+        tidy_source(self.obj)
         if self.object_is_empty():
             ErrorDialog(
                 _("Cannot save source"),
@@ -270,9 +273,26 @@ class EditSource(EditPrimary):
             self.ok_button.set_sensitive(True)
             return
 
+        decision = review_entry(
+            self.db,
+            self.obj,
+            self.original,
+            source_issues,
+            parent=self.window,
+            can_use_existing=bool(self.callback) and not self.obj.handle,
+        )
+        if decision.existing is not None:
+            self._do_close()
+            self.callback(decision.existing)
+            return
+        if not decision.save:
+            self.ok_button.set_sensitive(True)
+            return
+
         if not self.obj.handle:
             with DbTxn(_("Add Source (%s)") % self.obj.get_title(), self.db) as trans:
                 self.db.add_source(self.obj, trans)
+                decision.apply(self.db, trans, self.obj.handle)
         else:
             if self.data_has_changed():
                 with DbTxn(
@@ -281,6 +301,11 @@ class EditSource(EditPrimary):
                     if not self.obj.get_gramps_id():
                         self.obj.set_gramps_id(self.db.find_next_source_gramps_id())
                     self.db.commit_source(self.obj, trans)
+                    decision.apply(self.db, trans, self.obj.handle)
+
+        if decision.fixes:
+            # The fixes were made to the saved record; pass on that version.
+            self.obj = self.db.get_source_from_handle(self.obj.handle)
 
         self._do_close()
         if self.callback:

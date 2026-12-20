@@ -1,0 +1,72 @@
+Citation data entry developer notes
+===================================
+
+What this branch does
+---------------------
+GWizard Citation Fix repairs citations, sources, repositories and notes
+after the fact. This branch stops new ones being saved with the same
+problems. When OK is pressed, the editor runs Citation Fix's own rules and,
+if something is wrong, opens "Check before saving":
+
+    Keep Editing    go back to the form
+    Use Existing    drop this record and use the matching one in the tree
+                    (new records only, when opened from a form that uses it)
+    Save as Typed   save with no changes
+    Fix and Save    save with the ticked fixes, as one undo step
+
+Problems a record already had when it was opened are not mentioned, so
+editing an imported record does not bring up its old faults. A change to a
+field is checked again. If a check itself fails, the error is logged and the
+record is saved.
+
+What each form checks
+---------------------
+Citation (editcitation.py)
+    web address or access date in Volume/Page   step 5  fix
+    a whole citation pasted into Volume/Page    step 5  fix
+    empty Volume/Page with the detail in a note step 5  fix
+    Volume/Page cut off, reads like a source
+    title, or lacks the usual record detail     report  warning
+    confidence too high for the kind of source  step 6  fix
+    identical to another citation               step 5  use existing
+Source (editsource.py)
+    title mixed with repository, page, markup   step 1  fix
+    title blank, a file name or a web address   report  warning
+    no repository                               step 3  fix, or warning
+    same collection as another source           step 4  use existing
+Repository (editrepository.py, editreporef.py)
+    other spelling of a well-known name         step 2  fix
+    well-known name without type or website     step 2  fix
+    name merely similar to a well-known one     step 2  fix, not ticked
+    same as another repository                  step 2  use existing
+    address that repeats the name               step 2  fix
+    no name                                             warning
+Note (editnote.py)
+    only spaces                                 step 8  not saved
+    blank space around the text                 step 8  trimmed, no question
+
+Without asking: stray spaces are removed from the text fields above; the
+repository name box completes well-known names and those in the tree; the
+citation and source attribute list offers Source Type, Information Type and
+Evidence Type; a note or citation already on a record's tab is not added
+again.
+
+Where the code is
+-----------------
+gramps/gui/editors/citationentrycheck.py    the checks and fixes (no GUI)
+gramps/gui/editors/citationentrydialog.py   the window, and review_entry()
+gramps/gui/editors/test/citationentrycheck_test.py
+
+The rules stay in gramps/plugins/tool (gwizard_citationfix), so a rule
+changed there changes here too. Gramps' editors therefore import from a
+plugin folder, which upstream may not accept: before a pull request, the
+shared rules would have to move to gramps/gen. The editors cannot be packaged
+as an addon.
+
+Not covered
+-----------
+- Imports, merges and tools write to the database directly, not through the
+  editors.
+- Evidence attributes are not suggested when a citation is saved. They are
+  keyword guesses that would open the window for most new citations.
+- Linking media to citations (step 7).

@@ -177,11 +177,21 @@ class NoteTab(EmbeddedList, DbGUIElement):
         Called to update the screen when a new note is added
         """
         data = self.get_data()
+        if note.handle in data:
+            # Listing it twice adds nothing, and Citation Fix would undo it.
+            return
         data.append(note.handle)
         self.callman.register_handles({"note": [note.handle]})
         self.changed = True
         self.rebuild()
         GLib.idle_add(self.tree.scroll_to_cell, len(data) - 1)
+
+    def _handle_drag(self, row: int, obj: str) -> None:
+        """
+        A NOTE_LINK has been dragged. A note already listed is not added again.
+        """
+        if obj not in self.get_data():
+            super()._handle_drag(row, obj)
 
     def edit_button_clicked(self, obj):
         """

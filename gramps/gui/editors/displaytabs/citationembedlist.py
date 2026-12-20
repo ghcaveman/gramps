@@ -168,6 +168,9 @@ class CitationEmbedList(EmbeddedList, DbGUIElement):
         Called to update the screen when a new citation is added
         """
         data = self.get_data()
+        if value in data:
+            # Listing it twice adds nothing, and Citation Fix would undo it.
+            return
         data.append(value)
         self.callman.register_handles({"citation": [value]})
         self.changed = True

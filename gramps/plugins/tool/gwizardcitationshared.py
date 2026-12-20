@@ -329,8 +329,20 @@ _TIMESTAMP_REGEX = re.compile(
     r"\d{1,2}:\d{2}(?::\d{2})?\s+[A-Z]{2,5}\s+(\d{4})\b",
     re.IGNORECASE,
 )
+# "accessed 3 May 2020" or "accessed May 3, 2020", with an "at" or "from" left
+# over when the web address after it was taken out. With no full date after the
+# word ("viewed at the courthouse") there is no access date to take.
 ACCESS_DATE_REGEX = re.compile(
-    r"\b(?:accessed|access\s+date|viewed|retrieved|imported|downloaded)[\s:]+(.+?)(?:[;,\.]|$)",
+    r"\b(?:accessed|access\s+date|viewed|retrieved|imported|downloaded)[\s:]+"
+    r"([^;,.]*?" + _DATE_FULL_REGEX.pattern + r")"
+    r"(?:\s+(?:at|from|via|on)(?=\s*(?:[;,.)]|$)))?",
+    re.IGNORECASE,
+)
+# "(https://url : 3 May 2020)": websites give the date viewed after the address.
+DATED_URL_REGEX = re.compile(
+    r"\(\s*(https?://[^\s()]+?)\s*:\s*("
+    + _DATE_FULL_REGEX.pattern
+    + r"|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\s[^()]*\d{4})\s*\)",
     re.IGNORECASE,
 )
 # '..."Title", Site (https://url : date), Entry for Jane Doe, 1910.'
@@ -348,8 +360,9 @@ def extract_url(text: str) -> str:
 def extract_access_date(text: str, allow_timestamp: bool = False) -> str:
     """Extract an access date, and nothing else, from text.
 
-    Only a date that follows "accessed", "retrieved" and similar words counts
-    (and, for note text, a FamilySearch timestamp). A bare year, or any other
+    Only a date that follows "accessed", "retrieved" and similar words counts,
+    or one given with a web address, "(https://... : 3 May 2020)" (and, for
+    note text, a FamilySearch timestamp). A bare year, or any other
     date in the text, is evidence about the record, not when it was viewed,
     so it is never taken, and years inside a collection name such as
     "Public Records, 1970-2009" are left alone.
@@ -361,8 +374,14 @@ def extract_access_date(text: str, allow_timestamp: bool = False) -> str:
         full = _DATE_FULL_REGEX.search(m_acc.group(1))
         if full:
             return full.group(0).strip()
-    if allow_timestamp:
-        stamp = _TIMESTAMP_REGEX.search(text)
+    dated = DATED_URL_REGEX.search(text)
+    if dated:
+        full = _DATE_FULL_REGEX.fullmatch(dated.group(2))
+        if full:
+            return full.group(0).strip()
+    stamp_text = text if allow_timestamp else dated.group(2) if dated else ""
+    if stamp_text:
+        stamp = _TIMESTAMP_REGEX.search(stamp_text)
         if stamp:
             return "%s %s %s" % (
                 stamp.group(2),
@@ -384,6 +403,18 @@ def extract_note_entry(notes_text: str) -> str:
         if match:
             return match.group(1).strip()
     return ""
+
+
+def extract_pasted_entry(page: str) -> str:
+    """Return the entry detail when a page is a website's whole citation.
+
+    '"Title," database, FamilySearch (https://... : date), Entry for Jane Doe,
+    1910.' gives "Entry for Jane Doe, 1910". Only text that opens with a quoted
+    title counts: in "Sheet 4B (https://...), line 14" the part before the
+    address is record detail too, and has to stay in the page.
+    """
+    text = (page or "").strip()
+    return extract_note_entry(text) if text[:1] in ('"', "\u201c") else ""
 
 
 def is_tree_source_title(title: str) -> bool:
