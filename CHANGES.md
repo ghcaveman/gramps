@@ -96,6 +96,18 @@ User-visible features
     the path changes, and **Accept all hints** explains what it skipped if
     no base media path is set.
 
+* **Media is entered the way Media Fix would leave it.** The media forms,
+  and files dropped on a gallery or the Media view, prevent the problems
+  Media Fix repairs. A file from elsewhere is copied into the base media
+  folder under its standard name, one already there is renamed (Media Fix's
+  **Undo last file moves** reverses it), and the file dialog shows the name
+  it will get. A file already in the tree is pointed out so its record can
+  be reused, missing files are refused, and a misspelled person's name in
+  the title can be corrected. The naming template and the switch for this
+  are in Preferences > Family Tree > Media file names, or behind the
+  **Naming settings...** button. Needs a base media path for copying and
+  renaming.
+
 * **GWizard Citation Fix tool.** A set of review steps for cleaning up
   repositories, sources, citations and citation notes: unpacking source and
   citation text that has several fields run together, consolidating and
@@ -114,6 +126,13 @@ User-visible features
   item passes the Media Fix rules and lists any that do not, so they can be
   fixed in Media Fix first. This replaces the earlier media lock, which
   could never be set, and locking has been removed from both tools.
+
+* **Citations are checked as they are entered.** The citation, source,
+  repository and note editors run Citation Fix's rules when **OK** is
+  pressed. If something is wrong, such as a web address in Volume/Page, a
+  source that mixes title, repository and page, or a record the tree already
+  has, a window offers to fix it, use the existing record, or save it as
+  typed. Problems a record had before it was opened are not brought up.
 
 * **GWizard File Merge tool.** Compare another genealogy file (GEDCOM,
   Gramps XML or any other supported import format) side by side with the
