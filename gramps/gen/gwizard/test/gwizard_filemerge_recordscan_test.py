@@ -98,6 +98,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     estimated_birth_year,
     matches_for_tier,
     has_surname,
+    is_surname,
     needs_request,
     query_for_person,
     spouse_names,
@@ -627,6 +628,67 @@ class QueryForPersonTest(DatabaseTestBase):
         query = query_for_person(self.db, wife)
         self.assertEqual(query.surnames, ["Kreizer", "Jones", "Smith"])
         self.assertEqual(query.spouses, [("John", "Smith")])
+
+    def test_married_surname_is_not_the_persons_own(self) -> None:
+        """
+        A woman with no surname of her own is skipped by the scans, though
+        her husband's surname is kept for matching.
+        """
+        wife = self.add_person("Mary", "", Person.FEMALE)
+        husband = self.add_person("John", "Smith")
+        family = Family()
+        family.set_father_handle(husband.get_handle())
+        family.set_mother_handle(wife.get_handle())
+        with DbTxn("family", self.db) as trans:
+            self.db.add_family(family, trans)
+            wife.add_family_handle(family.get_handle())
+            self.db.commit_person(wife, trans)
+        query = query_for_person(self.db, wife)
+        self.assertEqual(query.surnames, ["Smith"])
+        self.assertFalse(has_surname(query))
+        self.assertTrue(has_surname(query_for_person(self.db, husband)))
+
+        source = FakeSource()
+        items = build_scan_items(self.db, [wife.get_handle()], sources=[source])
+        statuses: list[str] = []
+        RecordScanner(ScanCache(None)).run(
+            [source], items, lambda _i, scan, _c: statuses.append(scan.status)
+        )
+        self.assertEqual(statuses, [STATUS_SKIPPED])
+        self.assertEqual(source.searches, [])
+
+    def test_placeholder_surname(self) -> None:
+        """
+        "Unknown" and the like count as no surname, and are not added as a
+        married surname; real names that look similar are kept.
+        """
+        for text in (
+            *("", "  ", "?", "???", "___", "--", "[--?--]", "Unknown", "UNKNOWN"),
+            *("(unknown)", "<Unknown>", "Unk.", "N.N.", "NN", "N/A", "LNU", "None"),
+            *("[Missing Surname]", "Surname Unknown", "Unknown?"),
+        ):
+            self.assertFalse(is_surname(text), text)
+        for text in ("Smith", "Smith?", "Na", "Ng", "O", "Unkel", "Nunn", "\u674e"):
+            self.assertTrue(is_surname(text), text)
+
+        wife = self.add_person("Mary", "Jones", Person.FEMALE)
+        husband = self.add_person("John", "Unknown")
+        family = Family()
+        family.set_father_handle(husband.get_handle())
+        family.set_mother_handle(wife.get_handle())
+        with DbTxn("family", self.db) as trans:
+            self.db.add_family(family, trans)
+            wife.add_family_handle(family.get_handle())
+            self.db.commit_person(wife, trans)
+        query = query_for_person(self.db, wife)
+        self.assertEqual(query.surnames, ["Jones"])
+        self.assertTrue(has_surname(query))
+        self.assertFalse(has_surname(query_for_person(self.db, husband)))
+
+        source = FakeSource()
+        items = build_scan_items(self.db, [husband.get_handle()], sources=[source])
+        self.assertEqual(scan_item(source, items[0]).status, STATUS_SKIPPED)
+        self.assertEqual(source.searches, [])
 
     def test_spouse_names_both_ways(self) -> None:
         """Each partner's query names the other; a lone person has none."""
