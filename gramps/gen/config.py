@@ -149,7 +149,7 @@ def emit(key):
 CONFIGMAN = ConfigManager(INIFILE, "plugins")
 
 register("behavior.addmedia-image-dir", "")
-register("behavior.addmedia-relative-path", False)
+register("behavior.addmedia-relative-path", True)
 register("behavior.autoload", False)
 register("behavior.avg-generation-gap", 20)
 register("behavior.check-for-addon-updates", 0)

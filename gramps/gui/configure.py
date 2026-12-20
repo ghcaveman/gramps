@@ -71,6 +71,7 @@ from .managedwindow import ManagedWindow
 from .widgets import MarkupLabel, BasicLabel
 from .dialog import ErrorDialog, OkDialog
 from .editors.editplaceformat import EditPlaceFormat
+from .gwizard.gwizard_mediafix_naming import MediaNamingSection
 from .display import display_help
 from gramps.gen.plug.utils import available_updates
 from .plug import PluginWindows
@@ -2620,6 +2621,8 @@ class GrampsPreferences(ConfigureDialog):
             stop=3,
         )
         label.set_margin_top(10)
+
+        self.media_naming = MediaNamingSection(self, grid, row + 1)
 
         return _("Family Tree"), scroll_window
 

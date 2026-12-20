@@ -51,10 +51,23 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 from gramps.gen.const import ICON, THUMBSCALE, USER_HOME
 from gramps.gen.config import config
-from gramps.gen.utils.file import media_path_full, media_path, relative_path, find_file
+from gramps.gen.gwizard.gwizard_mediafix_entry import (
+    STORE_KEY,
+    can_store,
+    find_existing_media,
+    recorded_path,
+)
+from gramps.gen.gwizard.gwizard_filemerge_medianaming import filename_template
+from gramps.gen.utils.file import (
+    create_checksum,
+    find_file,
+    media_path_full,
+)
 from gramps.gen.mime import get_type
 from gramps.gen.utils.thumbnails import get_thumbnail_image
 from ..display import display_help
+from ..gwizard.gwizard_mediafix_naming import open_naming_settings
+from .gwizard_mediafix_entrycheck import name_preview
 from ..managedwindow import ManagedWindow
 from ..dialog import ErrorDialog, WarningDialog
 from ..glade import Glade
@@ -67,6 +80,10 @@ from gramps.gen.const import URL_MANUAL_SECT2
 # -------------------------------------------------------------------------
 WIKI_HELP_PAGE = URL_MANUAL_SECT2
 WIKI_HELP_SEC = _("Select_a_media_selector", "manual")
+
+# A larger file is only compared by content when the record is saved, so
+# clicking through a folder of videos stays quick.
+PREVIEW_CHECK_SIZE = 20 * 1024 * 1024
 
 
 # -------------------------------------------------------------------------
@@ -90,6 +107,7 @@ class AddMedia(ManagedWindow):
         """
         ManagedWindow.__init__(self, uistate, track, self, modal=True)
 
+        self.dbstate = dbstate
         self.dbase = dbstate.db
         self.obj = media
         self.callback = callback
@@ -126,6 +144,16 @@ class AddMedia(ManagedWindow):
 
         self.relpath = self.glade.get_object("relpath")
         self.relpath.set_active(self.relative_path)
+        self.store = self.glade.get_object("storestd")
+        self.store.set_active(config.get(STORE_KEY))
+        self.store.connect("toggled", self.cb_update_name_preview)
+        self.description.connect("changed", self.cb_update_name_preview)
+        self.entry_info = self.glade.get_object("entryinfo")
+        self.name_info = self.glade.get_object("namepreview")
+        self.glade.get_object("namingsettings").connect(
+            "clicked", self.cb_naming_settings
+        )
+        self.update_entry_info("")
         self.temp_name = ""
         self.object = None
 
@@ -155,7 +183,7 @@ class AddMedia(ManagedWindow):
         """
         description = str(self.description.get_text())
 
-        if self.file_text.get_filename() is None:
+        if not find_file(self.file_text.get_filename() or ""):
             msgstr = _("Import failed")
             msgstr2 = _("The filename supplied could not be found.")
             ErrorDialog(msgstr, msgstr2, parent=self.window)
@@ -165,21 +193,10 @@ class AddMedia(ManagedWindow):
         full_file = filename
 
         if self.relpath.get_active():
-            pname = str(media_path(self.dbase))
-            if not os.path.exists(pname):
-                msgstr = _("Cannot import %s")
-                msgstr2 = _(
-                    "Directory specified in preferences: "
-                    "Base path for relative media paths: "
-                    "%s does not exist. Change preferences "
-                    "or do not use relative path when importing"
-                )
-                ErrorDialog(msgstr % filename, msgstr2 % pname, parent=self.window)
-                return
-            filename = relative_path(filename, pname)
+            filename = recorded_path(self.dbase, filename)
 
         mtype = get_type(full_file)
-        description = description or os.path.basename(filename)
+        description = description or os.path.splitext(os.path.basename(full_file))[0]
 
         self.obj.set_description(description)
         self.obj.set_mime_type(mtype)
@@ -213,14 +230,87 @@ class AddMedia(ManagedWindow):
         self.temp_name = root
 
         filename = find_file(filename)
+        self.update_entry_info(filename)
         if filename:
             mtype = get_type(filename)
             image = get_thumbnail_image(filename, mtype)
             self.image.set_from_pixbuf(image)
 
+    def update_entry_info(self, filename: str) -> None:
+        """
+        Say what will happen to the chosen file, and whether the family tree
+        already has it.
+        """
+        storable = can_store(self.dbase)
+        self.store.set_sensitive(storable)
+        info = ""
+        if not storable:
+            info = _(
+                "To keep media files in one folder, set the base media path in "
+                "Preferences (Naming settings)."
+            )
+        if filename:
+            small = os.path.getsize(filename) <= PREVIEW_CHECK_SIZE
+            found = find_existing_media(
+                self.dbase,
+                filename,
+                create_checksum(filename) if small else "",
+                self.obj.get_handle() or None,
+            )
+            if found:
+                media = self.dbase.get_media_from_handle(found)
+                info = _("Already in the family tree: [%(id)s] %(title)s") % {
+                    "id": media.get_gramps_id(),
+                    "title": media.get_description(),
+                }
+        self.entry_info.set_text(info)
+        self.cb_update_name_preview()
+
+    def cb_update_name_preview(self, *_obj: object) -> None:
+        """
+        Show the name the chosen file will have.
+        """
+        filename = find_file(self.file_text.get_filename() or "")
+        text = ""
+        if filename:
+            if "{hash}" in filename_template() and (
+                os.path.getsize(filename) > PREVIEW_CHECK_SIZE
+            ):
+                # The hash means reading the whole file at every key press.
+                text = _("The file is large: its name is worked out on saving.")
+            else:
+                text = name_preview(
+                    self.dbase,
+                    self.uistate,
+                    self.track,
+                    self.obj,
+                    filename,
+                    self.description.get_text(),
+                    self.store.get_active(),
+                )
+        self.name_info.set_text(text)
+
+    def cb_naming_settings(self, _button: object) -> None:
+        """
+        Open the naming settings in Preferences.
+        """
+        # Preferences shows, and may change, the same check box.
+        config.set(STORE_KEY, self.store.get_active())
+        open_naming_settings(
+            self.uistate, self.dbstate, self.window, self.naming_settings_closed
+        )
+
+    def naming_settings_closed(self) -> None:
+        """
+        Take over what was changed in Preferences.
+        """
+        self.store.set_active(config.get(STORE_KEY))
+        self.update_entry_info(find_file(self.file_text.get_filename() or ""))
+
     def _cleanup_on_exit(self):
         config.set("behavior.addmedia-image-dir", self.last_directory)
         config.set("behavior.addmedia-relative-path", self.relative_path)
+        config.set(STORE_KEY, self.store.get_active())
         config.save()
 
     # -------------------------------------------------------------------------
