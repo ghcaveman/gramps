@@ -90,6 +90,11 @@ from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizardeuropeanapages import page_number, classify_page
 from .gwizardgedcom import GedGWizard
+from .gwizardeuropeanatranslate import (
+    TRANSLATION_NOTE_TYPE,
+    Translation,
+    text_languages,
+)
 from .gwizardeuropeanausage import (
     KIND_DOWNLOAD,
     KIND_RECORD,
@@ -161,6 +166,13 @@ def parse_europeana_date(date_data: Any) -> Date | None:
         return dateparser.parse(date_str)
     except Exception:
         return None
+
+
+def translation_note(translation: Translation) -> Note:
+    """Return a new note holding a record's translation."""
+    note = Note(translation.note_text())
+    note.set_type(NoteType((NoteType.CUSTOM, TRANSLATION_NOTE_TYPE)))
+    return note
 
 
 # ------------------------------------------------------------
@@ -416,6 +428,8 @@ class EuropeanaCatalogInterface:
             "data_provider": data_provider,
             "description": descriptions,
             "ocr_text": descriptions,
+            "language": hit.get("language"),
+            "text_languages": text_languages(hit),
             "web_url": web_url,
             "image_url": thumb_url,
             "digital_objects": digital_objects,
@@ -454,6 +468,8 @@ class EuropeanaGWizard(GedGWizard):
 
         self.context["query"] = query
         self.context["hits"] = hits
+        # Translations made in the search window, by Europeana ID.
+        self.context["translations"] = kwargs.get("translations") or {}
         self.context["rows"] = kwargs.get("limit", kwargs.get("rows", 20))
         self.context["client"] = kwargs.get("client") or EuropeanaCatalogInterface()
         return True
@@ -554,6 +570,11 @@ class EuropeanaGWizard(GedGWizard):
                     if note_text:
                         note = Note(note_text[:2000])
                         note.set_type(NoteType(NoteType.CITATION))
+                        source_db.add_note(note, trans)
+                        citation.add_note(note.handle)
+                    translation = self.context["translations"].get(parsed["id"])
+                    if translation is not None:
+                        note = translation_note(translation)
                         source_db.add_note(note, trans)
                         citation.add_note(note.handle)
 
@@ -695,6 +716,7 @@ class AttachResult:
     repository_created: bool = False
     source_created: bool = False
     citation_created: bool = False
+    translation_added: bool = False
     person_linked: bool = False
     event_linked: bool = False
     event_created: bool = False
@@ -950,6 +972,30 @@ class EuropeanaRecordAttacher:
         result.citation_created = True
         return cit
 
+    def _add_translation(
+        self,
+        trans: DbTxn,
+        citation: Citation,
+        translation: Translation,
+        result: AttachResult,
+    ) -> None:
+        """
+        Add the translation to the citation as a note of its own, unless it
+        has one between these languages (which the user may have corrected).
+        The caller commits the citation.
+        """
+        for handle in citation.get_note_list():
+            note = self.db.get_note_from_handle(handle)
+            if (
+                note.get_type().xml_str() == TRANSLATION_NOTE_TYPE
+                and note.get().startswith(translation.heading())
+            ):
+                return
+        note = translation_note(translation)
+        self.db.add_note(note, trans)
+        citation.add_note(note.get_handle())
+        result.translation_added = True
+
     def download_one(self, parsed: dict[str, Any], image: ImageStatus) -> str:
         """Download image to disk and return path."""
         target_path = self.download_path(parsed, image)
@@ -996,8 +1042,9 @@ class EuropeanaRecordAttacher:
         event_type: EventType | None = None,
         images_to_attach: list[ImageStatus] | None = None,
         progress_callback: Callable[[str], None] | None = None,
+        translation: Translation | None = None,
     ) -> AttachResult:
-        """Attach a Europeana record to a Person."""
+        """Attach a Europeana record, and its translation if given, to a Person."""
         result = AttachResult()
         person = self.db.get_person_from_handle(person_handle)
         if person is None:
@@ -1022,6 +1069,8 @@ class EuropeanaRecordAttacher:
             source = self._source(trans, parsed, repo, result)
             citation = self._citation(trans, parsed, source, result)
             result.citation_handle = citation.get_handle()
+            if translation is not None:
+                self._add_translation(trans, citation, translation, result)
 
             if citation.get_handle() not in person.get_citation_list():
                 person.add_citation(citation.get_handle())

@@ -29,6 +29,7 @@ gramps/gen/dbstate.py
 gramps/gen/errors.py
 gramps/gen/git_revision.py
 gramps/gen/gwizard/__init__.py
+gramps/gen/gwizard/gwizardeuropeanatranslateworker.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
@@ -116,6 +117,7 @@ gramps/gen/gwizard/test/gwizard_test.py
 gramps/gen/gwizard/test/gwizardeuropeanamatch_test.py
 gramps/gen/gwizard/test/gwizardeuropeanamerge_test.py
 gramps/gen/gwizard/test/gwizardeuropeanapages_test.py
+gramps/gen/gwizard/test/gwizardeuropeanatranslate_test.py
 gramps/gen/gwizard/test/gwizardeuropeanausage_test.py
 #
 # gen db API
@@ -473,6 +475,7 @@ gramps/gui/gwizard/test/gwizard_relative_pairing_test.py
 gramps/gui/gwizard/test/gwizard_styling_test.py
 gramps/gui/gwizard/test/gwizardeuropeanaattachdialog_test.py
 gramps/gui/gwizard/test/gwizardeuropeanalauncher_test.py
+gramps/gui/gwizard/test/gwizardeuropeanatranslatebar_test.py
 #
 # gui.glade.catalog package
 #

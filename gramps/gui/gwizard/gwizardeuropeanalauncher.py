@@ -65,6 +65,10 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
     EuropeanaRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardeuropeanaattachdialog import EuropeanaAttachDialog
+from gramps.gui.gwizard.gwizardeuropeanatranslatebar import (
+    TranslateBar,
+    text_with_translation,
+)
 from gramps.plugins.tool.gwizardeuropeanaquerybuilder import (
     MAX_TOWNS,
     name_query,
@@ -333,7 +337,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
 
         # Results Paned view
         vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        vpaned.set_position(280)
+        vpaned.set_position(230)
         content.pack_start(vpaned, True, True, 0)
 
         # Results TreeView
@@ -376,6 +380,9 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         )
         lbl_preview.set_use_markup(True)
         vbox_preview.pack_start(lbl_preview, False, False, 0)
+
+        self.translate_bar = TranslateBar(self.cb_translated, self.cb_status)
+        vbox_preview.pack_start(self.translate_bar.box, False, False, 0)
 
         self.txt_preview = Gtk.TextView()
         self.txt_preview.set_editable(False)
@@ -623,6 +630,7 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             self.btn_merge.set_sensitive(False)
             self.btn_browser.set_sensitive(False)
             self.txt_preview.get_buffer().set_text("")
+            self.translate_bar.set_record(None)
             return
 
         idx = model.get_value(it, COL_INDEX)
@@ -630,10 +638,25 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(bool(self.target_handle))
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
+        self.translate_bar.set_record(parsed)
+        self._show_preview(idx)
 
+    def cb_status(self, message: str) -> None:
+        """Show a message, or the query count when it is empty."""
+        self.lbl_status.set_text(message or self.client.usage.summary_text())
+
+    def cb_translated(self, _parsed: dict[str, Any]) -> None:
+        """Show a finished translation if its record is still selected."""
+        model, it = self.tree_results.get_selection().get_selected()
+        if it:
+            self._show_preview(model.get_value(it, COL_INDEX))
+
+    def _show_preview(self, idx: int) -> None:
+        """Show a record's match and description, with any translation."""
+        parsed = self.parsed_records[idx]
         desc = "\n\n".join(parsed.get("description") or [])
         notes = self.match_notes[idx] if idx < len(self.match_notes) else ""
-        text = desc or _("(No description available)")
+        text = text_with_translation(parsed, desc or _("(No description available)"))
         if notes:
             text = _("Match: %s") % notes + "\n\n" + text
         self.txt_preview.get_buffer().set_text(text)
@@ -681,6 +704,8 @@ class EuropeanaSearchDialog(Gtk.Dialog):
                 self.lbl_status.set_text(_("Record successfully attached to person."))
         finally:
             dlg.destroy()
+            # It may have been translated there.
+            self._show_preview(idx)
 
     def cb_merge(self, widget: Any) -> None:
         """Open side-by-side merge dialog with in-memory database."""
@@ -689,12 +714,15 @@ class EuropeanaSearchDialog(Gtk.Dialog):
             return
         idx = model.get_value(it, COL_INDEX)
         hit = self.hits[idx]
+        parsed = self.parsed_records[idx]
+        translation = parsed.get("translation")
 
         wizard = EuropeanaGWizard(self.dbstate.db)
         wizard.connect(
             query=self.ent_fn.get_text() + " " + self.ent_ln.get_text(),
             hits=[hit],
             client=self.client,
+            translations={parsed["id"]: translation} if translation else {},
         )
         try:
             people = wizard.load()
