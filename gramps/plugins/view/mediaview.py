@@ -32,8 +32,6 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 
 _ = glocale.translation.sgettext
 import os
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 import pickle
 
 # -------------------------------------------------------------------------
@@ -52,17 +50,11 @@ from gramps.gui.utils import open_file_with_default_application
 from gramps.gui.views.listview import ListView, TEXT, MARKUP, ICON
 from gramps.gui.views.treemodels import MediaModel
 from gramps.gen.config import config
-from gramps.gen.utils.file import (
-    media_path,
-    relative_path,
-    media_path_full,
-    create_checksum,
-)
+from gramps.gen.utils.file import media_path_full
 from gramps.gui.views.bookmarks import MediaBookmarks
-from gramps.gen.mime import get_type, is_valid_type
 from gramps.gen.lib import Media
-from gramps.gen.db import DbTxn
 from gramps.gui.editors import EditMedia
+from gramps.gui.editors.gwizard_mediafix_entrycheck import add_dropped_files
 from gramps.gen.errors import WindowActiveError
 from gramps.gui.filters.sidebar import MediaSidebarFilter
 from gramps.gui.merge import MergeMedia
@@ -190,33 +182,11 @@ class MediaView(ListView):
         if not sel_data:
             return
 
-        files = sel_data.get_uris()
-        photo = None
-
-        for file in files:
-            protocol, site, mfile, j, k, l = urlparse(file)
-            if protocol == "file":
-                name = url2pathname(mfile)
-                mime = get_type(name)
-                if not is_valid_type(mime):
-                    return
-                photo = Media()
-                self.uistate.set_busy_cursor(True)
-                photo.set_checksum(create_checksum(name))
-                self.uistate.set_busy_cursor(False)
-                base_dir = str(media_path(self.dbstate.db))
-                if os.path.exists(base_dir):
-                    name = relative_path(name, base_dir)
-                photo.set_path(name)
-                photo.set_mime_type(mime)
-                basename = os.path.basename(name)
-                root, ext = os.path.splitext(basename)
-                photo.set_description(root)
-                with DbTxn(_("Drag Media Object"), self.dbstate.db) as trans:
-                    self.dbstate.db.add_media(photo, trans)
-
-        if photo:
-            self.uistate.set_active(photo.handle, "Media")
+        handles = add_dropped_files(
+            self.dbstate.db, self.uistate, [], sel_data.get_uris()
+        )
+        if handles:
+            self.uistate.set_active(handles[-1], "Media")
 
         widget.emit_stop_by_name("drag_data_received")
 

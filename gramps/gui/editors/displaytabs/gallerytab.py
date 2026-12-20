@@ -25,8 +25,6 @@
 # -------------------------------------------------------------------------
 import os
 import pickle
-from urllib.parse import urlparse
-from urllib.request import url2pathname
 
 # -------------------------------------------------------------------------
 #
@@ -49,17 +47,11 @@ from ...utils import is_right_click, open_file_with_default_application
 from ...dbguielement import DbGUIElement
 from ...selectors import SelectorFactory
 from gramps.gen.lib import Media, MediaRef
-from gramps.gen.db import DbTxn
-from gramps.gen.utils.file import (
-    media_path_full,
-    media_path,
-    relative_path,
-    create_checksum,
-)
+from gramps.gen.utils.file import media_path_full
 from gramps.gen.utils.thumbnails import get_thumbnail_image
 from gramps.gen.errors import WindowActiveError
-from gramps.gen.mime import get_type, is_valid_type
 from ...ddtargets import DdTargets
+from ..gwizard_mediafix_entrycheck import add_dropped_files
 from .buttontab import ButtonTab
 from gramps.gen.const import THUMBSCALE
 from gramps.gen.const import GRAMPS_LOCALE as glocale
@@ -616,33 +608,18 @@ class GalleryTab(ButtonTab, DbGUIElement):
                     elif self._DND_EXTRA and mytype == self._DND_EXTRA.drag_type:
                         self.handle_extra_type(mytype, obj)
             except pickle.UnpicklingError:
-                files = sel_data.get_uris()
-                for file in files:
-                    protocol, site, mfile, j, k, l = urlparse(file)
-                    if protocol == "file":
-                        name = url2pathname(mfile)
-                        mime = get_type(name)
-                        if not is_valid_type(mime):
-                            return
-                        photo = Media()
-                        self.uistate.set_busy_cursor(True)
-                        photo.set_checksum(create_checksum(name))
-                        self.uistate.set_busy_cursor(False)
-                        base_dir = str(media_path(self.dbstate.db))
-                        if os.path.exists(base_dir):
-                            name = relative_path(name, base_dir)
-                        photo.set_path(name)
-                        photo.set_mime_type(mime)
-                        basename = os.path.basename(name)
-                        root, ext = os.path.splitext(basename)
-                        photo.set_description(root)
-                        with DbTxn(_("Drag Media Object"), self.dbstate.db) as trans:
-                            self.dbstate.db.add_media(photo, trans)
-                            oref = MediaRef()
-                            oref.set_reference_handle(photo.get_handle())
-                            self.get_data().append(oref)
-                            self.changed = True
-                    self.rebuild()
+                present = [ref.ref for ref in self.get_data()]
+                for handle in add_dropped_files(
+                    self.dbstate.db, self.uistate, self.track, sel_data.get_uris()
+                ):
+                    if handle in present:
+                        continue
+                    oref = MediaRef()
+                    oref.set_reference_handle(handle)
+                    self.get_data().append(oref)
+                    self.callman.register_handles({"media": [handle]})
+                    self.changed = True
+                self.rebuild()
 
     def handle_extra_type(self, objtype, obj):
         pass

@@ -52,7 +52,6 @@ from gramps.gen.mime import get_description, get_type
 from gramps.gen.utils.thumbnails import get_thumbnail_image, find_mime_type_pixbuf
 from gramps.gen.utils.file import media_path_full, find_file, create_checksum
 from gramps.gen.lib import NoteType
-from gramps.gen.db import DbTxn
 from ..glade import Glade
 from .displaytabs import (
     CitationEmbedList,
@@ -71,6 +70,7 @@ from ..widgets import (
 )
 from .editreference import RefTab, EditReference
 from .addmedia import AddMedia
+from .gwizard_mediafix_entrycheck import check_entry, save_media, warn_not_renamed
 from gramps.gen.const import URL_MANUAL_SECT2
 
 # -------------------------------------------------------------------------
@@ -573,22 +573,42 @@ class EditMediaRef(EditReference):
         self._setup_notebook_tabs(notebook_src)
         self._setup_notebook_tabs(notebook_ref)
 
+    def _save_source(self, title: str, rename: bool) -> None:
+        """
+        Save the media object, renaming its file if wanted.
+        """
+        problem = save_media(
+            self.db, self.uistate, self.track, self.source, title, rename
+        )
+        warn_not_renamed(problem, self.window)
+
     def save(self, *obj):
+        if not self.source.handle and self.check_for_duplicate_id("Media"):
+            return
+        entry, rename = check_entry(
+            self.db,
+            self.uistate,
+            self.track,
+            self.source,
+            self.file_path.get_text(),
+            self.window,
+        )
+        if entry is None:
+            return
+        if entry is not self.source:
+            # The user chose the record that already holds this file.
+            self.source = entry
+            self.original = deepcopy(entry.serialize())
+
         # first save primary object
         if self.source.handle:
             # only commit if it has changed
             if self.source.serialize() != self.original:
-                with DbTxn(
-                    _("Edit Media Object (%s)") % self.source.get_description(), self.db
-                ) as trans:
-                    self.db.commit_media(self.source, trans)
+                title = _("Edit Media Object (%s)") % self.source.get_description()
+                self._save_source(title, rename)
         else:
-            if self.check_for_duplicate_id("Media"):
-                return
-            with DbTxn(
-                _("Add Media Object (%s)") % self.source.get_description(), self.db
-            ) as trans:
-                self.db.add_media(self.source, trans)
+            title = _("Add Media Object (%s)") % self.source.get_description()
+            self._save_source(title, rename)
 
         # save reference object in memory
         coord = (

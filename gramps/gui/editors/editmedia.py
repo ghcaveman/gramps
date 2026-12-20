@@ -45,7 +45,6 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 from ..utils import open_file_with_default_application
 from gramps.gen.lib import Media, NoteType
-from gramps.gen.db import DbTxn
 from gramps.gen.mime import get_description, get_type
 from gramps.gen.utils.thumbnails import get_thumbnail_image, find_mime_type_pixbuf
 from gramps.gen.utils.file import media_path_full, find_file, create_checksum
@@ -58,6 +57,12 @@ from .displaytabs import (
     MediaBackRefList,
 )
 from .addmedia import AddMedia
+from .gwizard_mediafix_entrycheck import (
+    check_entry,
+    clean_media_path,
+    save_media,
+    warn_not_renamed,
+)
 from ..dialog import ErrorDialog
 from ..glade import Glade
 from gramps.gen.const import URL_MANUAL_SECT2, REMOTE_MIME
@@ -347,7 +352,7 @@ class EditMedia(EditPrimary):
             self.ok_button.set_sensitive(True)
             return
 
-        path = self.file_path.get_text()
+        path = clean_media_path(self.file_path.get_text())
         full_path = media_path_full(self.db, path)
         if os.path.isfile(full_path) or path.startswith(("http://", "https://")):
             self.determine_mime()
@@ -362,26 +367,41 @@ class EditMedia(EditPrimary):
             self.ok_button.set_sensitive(True)
             return
 
-        self.obj.set_path(path.strip())
+        entry, rename = check_entry(
+            self.db, self.uistate, self.track, self.obj, path, self.window
+        )
+        if entry is None:
+            self.ok_button.set_sensitive(True)
+            return
+        if entry is not self.obj:
+            # The user chose the record that already holds this file.
+            self.uistate.set_active(entry.handle, "Media")
+            self._do_close()
+            if self.callback:
+                self.callback(entry)
+            return
 
         if not self.obj.handle:
-            with DbTxn(
-                _("Add Media Object (%s)") % self.obj.get_description(), self.db
-            ) as trans:
-                self.db.add_media(self.obj, trans)
+            title = _("Add Media Object (%s)") % self.obj.get_description()
+            self._save_object(title, rename)
             self.uistate.set_active(self.obj.handle, "Media")
         else:
             if self.data_has_changed():
-                with DbTxn(
-                    _("Edit Media Object (%s)") % self.obj.get_description(), self.db
-                ) as trans:
-                    if not self.obj.get_gramps_id():
-                        self.obj.set_gramps_id(self.db.find_next_media_gramps_id())
-                    self.db.commit_media(self.obj, trans)
+                if not self.obj.get_gramps_id():
+                    self.obj.set_gramps_id(self.db.find_next_media_gramps_id())
+                title = _("Edit Media Object (%s)") % self.obj.get_description()
+                self._save_object(title, rename)
 
         self._do_close()
         if self.callback:
             self.callback(self.obj)
+
+    def _save_object(self, title: str, rename: bool) -> None:
+        """
+        Save the media object, renaming its file if wanted.
+        """
+        problem = save_media(self.db, self.uistate, self.track, self.obj, title, rename)
+        warn_not_renamed(problem, self.window)
 
     def data_has_changed(self):
         """

@@ -596,6 +596,7 @@ gramps/gui/editors/editsource.py
 gramps/gui/editors/edittaglist.py
 gramps/gui/editors/editurl.py
 gramps/gui/editors/filtereditor.py
+gramps/gui/editors/gwizard_mediafix_entrycheck.py
 gramps/gui/editors/objectentries.py
 gramps/gui/filters/_filterstore.py
 gramps/gui/filters/_searchbar.py
@@ -709,6 +710,7 @@ gramps/gui/gwizard/gwizarddplalauncher.py
 gramps/gui/gwizard/gwizardnaraattachdialog.py
 gramps/gui/gwizard/gwizardnaralauncher.py
 gramps/gui/gwizard/gwizard_filemerge_imagereview.py
+gramps/gui/gwizard/gwizard_mediafix_naming.py
 gramps/gui/logger/_errorreportassistant.py
 gramps/gui/logger/_errorview.py
 gramps/gui/makefilter.py

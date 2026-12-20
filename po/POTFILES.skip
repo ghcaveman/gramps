@@ -32,6 +32,7 @@ gramps/gen/errors.py
 gramps/gen/git_revision.py
 gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
+gramps/gen/gwizard/gwizard_mediafix_entry.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
 gramps/gen/gwizard/gwizardwikitreematch.py
@@ -463,6 +464,7 @@ gramps/gui/editors/displaytabs/test/gallerytab_test.py
 # gui.editors.test package
 #
 gramps/gui/editors/test/editreference_test.py
+gramps/gui/editors/test/gwizard_mediafix_entry_test.py
 #
 # gui.filters package
 #
