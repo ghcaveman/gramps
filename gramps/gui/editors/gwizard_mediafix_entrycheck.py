@@ -69,7 +69,6 @@ from gramps.gen.lib import Media
 from gramps.gen.mime import get_type, is_valid_type
 from gramps.gen.types import MediaHandle
 from gramps.gen.utils.file import create_checksum, media_path, media_path_full
-from gramps.plugins.tool.gwizard_mediafix_common import MoveLog, relocate_file
 from ..dialog import ErrorDialog, QuestionDialog2, QuestionDialog3, WarningDialog
 
 _ = glocale.translation.sgettext
@@ -197,9 +196,7 @@ def _can_rename(db: Any, full_path: str) -> bool:
     )
 
 
-def _rename(
-    db: Any, media: Any, owners: list[Any], move_log: MoveLog, trans: DbTxn
-) -> str:
+def _rename(db: Any, media: Any, owners: list[Any], move_log: Any, trans: DbTxn) -> str:
     """
     Give a saved record's file its standard name, in the folder it is in.
 
@@ -209,6 +206,9 @@ def _rename(
 
     :returns: Why the file could not be renamed, or "".
     """
+    # Media Fix's windows are loaded with this, so not before it is needed.
+    from gramps.plugins.tool.gwizard_mediafix_common import relocate_file
+
     old_path = media.get_path()
     old_full = media_path_full(db, old_path)
     if find_existing_media(db, old_full, skip=media.get_handle()):
@@ -249,6 +249,9 @@ def save_media(
     :returns: Why the file could not be renamed, or "". The record is saved
         either way.
     """
+    # See _rename about importing here.
+    from gramps.plugins.tool.gwizard_mediafix_common import MoveLog
+
     owners = _owners_of(db, uistate, track, media) if rename else []
     move_log = MoveLog(media_path(db), "Entry")
     problem = ""

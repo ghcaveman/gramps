@@ -61,12 +61,21 @@ from gramps.gen.lib import (
 from gramps.gen.utils.file import create_checksum
 from gramps.gui.editors import gwizard_mediafix_entrycheck as entrycheck
 from gramps.gui.gwizard import gwizard_mediafix_naming as naming
+import gramps.gui.plug.report  # noqa: F401 (loaded with the real widgets)
+from gramps.plugins.tool.test import gwizard_gtk_fakes
+
+# The Media Fix modules must be imported with the fake widgets in place, as
+# their own tests need; everything imported above keeps the real ones.
+gwizard_gtk_fakes.install()
+from gramps.plugins.tool import gwizard_mediafix_common
 from gramps.plugins.tool.gwizard_mediafix_common import (
     MOVE_LOG_NAME,
     read_move_log,
     undo_logged_run,
 )
 from gramps.plugins.tool.gwizardmediafix import sanitize_standard_filename
+
+gwizard_gtk_fakes.uninstall()
 
 
 def make_name(surname: str, given: str) -> Name:
@@ -669,7 +678,9 @@ class RenameTest(EntryTestCase):
     def test_file_in_use(self) -> None:
         """When the file cannot be renamed the record is saved as it is."""
         self.write("Media", "scan.jpg")
-        with patch.object(entrycheck, "relocate_file", return_value=(False, "in use")):
+        with patch.object(
+            gwizard_mediafix_common, "relocate_file", return_value=(False, "in use")
+        ):
             media, problem = self.enter("scan.jpg")
         self.assertEqual((media.get_path(), problem), ("scan.jpg", "in use"))
         self.assertFalse(os.path.exists(self.log))
