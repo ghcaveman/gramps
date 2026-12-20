@@ -50,6 +50,8 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 _ = glocale.translation.sgettext
 from gramps.gen.lib import Citation, NoteType, Source
 from gramps.gen.db import DbTxn
+from .citationentrycheck import citation_issues, tidy_citation
+from .citationentrydialog import review_entry
 from .editprimary import EditPrimary
 from .objectentries import SourceEntry
 from .displaytabs import NoteTab, GalleryTab, SrcAttrEmbedList, CitationBackRefList
@@ -384,9 +386,27 @@ class EditCitation(EditPrimary):
             self.ok_button.set_sensitive(True)
             return
 
+        tidy_citation(self.obj)
+        decision = review_entry(
+            self.db,
+            self.obj,
+            self.original,
+            citation_issues,
+            parent=self.window,
+            can_use_existing=bool(self.callback) and not self.obj.handle,
+        )
+        if decision.existing is not None:
+            self._do_close()
+            self.callback(decision.existing.get_handle())
+            return
+        if not decision.save:
+            self.ok_button.set_sensitive(True)
+            return
+
         if not self.obj.handle:
             with DbTxn(_("Add Citation (%s)") % self.obj.get_page(), self.db) as trans:
                 self.db.add_citation(self.obj, trans)
+                decision.apply(self.db, trans, self.obj.handle)
         else:
             if self.data_has_changed():
                 with DbTxn(
@@ -395,6 +415,7 @@ class EditCitation(EditPrimary):
                     if not self.obj.get_gramps_id():
                         self.obj.set_gramps_id(self.db.find_next_citation_gramps_id())
                     self.db.commit_citation(self.obj, trans)
+                    decision.apply(self.db, trans, self.obj.handle)
 
         self._do_close()
         if self.callback:

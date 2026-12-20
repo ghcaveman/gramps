@@ -44,6 +44,12 @@ from gramps.gen.db import DbTxn
 
 from ..widgets import MonitoredEntry, MonitoredDataType, PrivacyButton, MonitoredTagList
 from .displaytabs import AddrEmbedList, WebEmbedList, NoteTab, SourceBackRefList
+from .citationentrycheck import (
+    repository_issues,
+    repository_names,
+    tidy_repository,
+)
+from .citationentrydialog import review_entry
 from .editprimary import EditPrimary
 from ..dialog import ErrorDialog
 from ..glade import Glade
@@ -101,6 +107,7 @@ class EditRepository(EditPrimary):
             self.obj.set_name,
             self.obj.get_name,
             self.db.readonly,
+            autolist=repository_names(self.db),
         )
 
         self.type = MonitoredDataType(
@@ -200,6 +207,7 @@ class EditRepository(EditPrimary):
 
     def save(self, *obj):
         self.ok_button.set_sensitive(False)
+        tidy_repository(self.obj)
         if self.object_is_empty():
             ErrorDialog(
                 _("Cannot save repository"),
@@ -227,11 +235,28 @@ class EditRepository(EditPrimary):
             self.ok_button.set_sensitive(True)
             return
 
+        decision = review_entry(
+            self.db,
+            self.obj,
+            self.original,
+            repository_issues,
+            parent=self.window,
+            can_use_existing=bool(self.callback) and not self.obj.handle,
+        )
+        if decision.existing is not None:
+            self._do_close()
+            self.callback(decision.existing)
+            return
+        if not decision.save:
+            self.ok_button.set_sensitive(True)
+            return
+
         if not self.obj.handle:
             with DbTxn(
                 _("Add Repository (%s)") % self.obj.get_name(), self.db
             ) as trans:
                 self.db.add_repository(self.obj, trans)
+                decision.apply(self.db, trans, self.obj.handle)
         else:
             if self.data_has_changed():
                 with DbTxn(
@@ -240,6 +265,11 @@ class EditRepository(EditPrimary):
                     if not self.obj.get_gramps_id():
                         self.obj.set_gramps_id(self.db.find_next_repository_gramps_id())
                     self.db.commit_repository(self.obj, trans)
+                    decision.apply(self.db, trans, self.obj.handle)
+
+        if decision.fixes:
+            # The fixes were made to the saved record; pass on that version.
+            self.obj = self.db.get_repository_from_handle(self.obj.handle)
 
         self._do_close()
         if self.callback:

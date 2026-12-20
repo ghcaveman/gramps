@@ -532,6 +532,8 @@ gramps/gui/dbman.py
 gramps/gui/dialog.py
 gramps/gui/displaystate.py
 gramps/gui/editors/addmedia.py
+gramps/gui/editors/citationentrycheck.py
+gramps/gui/editors/citationentrydialog.py
 gramps/gui/editors/displaytabs/addrembedlist.py
 gramps/gui/editors/displaytabs/attrembedlist.py
 gramps/gui/editors/displaytabs/backreflist.py
