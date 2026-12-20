@@ -387,6 +387,54 @@ class UnpackCitationsDialogTest(unittest.TestCase):
                 )
         self.assertEqual(plan_unpack_conflated_citations(self.db), [])
 
+    def test_pasted_website_citation(self) -> None:
+        """A whole citation keeps its entry as the page, the rest in a note."""
+        start = '"Ohio, Births, 1841-2003," database, FamilySearch '
+        link = "https://familysearch.org/ark:/61903/1:1:ABCD-123"
+        for viewed, ymd in (
+            (" : 3 May 2020", (2020, 5, 3)),
+            (" : Wed Aug 13 16:16:42 UTC 2025", (2025, 8, 13)),
+            ("", (0, 0, 0)),
+        ):
+            page = f"{start}({link}{viewed}), Entry for John Smith, 1910."
+            with self.subTest(viewed=viewed):
+                cit = self._unpacked(page)
+                self.assertEqual(cit.get_page(), "Entry for John Smith, 1910")
+                self.assertEqual(cit.get_date_object().get_ymd(), ymd)
+                (note,) = cit.get_note_list()
+                self.assertEqual(self.db.get_note_from_handle(note).get(), page)
+        self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_dated_web_address(self) -> None:
+        """Record detail on both sides of "(address : date)" stays in the page."""
+        for viewed, year in (
+            ("3 May 2020", 2020),
+            ("Wed Aug 13 16:16:42 UTC 2025", 2025),
+        ):
+            with self.subTest(viewed=viewed):
+                cit = self._unpacked(
+                    f"Sheet 4B (https://example.com/r/1 : {viewed}), line 14"
+                )
+                self.assertEqual(cit.get_page(), "Sheet 4B, line 14")
+                self.assertEqual(cit.get_date_object().get_year(), year)
+                (note,) = cit.get_note_list()
+                self.assertEqual(
+                    self.db.get_note_from_handle(note).get(),
+                    "https://example.com/r/1",
+                )
+
+    def _unpacked(self, page: str) -> Citation:
+        """Add a citation with this page, run the step and return the result."""
+        with DbTxn("Create citation", self.db) as trans:
+            src = Source()
+            src.set_title("Parish book")
+            cit = Citation()
+            cit.set_reference_handle(self.db.add_source(src, trans))
+            cit.set_page(page)
+            handle = self.db.add_citation(cit, trans)
+        auto_unpack_citations(self.db)
+        return self.db.get_citation_from_handle(handle)
+
     def test_page_with_only_an_access_date_is_cleared(self) -> None:
         """Once the date is moved, the page is empty and not found again."""
         with DbTxn("Create citation", self.db) as trans:
@@ -401,6 +449,13 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         self.assertEqual(cit.get_page(), "")
         self.assertEqual(cit.get_date_object().get_ymd(), (2020, 5, 3))
         self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_no_stray_separators(self) -> None:
+        """Taking an address out of the middle leaves one separator."""
+        url = "https://example.com/r/1"
+        self.assertEqual(
+            _clean_page_field(f"Sheet 4B, {url}, line 14", url, ""), "Sheet 4B, line 14"
+        )
 
     def test_words_that_are_not_an_access_date_stay(self) -> None:
         """ "viewed at the courthouse" is not cut out along with a web address."""
