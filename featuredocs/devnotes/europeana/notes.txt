@@ -109,3 +109,44 @@ What GWizard does (gwizardeuropeanausage.py):
   client sends nothing and the Multi-Archive Record Scan skips Europeana
   (requests_left() returns 0; otherwise None, meaning no allowance).
 - Saves any rate-limit or Retry-After headers with the count.
+
+
+Translating records
+-------------------
+The search and attach windows have a "Translate to <language>" button. It
+translates the title and descriptions into the language Gramps is shown in.
+Creators and institutions are names and are left alone.
+
+Files:
+- gwizardeuropeanatranslate.py: languages, running Argos Translate.
+- gwizardeuropeanatranslateworker.py: run by the Python that has Argos
+  Translate; imports nothing from Gramps.
+- gwizardeuropeanatranslatebar.py: the language choice and button.
+
+Why a separate Python: Argos Translate needs CTranslate2, which has no
+package for MSYS2's Python (checked Dec 20, 2026), so it cannot be imported
+by Gramps on Windows. It also keeps PyTorch out of the Gramps process.
+
+Setup (Windows, in PowerShell or cmd, not the MSYS2 shell):
+    py -3.13 -m venv %USERPROFILE%\argos
+    %USERPROFILE%\argos\Scripts\pip install "argostranslate>=1.11"
+    setx GWIZARD_ARGOS_PYTHON %USERPROFILE%\argos
+In PowerShell write $env:USERPROFILE instead of %USERPROFILE%. Run them as the
+Windows user that runs Gramps, then restart Gramps (and the program it is started from). Without the variable, Gramps'
+own Python is tried, which is enough on Linux once argostranslate is
+installed there.
+
+The text is translated on this computer. The internet is only used the first
+time a language is translated, to download its model.
+
+What is saved: the source title, event description and original note keep the
+record's own words, so the citation matches the catalogue and a record
+attached again finds its source. The translation is a second note on the
+citation, of type "Translation", whose first line says it is a machine
+translation and from which language. Attaching a record again adds the
+translation if it is missing but never replaces one, as it may have been
+corrected by hand.
+
+The language comes from Europeana's language tags (dcTitleLangAware,
+dcDescriptionLangAware), else the record's language field; it can be changed
+in the window. Texts already in the target language are not translated.

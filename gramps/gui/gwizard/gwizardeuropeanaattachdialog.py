@@ -59,6 +59,10 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
     format_size,
 )
 from gramps.gen.gwizard.gwizardeuropeanapages import classify_page
+from gramps.gui.gwizard.gwizardeuropeanatranslatebar import (
+    TranslateBar,
+    text_with_translation,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -233,20 +237,29 @@ class EuropeanaAttachDialog(Gtk.Dialog):
         lbl_desc.set_use_markup(True)
         vbox_right.pack_start(lbl_desc, False, False, 0)
 
+        self.translate_bar = TranslateBar(self.cb_translated, self.cb_status)
+        vbox_right.pack_start(self.translate_bar.box, False, False, 0)
+
         self.txt_desc = Gtk.TextView()
         self.txt_desc.set_editable(False)
         self.txt_desc.set_wrap_mode(Gtk.WrapMode.WORD)
-        buf = self.txt_desc.get_buffer()
-        buf.set_text(desc_text or _("(No description available)"))
 
         scrolled_right = Gtk.ScrolledWindow()
         scrolled_right.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         scrolled_right.add(self.txt_desc)
         vbox_right.pack_start(scrolled_right, True, True, 0)
+
+        self.chk_translation = Gtk.CheckButton(
+            label=_("Save the translation as a note on the citation")
+        )
+        self.chk_translation.set_active(True)
+        vbox_right.pack_start(self.chk_translation, False, False, 0)
         paned.pack2(vbox_right, True, False)
 
         # Status & progress
         self.lbl_progress = Gtk.Label(label="", xalign=0)
+        self.lbl_progress.set_line_wrap(True)
+        self.lbl_progress.set_selectable(True)
         content_area.pack_start(self.lbl_progress, False, False, 0)
 
         # Dialog Buttons
@@ -254,7 +267,21 @@ class EuropeanaAttachDialog(Gtk.Dialog):
         self.btn_attach = self.add_button(_("Attach to Person"), Gtk.ResponseType.OK)
         self.btn_attach.connect("clicked", self.cb_attach_clicked)
 
+        self.translate_bar.set_record(self.parsed)
+        self.cb_translated(self.parsed)
         self.show_all()
+
+    def cb_status(self, message: str) -> None:
+        """Show a message at the bottom of the window."""
+        self.lbl_progress.set_text(message)
+
+    def cb_translated(self, parsed: dict[str, Any]) -> None:
+        """Show the record's description, with its translation if it has one."""
+        original = " ".join(parsed.get("description") or [])
+        self.txt_desc.get_buffer().set_text(
+            text_with_translation(parsed, original or _("(No description available)"))
+        )
+        self.chk_translation.set_sensitive(parsed.get("translation") is not None)
 
     def cb_image_toggled(self, widget: Any, path: str) -> None:
         """Handle toggling asset inclusion."""
@@ -287,6 +314,12 @@ class EuropeanaAttachDialog(Gtk.Dialog):
         elif evt_id == "RECORD":
             evt_type = EventType((EventType.CUSTOM, _("Cultural Heritage Record")))
 
+        translation = (
+            self.parsed.get("translation")
+            if self.chk_translation.get_active()
+            else None
+        )
+
         chosen_images = [
             img for img in self.review.images if img.index in self.selected_indices
         ]
@@ -309,6 +342,7 @@ class EuropeanaAttachDialog(Gtk.Dialog):
                 event_type=evt_type,
                 images_to_attach=chosen_images,
                 progress_callback=lambda m: GLib.idle_add(cb_attach_progress, m),
+                translation=translation,
             )
             self.result = result
 
