@@ -29,6 +29,7 @@ from __future__ import annotations
 import difflib
 import logging
 import functools
+import importlib
 import os
 import re
 import sys
@@ -4221,6 +4222,19 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
         self.destroy()
 
 
+def naming_settings_opener() -> Any:
+    """
+    Return the function that opens the media file naming settings in
+    Preferences, or ``None`` when this Gramps has no such settings (they are
+    part of Gramps' own Preferences, which an addon cannot extend).
+    """
+    try:
+        module = importlib.import_module("gramps.gui.gwizard.gwizard_mediafix_naming")
+    except ImportError:
+        return None
+    return getattr(module, "open_naming_settings", None)
+
+
 # ------------------------------------------------------------
 #
 # ConsolidateMediaLocationDialog
@@ -4234,6 +4248,7 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         title: str | None = None,
         dbstate: Any = None,
         transient_for: Gtk.Window | None = None,
+        uistate: Any = None,
     ) -> None:
         """
         Build the consolidation table; records sharing a file share one row.
@@ -4241,6 +4256,7 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         :param title: Window title (defaults to "Consolidate Media Location").
         :param dbstate: The Gramps database state.
         :param transient_for: Parent window.
+        :param uistate: The display state, to open Preferences.
         """
         dialog_title = title or str(_("Consolidate Media Location"))
         super().__init__(
@@ -4297,6 +4313,15 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
 
         self.tmpl_combo.connect("changed", self.cb_template_changed)
         tmpl_box.pack_start(self.tmpl_combo, True, True, 0)
+        self.uistate = uistate
+        self.open_settings: Any = naming_settings_opener() if uistate else None
+        if self.open_settings:
+            settings_button = Gtk.Button(label=str(_("Naming settings...")))
+            settings_button.set_tooltip_text(
+                str(_("See what the name parts mean, in Preferences"))
+            )
+            settings_button.connect("clicked", self.cb_naming_settings)
+            tmpl_box.pack_start(settings_button, False, False, 0)
         content.add(tmpl_box)
 
         # Naming style: Use naming standard vs Keep original filename
@@ -4608,6 +4633,34 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         """
         config.set(CONFIG_TEMPLATE_KEY, tmpl_str)
         self._recompute_hints()
+
+    def cb_naming_settings(self, _button: Gtk.Button) -> None:
+        """Open the naming settings in Preferences."""
+        self.open_settings(
+            self.uistate, self.dbstate, self, self.naming_settings_closed
+        )
+
+    def naming_settings_closed(self) -> None:
+        """
+        Use the template chosen in Preferences.
+
+        The table is built for one base media path, so the dialog closes when
+        that was changed as well.
+        """
+        base_dir = get_media_base_path(self.dbstate.db)
+        if path_key(base_dir) != path_key(self.base_dir):
+            OkDialog(
+                str(_("The base media path was changed")),
+                str(_("Open 'Consolidate media location' again to use it.")),
+                parent=self,
+            )
+            self.response(Gtk.ResponseType.CLOSE)
+            return
+        template = config.get(CONFIG_TEMPLATE_KEY) or DEFAULT_FILENAME_TEMPLATE
+        entry = self.tmpl_combo.get_child()
+        if entry.get_text() != template:
+            entry.set_text(template)
+            self.apply_template(template)
 
     def cb_naming_style_toggled(self, _button: Gtk.RadioButton) -> None:
         """
@@ -5928,6 +5981,7 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
                 title=str(_("Consolidate Media Location")),
                 dbstate=self.dbstate,
                 transient_for=self.window,
+                uistate=getattr(self, "uistate", None),
             )
             dlg.show_dialog()
         elif key == "auto_all":
