@@ -46,6 +46,11 @@ The naming code is in gwizard_filemerge
 sources (NARA, WikiTree, ...) name the images they download the same way.
 The MediaFix addon therefore depends on GWizardFileMerge.
 
+The template is set in the Consolidate media location dialog. Where Gramps
+also has it in Preferences (the mediafix_dataentry branch, module
+gramps/gui/gwizard/gwizard_mediafix_naming.py), the dialog shows a Naming
+settings... button that opens it there; elsewhere there is no button.
+
 Base media path
 ---------------
 A tree with no base media path only happens when a database is rebuilt
