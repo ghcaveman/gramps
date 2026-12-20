@@ -329,8 +329,13 @@ _TIMESTAMP_REGEX = re.compile(
     r"\d{1,2}:\d{2}(?::\d{2})?\s+[A-Z]{2,5}\s+(\d{4})\b",
     re.IGNORECASE,
 )
+# "accessed 3 May 2020" or "accessed May 3, 2020", with an "at" or "from" left
+# over when the web address after it was taken out. With no full date after the
+# word ("viewed at the courthouse") there is no access date to take.
 ACCESS_DATE_REGEX = re.compile(
-    r"\b(?:accessed|access\s+date|viewed|retrieved|imported|downloaded)[\s:]+(.+?)(?:[;,\.]|$)",
+    r"\b(?:accessed|access\s+date|viewed|retrieved|imported|downloaded)[\s:]+"
+    r"([^;,.]*?" + _DATE_FULL_REGEX.pattern + r")"
+    r"(?:\s+(?:at|from|via|on)(?=\s*(?:[;,.)]|$)))?",
     re.IGNORECASE,
 )
 # '..."Title", Site (https://url : date), Entry for Jane Doe, 1910.'
