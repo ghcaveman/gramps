@@ -63,6 +63,7 @@ from gramps.gen.db import DbTxn
 from gramps.gen.lib import Citation, Event, EventRef, Family, Note, Person, Source
 from gramps.plugins.tool.gw_unpackcitationsdialog import (
     UnpackCitationsDialog,
+    _clean_page_field,
     auto_unpack_citations,
     plan_unpack_conflated_citations,
 )
@@ -345,6 +346,69 @@ class UnpackCitationsDialogTest(unittest.TestCase):
         self.assertEqual(updated_cit.get_page(), "Page 42")
         self.assertIsNotNone(updated_cit.get_date_object())
         self.assertGreater(len(updated_cit.get_note_list()), 0)
+
+    def test_access_date_is_never_lost(self) -> None:
+        """An access date goes to the date, or to a note if there is one already."""
+        url = "https://example.com/r/1"
+        cases: tuple[tuple[str, int, int, list[str]], ...] = (
+            # Volume/Page, date already there, new page, date, notes
+            (f"Sheet 4B, {url}, accessed 3 May 2020", 0, 2020, [url]),
+            (f"Sheet 4B, {url}, accessed May 3, 2020", 0, 2020, [url]),
+            (
+                f"Sheet 4B, {url}, accessed May 3, 2020",
+                1900,
+                1900,
+                [f"{url}, accessed May 3, 2020"],
+            ),
+            ("Sheet 4B, accessed 3 May 2020", 1900, 1900, ["accessed 3 May 2020"]),
+            ("Sheet 4B, accessed 3 May 2020", 2020, 2020, []),
+        )
+        for page, year, new_year, notes in cases:
+            with self.subTest(page=page, year=year):
+                with DbTxn("Create citation", self.db) as trans:
+                    src = Source()
+                    src.set_title("Census 1900")
+                    cit = Citation()
+                    cit.set_reference_handle(self.db.add_source(src, trans))
+                    cit.set_page(page)
+                    if year:
+                        cit.get_date_object().set_yr_mon_day(year, 5, 3)
+                    handle = self.db.add_citation(cit, trans)
+                auto_unpack_citations(self.db)
+                cit = self.db.get_citation_from_handle(handle)
+                self.assertEqual(cit.get_page(), "Sheet 4B")
+                self.assertEqual(cit.get_date_object().get_year(), new_year)
+                self.assertEqual(
+                    [
+                        self.db.get_note_from_handle(h).get()
+                        for h in cit.get_note_list()
+                    ],
+                    notes,
+                )
+        self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_page_with_only_an_access_date_is_cleared(self) -> None:
+        """Once the date is moved, the page is empty and not found again."""
+        with DbTxn("Create citation", self.db) as trans:
+            src = Source()
+            src.set_title("Census 1900")
+            cit = Citation()
+            cit.set_reference_handle(self.db.add_source(src, trans))
+            cit.set_page("accessed 3 May 2020")
+            handle = self.db.add_citation(cit, trans)
+        auto_unpack_citations(self.db)
+        cit = self.db.get_citation_from_handle(handle)
+        self.assertEqual(cit.get_page(), "")
+        self.assertEqual(cit.get_date_object().get_ymd(), (2020, 5, 3))
+        self.assertEqual(plan_unpack_conflated_citations(self.db), [])
+
+    def test_words_that_are_not_an_access_date_stay(self) -> None:
+        """ "viewed at the courthouse" is not cut out along with a web address."""
+        page = "Book 2, viewed at the courthouse, https://example.com/r/1"
+        self.assertEqual(
+            _clean_page_field(page, "https://example.com/r/1", ""),
+            "Book 2, viewed at the courthouse",
+        )
 
     def test_dialog_buttons_and_footer(self) -> None:
         """Verify buttons in action area next to close, and footer text at bottom."""
