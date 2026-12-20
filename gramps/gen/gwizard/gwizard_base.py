@@ -1062,6 +1062,10 @@ class RecordQuery:
     # may search on them, e.g. newspapers naming a wife "Mrs. John Smith";
     # they are not scored.
     spouses: list[tuple[str, str]] = field(default_factory=list)
+    # True when the person's own (primary) name has no surname, or only a
+    # placeholder such as "Unknown", so that any real one in ``surnames`` is
+    # a married one, such as a husband's.
+    surname_missing: bool = False
 
     def has_name(self) -> bool:
         """Return True when there is a name to match against."""
