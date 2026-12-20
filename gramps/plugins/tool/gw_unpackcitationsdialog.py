@@ -215,6 +215,7 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
         suggested_page = ""
         suggested_date = extracted_date
         suggested_notes = ""
+        kept_date = ""
         clear_page = False
 
         if raw_page:
@@ -233,9 +234,23 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
                 elif cleaned != raw_page:
                     is_conflated = True
                     suggested_page = cleaned
-                if date_in_page and not curr_date:
+                    clear_page = not cleaned
+                new_date = parse_citation_date(date_in_page)
+                if new_date is not None and not curr_date:
                     is_conflated = True
                     suggested_date = date_in_page
+                elif (
+                    date_in_page
+                    and not any(date_in_page in text for text in notes_list)
+                    and (
+                        new_date is None
+                        or new_date.get_ymd() != cit.get_date_object().get_ymd()
+                    )
+                ):
+                    # The citation has another date already, or this one can't
+                    # be read: keep it in the note rather than lose it.
+                    kept_date = date_in_page
+                    suggested_date = ""
 
         # Check if source pub info contains citation-style volume/page fragments.
         # When several citations share the source, nothing says which of them
@@ -282,13 +297,21 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
             hint_parts.append(
                 _("Set Volume/Page to '{page}'").format(page=suggested_page)
             )
-        elif clear_page:
+        elif clear_page and _extract_url(raw_page):
             hint_parts.append(_("Move URL from Volume/Page to notes"))
         if suggested_date and suggested_date != curr_date:
             hint_parts.append(_("Extract date '{date}'").format(date=suggested_date))
         if suggested_notes:
             hint_parts.append(
                 _("Move URL '{url}' to notes").format(url=suggested_notes)
+            )
+        if kept_date:
+            hint_parts.append(
+                _("Keep access date '{date}' in a note").format(date=kept_date)
+            )
+            # Not translated: "accessed" is how the date is recognised.
+            suggested_notes = ", ".join(
+                part for part in (suggested_notes, "accessed " + kept_date) if part
             )
 
         if not is_conflated:
