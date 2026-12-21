@@ -225,9 +225,7 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
                 client=client,
             )
 
-        selectable_label.assert_called_once_with(
-            label="Usage", can_focus=True, max_width_chars=80
-        )
+        selectable_label.assert_called_once_with(label="Usage", can_focus=True)
         self.assertIs(dialog.lbl_status, selectable_label.return_value)
 
     def test_without_nicknames(self) -> None:
@@ -350,11 +348,18 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
         dialog = self._dialog(self._italian_person())
         dialog.store_results = MagicMock()
         dialog.lbl_status = MagicMock()
-        texts = {"ent_fn": "Luigi", "ent_mn": "", "ent_ln": "Rossi", "ent_mnm": ""}
+        texts = {
+            "ent_fn": "Luigi",
+            "ent_nn": "Gigi",
+            "ent_mn": "",
+            "ent_ln": "Rossi",
+            "ent_mnm": "",
+        }
         for attr, text in texts.items():
             setattr(dialog, attr, MagicMock(**{"get_text.return_value": text}))
         for attr in (
             "chk_fn",
+            "chk_nn",
             "chk_ln",
             "chk_mn",
             "chk_mnm",
@@ -405,11 +410,18 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
     def test_build_query_searches_both_name_orders(self) -> None:
         """The search covers 'Luigi Rossi', 'Rossi Luigi' and 'Louis Rossi'."""
         dialog = self._dialog()
-        texts = {"ent_fn": "Luigi", "ent_mn": "", "ent_ln": "Rossi", "ent_mnm": ""}
+        texts = {
+            "ent_fn": "Luigi",
+            "ent_nn": "Gigi",
+            "ent_mn": "",
+            "ent_ln": "Rossi",
+            "ent_mnm": "",
+        }
         for attr, text in texts.items():
             setattr(dialog, attr, MagicMock(**{"get_text.return_value": text}))
         for attr in (
             "chk_fn",
+            "chk_nn",
             "chk_ln",
             "chk_mn",
             "chk_mnm",
@@ -505,6 +517,121 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
             handles = [self.db.add_family(family, trans)]
             wife.set_family_handle_list(handles + wife.get_family_handle_list())
         self.assertEqual(_married_surname(self.db, wife), "Smith")
+
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box, or nothing does."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Margaret, Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["first_name"], "Margaret")
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = EuropeanaSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+        self.assertNotIn("Peggy", EuropeanaSearchDialog._nickname_tooltip(Person()))
+
+        name.set_nick_name("")
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "")
+
+    def _name_form(self, first: bool, nickname: bool) -> Any:
+        """
+        Return a window for Margaret "Peggy" Smith, with First Name and
+        Nickname checked as asked.
+        """
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        with patch.object(EuropeanaSearchDialog, "_build_ui"):
+            dialog = EuropeanaSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=client
+            )
+        for name, text, checked in (
+            ("fn", "Margaret", first),
+            ("nn", "Peggy", nickname),
+            ("mn", "Ann", False),
+            ("ln", "Smith", True),
+            ("mnm", "", False),
+        ):
+            setattr(dialog, f"ent_{name}", MagicMock(**{"get_text.return_value": text}))
+            setattr(
+                dialog, f"chk_{name}", MagicMock(**{"get_active.return_value": checked})
+            )
+        for name in (
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "chk_country",
+            "ent_country",
+            "cb_type",
+        ):
+            widget = MagicMock()
+            widget.get_active.return_value = False
+            widget.get_text.return_value = ""
+            setattr(dialog, name, widget)
+        return dialog
+
+    def test_build_query_with_nickname(self) -> None:
+        """One query has the checked first names, in both name orders."""
+        for first, nickname, found, missing in (
+            (True, False, ['"Margaret Smith"'], ['"Peggy Smith"']),
+            (False, True, ['"Peggy Smith"', '"Smith Peggy"'], ['"Margaret Smith"']),
+            (True, True, ['"Margaret Smith"', '"Smith Peggy"'], []),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                query = self._name_form(first, nickname).build_query()[0]
+                for phrase in found:
+                    self.assertIn(phrase, query)
+                for phrase in missing:
+                    self.assertNotIn(phrase, query)
+        dialog = self._name_form(True, True)
+        dialog.chk_mn.get_active.return_value = True
+        self.assertIn('"Peggy Ann Smith"', dialog.build_query()[0])
+        dialog = self._name_form(True, True)
+        dialog.chk_ln.get_active.return_value = False
+        self.assertEqual(dialog.build_query()[0], '"Margaret" OR "Peggy"')
+
+    def test_reset_restores_the_terms(self) -> None:
+        """
+        Reset refills the boxes and the default checks, and a term's box can
+        be used only while it is checked.
+        """
+        with patch.object(EuropeanaSearchDialog, "_build_ui"):
+            dialog = EuropeanaSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "chk_fn",
+            "ent_fn",
+            "chk_nn",
+            "ent_nn",
+            "chk_mn",
+            "ent_mn",
+            "chk_ln",
+            "ent_ln",
+            "chk_mnm",
+            "ent_mnm",
+            "chk_country",
+            "ent_country",
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "years_box",
+            "cb_type",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.defaults["first_name"] = "Margaret"
+        dialog.defaults["death_year"] = "1950"
+        dialog.chk_fn.get_active.return_value = True
+        dialog.chk_mn.get_active.return_value = False
+        dialog.cb_reset_terms()
+        dialog.ent_fn.set_text.assert_called_with("Margaret")
+        dialog.chk_fn.set_active.assert_called_with(True)
+        dialog.chk_mn.set_active.assert_called_with(False)
+        dialog.ent_fn.set_sensitive.assert_called_with(True)
+        dialog.ent_mn.set_sensitive.assert_called_with(False)
+        dialog.ent_eyear.set_text.assert_called_with("1970")
 
 
 if __name__ == "__main__":
