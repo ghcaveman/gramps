@@ -363,6 +363,17 @@ class GeniSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
+        self.btn_preview = Gtk.Button(label=_("Preview..."))
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Look at the profile's photo before merging or attaching it. "
+                "Nothing is added to your tree or media folder."
+            )
+        )
+        self.btn_preview.connect("clicked", self.cb_preview)
+        self.btn_preview.set_sensitive(False)
+        self.get_action_area().pack_start(self.btn_preview, False, False, 0)
+
         self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
@@ -525,6 +536,7 @@ class GeniSearchDialog(Gtk.Dialog):
             self.btn_attach.set_sensitive(False)
             self.btn_merge.set_sensitive(False)
             self.btn_browser.set_sensitive(False)
+            self.btn_preview.set_sensitive(False)
             return
 
         idx = model.get_value(it, COL_INDEX)
@@ -532,6 +544,7 @@ class GeniSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(bool(self.target_handle))
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
+        self.btn_preview.set_sensitive(bool(parsed.get("digital_objects")))
 
     def cb_save_csv(self, _widget: Any = None) -> None:
         """Save the results table as a CSV file."""
@@ -556,6 +569,33 @@ class GeniSearchDialog(Gtk.Dialog):
             url = self.parsed_records[idx].get("web_url")
             if url:
                 webbrowser.open(url)
+
+    def cb_preview(self, _widget: Any = None) -> None:
+        """Look at the selected profile's photo, without merging anything."""
+        model, it = self.tree_results.get_selection().get_selected()
+        if not it:
+            return
+        parsed = self.parsed_records[model.get_value(it, COL_INDEX)]
+        objects = parsed.get("digital_objects") or []
+        if not objects:
+            return
+
+        from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
+            ImagePreviewDialog,
+            PreviewImage,
+        )
+
+        images = [
+            PreviewImage(item["url"], item["filename"], item["size"])
+            for item in objects
+        ]
+        ImagePreviewDialog(
+            images,
+            title=parsed["display_name"],
+            page_url=parsed.get("web_url") or "",
+            parent=self,
+            uistate=self.uistate,
+        ).run_preview()
 
     def cb_attach(self, widget: Any | None = None) -> None:
         """Open the record review and attachment dialog."""

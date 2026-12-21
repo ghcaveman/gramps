@@ -281,6 +281,60 @@ class TestGwGeniLauncher(unittest.TestCase):
 
         dialog.lbl_status.set_selectable.assert_called_once_with(True)
 
+    def _preview_dialog(self, objects: list[dict[str, Any]]) -> Any:
+        """Return a window with one selected record that has these images."""
+        with patch.object(GeniSearchDialog, "_build_ui"):
+            dialog = GeniSearchDialog(
+                uistate=MagicMock(), dbstate=MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "btn_attach",
+            "btn_browser",
+            "btn_merge",
+            "btn_preview",
+            "tree_results",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.parsed_records = [
+            {
+                "title": "Mary Smith",
+                "display_name": "Mary Smith",
+                "web_url": "https://example.org/1",
+                "digital_objects": objects,
+            }
+        ]
+        model = MagicMock()
+        model.get_value.return_value = 0
+        dialog.tree_results.get_selection().get_selected.return_value = (model, "row")
+        return dialog
+
+    def _preview(self, dialog: Any) -> Any:
+        """Click Preview and return the stand-in for the preview module."""
+        window = MagicMock()
+        module = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with patch.dict(sys.modules, {module: window}):
+            dialog.cb_preview()
+        return window
+
+    def test_preview(self) -> None:
+        """Preview shows the selected record's image, and needs one."""
+        dialog = self._preview_dialog(
+            [{"url": "https://example.org/p.jpg", "filename": "p.jpg", "size": 0}]
+        )
+        dialog.cb_result_selected(None)
+        dialog.btn_preview.set_sensitive.assert_called_with(True)
+        window = self._preview(dialog)
+        window.ImagePreviewDialog.return_value.run_preview.assert_called_once()
+        self.assertEqual(
+            [call.args[0] for call in window.PreviewImage.call_args_list],
+            ["https://example.org/p.jpg"],
+        )
+
+        dialog = self._preview_dialog([])
+        dialog.cb_result_selected(None)
+        dialog.btn_preview.set_sensitive.assert_called_with(False)
+        self._preview(dialog).ImagePreviewDialog.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
