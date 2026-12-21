@@ -385,6 +385,7 @@ class TestNaraLauncher(unittest.TestCase):
             _extract_person_search_defaults(self.db, None),
             {
                 "first_name": "",
+                "nickname": "",
                 "middle_name": "",
                 "last_name": "",
                 "married_name": "",
@@ -1003,11 +1004,12 @@ class TestNaraLauncher(unittest.TestCase):
         dialog.after_death_spin.set_value.assert_called_with(10)
 
     def test_terms_in_wikitree_order(self) -> None:
-        """Verify the search terms run in the WikiTree dialog's order."""
+        """The terms run in the WikiTree dialog's order, with Nickname added."""
         self.assertEqual(
             [spec[0] for spec in NaraSearchDialog._term_specs()],
             [
                 "first_name",
+                "nickname",
                 "middle_name",
                 "last_name",
                 "married_name",
@@ -1026,8 +1028,8 @@ class TestNaraLauncher(unittest.TestCase):
             self.assertEqual(label.count("_"), 1, label)
             letters.append(label[label.index("_") + 1].lower())
         # Exact name, Change Tar_get, Add as Ne_w, Reset, Search, Attach,
-        # Merge, Help, Close
-        letters.extend(["x", "g", "w", "r", "s", "t", "m", "h", "c"])
+        # Merge, Help, Close, Preview
+        letters.extend(["x", "g", "w", "r", "s", "t", "m", "h", "c", "v"])
         self.assertEqual(len(letters), len(set(letters)), letters)
 
     def test_dialog_search_no_matches_keeps_open(self) -> None:
@@ -1687,22 +1689,67 @@ class TestNaraLauncher(unittest.TestCase):
             mock_msg.run.assert_called_once()
             mock_msg.destroy.assert_called_once()
 
-    def test_other_first_name_offered(self) -> None:
-        """The target person's other first names are offered."""
+    def test_nickname_is_a_search_term(self) -> None:
+        """
+        The person's other first name has a check and box like the other
+        terms, unchecked at first; with several, the box's tooltip lists them.
+        """
         person = Person()
         name = Name()
         name.set_first_name("Margaret")
-        name.set_nick_name("Peggy")
+        name.set_nick_name("Peggy, Meg")
         person.set_primary_name(name)
         with DbTxn("Add target", self.db) as trans:
             handle = self.db.add_person(person, trans)
         dialog = NaraSearchDialog(
             dbstate=Mock(db=self.db), target_handle=handle, client=Mock()
         )
-        self.assertEqual(dialog.other_name.names, ["Margaret", "Peggy"])
-        dialog.target_handle = None
-        dialog._prefill_entries()
-        self.assertEqual(dialog.other_name.names, [])
+        entry = dialog.term_entries["nickname"]
+        entry.set_text.assert_called_with("Peggy")
+        self.assertIn("Peggy, Meg", entry.set_tooltip_text.call_args.args[0])
+        self.assertIs(SEARCH_TERM_DEFAULTS["nickname"], False)
+
+    def test_search_by_nickname(self) -> None:
+        """
+        Alone, the nickname replaces the first name; with it, records under
+        either name are found and one under both is listed once.
+        """
+
+        def hit(naid: str, title: str) -> dict[str, Any]:
+            """Return a search hit with this NAID and title."""
+            return {"_id": naid, "_source": {"record": {"title": title}}}
+
+        client = Mock()
+        client.search_records.side_effect = lambda **options: options["query"]
+        client.extract_hits.side_effect = {
+            '"Smith Margaret"': [hit("1", "Smith, Margaret"), hit("2", "Both")],
+            '"Smith Peggy"': [hit("2", "Both"), hit("3", "Smith, Peggy")],
+        }.get
+        dialog = NaraSearchDialog(client=client)
+        dialog.limit_spin.get_value.return_value = 25
+        dialog.material_combo.get_active_id.return_value = None
+        dialog.online_check.get_active.return_value = False
+        values = {"first_name": "Margaret", "nickname": "Peggy", "last_name": "Smith"}
+        for first, nickname, queries, naids in (
+            (True, False, 1, ["1", "2"]),
+            (False, True, 1, ["2", "3"]),
+            (True, True, 2, ["1", "2", "3"]),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                client.search_records.reset_mock()
+                dialog.results_store.append.reset_mock()
+                _use_terms(dialog, values, {"first_name": first, "nickname": nickname})
+                dialog.cb_search()
+                self.assertEqual(client.search_records.call_count, queries)
+                rows = {
+                    call.args[0][0]: call.args[0][9]
+                    for call in dialog.results_store.append.call_args_list
+                }
+                self.assertEqual(sorted(rows), naids)
+                # The person is known by both names, whichever is searched.
+                for naid in set(naids) - {"2"}:
+                    self.assertEqual(rows[naid], "100% (name only)")
+                self.assertEqual(rows["2"], "page text only")
 
 
 if __name__ == "__main__":
