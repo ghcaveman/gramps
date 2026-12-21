@@ -130,6 +130,10 @@ _YEAR_RANGE = re.compile(r"\b(1[4-9]\d\d|20\d\d)\s*[-–]\s*(1[4-9]\d\d|20\d\d)\
 # A record that only names the surname cannot be scored above this: it
 # could be any member of the family (or a firm, a street, a ship).
 SURNAME_ONLY_CAP = 40.0
+
+# A record naming someone of the family with another given name ("Isola,
+# Giuseppe" for Angela Isola) is about that person: at most this.
+OTHER_GIVEN_CAP = 15.0
 # A record dated more than this many years before the person's birth is
 # not about them; its score is multiplied by OLDER_RECORD_FACTOR.
 OLDER_RECORD_MARGIN = 1
@@ -154,6 +158,14 @@ _NOT_GIVEN = {
     "des",
     "di",
     "ditta",
+    "druckerei",
+    "editore",
+    "litografia",
+    "lithographie",
+    "stabilimento",
+    "tipografia",
+    "typographie",
+    "verlag",
     "du",
     "e",
     "et",
@@ -919,7 +931,44 @@ _HEADLINE = re.compile(
 )
 
 
-def _neighbour_given(text: str, surname: str) -> str:
+# Words after which a capitalised word is a place, not a surname
+# ("Isola di Capraia", "Fontana di Trevi", "Monte del Lago").
+_PLACE_LINKS = r"(?:di|del|della|dello|dei|degli|delle|d'|d’|de|du|des|da|dal|dalla)"
+# An initial before a surname ("G. Rossi").
+_INITIAL = re.compile(r"\b([A-ZÀ-ÖØ-Þ])\.\s*$")
+# A firm before a surname: a lithographer, printer or publisher ("lit.
+# Isola", "Tipografia Rossi") is a business, not the person.
+_FIRM = re.compile(
+    r"(?i:\b(?:lit|lith|litog|litogr|tip|typ|stab|ed|edit|"
+    r"litografia|lithographie|tipografia|typographie|stabilimento|"
+    r"editore|editeur|éditeur|verlag|druck|druckerei)\.?\s*)$"
+)
+
+
+def _bare_surname_mentions(text: str, surname: str, given: str) -> int:
+    """
+    Count the places the surname may stand for the target alone: written
+    with a capital, not part of a place name ("Isola di Capraia") and not
+    after another person's initial ("G. Isola" for a target named Angela).
+    Surnames that are also ordinary words ("isola", "fontana") are only
+    counted where they look like a name.
+    """
+    count = 0
+    pat = re.compile(rf"\b{re.escape(surname)}\b(?!\s+{_PLACE_LINKS}\b)", re.I)
+    for match in pat.finditer(text):
+        if not match.group(0)[0].isupper():
+            continue
+        before = text[: match.start()]
+        if _FIRM.search(before):
+            continue
+        initial = _INITIAL.search(before)
+        if initial and given and _norm(initial.group(1)) != _norm(given[:1]):
+            continue
+        count += 1
+    return count
+
+
+def _neighbour_given(text: str, surname: str, places: list[str] | None = None) -> str:
     """
     Return a given name written next to the surname in the text ("Angelo
     Rossi", "Rossi, Angelo", "ROSSI Angelo"), or '' when there is none.
@@ -935,6 +984,13 @@ def _neighbour_given(text: str, surname: str) -> str:
             continue
         low = word.casefold().strip(".")
         if low in _NOT_GIVEN or low in _TITLES or _norm(word) == _norm(surname):
+            continue
+        # "Isola, Genova": a town, not a given name.
+        if any(
+            _norm(word) == _norm(form)
+            for town in places or []
+            for form in place_forms(town)
+        ):
             continue
         return word
     return ""
@@ -1069,7 +1125,16 @@ def candidates_from_record(
         for s in query.surnames:
             if not s or not re.search(rf"\b{re.escape(s)}\b", combined_text, re.I):
                 continue
-            neighbour = _neighbour_given(combined_text, s)
+            neighbour = _neighbour_given(
+                combined_text, s, european_towns(list(query.places or []))
+            )
+            if not neighbour and (
+                # The record names someone else of the family ("Isola,
+                # Giuseppe"): a bare "Isola" in it is most likely them.
+                any(c.given and _norm(c.surname) == _norm(s) for c in found)
+                or not _bare_surname_mentions(combined_text, s, query.given)
+            ):
+                continue
             add_candidate(
                 Candidate(
                     given=neighbour,
@@ -1156,6 +1221,9 @@ def _judge(
     if query.given and not candidate.given:
         score = min(score, SURNAME_ONLY_CAP)
         reasons.append(_("surname only"))
+    elif query.given and not _same_person_given(query, rec_cand.given):
+        score = min(score, OTHER_GIVEN_CAP)
+        reasons.append(_("another given name"))
     item_year = _item_year(parsed)
     if (
         item_year
@@ -1168,12 +1236,24 @@ def _judge(
     towns = european_towns(list(getattr(query, "places", []) or []))
     if towns and parsed is not None:
         place = _mentioned_town(_record_text(parsed), towns)
-        if place and score > 0:
+        if place and score > 0 and score > OTHER_GIVEN_CAP:
             score = min(100.0, score + PLACE_BONUS)
             reasons.append(_("names %s") % place)
     return MatchResult(
         round(score, 1), candidate, res.compared_years, reasons=reasons, place=place
     )
+
+
+def _same_person_given(query: RecordQuery, given: str) -> bool:
+    """
+    Return True unless ``given`` is clearly another person's first name. An
+    initial counts when its letter is right ("A." for Angela).
+    """
+    word = given.strip(".")
+    names = [query.given, f"{query.given} {query.middle}".strip()]
+    if len(word) == 1:
+        return _norm(word) == _norm(query.given[:1])
+    return any(same_given_name(word, name) for name in names)
 
 
 def score_candidate(
