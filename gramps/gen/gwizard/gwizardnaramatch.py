@@ -39,6 +39,7 @@ finds the people a record names and turns each into a RecordCandidate.
 # ------------------------------------------------------------
 from __future__ import annotations
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -80,6 +81,7 @@ __all__ = [
     "jaro_winkler",
     "match_text",
     "name_similarity",
+    "only_in_page_text",
     "record_candidate",
     "score_candidate",
     "sounds_alike",
@@ -729,6 +731,61 @@ def best_match(query: RecordQuery, parsed: dict[str, Any]) -> MatchResult:
         if best.candidate is None or score > best.score:
             best = MatchResult(score, candidate, compared)
     return best
+
+
+# The Match column text for a record that names no one and does not hold the
+# searched name anywhere in its catalog details: NARA found the name in the
+# machine-read text of the record's images.
+PAGE_TEXT_ONLY = "page text only"
+
+# Text a record carries from its images, not its catalog details.
+_PAGE_TEXT_KEYS = {"extractedText"}
+
+
+def _words(text: str) -> set[str]:
+    """Return a text's words, casefolded and without accents."""
+    plain = "".join(
+        char
+        for char in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(char)
+    )
+    return set(re.findall(r"\w+", plain.casefold()))
+
+
+def _detail_words(value: Any) -> set[str]:
+    """Return the words of every text in a record's catalog details."""
+    if isinstance(value, str):
+        return _words(value)
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key not in _PAGE_TEXT_KEYS:
+                found |= _detail_words(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= _detail_words(item)
+    return found
+
+
+def only_in_page_text(names: list[str], hit: dict[str, Any]) -> bool:
+    """
+    Return whether a search hit's catalog details (title, description,
+    series, creators and so on) lack any of the searched names, so NARA must
+    have found it by the machine-read text of its images.
+
+    :param names: The names sent in the search. Without any, or with a
+        wildcard in one ("Sm*th"), nothing can be told and False is returned.
+    :param hit: The search hit, as NARA returned it.
+    """
+    text = " ".join(names)
+    wanted = _words(text)
+    if not wanted or "*" in text or "?" in text:
+        return False
+    source = hit.get("_source")
+    source = source if isinstance(source, dict) else hit
+    record = source.get("record")
+    record = record if isinstance(record, dict) else source
+    return not wanted <= _detail_words(record)
 
 
 def match_text(result: MatchResult) -> str:

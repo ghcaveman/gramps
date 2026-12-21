@@ -48,6 +48,7 @@ from ..gwizardnaramatch import (
     match_text,
     name_range,
     name_similarity,
+    only_in_page_text,
     prefix_index,
     score_candidate,
     sounds_alike,
@@ -470,6 +471,29 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(
             score_candidate(MatchQuery(), Candidate(given="John")), (0.0, False)
         )
+
+    def test_only_in_page_text(self) -> None:
+        """Verify a name missing from a record's details is told apart."""
+
+        def hit(**record: object) -> dict[str, object]:
+            """Return a search hit with these record details."""
+            return {"_id": "1", "_source": {"record": record}}
+
+        names = ["Mary", "Smith"]
+        dates = "September 16, 1891 - September 30, 1891"
+        self.assertTrue(only_in_page_text(names, hit(title=dates)))
+        # Page text that comes with the hit is not a catalog detail.
+        pages = [{"objectId": "7", "extractedText": "Smith Mary 24"}]
+        self.assertTrue(
+            only_in_page_text(names, hit(title=dates, digitalObjects=pages))
+        )
+        # The name anywhere in the details, such as the series title.
+        series = [{"title": "Papers of Mary Smith"}]
+        self.assertFalse(only_in_page_text(names, hit(title=dates, ancestors=series)))
+        self.assertFalse(only_in_page_text(["José"], hit(title="Jose's file")))
+        # Nothing can be told without names or with a wildcard.
+        self.assertFalse(only_in_page_text([], hit(title=dates)))
+        self.assertFalse(only_in_page_text(["Sm*th"], hit(title=dates)))
 
 
 if __name__ == "__main__":

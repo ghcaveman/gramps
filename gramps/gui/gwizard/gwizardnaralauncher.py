@@ -55,10 +55,12 @@ from gramps.gen.gwizard.gwizardnaramatch import (
     CENSUS_COUNTY_SCORE,
     CENSUS_SAME_COUNTY,
     CENSUS_STATE_SCORE,
+    PAGE_TEXT_ONLY,
     MatchQuery,
     best_match,
     census_place_match,
     match_text,
+    only_in_page_text,
     without_birth_years,
 )
 from gramps.gen.types import PersonHandle
@@ -990,6 +992,24 @@ class NaraSearchDialog(Gtk.Dialog):
             return
 
         match_query = self._match_query()
+        # The names sent in the search; none when a NAID was asked for.
+        searched_names = (
+            []
+            if _is_naid(query)
+            else [
+                name
+                for name in (
+                    self._term_value(key)
+                    for key in (
+                        "first_name",
+                        "middle_name",
+                        "last_name",
+                        "married_name",
+                    )
+                )
+                if name
+            ]
+        )
         places = self._person_places()
         # A record asked for by its NAID is always shown.
         start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
@@ -1022,6 +1042,9 @@ class NaraSearchDialog(Gtk.Dialog):
                         if census == CENSUS_SAME_COUNTY
                         else CENSUS_STATE_SCORE
                     )
+                elif only_in_page_text(searched_names, hit):
+                    # Nobody to score: say why the record was found.
+                    text = PAGE_TEXT_ONLY
             if people:
                 person_text = "; ".join(people)
             elif match.candidate is not None:
@@ -1144,6 +1167,10 @@ class NaraSearchDialog(Gtk.Dialog):
             "city. Checked or not, census pages for the person's birth or death "
             'county are ranked first ("same county"), then those for the state '
             '("same state").\n'
+            '• <b>Match "page text only":</b> The record\'s details name no one, '
+            "and the name you searched for is only in the machine-read text of its "
+            "page images. Such text is often misread, and the words can be about "
+            "someone else, so look at the pages before merging.\n"
             "• <b>Material Type:</b> Narrow records to textual files, photographs, maps, etc.\n"
             "• <b>Online Only:</b> Restrict results to records with digitized online assets (images/documents).\n"
             "• Set the <b>NARA_API_KEY</b> environment variable before launching Gramps to authenticate with the catalog.\n\n"

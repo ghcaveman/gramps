@@ -926,7 +926,48 @@ class TestNaraLauncher(unittest.TestCase):
 
         rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
         self.assertEqual([row[0] for row in rows], ["303", "302", "301"])
-        self.assertEqual([row[9] for row in rows], ["same county", "same state", "-"])
+        # The page elsewhere names no one: the name was in its page text.
+        self.assertEqual(
+            [row[9] for row in rows], ["same county", "same state", "page text only"]
+        )
+
+    def test_records_found_by_page_text_say_so(self) -> None:
+        """
+        Verify a name search marks records that do not hold the name in
+        their details, and that a NAID or keyword search does not.
+        """
+        hit = {
+            "_id": "91000001",
+            "_source": {"record": {"title": "September 16, 1891 - September 30, 1891"}},
+        }
+        for terms, checked, expected in (
+            ({}, {}, "page text only"),
+            ({"keywords": "91000001"}, {"keywords": True}, "-"),
+            (
+                {"keywords": "passengers"},
+                {"first_name": False, "last_name": False, "keywords": True},
+                "-",
+            ),
+        ):
+            with self.subTest(terms=terms):
+                mock_client = Mock()
+                mock_client.extract_hits.return_value = [hit]
+                dialog = NaraSearchDialog(client=mock_client)
+                _use_terms(
+                    dialog,
+                    {"first_name": "Mary", "last_name": "Smith", **terms},
+                    checked=checked,
+                )
+                dialog.limit_spin.get_value.return_value = 25
+                dialog.material_combo.get_active_id.return_value = None
+                dialog.online_check.get_active.return_value = False
+
+                dialog.cb_search()
+
+                row = dialog.results_store.append.call_args[0][0]
+                self.assertEqual(row[9], expected)
+                self.assertEqual(row[2], "-")
+                self.assertEqual(row[10], 0.0)
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""
