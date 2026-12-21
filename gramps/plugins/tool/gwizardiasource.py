@@ -125,6 +125,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "spouses": list(getattr(query, "spouses", []) or []),
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
+        "other_givens": list(getattr(query, "other_givens", []) or []),
     }
 
 
@@ -150,6 +151,7 @@ class IaSource(RecordSource):
     # search window, not matches for the scan; set True to count them too.
     include_surname_only = False
     skip_cited = False
+    searches_other_names = True
     max_searches_per_scan = 50
     first_record_year = 1600
     lifespan_years = 90

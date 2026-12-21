@@ -252,6 +252,22 @@ class TestGwIaQueryBuilder(unittest.TestCase):
         )
         self.assertNotIn("Mrs", " ".join(men))
 
+    def test_other_first_names_share_the_query(self) -> None:
+        """Other first names go in the same query as the birth name."""
+        ind = {
+            "names": ["Margaret /Brown/"],
+            "married_surnames": {"Green"},
+            "birth_year": 1895,
+            "other_givens": ["Peggy"],
+        }
+        first, married = build_ia_fulltext_queries(ind)
+        for form in ('"Margaret Brown"', '"Brown Margaret"', '"Peggy Brown"'):
+            self.assertIn(form, first)
+        self.assertIn('"Peggy Green"', married)
+        primary = build_primary_ia_query(ind)
+        assert primary is not None
+        self.assertEqual(primary["query"], '("Margaret Brown" OR "Peggy Brown")')
+
 
 if __name__ == "__main__":
     unittest.main()

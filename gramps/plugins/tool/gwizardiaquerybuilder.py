@@ -330,10 +330,12 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
             queries.append(q_dict)
 
     first = given_variants[0]
+    givens = _given_names(ind, first)
     for surname in surnames:
+        phrase = _catalog_phrase(givens, surname)
         if state:
-            push_query(f'"{first} {surname}" AND "{state}"')
-        push_query(f'"{first} {surname}"')
+            push_query(f'{phrase} AND "{state}"')
+        push_query(phrase)
     for variant in given_variants[1:]:
         push_query(f'"{variant} {surnames[0]}"')
     for surname in surnames:
@@ -348,13 +350,31 @@ def build_ia_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
 FULLTEXT_COLLECTIONS = ("allen_county", "genealogy", "americana")
 
 
-def _name_phrase(given: str, surname: str) -> str:
+# Most other first names (nicknames, alternate names) put in one query.
+MAX_OTHER_GIVENS = 2
+
+
+def _given_names(ind: dict[str, Any], first: str) -> list[str]:
+    """Return the first names to search: ``first``, then the person's others."""
+    names = [first] + list(ind.get("other_givens") or [])[:MAX_OTHER_GIVENS]
+    return list(dict.fromkeys(names))
+
+
+def _name_phrase(givens: list[str], surname: str) -> str:
     """
     Return a phrase query for a name written either way: "John Smith" or,
     as indexes and registers print it, "Smith, John" (punctuation is
-    ignored by the search, so "Smith John" finds both forms).
+    ignored by the search, so "Smith John" finds both forms), under any of
+    the given names.
     """
-    return f'("{given} {surname}" OR "{surname} {given}")'
+    forms = [form for g in givens for form in (f'"{g} {surname}"', f'"{surname} {g}"')]
+    return f"({' OR '.join(forms)})"
+
+
+def _catalog_phrase(givens: list[str], surname: str) -> str:
+    """Return a catalog query for the surname with any of the given names."""
+    forms = [f'"{given} {surname}"' for given in givens]
+    return forms[0] if len(forms) == 1 else f"({' OR '.join(forms)})"
 
 
 def _wife_phrase(ind: dict[str, Any]) -> str:
@@ -388,13 +408,13 @@ def build_ia_fulltext_queries(ind: dict[str, Any]) -> list[str]:
         return []
     state = _primary_state(list(ind.get("places") or []))
     collections = " OR ".join(f"collection:{c}" for c in FULLTEXT_COLLECTIONS)
-    first = given_variants[0]
+    givens = _given_names(ind, given_variants[0])
     queries: list[str] = []
-    names = [_name_phrase(first, surnames[0])]
+    names = [_name_phrase(givens, surnames[0])]
     wife = _wife_phrase(ind)
     if wife:
         names.append(wife)
-    names += [_name_phrase(first, surname) for surname in surnames[1:]]
+    names += [_name_phrase(givens, surname) for surname in surnames[1:]]
     if state:
         queries += [f'{name} AND "{state}" AND ({collections})' for name in names]
     queries += [f"{name} AND ({collections})" for name in names]
