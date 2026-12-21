@@ -1137,6 +1137,10 @@ class RecordQuery:
     # placeholder such as "Unknown", so that any real one in ``surnames`` is
     # a married one, such as a husband's.
     surname_missing: bool = False
+    # Other first names the person went by (a nickname, a call name, the first
+    # name of an alternate name): "Peggy" for a Margaret. Sources search
+    # them after ``given``, and a record under one scores as the same name.
+    other_givens: list[str] = field(default_factory=list)
 
     def has_name(self) -> bool:
         """Return True when there is a name to match against."""
@@ -1211,7 +1215,10 @@ def record_given_similarity(
     Given/middle name similarity, allowing initials and swapped names.
 
     With ``use_middle`` off, differing middle names neither help nor hurt.
+    A record under one of the person's other first names scores as well as
+    one under the given name.
     """
+    other = _other_given_similarity(query, candidate)
     q_given, c_given = query.given.casefold(), candidate.given.casefold()
     if len(q_given) == 1 or len(c_given) == 1:
         direct = 0.85 if q_given[:1] == c_given[:1] else 0.0
@@ -1230,7 +1237,23 @@ def record_given_similarity(
                 factor = 0.9 + 0.15 * jaro_winkler(q_mid, c_mid)
         else:
             factor = 0.85
-    return min(1.0, best * factor)
+    return max(other, min(1.0, best * factor))
+
+
+def _other_given_similarity(query: RecordQuery, candidate: RecordCandidate) -> float:
+    """
+    Return how well the candidate's given name fits one of the person's other
+    first names, or 0.0 unless it is (nearly) the same name: other names
+    widen the match, so a loose likeness or an initial does not count.
+    """
+    found = candidate.given.casefold()
+    if len(found.strip(".")) < 2:
+        return 0.0
+    best = max(
+        (name_similarity(name.casefold(), found) for name in query.other_givens),
+        default=0.0,
+    )
+    return best if best >= NAME_FULL_CREDIT else 0.0
 
 
 def record_surname_similarity(query: RecordQuery, candidate: RecordCandidate) -> float:
