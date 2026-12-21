@@ -100,7 +100,10 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     has_surname,
     is_surname,
     needs_request,
+    other_given_names,
     query_for_person,
+    saved_results_version,
+    split_given_names,
     spouse_names,
     scan_item,
     score_matches,
@@ -376,6 +379,24 @@ class RecordTierTest(unittest.TestCase):
         """An unknown tier name is an error."""
         with self.assertRaises(ValueError):
             score_record_tier(self.QUERY, _candidate(given="T"), "x")
+
+    def test_other_first_name_scores_as_the_same_name(self) -> None:
+        """A record under a nickname the tree has scores in full."""
+        cand = _candidate(given="Peggy", surname="Parsons", birth_years=(1842, 1842))
+        query = RecordQuery(given="Margaret", surnames=["Parsons"], birth_year=1842)
+        self.assertLess(score_record(query, cand).score, 60.0)
+        query.other_givens = ["Peggy"]
+        self.assertEqual(score_record(query, cand).score, 100.0)
+
+    def test_other_first_name_must_really_match(self) -> None:
+        """A loose likeness or an initial of another name earns nothing."""
+        query = RecordQuery(given="Margaret", surnames=["Parsons"], birth_year=1842)
+        for given in ("Patty", "P."):
+            cand = _candidate(given=given, surname="Parsons", birth_years=(1842, 1842))
+            query.other_givens = []
+            before = score_record(query, cand).score
+            query.other_givens = ["Peggy"]
+            self.assertEqual(score_record(query, cand).score, before)
 
 
 # ------------------------------------------------------------
@@ -741,6 +762,47 @@ class QueryForPersonTest(DatabaseTestBase):
         alone = self.add_person("William", "Brown")
         self.assertIsNone(query_for_person(self.db, alone).estimated_birth_year)
 
+    def test_other_first_names(self) -> None:
+        """Alternate names, nicknames and the call name are all collected."""
+        person = Person()
+        name = Name()
+        name.set_first_name('Margaret "Meg" Ann')
+        name.set_nick_name("Peggy, Maggie")
+        name.set_call_name("Ann")
+        person.set_primary_name(name)
+        for first in ("Greta Ann", "Margaret", "Unknown", "M."):
+            alternate = Name()
+            alternate.set_first_name(first)
+            person.add_alternate_name(alternate)
+        self.assertEqual(
+            other_given_names(person), ["Greta", "Peggy", "Maggie", "Meg", "Ann"]
+        )
+        query = query_for_person(self.db, person)
+        self.assertEqual((query.given, query.middle), ("Margaret", "Ann"))
+        self.assertEqual(query.other_givens[:2], ["Greta", "Peggy"])
+
+    def test_no_other_first_names(self) -> None:
+        """A person with one plain name has none; no name is no error."""
+        person = Person()
+        self.assertEqual(other_given_names(person), [])
+        name = Name()
+        name.set_first_name("John Q.")
+        person.set_primary_name(name)
+        self.assertEqual(other_given_names(person), [])
+
+    def test_split_given_names(self) -> None:
+        """Quoted and bracketed nicknames come out; apostrophes stay."""
+        self.assertEqual(
+            split_given_names('John Q. "Jack"'), (["John", "Q."], ["Jack"])
+        )
+        self.assertEqual(split_given_names("Mary (Polly)"), (["Mary"], ["Polly"]))
+        self.assertEqual(
+            split_given_names("John 'Jack' Lee"), (["John", "Lee"], ["Jack"])
+        )
+        self.assertEqual(split_given_names("Gio' D'Arcy"), (["Gio'", "D'Arcy"], []))
+        self.assertEqual(split_given_names('"Buddy"'), (["Buddy"], []))
+        self.assertEqual(split_given_names(""), ([], []))
+
 
 # ------------------------------------------------------------
 #
@@ -1035,6 +1097,21 @@ class ScanTest(DatabaseTestBase):
             cache = ScanCache(path)
             item = build_scan_items(self.db, sources=[self.source])[0]
             self.assertIsNone(cache.get("fake", item))
+
+    def test_saved_version_follows_other_names(self) -> None:
+        """
+        Saved results are dropped when a person's other names change, only on
+        sources that search them.
+        """
+        source = FakeSource()
+        plain = RecordQuery(given="Margaret", surnames=["Parsons"])
+        named = RecordQuery(
+            given="Margaret", surnames=["Parsons"], other_givens=["Peggy"]
+        )
+        self.assertEqual(saved_results_version(source, named), 0)
+        source.searches_other_names = True
+        self.assertEqual(saved_results_version(source, plain), 0)
+        self.assertNotEqual(saved_results_version(source, named), 0)
 
 
 # ------------------------------------------------------------
