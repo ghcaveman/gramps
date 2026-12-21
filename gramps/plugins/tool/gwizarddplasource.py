@@ -122,6 +122,7 @@ class DplaSource(RecordSource):
     # when it finds nothing.
     max_queries_per_person = 2
     skip_cited = False
+    searches_other_names = True
     max_searches_per_scan = 50
     first_record_year = 1600
     lifespan_years = 90

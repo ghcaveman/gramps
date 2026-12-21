@@ -371,6 +371,21 @@ class TestGwDplaMatch(unittest.TestCase):
         )
         self.assertIsNone(search_window(RecordQuery(given="Lettie")))
 
+    def test_other_first_names_are_nicknames(self) -> None:
+        """The person's other first names are searched and matched."""
+        query = RecordQuery(given="Margaret", surnames=["Brown"], birth_year=1895)
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy", "Meg", "Daisy"]
+        names = query_names(query)
+        self.assertEqual(names.nicknames, ["Peggy", "Meg", "Daisy"])
+        text = dpla_name_query(names)
+        self.assertIn('"Peggy Brown"', text)
+        self.assertNotIn('"Daisy Brown"', text)
+        best = best_match(query, {"title": "Portrait of Peggy Brown"})
+        assert best.candidate is not None
+        self.assertEqual(best.score, 100.0)
+
 
 if __name__ == "__main__":
     unittest.main()
