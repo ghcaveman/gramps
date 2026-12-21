@@ -582,6 +582,41 @@ class TestWikiTreeLauncher(unittest.TestCase):
             cb_merge.assert_called_once()
             self.assertEqual(dialog.stopped, ["response"])
 
+    def test_preview_shows_the_profile_photo(self) -> None:
+        """Preview shows the full-size photo; a profile without one has none."""
+        launcher = sys.modules["gramps.gui.gwizard.gwizardwikitreelauncher"]
+        self.assertIn("PhotoData", launcher._DIALOG_SEARCH_FIELDS)
+        dialog = WikiTreeSearchDialog(client=Mock())
+        self.assertIs(dialog.buttons[launcher.RESPONSE_PREVIEW], dialog.btn_preview)
+        profile: dict[str, Any] = {
+            "Photo": "Smith-12.jpg",
+            "PhotoData": {"path": "/photo.php/a/b/Smith-12.jpg"},
+        }
+        model = Mock()
+        model.get_value.side_effect = lambda _it, column: {
+            0: "Smith-12",
+            1: "Mary Smith",
+            8: profile,
+        }[column]
+        selection = dialog.tree_view.get_selection()
+        selection.get_selected.return_value = (model, Mock())
+        dialog.cb_selection_changed(selection)
+        dialog.btn_preview.set_sensitive.assert_called_with(True)
+
+        window = MagicMock()
+        module = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with patch.dict(sys.modules, {module: window}):
+            dialog.cb_response(dialog, launcher.RESPONSE_PREVIEW)
+        self.assertEqual(dialog.stopped, ["response"])
+        window.PreviewImage.assert_called_once_with(
+            "https://www.wikitree.com/photo.php/a/b/Smith-12.jpg", "Smith-12.jpg"
+        )
+        window.ImagePreviewDialog.return_value.run_preview.assert_called_once()
+
+        profile.update(Photo=None, PhotoData=None)
+        dialog.cb_selection_changed(selection)
+        dialog.btn_preview.set_sensitive.assert_called_with(False)
+
     def test_match_query_uses_unchecked_boxes(self) -> None:
         """Verify the match uses the boxes' text whether checked or not."""
         dialog = WikiTreeSearchDialog(client=Mock())
