@@ -439,16 +439,56 @@ class TestGwIaLauncher(unittest.TestCase):
         )
 
     def test_preview_says_why_a_book_cannot_be_shown(self) -> None:
-        """A borrow-only book gives a message, not a window."""
+        """A book that cannot be shown gives a message that opens it online."""
         from gramps.gen.gwizard.gwizardiamerge import IaPagesError
 
         client = MagicMock()
-        client.find_pages.side_effect = IaPagesError("only be borrowed")
+        client.find_pages.side_effect = IaPagesError("no scanned pages")
         dialog = self._preview_dialog(client)
-        window = self._click_preview(dialog, None)
-        window.ImagePreviewDialog.assert_not_called()
-        dialog.lbl_status.set_text.assert_called_with("only be borrowed")
-        dialog.btn_preview.set_sensitive.assert_called_with(True)
+        module = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        with (
+            patch.object(module.Gtk, "MessageDialog") as message,
+            patch.object(module.webbrowser, "open") as browser,
+        ):
+            message.return_value.run.return_value = module.Gtk.ResponseType.OK
+            window = self._click_preview(dialog, None)
+            message.return_value.format_secondary_text.assert_called_once_with(
+                "no scanned pages"
+            )
+            browser.assert_called_once_with("https://archive.org/details/smithbook")
+            window.ImagePreviewDialog.assert_not_called()
+            dialog.btn_preview.set_sensitive.assert_called_with(True)
+            dialog.spinner.stop.assert_called_once()
+
+            # A borrow-only book in the search results: nothing is asked for.
+            client.find_pages.reset_mock()
+            message.return_value.run.return_value = module.Gtk.ResponseType.CLOSE
+            dialog.parsed_records[0]["borrow_only"] = True
+            self._click_preview(dialog, None)
+            client.find_pages.assert_not_called()
+            text = message.return_value.format_secondary_text.call_args.args[0]
+            self.assertIn("only be borrowed", text)
+            browser.assert_called_once()
+
+    def test_married_surname_without_a_husband(self) -> None:
+        """A family with no husband is passed over for an earlier one."""
+        from gramps.gen.lib import Family
+
+        husband = Person()
+        surname = Surname()
+        surname.set_surname("Smith")
+        husband.get_primary_name().add_surname(surname)
+        wife = Person()
+        wife.set_gender(Person.FEMALE)
+        with DbTxn("Add", self.db) as trans:
+            wife.add_family_handle(self.db.add_family(Family(), trans))
+            self.assertEqual(_married_surname(self.db, wife), "")
+
+            family = Family()
+            family.set_father_handle(self.db.add_person(husband, trans))
+            handles = [self.db.add_family(family, trans)]
+            wife.set_family_handle_list(handles + wife.get_family_handle_list())
+        self.assertEqual(_married_surname(self.db, wife), "Smith")
 
 
 if __name__ == "__main__":
