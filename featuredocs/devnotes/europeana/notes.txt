@@ -147,6 +147,15 @@ translation and from which language. Attaching a record again adds the
 translation if it is missing but never replaces one, as it may have been
 corrected by hand.
 
+Sentence splitting: the worker sets ARGOS_CHUNK_TYPE=MINISBD unless it is
+already set. Older Argos models (it->en among them) carry a Stanza splitter
+saved in a format PyTorch 2.6+ refuses to load ("Cannot use weights_only=True
+..."). MiniSBD downloads a small model of its own on first use.
+
+Debugging: add "subProcess": false to the F5 configuration in launch.json.
+Otherwise debugpy follows the worker into Python 3.13 and crashes in spaCy's
+compiled code, ending the debug session.
+
 The language comes from Europeana's language tags (dcTitleLangAware,
 dcDescriptionLangAware), else the record's language field; it can be changed
 in the window. Texts already in the target language are not translated.
