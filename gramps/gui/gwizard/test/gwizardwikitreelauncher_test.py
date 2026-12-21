@@ -1223,6 +1223,18 @@ class TestWikiTreeLauncher(unittest.TestCase):
             mock_dialog.run.assert_called_once()
             mock_dialog.destroy.assert_called_once()
 
+    def test_terms_fill_two_rows(self) -> None:
+        """The names are in the first row of terms, the rest in the second."""
+        module = sys.modules["gramps.gui.gwizard.gwizardwikitreelauncher"]
+        starts = getattr(module, "ROW_STARTS")
+        keys = [spec[0] for spec in WikiTreeSearchDialog._term_specs()]
+        self.assertEqual(starts[0], keys[0])
+        second = keys.index(starts[1])
+        self.assertTrue(
+            all(key.endswith("_name") or key == "nickname" for key in keys[:second])
+        )
+        self.assertFalse(any(key.endswith("_name") for key in keys[second:]))
+
     def test_each_search_term_appears_once(self) -> None:
         """No search term has two boxes (only the last one would work)."""
         keys = [spec[0] for spec in WikiTreeSearchDialog._term_specs()]

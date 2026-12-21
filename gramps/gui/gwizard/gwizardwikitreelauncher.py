@@ -98,6 +98,9 @@ _DIALOG_SEARCH_FIELDS = (
     "Photo,PhotoData"
 )
 
+# The terms that begin the two rows of search terms: the names, then the rest.
+ROW_STARTS = ("first_name", "gender")
+
 # Search terms that start checked. First name, last name and birth year are
 # the most effective WikiTree search terms; the others are filled in from the
 # target person but left out until checked. A WikiTree ID, when known, is an
@@ -372,21 +375,22 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         self._update_target_label()
 
         # -----------------------------------------------------------------
-        # 2. Horizontal Search Criteria Grid
+        # 2. Search Criteria, in two rows
         # -----------------------------------------------------------------
         # Each search term has a check button above its entry. An unchecked
         # term keeps its text but is left out of the search, so terms can be
         # added or dropped with one click, or with Alt plus the underlined
         # letter, instead of retyping them.
-        search_grid = Gtk.Grid()
-        search_grid.set_column_spacing(8)
-        search_grid.set_row_spacing(4)
-
         self.term_checks: dict[str, Any] = {}
         self.term_entries: dict[str, Any] = {}
-        for column, (key, label, placeholder, tooltip, width) in enumerate(
-            self._term_specs()
-        ):
+        column = 0
+        for key, label, placeholder, tooltip, width in self._term_specs():
+            if key in ROW_STARTS:
+                term_row = Gtk.Grid()
+                term_row.set_column_spacing(8)
+                term_row.set_row_spacing(4)
+                content.pack_start(term_row, False, False, 0)
+                column = 0
             check = Gtk.CheckButton(label=label, use_underline=True)
             check.set_tooltip_text(
                 _(
@@ -395,17 +399,16 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 )
             )
             check.connect("toggled", self.cb_term_toggled, key)
-            search_grid.attach(check, column, 0, 1, 1)
+            term_row.attach(check, column, 0, 1, 1)
 
             entry = Gtk.Entry()
-            if width:
-                entry.set_width_chars(width)
-            else:
-                entry.set_hexpand(True)
+            entry.set_width_chars(width)
+            entry.set_hexpand(True)
             entry.set_placeholder_text(placeholder)
             entry.set_tooltip_text(tooltip)
             entry.connect("activate", self.cb_entry_activate)
-            search_grid.attach(entry, column, 1, 1, 1)
+            term_row.attach(entry, column, 1, 1, 1)
+            column += 1
 
             self.term_checks[key] = check
             self.term_entries[key] = entry
@@ -424,8 +427,9 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         self.death_location_entry = self.term_entries["death_location"]
         self.wt_id_entry = self.term_entries["wt_id"]
 
-        # Search options, in a third row under the name and date columns.
-        term_keys = [key for key, *_rest in self._term_specs()]
+        # Search options, in a row under the terms.
+        options_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        content.pack_start(options_box, False, False, 0)
 
         # Surname options: which last name to match, and spelling variants.
         name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -453,7 +457,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         name_box.pack_start(match_label, False, False, 0)
         name_box.pack_start(self.last_name_match_combo, False, False, 0)
         name_box.pack_start(self.skip_variants_check, False, False, 0)
-        search_grid.attach(name_box, 0, 2, term_keys.index("birth_year"), 1)
+        options_box.pack_start(name_box, False, False, 0)
 
         # Date options: spread of years, and profiles without dates.
         date_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -486,8 +490,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         date_box.pack_start(self.date_spread_spin, False, False, 0)
         date_box.pack_start(include_label, False, False, 0)
         date_box.pack_start(self.date_include_combo, False, False, 0)
-        date_column = term_keys.index("birth_year")
-        search_grid.attach(date_box, date_column, 2, len(term_keys) - date_column, 1)
+        options_box.pack_start(date_box, False, False, 0)
 
         # Reset and Search stand at the end of the status line, below.
         self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
@@ -505,8 +508,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
             _("Search WikiTree using the checked terms above.")
         )
         self.btn_search.connect("clicked", self.cb_search)
-
-        content.pack_start(search_grid, False, False, 0)
 
         # -----------------------------------------------------------------
         # 3. Status Message, with Reset and Search at its end
@@ -628,7 +629,8 @@ class WikiTreeSearchDialog(Gtk.Dialog):
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
         """
         Return (key, check label, placeholder, entry tooltip, width) for each
-        search term, in column order. A width of 0 lets the entry expand.
+        search term, in window order (see ROW_STARTS). The width is the
+        entry's smallest, in characters; entries share any spare room.
 
         The underlined letters must not clash with each other, with the
         search option labels (matc_h, _Exact, s_pread, Und_ated), or with
@@ -640,7 +642,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 _("_First Name"),
                 _("Given name"),
                 _("First given name (supports wildcards * and ?)."),
-                0,
+                10,
             ),
             (
                 "nickname",
@@ -664,7 +666,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 _("_Last Name"),
                 _("Surname"),
                 _("Surname at birth or current surname (supports wildcards * and ?)."),
-                0,
+                10,
             ),
             (
                 "married_name",
@@ -675,7 +677,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                     "current last name. Filled from a Married Name alternate "
                     "name, or for a woman from her husband's surname."
                 ),
-                14,
+                10,
             ),
             (
                 "father_first_name",
@@ -710,7 +712,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 _("Birth L_ocation"),
                 _("Place"),
                 _("Filter by birth place (supports wildcards * and ?)."),
-                16,
+                10,
             ),
             (
                 "death_year",
@@ -724,14 +726,14 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 _("Death Loca_tion"),
                 _("Place"),
                 _("Filter by death place (supports wildcards * and ?)."),
-                16,
+                10,
             ),
             (
                 "wt_id",
                 _("_WikiTree ID"),
                 _("Surname-number"),
                 _("Exact WikiTree ID for direct lookup (e.g. 'Franklin-1')."),
-                16,
+                10,
             ),
         ]
 
