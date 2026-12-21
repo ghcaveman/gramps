@@ -31,7 +31,7 @@ import sys
 import unittest
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 if TYPE_CHECKING:
     from gramps.gui.gwizard.gwizardloclauncher import (
@@ -155,6 +155,7 @@ def _uses_gtk(name: str) -> bool:
 
 _SAVED_MODULES: dict[str, Any] = {}
 _city_name: Callable[[Any, Any], str]
+LocSearchDialog: Any
 
 
 def setUpModule() -> None:
@@ -364,6 +365,76 @@ class TestGwLocLauncher(unittest.TestCase):
         self.assertEqual(person["birth_year"], 1840)
         self.assertEqual(person["death_year"], 1912)
         self.assertEqual(person["snippet"], "The funeral of John Smith, aged 72")
+
+    def _dialog(self, **record: Any) -> Any:
+        """Return a window with one selected page."""
+        dbstate = MagicMock()
+        dbstate.db = self.db
+        with patch.object(LocSearchDialog, "_build_ui"):
+            dialog = LocSearchDialog(MagicMock(), dbstate, client=MagicMock())
+        for widget in (
+            "btn_attach",
+            "btn_browser",
+            "btn_merge",
+            "btn_preview",
+            "ent_fn",
+            "ent_ln",
+            "ent_mnm",
+            "tree_results",
+            "txt_preview",
+        ):
+            setattr(dialog, widget, MagicMock())
+        dialog.parsed_records = [
+            {
+                "newspaper_title": "The Gazette",
+                "date_str": "1912-03-04",
+                "page": 2,
+                "web_url": "https://www.loc.gov/resource/a/",
+                "digital_objects": [
+                    {"url": "https://example.org/p2.jpg", "filename": "p2", "size": 0}
+                ],
+                **record,
+            }
+        ]
+        dialog.ent_fn.get_text.return_value = "John"
+        dialog.ent_ln.get_text.return_value = "Smith"
+        dialog.ent_mnm.get_text.return_value = ""
+        model = MagicMock()
+        model.get_value.return_value = 0
+        dialog.tree_results.get_selection().get_selected.return_value = (model, "row")
+        return dialog
+
+    def _preview(self, dialog: Any) -> Any:
+        """Click Preview and return the stand-in for the preview module."""
+        window = MagicMock()
+        module = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with patch.dict(sys.modules, {module: window}):
+            dialog.cb_preview()
+        return window
+
+    def test_preview_shows_the_page(self) -> None:
+        """Preview gets the page's image, and its text when there is some."""
+        dialog = self._dialog(full_text=["Mr. John Smith"])
+        dialog.cb_result_selected(None)
+        dialog.btn_preview.set_sensitive.assert_called_with(True)
+        window = self._preview(dialog)
+        window.PreviewImage.assert_called_once_with(
+            "https://example.org/p2.jpg", "p2", 0
+        )
+        window.ImagePreviewDialog.return_value.run_preview.assert_called_once()
+        options = window.ImagePreviewDialog.call_args.kwargs
+        self.assertEqual(options["given"], "John")
+        self.assertEqual(options["load_texts"](), ["Mr. John Smith"])
+
+        window = self._preview(self._dialog(full_text=[]))
+        self.assertIsNone(window.ImagePreviewDialog.call_args.kwargs["load_texts"])
+
+    def test_preview_needs_an_image(self) -> None:
+        """A page without an image cannot be previewed."""
+        dialog = self._dialog(digital_objects=[])
+        dialog.cb_result_selected(None)
+        dialog.btn_preview.set_sensitive.assert_called_with(False)
+        self._preview(dialog).ImagePreviewDialog.assert_not_called()
 
 
 if __name__ == "__main__":

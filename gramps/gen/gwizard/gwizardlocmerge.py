@@ -416,10 +416,11 @@ class LocCatalogInterface:
             digital_objects.append(
                 {
                     "object_id": f"{lccn}_{date_str}_p{p_val}",
-                    "url": best_image,
+                    # Search results give small images, too small to read.
+                    "url": full_size_image(best_image),
                     "mime_type": "image/jpeg",
                     "description": f"{newspaper_title}, {date_str}, Page {p_val}",
-                    "filename": f"{lccn}_{date_str.replace('-', '')}_p{p_val}.jpg",
+                    "filename": f"{lccn}_{date_str.replace('-', '')}_p{p_val}_full.jpg",
                     "size": 0,
                 }
             )
@@ -947,13 +948,18 @@ class LocRecordAttacher:
         return review
 
     def _media_index(self) -> dict[str, MediaHandle]:
-        """Index existing Media objects by URL, path, or object attribute."""
+        """
+        Index existing Media objects by URL, path, or object attribute. A
+        page linked at a reduced size by an earlier version is also found by
+        its full-size address, so it is not added again.
+        """
         idx: dict[str, MediaHandle] = {}
         for m in self.db.iter_media():
             h = m.get_handle()
             p = str(m.get_path() or "").strip()
             if p:
                 idx[p] = h
+                idx.setdefault(full_size_image(p), h)
             for attr in m.get_attribute_list():
                 v = str(attr.get_value() or "").strip()
                 if v:
@@ -1187,6 +1193,9 @@ class LocRecordAttacher:
         downloaded_paths: dict[int, str] = {}
         images = images_to_attach if images_to_attach is not None else []
         for img in images:
+            if img.media_handle:
+                # Already in the tree: it is linked below as it is.
+                continue
             if progress_callback:
                 progress_callback(
                     _("Downloading image %(num)d...") % {"num": img.index + 1}

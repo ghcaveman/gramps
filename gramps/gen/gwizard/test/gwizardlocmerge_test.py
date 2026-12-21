@@ -37,7 +37,7 @@ from unittest.mock import MagicMock
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
-from gramps.gen.lib import Person, Name, Surname, EventType
+from gramps.gen.lib import EventType, Media, Name, Person, Surname
 from gramps.gen.gwizard.gwizardlocmerge import (
     LCCN_ATTRIBUTE,
     LOC_REPOSITORY_NAME,
@@ -110,7 +110,18 @@ class TestGwLocMerge(unittest.TestCase):
         self.assertEqual(parsed["page"], 6)
         self.assertEqual(parsed["state"], ["california"])
         self.assertEqual(parsed["city"], ["el centro"])
-        self.assertTrue(len(parsed["digital_objects"]) >= 1)
+        self.assertEqual(len(parsed["digital_objects"]), 1)
+        # The page is saved at full size, not at the search result's size.
+        self.assertEqual(
+            parsed["digital_objects"][0]["url"],
+            "https://tile.loc.gov/image-services/iiif/service:ndnp"
+            "/full/pct:100/0/default.jpg",
+        )
+        # A name of its own: a small copy saved earlier is not reused.
+        self.assertEqual(
+            parsed["digital_objects"][0]["filename"],
+            "sn92070146_19241120_p6_full.jpg",
+        )
 
     def test_captcha_page_counts_as_rate_limit(self) -> None:
         """An HTML page in place of JSON is loc.gov's rate-limit block."""
@@ -295,6 +306,31 @@ class TestGwLocMerge(unittest.TestCase):
             if str(a.get_type()) == LCCN_ATTRIBUTE
         ]
         self.assertIn("sn84024345", lccn_attrs)
+
+    def test_page_linked_at_a_reduced_size_is_recognised(self) -> None:
+        """A page an earlier version linked small is not added again."""
+        small = "https://tile.loc.gov/image-services/iiif/a/full/pct:25/0/default.jpg"
+        parsed = LocCatalogInterface.parse_record(
+            {
+                "title": "The Gazette",
+                "date": "1912-03-04",
+                "number_lccn": ["sn12345678"],
+                "shelf_id": 2,
+                "image_url": [small],
+            }
+        )
+        media = Media()
+        media.set_path(small)
+        with DbTxn("Add", self.db) as trans:
+            person_handle = self.db.add_person(Person(), trans)
+            media_handle = self.db.add_media(media, trans)
+        session = MagicMock()
+        attacher = LocRecordAttacher(self.db, session=session)
+        images = attacher.review(person_handle, parsed).images
+        self.assertEqual(images[0].media_handle, media_handle)
+        result = attacher.attach_record(person_handle, parsed, images_to_attach=images)
+        self.assertEqual((result.media_added, result.media_linked), (0, 1))
+        session.get.assert_not_called()
 
 
 if __name__ == "__main__":

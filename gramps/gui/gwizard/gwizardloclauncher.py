@@ -475,6 +475,17 @@ class LocSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
+        self.btn_preview = Gtk.Button(label=_("Preview..."))
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Look at the page at full size before merging or attaching it. "
+                "Nothing is added to your tree or media folder."
+            )
+        )
+        self.btn_preview.connect("clicked", self.cb_preview)
+        self.btn_preview.set_sensitive(False)
+        self.get_action_area().pack_start(self.btn_preview, False, False, 0)
+
         self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
@@ -638,6 +649,7 @@ class LocSearchDialog(Gtk.Dialog):
             self.btn_attach.set_sensitive(False)
             self.btn_merge.set_sensitive(False)
             self.btn_browser.set_sensitive(False)
+            self.btn_preview.set_sensitive(False)
             self.txt_preview.get_buffer().set_text("")
             return
 
@@ -646,6 +658,7 @@ class LocSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(bool(self.target_handle))
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
+        self.btn_preview.set_sensitive(bool(parsed.get("digital_objects")))
 
         parts = []
         if parsed.get("match_snippet"):
@@ -678,6 +691,43 @@ class LocSearchDialog(Gtk.Dialog):
             url = self.parsed_records[idx].get("web_url")
             if url:
                 webbrowser.open(url)
+
+    def cb_preview(self, _widget: Any = None) -> None:
+        """Look at the selected page at full size, without merging anything."""
+        model, it = self.tree_results.get_selection().get_selected()
+        if not it:
+            return
+        parsed = self.parsed_records[model.get_value(it, COL_INDEX)]
+        objects = parsed.get("digital_objects") or []
+        if not objects:
+            return
+        # The page's text comes with the search result, when loc.gov sends
+        # it: finding the name in it takes no request.
+        page_text = "\n".join(parsed.get("full_text") or [])
+
+        from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
+            ImagePreviewDialog,
+            PreviewImage,
+        )
+
+        ImagePreviewDialog(
+            [
+                PreviewImage(item["url"], item["filename"], item["size"])
+                for item in objects
+            ],
+            title=_("%(newspaper)s, %(date)s, Page %(page)s")
+            % {
+                "newspaper": parsed["newspaper_title"],
+                "date": parsed["date_str"],
+                "page": parsed["page"],
+            },
+            page_url=parsed.get("web_url") or "",
+            load_texts=(lambda: [page_text]) if page_text else None,
+            given=self.ent_fn.get_text().strip(),
+            surnames=[self.ent_ln.get_text(), self.ent_mnm.get_text()],
+            parent=self,
+            uistate=self.uistate,
+        ).run_preview()
 
     def cb_attach(self, widget: Any | None = None) -> None:
         """Open the record review and attachment dialog."""
