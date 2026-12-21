@@ -33,6 +33,7 @@ gramps/gen/gwizard/gwizardeuropeanatranslateworker.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
+gramps/gen/gwizard/gwizard_filemerge_events.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -97,6 +98,7 @@ gramps/gen/gwizard/test/gwizard_family_compare_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_citationscan_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_citeids_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_citesearch_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_events_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_imagefetch_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_media_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_medianaming_test.py
@@ -468,6 +470,7 @@ gramps/gui/gwizard/test/gwizard_dialog_test.py
 gramps/gui/gwizard/test/gwizard_diff_order_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_citationscandialog_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_citationscan_images_test.py
+gramps/gui/gwizard/test/gwizard_filemerge_dialog_events_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_imagepreview_test.py
 gramps/gui/gwizard/test/gwizard_filemerge_recordscandialog_test.py
 gramps/gui/gwizard/test/gwizard_merge_choice_test.py
