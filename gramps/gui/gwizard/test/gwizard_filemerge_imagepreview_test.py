@@ -47,6 +47,7 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf
+from gi.repository import GLib
 from gi.repository import Gtk
 
 # -------------------------------------------------------------------------
@@ -60,6 +61,7 @@ from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
     FOUND_NAME,
     FOUND_SURNAME,
     FOUND_WORDS,
+    RESPONSE_CHOOSE,
     RESPONSE_OPEN,
     ImagePreviewDialog,
     PreviewCache,
@@ -293,6 +295,40 @@ class TestImagePreviewDialog(unittest.TestCase):
         dialog.btn_find.clicked()
         self._wait(lambda: "could not be had" in dialog.status.get_text())
         self.assertTrue(dialog.btn_find.get_sensitive())
+
+    def test_opens_at_a_page_known_already(self) -> None:
+        """With the pages given, it opens at the first and steps through them."""
+        dialog = self._dialog(
+            "a.png",
+            "b.png",
+            "c.png",
+            texts=["", "Smith, Mary", "Mary Smith"],
+            found=[1, 2],
+            found_message="Pages with the name: 2.",
+            surnames=["Smith"],
+        )
+        self._wait(lambda: dialog.pixbuf is not None)
+        self.assertEqual(self.fake.urls, ["https://example.org/b.png"])
+        self.assertIn("name: 2", dialog.status.get_text())
+        self.assertIsNone(dialog.btn_find)
+        self.assertFalse(dialog.btn_found_previous.get_sensitive())
+        dialog.btn_found_next.clicked()
+        self.assertEqual(dialog.index, 2)
+
+    def test_choosing_an_image(self) -> None:
+        """The choose button returns the image shown; closing returns None."""
+        for response, expected in (
+            (RESPONSE_CHOOSE, 1),
+            (Gtk.ResponseType.CLOSE, None),
+        ):
+            with self.subTest(response=response):
+                dialog = self._dialog("a.png", "b.png", choose_label="_Use This Page")
+                self.assertFalse(dialog.btn_choose.get_sensitive())
+                dialog.show_index(1, delay=0)
+                self._wait(lambda: dialog.btn_choose.get_sensitive())
+                GLib.idle_add(dialog.response, response)
+                self.assertEqual(dialog.run_preview(), expected)
+        self.assertIsNone(self._dialog("a.png").btn_choose)
 
     def test_closing_during_a_download(self) -> None:
         """A download that ends after closing changes nothing."""
