@@ -59,6 +59,7 @@ from gramps.gen.gwizard.gwizardeuropeanamerge import (
     format_size,
 )
 from gramps.gen.gwizard.gwizardeuropeanapages import classify_page
+from gramps.gen.gwizard.gwizardeuropeanatranslate import Translation
 from gramps.gui.gwizard.gwizardeuropeanatranslatebar import (
     TranslateBar,
     text_with_translation,
@@ -136,21 +137,14 @@ class EuropeanaAttachDialog(Gtk.Dialog):
 
         # Header
         vbox_top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        lbl_title = Gtk.Label(xalign=0)
-        lbl_title.set_markup(
-            f"<b>{GLib.markup_escape_text(str(self.parsed.get('title') or ''))}</b>"
-        )
-        vbox_top.pack_start(lbl_title, False, False, 0)
-
-        sub_info = [
-            self.parsed.get("data_provider")
-            and f"{_('Institution:')} {self.parsed['data_provider']}",
-            self.parsed.get("date_str")
-            and f"{_('Date/Year:')} {self.parsed['date_str']}",
-            self.parsed.get("id") and f"{_('ID:')} {self.parsed['id']}",
-        ]
-        lbl_sub = Gtk.Label(label=" | ".join(i for i in sub_info if i), xalign=0)
-        vbox_top.pack_start(lbl_sub, False, False, 0)
+        self.lbl_title = Gtk.Label(xalign=0)
+        self.lbl_title.set_line_wrap(True)
+        self.lbl_title.set_selectable(True)
+        vbox_top.pack_start(self.lbl_title, False, False, 0)
+        self.lbl_sub = Gtk.Label(xalign=0)
+        self.lbl_sub.set_line_wrap(True)
+        self.lbl_sub.set_selectable(True)
+        vbox_top.pack_start(self.lbl_sub, False, False, 0)
         content_area.pack_start(vbox_top, False, False, 0)
 
         # Event association selector
@@ -276,12 +270,38 @@ class EuropeanaAttachDialog(Gtk.Dialog):
         self.lbl_progress.set_text(message)
 
     def cb_translated(self, parsed: dict[str, Any]) -> None:
-        """Show the record's description, with its translation if it has one."""
+        """Show the record's header and description, with any translation."""
+        self._show_header(parsed)
         original = " ".join(parsed.get("description") or [])
         self.txt_desc.get_buffer().set_text(
             text_with_translation(parsed, original or _("(No description available)"))
         )
         self.chk_translation.set_sensitive(parsed.get("translation") is not None)
+
+    def _show_header(self, parsed: dict[str, Any]) -> None:
+        """
+        Show the title and institution; once translated, the translation
+        comes first and the original follows.
+        """
+        translation = parsed.get("translation")
+        title = str(parsed.get("title") or "")
+        institution = str(parsed.get("data_provider") or "")
+        markup = f"<b>{GLib.markup_escape_text(title)}</b>"
+        if isinstance(translation, Translation):
+            if translation.title and translation.title != title:
+                markup = (
+                    f"<b>{GLib.markup_escape_text(translation.title)}</b>\n"
+                    + GLib.markup_escape_text(_("Original: %s") % title)
+                )
+            if translation.institution and translation.institution != institution:
+                institution = f"{translation.institution} ({institution})"
+        self.lbl_title.set_markup(markup)
+        sub_info = [
+            institution and f"{_('Institution:')} {institution}",
+            parsed.get("date_str") and f"{_('Date/Year:')} {parsed['date_str']}",
+            parsed.get("id") and f"{_('ID:')} {parsed['id']}",
+        ]
+        self.lbl_sub.set_text(" | ".join(i for i in sub_info if i))
 
     def cb_image_toggled(self, widget: Any, path: str) -> None:
         """Handle toggling asset inclusion."""
