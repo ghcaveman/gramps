@@ -486,6 +486,26 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
         dialog.btn_preview.set_sensitive.assert_called_with(False)
         self._preview(dialog).ImagePreviewDialog.assert_not_called()
 
+    def test_married_surname_without_a_husband(self) -> None:
+        """A family with no husband is passed over for an earlier one."""
+        from gramps.gen.lib import Family
+
+        husband = Person()
+        surname = Surname()
+        surname.set_surname("Smith")
+        husband.get_primary_name().add_surname(surname)
+        wife = Person()
+        wife.set_gender(Person.FEMALE)
+        with DbTxn("Add", self.db) as trans:
+            wife.add_family_handle(self.db.add_family(Family(), trans))
+            self.assertEqual(_married_surname(self.db, wife), "")
+
+            family = Family()
+            family.set_father_handle(self.db.add_person(husband, trans))
+            handles = [self.db.add_family(family, trans)]
+            wife.set_family_handle_list(handles + wife.get_family_handle_list())
+        self.assertEqual(_married_surname(self.db, wife), "Smith")
+
 
 if __name__ == "__main__":
     unittest.main()
