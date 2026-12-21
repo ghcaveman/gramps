@@ -1256,6 +1256,54 @@ class TestNaraLauncher(unittest.TestCase):
             dialog.cb_response(dialog, _gtk.ResponseType.CLOSE)
             self.assertEqual(dialog.stopped, ["response", "response"])
 
+    def test_preview_button_needs_images(self) -> None:
+        """Preview needs a record with images, but no target person."""
+        from gramps.gui.gwizard.gwizardnaralauncher import RESPONSE_PREVIEW
+
+        dialog = NaraSearchDialog(client=Mock())
+        self.assertIs(dialog.buttons[RESPONSE_PREVIEW], dialog.btn_preview)
+        model = Mock()
+        for media, expected in (("2 (3 MB)", True), ("No", False)):
+            model.get_value.side_effect = lambda _it, _col, text=media: text
+            dialog._update_merge_button(model, Mock())
+            dialog.btn_preview.set_sensitive.assert_called_with(expected)
+        dialog._update_merge_button(model, None)
+        dialog.btn_preview.set_sensitive.assert_called_with(False)
+        with patch.object(NaraSearchDialog, "cb_preview") as cb_preview:
+            dialog.cb_response(dialog, RESPONSE_PREVIEW)
+        cb_preview.assert_called_once()
+        self.assertEqual(dialog.stopped, ["response"])
+
+    def test_preview_shows_the_records_images(self) -> None:
+        """
+        Preview gets the record's images in page order, the searched name
+        and the page text, which a merge afterwards does not fetch again.
+        """
+        dialog = self._attach_dialog()
+        _use_terms(dialog, {"first_name": "Lyman", "last_name": "MacDonald"})
+        hit = NaraCatalogInterface.extract_hits(_load_sample_response())[0]
+        parsed = NaraCatalogInterface.parse_record(hit)
+        objects = parsed["digital_objects"]
+        dialog.client.fetch_record_text.return_value = {
+            objects[1]["object_id"]: "MacDonald Lyman"
+        }
+        window = MagicMock()
+        module = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with patch.dict(sys.modules, {module: window}):
+            dialog.cb_preview()
+        window.ImagePreviewDialog.return_value.run_preview.assert_called_once()
+        self.assertEqual(
+            [call.args[0] for call in window.PreviewImage.call_args_list],
+            [item["url"] for item in objects],
+        )
+        options = window.ImagePreviewDialog.call_args.kwargs
+        self.assertEqual(options["given"], "Lyman")
+        self.assertEqual(options["surnames"], ["MacDonald"])
+        dialog.client.fetch_record_text.assert_not_called()
+        self.assertEqual(options["load_texts"](), ["", "MacDonald Lyman"])
+        dialog._page_details(dialog.target_handle, parsed)
+        dialog.client.fetch_record_text.assert_called_once()
+
     def test_no_separate_person_merge_button(self) -> None:
         """Verify there is one Merge button (the record review) only."""
         dialog = NaraSearchDialog(client=Mock())

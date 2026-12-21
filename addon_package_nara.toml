@@ -151,6 +151,7 @@ modules = [
     "gramps/gui/gwizard/gwizard_filemerge_launcher.py",
     "gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py",
     "gramps/gui/gwizard/gwizard_filemerge_compare.py",
+    "gramps/gui/gwizard/gwizard_filemerge_imagepreview.py",
     "gramps/gui/gwizard/gwizardcompare.py",
     "gramps/gui/gwizard/gwizardmergedialog.py",
     "gramps/plugins/tool/gwizardmerge.py",
