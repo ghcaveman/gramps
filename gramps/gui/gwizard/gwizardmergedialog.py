@@ -103,6 +103,10 @@ from gramps.gen.gwizard.gwizard_base import (
     compare_date_specificity,
     compare_place_specificity,
 )
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    other_given_names,
+    split_given_names,
+)
 from gramps.gui.dialog import WarningDialog
 from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
 
@@ -390,6 +394,34 @@ def sources_line(db: Any, obj: Any) -> str:
     if not isinstance(obj, (list, tuple)) and not hasattr(obj, "get_citation_list"):
         return ""
     return _("Sources: %s") % (citation_sources_summary(db, obj) or _("none"))
+
+
+def known_first_name(incoming: str, person: Person) -> str:
+    """
+    Return what the Family Tree already has an incoming first name as, for a
+    person whose own first name is another one: '"Peggy" (nickname)' when
+    "Peggy Ann" comes in for a Margaret nicknamed Peggy. Return "" when the
+    name is the person's own or is not in the tree.
+    """
+    words, _nicknames = split_given_names(incoming)
+    if not words:
+        return ""
+    wanted = words[0].casefold()
+    known = {name.casefold(): name for name in other_given_names(person)}
+    if wanted not in known:
+        return ""
+    alternates = person.get_alternate_names()
+    alternate_firsts = [split_given_names(n.get_first_name())[0] for n in alternates]
+    call_names = [
+        str(n.get_call_name() or "") for n in [person.get_primary_name()] + alternates
+    ]
+    if wanted in {first[0].casefold() for first in alternate_firsts if first}:
+        kind = _("alternate name")
+    elif wanted in {name.strip().casefold() for name in call_names}:
+        kind = _("call name")
+    else:
+        kind = _("nickname")
+    return _('"%(name)s" (%(kind)s)') % {"name": known[wanted], "kind": kind}
 
 
 def pair_relatives(
@@ -889,12 +921,14 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj: Any = None,
             right_obj: Any = None,
             in_tree_as: Any = None,
+            right_note: str = "",
         ) -> None:
             """
             Add a row comparing one field of the two people.
 
             ``in_tree_as`` is the tree event that already holds all of the
             incoming one: the row then says so and gets no arrow.
+            ``right_note`` is a remark shown under the tree's value.
             """
             if hiding[0]:
                 return
@@ -931,6 +965,11 @@ class GWizardMergeDialog(Gtk.Dialog):
                     right_text += "\n<small><b>%s</b></small>" % (
                         GLib.markup_escape_text(note)
                     )
+
+            if right_note:
+                right_text += "\n<small><b>%s</b></small>" % (
+                    GLib.markup_escape_text(right_note)
+                )
 
             supports_alt = (
                 key in ("birth_event", "death_event")
@@ -1066,11 +1105,14 @@ class GWizardMergeDialog(Gtk.Dialog):
         section(_("Individual Details"), "individual")
         left_name = left.get_primary_name()
         right_name = right.get_primary_name()
+        # "Peggy" for the tree's Margaret is no conflict when the tree lists it.
+        also_known = known_first_name(left_name.first_name, right)
         add_row(
             "given_name",
             _("Given Name"),
             left_name.first_name,
             right_name.first_name,
+            right_note=(_("◀ also in tree as %s") % also_known if also_known else ""),
         )
         left_surname = surname_text(left_name)
         right_surname = surname_text(right_name)
