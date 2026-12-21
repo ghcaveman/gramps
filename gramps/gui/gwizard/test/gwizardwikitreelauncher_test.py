@@ -1220,3 +1220,8 @@ class TestWikiTreeLauncher(unittest.TestCase):
             self.assertTrue(result)
             mock_dialog.run.assert_called_once()
             mock_dialog.destroy.assert_called_once()
+
+    def test_each_search_term_appears_once(self) -> None:
+        """No search term has two boxes (only the last one would work)."""
+        keys = [spec[0] for spec in WikiTreeSearchDialog._term_specs()]
+        self.assertEqual(len(keys), len(set(keys)))
