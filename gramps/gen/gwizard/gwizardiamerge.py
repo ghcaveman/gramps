@@ -245,6 +245,31 @@ class BookPages:
         }
 
 
+# Collections of books that can only be borrowed (or not even that).
+_LENDING_COLLECTIONS = {"inlibrary", "printdisabled"}
+
+
+def is_borrow_only(details: dict[str, Any]) -> bool:
+    """
+    Return whether a book can only be borrowed, from its metadata or a search
+    hit (which names the collections it is in).
+    """
+    if str(details.get("access-restricted-item")).lower() == "true":
+        return True
+    names = details.get("collection") or []
+    if isinstance(names, str):
+        names = [names]
+    return any(str(name) in _LENDING_COLLECTIONS for name in names)
+
+
+def borrow_only_text() -> str:
+    """Return why a book that can only be borrowed is not shown."""
+    return _(
+        "This book can only be borrowed, so Internet Archive does not let its "
+        "pages be shown here. You can open it in your browser and borrow it there."
+    )
+
+
 def item_volumes(meta: dict[str, Any]) -> list[str]:
     """Return an item's volumes: the names its page text files start with."""
     names = [str(f.get("name") or "") for f in meta.get("files") or []]
@@ -526,7 +551,10 @@ class IaCatalogInterface:
             return None
 
     def _get(self, url: str, **params: str) -> Any:
-        """Return a successful response, or None. Counts as a details query."""
+        """
+        Return a successful response, or None. Counts as a details query.
+        Raises IaPagesError when the search inside a book is refused (403).
+        """
         if self._paused():
             return None
         try:
@@ -543,6 +571,9 @@ class IaCatalogInterface:
         self.usage.record(KIND_METADATA, resp.status_code, resp.headers)
         if resp.status_code != 200:
             LOG.warning("%s returned HTTP %s", url, resp.status_code)
+            if resp.status_code == 403 and url.endswith("/inside.php"):
+                # What the search inside a borrow-only book answers.
+                raise IaPagesError(borrow_only_text())
             return None
         return resp
 
@@ -570,14 +601,8 @@ class IaCatalogInterface:
             raise IaPagesError(
                 _("Internet Archive did not return this book's details.")
             )
-        details = meta.get("metadata") or {}
-        if str(details.get("access-restricted-item")).lower() == "true":
-            raise IaPagesError(
-                _(
-                    "This book can only be borrowed, so its pages cannot be shown "
-                    "here. Use View in Browser."
-                )
-            )
+        if is_borrow_only(meta.get("metadata") or {}):
+            raise IaPagesError(borrow_only_text())
         volumes = item_volumes(meta)
         if not volumes:
             raise IaPagesError(_("This item has no scanned pages."))
@@ -726,6 +751,7 @@ class IaCatalogInterface:
             "ocr_text": descriptions,
             "digital_objects": digital_objects,
             "snippets": snippets,
+            "borrow_only": is_borrow_only(hit),
             "page_key": page.get("key", ""),
             "page_label": page.get("label", ""),
             "page_url": page.get("web_url", ""),

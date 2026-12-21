@@ -364,10 +364,34 @@ class TestBookPages(unittest.TestCase):
         with self.assertRaisesRegex(IaPagesError, "borrowed"):
             self.client.find_pages("smithbook", ["John Smith"])
         self.assertEqual(len(self.urls), 1)
+        # One that does not say so refuses the search instead.
         self.details = {}
+        refused = MagicMock(status_code=403)
+        session: Any = self.client.session
+        answer = session.get.side_effect
+        session.get.side_effect = lambda url, **kwargs: (
+            refused if "inside.php" in url else answer(url, **kwargs)
+        )
+        with self.assertRaisesRegex(IaPagesError, "borrowed"):
+            self.client.find_pages("smithbook", ["John Smith"])
+        session.get.side_effect = answer
         self.volumes = []
         with self.assertRaises(IaPagesError):
             self.client.find_pages("smithbook", ["John Smith"])
+
+    def test_search_hits_say_when_a_book_is_borrow_only(self) -> None:
+        """The collections in a search hit tell lending books apart."""
+        for collection, expected in (
+            (["internetarchivebooks", "printdisabled", "inlibrary"], True),
+            ("inlibrary", True),
+            (["allen_county", "genealogy"], False),
+            (None, False),
+        ):
+            with self.subTest(collection=collection):
+                parsed = IaCatalogInterface.parse_record(
+                    {"identifier": "smithbook", "collection": collection}
+                )
+                self.assertEqual(parsed["borrow_only"], expected)
 
     def _parsed(self, leaf: int | None) -> dict[str, Any]:
         """Return the book as a search hit, with a page chosen."""

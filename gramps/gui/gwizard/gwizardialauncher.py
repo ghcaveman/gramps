@@ -68,6 +68,7 @@ from gramps.gen.gwizard.gwizardiamerge import (
     IaCatalogInterface,
     IaGWizard,
     IaPagesError,
+    borrow_only_text,
     IaRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
@@ -123,13 +124,17 @@ def _married_surname(db: Any, person: Any) -> str:
                 return married
     gender = getattr(person, "get_gender", lambda: None)()
     if gender == Person.FEMALE:
-        fams = person.get_family_handle_list()
-        if fams and db:
-            fam = db.get_family_from_handle(fams[-1])
-            if fam:
-                husb = db.get_person_from_handle(fam.get_father_handle())
-                if husb and husb.get_primary_name():
-                    return str(surname_text(husb.get_primary_name()) or "").strip()
+        # The most recent family first; a family may have no husband.
+        for fam_handle in reversed(person.get_family_handle_list() if db else []):
+            fam = db.get_family_from_handle(fam_handle)
+            husb_handle = fam.get_father_handle() if fam else None
+            if not husb_handle or husb_handle == person.get_handle():
+                continue
+            husb = db.get_person_from_handle(husb_handle)
+            if husb and husb.get_primary_name():
+                married = str(surname_text(husb.get_primary_name()) or "").strip()
+                if married:
+                    return married
     return ""
 
 
@@ -599,6 +604,8 @@ class IaSearchDialog(Gtk.Dialog):
             self.parsed_records.append(parsed)
 
             media_avail = _("Yes") if parsed["image_url"] else _("No")
+            if parsed["borrow_only"]:
+                media_avail = _("Borrow only")
 
             it = self.store_results.append(
                 [
@@ -694,7 +701,13 @@ class IaSearchDialog(Gtk.Dialog):
         model, it = self.tree_results.get_selection().get_selected()
         if not it or self._finding:
             return
-        hit = self.hits[model.get_value(it, COL_INDEX)]
+        index = model.get_value(it, COL_INDEX)
+        hit = self.hits[index]
+        web_url = str(self.parsed_records[index].get("web_url") or "")
+        if self.parsed_records[index].get("borrow_only"):
+            # Known from the search: no need to ask for the book.
+            self._explain(borrow_only_text(), web_url)
+            return
         identifier = str(hit.get("identifier") or "")
         phrases = self.name_phrases()
         key = (identifier, *phrases)
@@ -726,7 +739,9 @@ class IaSearchDialog(Gtk.Dialog):
                     return False
                 self.spinner.stop()
                 self.btn_preview.set_sensitive(True)
-                self.lbl_status.set_text(problem or self.client.usage.summary_text())
+                self.lbl_status.set_text(self.client.usage.summary_text())
+                if problem:
+                    self._explain(problem, web_url)
                 if pages is not None:
                     self._book_pages[key] = pages
                     self._show_pages(hit, pages)
@@ -735,6 +750,26 @@ class IaSearchDialog(Gtk.Dialog):
             GLib.idle_add(cb_find_finish)
 
         threading.Thread(target=cb_find_worker, daemon=True).start()
+
+    def _explain(self, problem: str, web_url: str) -> None:
+        """Say why a book cannot be previewed, and offer to open it online."""
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.NONE,
+            text=_("This book cannot be previewed"),
+        )
+        dialog.format_secondary_text(problem)
+        dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+        if web_url:
+            dialog.add_button(_("View in _Browser"), Gtk.ResponseType.OK)
+        try:
+            response = dialog.run()
+        finally:
+            dialog.destroy()
+        if response == Gtk.ResponseType.OK:
+            webbrowser.open(web_url)
 
     def _show_pages(self, hit: dict[str, Any], pages: BookPages) -> None:
         """Show a book's pages, and note the page the user chooses to cite."""
