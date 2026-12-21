@@ -1,0 +1,20 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug Gramps outside MSYS2",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "C:/Program Files/Msys64/ucrt64/bin/python.exe",
+            "program": "${workspaceFolder}/Gramps.py",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "subProcess": false,
+            "env": {
+                "GIO_USE_VFS": "local",
+                "GRAMPS_RESOURCES": "${workspaceFolder}/build/share",
+                "PATH": "C:/Program Files/Msys64/ucrt64/bin;C:/Program Files/Msys64/usr/bin;${env:PATH}"
+            }
+        }
+    ]
+}

@@ -35,6 +35,7 @@ import unittest
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizardeuropeanamatch import (
+    OTHER_GIVEN_CAP,
     SURNAME_ONLY_CAP,
     Candidate,
     best_match,
@@ -133,6 +134,43 @@ class TestGwEuropeanaMatchingRules(unittest.TestCase):
         self.assertLessEqual(res.score, SURNAME_ONLY_CAP)
         self.assertIn("surname only", match_text(res))
 
+    def test_surname_as_ordinary_word(self) -> None:
+        """'Fontana di Trevi' and 'la fontana' do not name the Fontana family."""
+        query = RecordQuery(given="Luigi", surnames=["Fontana"], birth_year=1880)
+        for title in ("Fontana di Trevi", "Disegno della fontana del paese"):
+            res = best_match(query, {"title": title, "year": 1905})
+            self.assertIsNone(res.candidate, title)
+
+    def test_surname_of_someone_else(self) -> None:
+        """A record about another Fontana is not a surname-only match."""
+        query = RecordQuery(given="Luigi", surnames=["Fontana"], birth_year=1880)
+        for record in (
+            {
+                "title": "Veduta del porto",
+                "description": ["lit. Fontana, 1905"],
+                "creators": ["Fontana, Giuseppe"],
+            },
+            {"title": "Veduta del porto / G. Fontana", "year": 1905},
+        ):
+            res = best_match(query, record)
+            self.assertNotIn("surname only", match_text(res), record)
+            self.assertLessEqual(res.score, OTHER_GIVEN_CAP, record)
+        res = best_match(query, {"title": "Veduta del porto / L. Fontana"})
+        self.assertIn("surname only", match_text(res))
+
+    def test_printer_and_town_are_not_the_person(self) -> None:
+        """'lit. Fontana' is a firm and 'Fontana, Genova' names no Genova."""
+        query = RecordQuery(
+            given="Luigi", surnames=["Fontana"], places=["Genova, Italia"]
+        )
+        for text in ("Genova : lit. Fontana", "Tipografia Fontana"):
+            res = best_match(query, {"title": "Veduta", "description": [text]})
+            self.assertIsNone(res.candidate, text)
+        res = best_match(
+            query, {"title": "Veduta.", "description": ["Fontana, Genova"]}
+        )
+        self.assertIn("surname only", match_text(res))
+
     def test_catalogue_order_and_italian_titles(self) -> None:
         """'Rossi, Luigi' and 'Ritratto di Luigi Rossi' are the person."""
         for title in (
@@ -169,7 +207,7 @@ class TestGwEuropeanaMatchingRules(unittest.TestCase):
         query = _luigi()
         query.birth_year = None
         query.death_year = None
-        other = {"title": "Ritratto di Mario Rossi", "year": 1910}
+        other = {"title": "Famiglia Rossi", "year": 1910}
         plain = best_match(query, other).score
         with_town = best_match(query, dict(other, description=["Camogli"]))
         self.assertGreater(with_town.score, plain)

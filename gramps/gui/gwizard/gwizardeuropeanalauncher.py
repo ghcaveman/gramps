@@ -347,26 +347,32 @@ class EuropeanaSearchDialog(Gtk.Dialog):
         # does not move the cursor, which left the buttons disabled.
         self.tree_results.get_selection().connect("changed", self.cb_result_selected)
 
-        r_text = Gtk.CellRendererText()
-        col_date = Gtk.TreeViewColumn(_("Date/Year"), r_text, text=COL_DATE)
-        col_date.set_sort_column_id(COL_DATE)
-        self.tree_results.append_column(col_date)
+        def add_column(
+            title: str, column: int, width: int = 0, expand: bool = False
+        ) -> Gtk.TreeViewColumn:
+            """
+            Add a column; long texts are cut short ("...") so that every
+            column stays in view. The full text is in the details below.
+            """
+            renderer = Gtk.CellRendererText()
+            col = Gtk.TreeViewColumn(title, renderer, text=column)
+            col.set_resizable(True)
+            if width:
+                renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+                col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+                col.set_fixed_width(width)
+                col.set_min_width(80)
+            col.set_expand(expand)
+            self.tree_results.append_column(col)
+            return col
 
-        col_title = Gtk.TreeViewColumn(_("Title"), r_text, text=COL_TITLE)
-        col_title.set_expand(True)
-        self.tree_results.append_column(col_title)
-
-        col_creator = Gtk.TreeViewColumn(_("Creator"), r_text, text=COL_CREATOR)
-        self.tree_results.append_column(col_creator)
-
-        col_loc = Gtk.TreeViewColumn(_("Country"), r_text, text=COL_COUNTRY)
-        self.tree_results.append_column(col_loc)
-
-        col_match = Gtk.TreeViewColumn(_("Match"), r_text, text=COL_MATCH)
-        self.tree_results.append_column(col_match)
-
-        col_img = Gtk.TreeViewColumn(_("Preview"), r_text, text=COL_IMAGE)
-        self.tree_results.append_column(col_img)
+        add_column(_("Date/Year"), COL_DATE).set_sort_column_id(COL_DATE)
+        add_column(_("Match"), COL_MATCH)
+        add_column(_("Title"), COL_TITLE, width=420, expand=True)
+        add_column(_("Creator"), COL_CREATOR, width=200)
+        add_column(_("Country"), COL_COUNTRY, width=110)
+        add_column(_("Preview"), COL_IMAGE)
+        self.tree_results.set_tooltip_column(COL_TITLE)
 
         scrolled_results = Gtk.ScrolledWindow()
         scrolled_results.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
