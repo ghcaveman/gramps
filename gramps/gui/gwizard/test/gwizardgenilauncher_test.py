@@ -355,6 +355,140 @@ class TestGwGeniLauncher(unittest.TestCase):
             wife.set_family_handle_list(handles + wife.get_family_handle_list())
         self.assertEqual(_married_surname(self.db, wife), "Smith")
 
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box, or nothing does."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Margaret, Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["first_name"], "Margaret")
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = GeniSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+        self.assertNotIn("Peggy", GeniSearchDialog._nickname_tooltip(Person()))
+
+        name.set_nick_name("")
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "")
+
+    def _name_form(self, first: bool, nickname: bool) -> Any:
+        """
+        Return a window for Margaret "Peggy" Smith, with First Name and
+        Nickname checked as asked.
+        """
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        with patch.object(GeniSearchDialog, "_build_ui"):
+            dialog = GeniSearchDialog(MagicMock(), MagicMock(db=self.db), client=client)
+        for name, text, checked in (
+            ("fn", "Margaret", first),
+            ("nn", "Peggy", nickname),
+            ("mn", "Ann", False),
+            ("ln", "Smith", True),
+            ("mnm", "", False),
+        ):
+            setattr(dialog, f"ent_{name}", MagicMock(**{"get_text.return_value": text}))
+            setattr(
+                dialog, f"chk_{name}", MagicMock(**{"get_active.return_value": checked})
+            )
+        for name in (
+            "chk_byear",
+            "ent_byear",
+            "chk_dyear",
+            "ent_dyear",
+            "chk_loc",
+            "ent_loc",
+            "btn_search",
+            "lbl_status",
+            "spinner",
+            "store_results",
+        ):
+            widget = MagicMock()
+            widget.get_active.return_value = False
+            widget.get_text.return_value = ""
+            setattr(dialog, name, widget)
+        return dialog
+
+    def test_search_with_nickname(self) -> None:
+        """
+        Each checked first name is searched; a record found under both is
+        listed once, and a failed search is reported.
+        """
+        module = sys.modules["gramps.gui.gwizard.gwizardgenilauncher"]
+
+        def search(dialog: Any, replies: list[Any]) -> list[str]:
+            """Click Search with these replies; return the names searched."""
+            dialog.client.search_profiles.side_effect = replies
+            with (
+                patch.object(module.GLib, "idle_add", lambda work: work()),
+                patch.object(module.threading, "Thread") as thread,
+                patch.object(dialog, "_show_hits"),
+            ):
+                thread.side_effect = lambda target, daemon: MagicMock(start=target)
+                dialog.cb_search(None)
+                self.shown = [
+                    hit["id"]
+                    for call in dialog._show_hits.call_args_list
+                    for hit in call.args[0]
+                ]
+            return [
+                c.kwargs["first_name"]
+                for c in dialog.client.search_profiles.call_args_list
+            ]
+
+        one = {"results": [{"id": "profile-1"}, {"id": "profile-2"}]}
+        two = {"results": [{"id": "profile-2"}, {"id": "profile-3"}]}
+        self.assertEqual(search(self._name_form(True, False), [one]), ["Margaret"])
+        self.assertEqual(search(self._name_form(False, True), [two]), ["Peggy"])
+        names = search(self._name_form(True, True), [one, two])
+        self.assertEqual(names, ["Margaret", "Peggy"])
+        self.assertEqual(self.shown, ["profile-1", "profile-2", "profile-3"])
+
+        search(self._name_form(True, True), [one, None])
+        self.assertEqual(self.shown, [])
+
+    def test_reset_restores_the_terms(self) -> None:
+        """
+        Reset refills the boxes and the default checks, and a term's box can
+        be used only while it is checked.
+        """
+        with patch.object(GeniSearchDialog, "_build_ui"):
+            dialog = GeniSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "chk_fn",
+            "ent_fn",
+            "chk_nn",
+            "ent_nn",
+            "chk_mn",
+            "ent_mn",
+            "chk_ln",
+            "ent_ln",
+            "chk_mnm",
+            "ent_mnm",
+            "chk_byear",
+            "ent_byear",
+            "chk_dyear",
+            "ent_dyear",
+            "chk_loc",
+            "ent_loc",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.defaults["first_name"] = "Margaret"
+        dialog.defaults["death_year"] = "1950"
+        dialog.chk_fn.get_active.return_value = True
+        dialog.chk_mn.get_active.return_value = False
+        dialog.cb_reset_terms()
+        dialog.ent_fn.set_text.assert_called_with("Margaret")
+        dialog.chk_fn.set_active.assert_called_with(True)
+        dialog.chk_mn.set_active.assert_called_with(False)
+        dialog.ent_fn.set_sensitive.assert_called_with(True)
+        dialog.ent_mn.set_sensitive.assert_called_with(False)
+        dialog.ent_dyear.set_text.assert_called_with("1950")
+
 
 if __name__ == "__main__":
     unittest.main()
