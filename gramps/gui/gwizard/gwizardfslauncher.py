@@ -47,6 +47,7 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import other_given_names
 from gramps.gen.gwizard.gwizardfamilysearch import (
     FamilySearchAuthenticationError,
     FamilySearchGWizard,
@@ -66,7 +67,6 @@ from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
 from gramps.gui.fs.manager import get_session
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
-    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -88,6 +88,7 @@ RESPONSE_SAVE_CSV = 2
 
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "first_name": True,
+    "nickname": False,
     "middle_name": False,
     "last_name": True,
     "gender": True,
@@ -114,6 +115,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """
     defaults = {
         "first_name": "",
+        "nickname": "",
         "middle_name": "",
         "last_name": "",
         "gender": "",
@@ -133,6 +135,12 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             defaults["first_name"] = given_names[0]
             defaults["middle_name"] = " ".join(given_names[1:])
         defaults["last_name"] = str(surname_text(pname) or "").strip()
+        others = [
+            name
+            for name in other_given_names(person)
+            if name.casefold() != defaults["first_name"].casefold()
+        ]
+        defaults["nickname"] = others[0] if others else ""
 
     defaults["fs_id"] = get_familysearch_id(person)
     defaults["gender"] = {
@@ -378,37 +386,24 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             field_box.set_hexpand(True)
             field_box.pack_start(check, False, False, 0)
             field_box.pack_start(entry, False, False, 0)
-            search_grid.attach(field_box, index % 3, index // 3, 1, 1)
-            if key == "first_name":
-                first_name_box = field_box
+            search_grid.attach(field_box, index % 5, index // 5, 1, 1)
 
             self.term_checks[key] = check
             self.term_entries[key] = entry
 
-        # Under the First Name box, for someone known by another first name.
-        self.other_name = OtherNameButton(
-            self.term_entries["first_name"],
-            self.term_checks["first_name"],
-            self.term_checks["middle_name"],
-        )
-        self.other_name.widget.set_halign(Gtk.Align.START)
-        first_name_box.pack_start(self.other_name.widget, False, False, 0)
-
         self.given_name_entry = self.term_entries["first_name"]
+        self.nickname_entry = self.term_entries["nickname"]
         self.middle_name_entry = self.term_entries["middle_name"]
         self.surname_entry = self.term_entries["last_name"]
         self.birth_year_entry = self.term_entries["birth_year"]
         self.fs_id_entry = self.term_entries["fs_id"]
 
-        actions_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        actions_box.set_halign(Gtk.Align.END)
-
+        # Reset and Search stand at the end of the status line, below.
         self.reset_button = Gtk.Button(label=_("_Reset"), use_underline=True)
         self.reset_button.set_tooltip_text(
             _("Restore the search terms and default selections.")
         )
         self.reset_button.connect("clicked", self.cb_reset_terms)
-        actions_box.pack_start(self.reset_button, False, False, 0)
 
         self.search_button = Gtk.Button(label=_("_Search"), use_underline=True)
         self.search_button.get_style_context().add_class("suggested-action")
@@ -416,12 +411,10 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             _("Search FamilySearch using the checked terms above.")
         )
         self.search_button.connect("clicked", self.cb_search)
-        actions_box.pack_start(self.search_button, False, False, 0)
-        search_grid.attach(actions_box, 0, 3, 3, 1)
 
         content.pack_start(search_grid, False, False, 0)
 
-        # 3. Search status and help
+        # 3. Search status and help, with Reset and Search at its end
         self.status_label = Gtk.Label(label="")
         self.status_label.set_xalign(0.0)
         self.status_label.set_line_wrap(True)
@@ -432,7 +425,12 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 "directly by FamilySearch ID."
             )
         )
-        content.pack_start(self.status_label, False, False, 0)
+        status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_box.pack_start(self.status_label, True, True, 0)
+        for button in (self.reset_button, self.search_button):
+            button.set_valign(Gtk.Align.CENTER)
+            status_box.pack_start(button, False, False, 0)
+        content.pack_start(status_box, False, False, 0)
 
         # 4. Search results
         # Model columns:
@@ -507,6 +505,23 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         self.show_all()
 
     @staticmethod
+    def _nickname_tooltip(person: Any = None) -> str:
+        """
+        Return what the Nickname box is for, with the person's other first
+        names when there are several (the box holds one).
+        """
+        text = _(
+            "Another first name of the person: a nickname, call name or "
+            "alternate name from the Family Tree. Checked together with "
+            "First Name, records under either name are found (this searches "
+            "twice); checked alone, only this name is searched."
+        )
+        names = other_given_names(person) if person is not None else []
+        if len(names) > 1:
+            text += "\n\n" + _("Names in the Family Tree: %s.") % ", ".join(names)
+        return str(text)
+
+    @staticmethod
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
         """Return the FamilySearch search fields and their entry hints."""
         return [
@@ -518,10 +533,17 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 0,
             ),
             (
+                "nickname",
+                _("_Nickname"),
+                _("Other first name"),
+                FamilySearchSearchDialog._nickname_tooltip(),
+                12,
+            ),
+            (
                 "middle_name",
                 _("M_iddle Name"),
                 _("Other given names"),
-                _("Other given names, searched with the first name."),
+                _("Other given names, searched with the first name or nickname."),
                 12,
             ),
             (
@@ -591,6 +613,17 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             return ""
         return str(self.term_entries[key].get_text()).strip()
 
+    def _search_givens(self) -> list[str]:
+        """
+        Return the given names to search, one for each search to make: First
+        Name and Nickname as checked, each with the middle name when that is
+        checked. One empty name when there are none.
+        """
+        first_names = [self._term_value("first_name"), self._term_value("nickname")]
+        middle_name = self._term_value("middle_name")
+        names = [name for name in dict.fromkeys(first_names) if name] or [""]
+        return [" ".join(p for p in (name, middle_name) if p) for name in names]
+
     def _match_query(self) -> RecordQuery:
         """
         Return the details to score results against: the names, years and
@@ -610,6 +643,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         surname = text("last_name")
         return RecordQuery(
             given=text("first_name"),
+            other_givens=[name for name in (text("nickname"),) if name],
             middle=text("middle_name"),
             surnames=[surname] if surname else [],
             birth_year=year("birth_year"),
@@ -697,6 +731,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         if target_person:
             defaults = _extract_person_search_defaults(db, target_person)
             self.given_name_entry.set_text(defaults["first_name"])
+            self.nickname_entry.set_text(defaults["nickname"])
+            self.nickname_entry.set_tooltip_text(self._nickname_tooltip(target_person))
             self.middle_name_entry.set_text(defaults["middle_name"])
             self.surname_entry.set_text(defaults["last_name"])
             self.term_entries["gender"].set_text(defaults["gender"])
@@ -712,8 +748,6 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 self.fs_id_entry.set_text(extracted_id)
             else:
                 self.given_name_entry.set_text(query)
-        first_name = defaults["first_name"] if target_person else ""
-        self.other_name.set_person(target_person, first_name)
 
     def cb_term_toggled(self, _check: Gtk.CheckButton, key: str) -> None:
         """Enable or disable a search entry when its check button is toggled."""
@@ -758,9 +792,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         Execute search against FamilySearch.
         """
         fs_id = extract_familysearch_id(self._term_value("fs_id"))
-        first_name = self._term_value("first_name")
-        middle_name = self._term_value("middle_name")
-        given = " ".join(name for name in (first_name, middle_name) if name)
+        givens = self._search_givens()
+        given = "".join(givens)
         surname = self._term_value("last_name")
         gender = self._term_value("gender")
         birth = self._term_value("birth_year")
@@ -813,18 +846,19 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 or death
                 or death_place
             ):
-                results.extend(
-                    self.client.search_person(
-                        first_name=given,
-                        last_name=surname,
-                        birth_date=birth,
-                        death_date=death,
-                        gender=gender,
-                        birth_place=birth_place,
-                        death_place=death_place,
-                        limit=25,
+                for name in givens:
+                    results.extend(
+                        self.client.search_person(
+                            first_name=name,
+                            last_name=surname,
+                            birth_date=birth,
+                            death_date=death,
+                            gender=gender,
+                            birth_place=birth_place,
+                            death_place=death_place,
+                            limit=25,
+                        )
                     )
-                )
             if fs_id:
                 results.extend(self.client.search_person(query=fs_id))
         except FamilySearchAuthenticationError as err:

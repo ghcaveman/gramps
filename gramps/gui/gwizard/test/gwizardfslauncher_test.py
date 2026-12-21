@@ -651,6 +651,55 @@ class TestFamilySearchLauncher(unittest.TestCase):
         dialog.run.assert_called_once_with()
         dialog.destroy.assert_called_once_with()
 
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box."""
+        from gramps.gen.lib import Name, Person
+
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(MagicMock(), person)
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = FamilySearchSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+
+    def test_search_with_nickname(self) -> None:
+        """
+        The nickname is searched in place of the first name or as well as
+        it, and a profile found under both is listed once.
+        """
+        found = {
+            "Margaret": [{"fsid": "AAAA-001", "name": "Margaret Smith"}],
+            "Peggy": [
+                {"fsid": "AAAA-001", "name": "Margaret Smith"},
+                {"fsid": "AAAA-002", "name": "Peggy Smith"},
+            ],
+        }
+        for first, nickname, names, ids in (
+            (True, False, ["Margaret"], ["AAAA-001"]),
+            (False, True, ["Peggy"], ["AAAA-001", "AAAA-002"]),
+            (True, True, ["Margaret", "Peggy"], ["AAAA-001", "AAAA-002"]),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                client = MagicMock()
+                client.search_person.side_effect = lambda **options: found[
+                    options["first_name"]
+                ]
+                dlg = FamilySearchSearchDialog(client=client)
+                self.assertFalse(dlg.term_checks["nickname"].get_active())
+                dlg.given_name_entry.get_text.return_value = "Margaret"
+                dlg.nickname_entry.get_text.return_value = "Peggy"
+                dlg.surname_entry.get_text.return_value = "Smith"
+                dlg.term_checks["first_name"].set_active(first)
+                dlg.term_checks["nickname"].set_active(nickname)
+                dlg.cb_search()
+                calls = client.search_person.call_args_list
+                self.assertEqual([c.kwargs["first_name"] for c in calls], names)
+                rows = [call.args[0] for call in dlg.store.append.call_args_list]
+                self.assertEqual(sorted(row[0] for row in rows), ids)
+
 
 if __name__ == "__main__":
     unittest.main()
