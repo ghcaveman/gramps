@@ -194,7 +194,11 @@ class EuropeanaAttachDialog(Gtk.Dialog):
                     img.index + 1,
                     img.filename or f"item_{img.index + 1}.jpg",
                     format_size(img.size) or _("Online"),
-                    status_text(img.status),
+                    (
+                        status_text(img.status)
+                        if img.download or img.media_handle
+                        else _("New (linked only: rights)")
+                    ),
                     img.index,
                 ]
             )

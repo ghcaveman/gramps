@@ -26,8 +26,10 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import tempfile
 import unittest
-from unittest.mock import MagicMock
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -36,7 +38,7 @@ from unittest.mock import MagicMock
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
-from gramps.gen.lib import Person, Name, Surname, EventType
+from gramps.gen.lib import EventType, Media, Name, Person, Surname
 from gramps.gen.gwizard.gwizardeuropeanamerge import (
     EUROPEANA_ID_ATTRIBUTE,
     EUROPEANA_REPOSITORY_NAME,
@@ -186,6 +188,124 @@ class TestGwEuropeanaMerge(unittest.TestCase):
             if str(a.get_type()) == EUROPEANA_ID_ATTRIBUTE
         ]
         self.assertIn("/9200518/rec42", eu_attrs)
+
+    FULL = "https://archive.example.org/scan/12.jpg"
+    SMALL = "https://api.europeana.eu/thumbnail/12.jpg"
+
+    def _hit(self, **changes: Any) -> dict[str, Any]:
+        """Return a search hit with a full image, free to save."""
+        return {
+            "id": "/1/a",
+            "title": ["Smith, Mary"],
+            "type": "IMAGE",
+            "rights": ["http://creativecommons.org/publicdomain/mark/1.0/"],
+            "edmIsShownBy": [self.FULL],
+            "edmPreview": [self.SMALL],
+            **changes,
+        }
+
+    def _media(self, **changes: Any) -> dict[str, Any]:
+        """Return the image of a parsed hit."""
+        parsed = EuropeanaCatalogInterface.parse_record(self._hit(**changes))
+        return parsed["digital_objects"][0]
+
+    def test_full_image_is_used(self) -> None:
+        """The archive's file is used when it is an image or a PDF."""
+        media = self._media()
+        self.assertEqual((media["url"], media["preview_url"]), (self.FULL, self.SMALL))
+        self.assertEqual(media["filename"], "_1_a_full.jpg")
+        self.assertTrue(media["download"])
+        self.assertFalse(
+            self._media(rights=["http://rightsstatements.org/vocab/InC/1.0/"])[
+                "download"
+            ]
+        )
+        pdf = self._media(edmIsShownBy=["https://example.org/a.pdf"], type="TEXT")
+        self.assertEqual(pdf["mime_type"], "application/pdf")
+        for changes in (
+            {"edmIsShownBy": ["https://example.org/a.mp4"]},
+            {"edmIsShownBy": ["https://example.org/play?id=1"], "type": "SOUND"},
+            {"edmIsShownBy": None},
+        ):
+            with self.subTest(changes=changes):
+                media = self._media(**changes)
+                self.assertEqual(media["url"], self.SMALL)
+                self.assertTrue(media["download"])
+
+    def test_search_asks_for_the_full_image(self) -> None:
+        """The profile asked for has the full image's address."""
+        client = EuropeanaCatalogInterface(api_key="key", usage=MagicMock())
+        client.session = MagicMock()
+        with patch.object(client, "_paused", return_value=False):
+            client.search_records("Mary Smith")
+        params = client.session.get.call_args.kwargs["params"]
+        self.assertEqual(params["profile"], "rich")
+
+    def _attach(self, session: Any, small_in_tree: bool = False, **changes: Any) -> Any:
+        """Attach a hit's image to a new person; return (result, media)."""
+        parsed = EuropeanaCatalogInterface.parse_record(self._hit(**changes))
+        with DbTxn("Add", self.db) as trans:
+            handle = self.db.add_person(Person(), trans)
+            if small_in_tree:
+                media = Media()
+                media.set_path(self.SMALL)
+                self.db.add_media(media, trans)
+        attacher = EuropeanaRecordAttacher(self.db, session=session)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(attacher, "download_folder", return_value=folder),
+        ):
+            images = attacher.review(handle, parsed).images
+            result = attacher.attach_record(handle, parsed, images_to_attach=images)
+        return result, list(self.db.iter_media())
+
+    @staticmethod
+    def _session(**types: str) -> Any:
+        """Return a session answering with a type per host ('' is a 404)."""
+
+        def get(url: str, **_kwargs: Any) -> Any:
+            """Answer one request."""
+            kind = types["full" if "archive" in url else "small"]
+            reply = MagicMock(
+                status_code=200 if kind else 404, headers={"Content-Type": kind}
+            )
+            reply.iter_content.return_value = [b"data"]
+            return reply
+
+        return MagicMock(get=MagicMock(side_effect=get))
+
+    def test_attach_saves_the_full_image(self) -> None:
+        """The full image is saved, or the small copy when it is gone."""
+        _result, media = self._attach(
+            self._session(full="image/jpeg", small="image/jpeg")
+        )
+        self.assertTrue(media[0].get_path().endswith("_1_a_full.jpg"))
+
+    def test_attach_falls_back_to_the_small_copy(self) -> None:
+        """A dead link or a web page gives the small copy instead."""
+        for number, kind in enumerate(("", "text/html"), 1):
+            result, media = self._attach(
+                self._session(full=kind, small="image/jpeg"), id=f"/1/{number}"
+            )
+            self.assertEqual(result.downloaded, 1)
+            self.assertTrue(
+                any(m.get_path().endswith(f"_1_{number}.jpg") for m in media)
+            )
+
+    def test_attach_links_restricted_images(self) -> None:
+        """An image whose rights do not allow saving is linked only."""
+        session = self._session(full="image/jpeg", small="image/jpeg")
+        result, media = self._attach(session, rights=["https://example.org/InC/"])
+        session.get.assert_not_called()
+        self.assertEqual(media[0].get_path(), self.FULL)
+        self.assertEqual((result.downloaded, result.failed), (0, []))
+
+    def test_small_copy_in_the_tree_is_recognised(self) -> None:
+        """An image an earlier version linked small is not added again."""
+        session = self._session(full="image/jpeg", small="image/jpeg")
+        result, media = self._attach(session, small_in_tree=True)
+        self.assertEqual((len(media), result.media_linked), (1, 1))
+        session.get.assert_not_called()
 
 
 if __name__ == "__main__":
