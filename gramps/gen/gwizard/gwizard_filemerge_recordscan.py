@@ -68,6 +68,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -291,6 +292,9 @@ class RecordSource(abc.ABC):
     # earlier versions wrong; those are then searched again, while other
     # sources keep theirs.
     results_version: int = 0
+    # Set True by a source whose searches use RecordQuery.other_givens, so a
+    # person's results saved before those names were known are not used.
+    searches_other_names: bool = False
 
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
@@ -698,16 +702,77 @@ def _parent_given_names(db: Any, person: Person) -> tuple[str, str]:
     return names[0], names[1]
 
 
+# A nickname written inside the given name: John "Jack", Mary (Polly) or
+# John 'Jack'. An apostrophe inside or ending a name (D'Arcy, Gio') is not one.
+_EMBEDDED_NICKNAME = re.compile(
+    r"""["\u201c]([^"\u201c\u201d]*)["\u201d]|\(([^)]*)\)|(?<!\S)'([^']+)'(?!\S)"""
+)
+# Given names that stand for "not known", so are never searched.
+PLACEHOLDER_GIVENS = {"baby", "child", "infant", "n/a", "none", "stillborn"}
+
+
+def split_given_names(given: str) -> tuple[list[str], list[str]]:
+    """
+    Return (the given names, the nicknames written among them): 'John Q.
+    "Jack"' gives (["John", "Q."], ["Jack"]). A name that is nothing but a
+    nickname is kept as the given name.
+    """
+    text = str(given or "")
+    nicknames = [
+        next((part for part in match.groups() if part), "").strip()
+        for match in _EMBEDDED_NICKNAME.finditer(text)
+    ]
+    words = _EMBEDDED_NICKNAME.sub(" ", text).split()
+    if not words:
+        return " ".join(nicknames).split(), []
+    return words, [name for name in nicknames if name]
+
+
+def other_given_names(person: Person) -> list[str]:
+    """
+    Return the other first names a person went by, likeliest on a record
+    first: the first name of each alternate name, the nicknames (their field
+    may list several) and the nicknames written in a given name, then the
+    call name. The person's own first name, initials and placeholders such
+    as "Unknown" are left out.
+    """
+    primary = person.get_primary_name()
+    own, embedded = split_given_names(primary.get_first_name())
+    alternates: list[str] = []
+    nicknames = re.split(r"[,;/]", str(primary.get_nick_name() or "")) + embedded
+    call_names = [str(primary.get_call_name() or "")]
+    for name in person.get_alternate_names():
+        words, embedded = split_given_names(name.get_first_name())
+        alternates.extend(words[:1])
+        nicknames += re.split(r"[,;/]", str(name.get_nick_name() or "")) + embedded
+        call_names.append(str(name.get_call_name() or ""))
+    seen = {own[0].casefold()} if own else set()
+    found: list[str] = []
+    for text in alternates + nicknames + call_names:
+        cleaned = " ".join(re.sub(r"[\"\u201c\u201d()?]", " ", text).split()).strip(
+            " .,'"
+        )
+        key = cleaned.casefold()
+        if len(cleaned) < 2 or key in seen or not is_surname(cleaned):
+            continue
+        if key in PLACEHOLDER_GIVENS:
+            continue
+        seen.add(key)
+        found.append(cleaned)
+    return found
+
+
 def query_for_person(db: Any, person: Person) -> RecordQuery:
     """
     Return the details a person is matched on: the first given name, the
-    other given names as middle names, the birth surname followed by any
+    other given names as middle names, the other first names the person went
+    by (see other_given_names), the birth surname followed by any
     married surnames, the birth and death years, the gender, the parents'
     given names (main family), the spouses' names, and the places and event
     types (as tags) from the person's events.
     """
     name = person.get_primary_name()
-    given_names = str(name.get_first_name() or "").split()
+    given_names, _nicknames = split_given_names(name.get_first_name())
     surnames: list[str] = []
     birth_surname = surname_text(name).strip()
     if birth_surname:
@@ -735,6 +800,7 @@ def query_for_person(db: Any, person: Person) -> RecordQuery:
         places=places,
         tags=tags,
         surname_missing=not is_surname(birth_surname),
+        other_givens=other_given_names(person),
     )
 
 
@@ -1231,6 +1297,18 @@ def matches_for_tier(
 # ScanCache
 #
 # ------------------------------------------------------------
+def saved_results_version(source: RecordSource, query: RecordQuery) -> int:
+    """
+    Return the version a person's results are saved under: the source's
+    ``results_version``, changed for a person with other first names when the
+    source searches them, so results saved without those names are not used.
+    """
+    version = int(getattr(source, "results_version", 0))
+    if query.other_givens and getattr(source, "searches_other_names", False):
+        version += 1 + zlib.crc32("|".join(query.other_givens).encode("utf-8"))
+    return version
+
+
 def default_cache_path(db: Any) -> str:
     """Return the cache file for a Family Tree, in the Gramps user folder."""
     try:
@@ -1442,7 +1520,7 @@ class RecordScanner:
             return skipped_scan(source.source_id, item)
         with self._lock:
             return self.cache.get(
-                source.source_id, item, int(getattr(source, "results_version", 0))
+                source.source_id, item, saved_results_version(source, item.query)
             )
 
     def run(
@@ -1523,7 +1601,7 @@ class RecordScanner:
                     if scan.status in REQUEST_STATUSES:
                         self.searched[sid] += 1
                     with self._lock:
-                        self.cache.put(scan, int(getattr(source, "results_version", 0)))
+                        self.cache.put(scan, saved_results_version(source, item.query))
                 on_result(item, scan, from_cache)
             done += 1
         return done
