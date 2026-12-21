@@ -83,6 +83,9 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
+# The terms that begin the two rows of search terms: the names, then the rest.
+ROW_STARTS = ("first_name", "birth_year")
+
 # Search terms that start checked: first name and last name. The others are
 # filled in from the target person but left out until checked.
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
@@ -474,22 +477,23 @@ class NaraSearchDialog(Gtk.Dialog):
         self._update_target_label()
 
         # -----------------------------------------------------------------
-        # 2. Horizontal Search Criteria Grid
+        # 2. Search Criteria, in two rows
         # -----------------------------------------------------------------
-        search_grid = Gtk.Grid()
-        search_grid.set_column_spacing(8)
-        search_grid.set_row_spacing(4)
-
-        # Rows 0-1: checkable search terms. Each term has a check button
+        # Checkable search terms. Each term has a check button
         # above its entry; an unchecked term keeps its text but is left out
         # of the query, so terms can be added or dropped with one click or
         # Alt plus the underlined letter. The checked names and the keywords
         # are combined into NARA's keyword query ("q").
         self.term_checks: dict[str, Any] = {}
         self.term_entries: dict[str, Any] = {}
-        for column, (key, label, placeholder, tooltip, width) in enumerate(
-            self._term_specs()
-        ):
+        column = 0
+        for key, label, placeholder, tooltip, width in self._term_specs():
+            if key in ROW_STARTS:
+                term_row = Gtk.Grid()
+                term_row.set_column_spacing(8)
+                term_row.set_row_spacing(4)
+                content.pack_start(term_row, False, False, 0)
+                column = 0
             check = Gtk.CheckButton(label=label, use_underline=True)
             check.set_tooltip_text(
                 _(
@@ -498,17 +502,16 @@ class NaraSearchDialog(Gtk.Dialog):
                 )
             )
             check.connect("toggled", self.cb_term_toggled, key)
-            search_grid.attach(check, column, 0, 1, 1)
+            term_row.attach(check, column, 0, 1, 1)
 
             entry = Gtk.Entry()
-            if width:
-                entry.set_width_chars(width)
-            else:
-                entry.set_hexpand(True)
+            entry.set_width_chars(width)
+            entry.set_hexpand(True)
             entry.set_placeholder_text(placeholder)
             entry.set_tooltip_text(tooltip)
             entry.connect("activate", self.cb_entry_activate)
-            search_grid.attach(entry, column, 1, 1, 1)
+            term_row.attach(entry, column, 1, 1, 1)
+            column += 1
 
             self.term_checks[key] = check
             self.term_entries[key] = entry
@@ -536,10 +539,10 @@ class NaraSearchDialog(Gtk.Dialog):
         )
         self.btn_search.connect("clicked", self.cb_search)
 
-        # Row 2: options under the name and date columns, as on the WikiTree
-        # dialog: Exact name under the names, the years after death under
-        # the death columns.
-        term_keys = [key for key, *_rest in self._term_specs()]
+        # Options under the terms: how the name is searched, and the years
+        # after death
+        term_options = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        content.pack_start(term_options, False, False, 0)
         self.exact_check = Gtk.CheckButton(label=_("E_xact name"), use_underline=True)
         self.exact_check.set_tooltip_text(
             _(
@@ -549,7 +552,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 'Angus".'
             )
         )
-        search_grid.attach(self.exact_check, 0, 2, term_keys.index("birth_year"), 1)
+        term_options.pack_start(self.exact_check, False, False, 0)
 
         after_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         after_label = Gtk.Label(label=_("Records up to"))
@@ -565,9 +568,9 @@ class NaraSearchDialog(Gtk.Dialog):
         )
         after_box.pack_start(self.after_death_spin, False, False, 0)
         after_box.pack_start(Gtk.Label(label=_("years after death")), False, False, 0)
-        search_grid.attach(after_box, term_keys.index("death_year"), 2, 2, 1)
+        term_options.pack_start(after_box, False, False, 0)
 
-        # Row 3: material type and online only
+        # Material type, online only and the maximum number of records
         filter_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         filter_box.pack_start(Gtk.Label(label=_("Material Type:")), False, False, 0)
         self.material_combo = Gtk.ComboBoxText()
@@ -581,21 +584,14 @@ class NaraSearchDialog(Gtk.Dialog):
         )
         self.online_check.set_active(False)
         filter_box.pack_start(self.online_check, False, False, 0)
-        search_grid.attach(filter_box, 0, 3, len(term_keys), 1)
-
-        # Row 4: maximum number of records
-        adv_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         limit_label = Gtk.Label(label=_("Max Records:"))
-        adv_box.pack_start(limit_label, False, False, 0)
+        filter_box.pack_start(limit_label, False, False, 0)
 
         limit_adj = Gtk.Adjustment(value=25, lower=1, upper=100, step_increment=5)
         self.limit_spin = Gtk.SpinButton(adjustment=limit_adj, climb_rate=1, digits=0)
-        adv_box.pack_start(self.limit_spin, False, False, 0)
-
-        search_grid.attach(adv_box, 0, 4, len(term_keys), 1)
-
-        content.pack_start(search_grid, False, False, 0)
+        filter_box.pack_start(self.limit_spin, False, False, 0)
+        content.pack_start(filter_box, False, False, 0)
 
         # -----------------------------------------------------------------
         # 3. Status Message, with Reset and Search at its end
@@ -782,7 +778,8 @@ class NaraSearchDialog(Gtk.Dialog):
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
         """
         Return (key, check label, placeholder, entry tooltip, width) for each
-        search term, in column order. A width of 0 lets the entry expand.
+        search term, in window order (see ROW_STARTS). The width is the
+        entry's smallest, in characters; entries share any spare room.
 
         The underlined letters must not clash with each other, with E_xact
         name, or with the dialog's buttons (Change Tar_get, _Reset, _Search,
@@ -794,7 +791,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("_First Name"),
                 _("Given name"),
                 _("First given name (wildcard * allowed)."),
-                0,
+                10,
             ),
             (
                 "nickname",
@@ -815,7 +812,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("_Last Name"),
                 _("Surname"),
                 _("Last name at birth (wildcard * allowed)."),
-                0,
+                10,
             ),
             (
                 "married_name",
@@ -827,7 +824,7 @@ class NaraSearchDialog(Gtk.Dialog):
                     "from her husband's surname. Pension files for widows often "
                     "name both surnames."
                 ),
-                12,
+                10,
             ),
             (
                 "birth_year",
@@ -847,7 +844,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("Birth Cit_y"),
                 _("City"),
                 _("Birth city, searched as a word in the records."),
-                12,
+                10,
             ),
             (
                 "death_year",
@@ -866,7 +863,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("De_ath City"),
                 _("City"),
                 _("Death city, searched as a word in the records."),
-                12,
+                10,
             ),
             (
                 "keywords",
@@ -878,7 +875,7 @@ class NaraSearchDialog(Gtk.Dialog):
                     '"exact phrases". A National Archives Identifier (NAID) '
                     "alone finds that record."
                 ),
-                0,
+                10,
             ),
         ]
 

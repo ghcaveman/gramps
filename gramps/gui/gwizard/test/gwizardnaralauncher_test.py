@@ -1003,6 +1003,18 @@ class TestNaraLauncher(unittest.TestCase):
             item.set_active.assert_called_once_with(SEARCH_TERM_DEFAULTS[key])
         dialog.after_death_spin.set_value.assert_called_with(10)
 
+    def test_terms_fill_two_rows(self) -> None:
+        """The names are in the first row of terms, the rest in the second."""
+        module = sys.modules["gramps.gui.gwizard.gwizardnaralauncher"]
+        starts = getattr(module, "ROW_STARTS")
+        keys = [spec[0] for spec in NaraSearchDialog._term_specs()]
+        self.assertEqual(starts[0], keys[0])
+        second = keys.index(starts[1])
+        self.assertTrue(
+            all(key.endswith("_name") or key == "nickname" for key in keys[:second])
+        )
+        self.assertFalse(any(key.endswith("_name") for key in keys[second:]))
+
     def test_terms_in_wikitree_order(self) -> None:
         """The terms run in the WikiTree dialog's order, with Nickname added."""
         self.assertEqual(
