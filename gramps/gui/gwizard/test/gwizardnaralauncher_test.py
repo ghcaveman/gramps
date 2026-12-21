@@ -1687,6 +1687,31 @@ class TestNaraLauncher(unittest.TestCase):
             mock_msg.run.assert_called_once()
             mock_msg.destroy.assert_called_once()
 
+    def test_other_first_name_button(self) -> None:
+        """The button goes round the person's first names, one click each."""
+        dialog = NaraSearchDialog(client=Mock())
+        box = {"text": "Margaret"}
+        dialog.first_name_entry = Mock()
+        dialog.first_name_entry.get_text.side_effect = lambda: box["text"]
+        dialog.first_name_entry.set_text.side_effect = lambda t: box.update(text=t)
+        dialog.btn_other_name = Mock()
+        dialog.term_checks = {"first_name": Mock(), "middle_name": Mock()}
+
+        dialog.given_choices = ["Margaret"]
+        dialog._update_other_name_button()
+        dialog.btn_other_name.set_visible.assert_called_with(False)
+        dialog.cb_other_name()
+        self.assertEqual(box["text"], "Margaret")
+
+        dialog.given_choices = ["Margaret", "Peggy"]
+        dialog._update_other_name_button()
+        dialog.btn_other_name.set_visible.assert_called_with(True)
+        dialog.cb_other_name()
+        self.assertEqual(box["text"], "Peggy")
+        dialog.term_checks["middle_name"].set_active.assert_called_with(False)
+        dialog.cb_other_name()
+        self.assertEqual(box["text"], "Margaret")
+
 
 if __name__ == "__main__":
     unittest.main()

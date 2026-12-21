@@ -48,6 +48,7 @@ from gi.repository import Pango
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.gwizard import gwizard_filemerge_recordscan
 from gramps.gen.gwizard.gwizard_base import surname_text
 from gramps.gen.gwizard.gwizard_filemerge_media import base_path_configured
 from gramps.gen.display.place import displayer as place_displayer
@@ -198,6 +199,17 @@ def _without_nicknames(given: str) -> str:
     # Stray full stops and commas go too ("Mary Elizabeth." gives Elizabeth).
     words = [word.strip(".,") for word in given.split()]
     return " ".join(word for word in words if word)
+
+
+def _first_name_choices(person: Any, first_name: str) -> list[str]:
+    """
+    Return the first names to offer for a person: ``first_name``, then the
+    other first names the Family Tree has for them (none with a GWizard File
+    Merge too old to list them).
+    """
+    other_names = getattr(gwizard_filemerge_recordscan, "other_given_names", None)
+    others = other_names(person) if other_names is not None else []
+    return [name for name in dict.fromkeys([first_name, *others]) if name]
 
 
 def _place_city(db: Any, event: Any) -> str:
@@ -539,7 +551,23 @@ class NaraSearchDialog(Gtk.Dialog):
                 'Angus".'
             )
         )
-        search_grid.attach(self.exact_check, 0, 2, term_keys.index("birth_year"), 1)
+        # Offered only for a target person known by another first name.
+        self.given_choices: list[str] = []
+        self.btn_other_name = Gtk.Button()
+        self.btn_other_name.set_no_show_all(True)
+        self.btn_other_name.set_tooltip_text(
+            _(
+                "Put another first name of this person in the First Name box: "
+                "a nickname, call name or alternate name from the Family Tree. "
+                "Press Search to use it; each search counts toward NARA's "
+                "monthly limit."
+            )
+        )
+        self.btn_other_name.connect("clicked", self.cb_other_name)
+        name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        name_box.pack_start(self.exact_check, False, False, 0)
+        name_box.pack_start(self.btn_other_name, False, False, 0)
+        search_grid.attach(name_box, 0, 2, term_keys.index("birth_year"), 1)
 
         after_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         after_label = Gtk.Label(label=_("Records up to"))
@@ -742,8 +770,47 @@ class NaraSearchDialog(Gtk.Dialog):
                 if key != "keywords":
                     self.term_entries[key].set_text(defaults.get(key, ""))
             self.query_entry.set_text("")
-        elif default_query:
-            self.query_entry.set_text(default_query.strip())
+            self.given_choices = _first_name_choices(
+                target_person, defaults.get("first_name", "")
+            )
+        else:
+            self.given_choices = []
+            if default_query:
+                self.query_entry.set_text(default_query.strip())
+        self._update_other_name_button()
+
+    def _next_first_name(self) -> str:
+        """
+        Return the person's first name after the one in the First Name box,
+        going round through their names, or "" when they have only one.
+        """
+        if len(self.given_choices) < 2:
+            return ""
+        current = str(self.first_name_entry.get_text()).strip()
+        if current not in self.given_choices:
+            return self.given_choices[0]
+        place = self.given_choices.index(current) + 1
+        return self.given_choices[place % len(self.given_choices)]
+
+    def _update_other_name_button(self) -> None:
+        """Name the next first name on its button, or hide the button."""
+        name = self._next_first_name()
+        self.btn_other_name.set_label(_('Use "%s"') % name if name else "")
+        self.btn_other_name.set_visible(bool(name))
+
+    def cb_other_name(self, _widget: Any = None) -> None:
+        """
+        Put the person's next first name in the First Name box. Middle names
+        go with the birth name, so they are left out with another one.
+        """
+        name = self._next_first_name()
+        if not name:
+            return
+        self.first_name_entry.set_text(name)
+        self.term_checks["first_name"].set_active(True)
+        if name != self.given_choices[0]:
+            self.term_checks["middle_name"].set_active(False)
+        self._update_other_name_button()
 
     @staticmethod
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
