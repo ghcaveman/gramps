@@ -93,6 +93,15 @@ class TestGwGeniQueryBuilder(unittest.TestCase):
         self.assertTrue(is_valid_geni_hit("Abraham Lincoln, 16th US President", ind))
         self.assertFalse(is_valid_geni_hit("George Washington", ind))
 
+    def test_birth_name_before_nickname(self) -> None:
+        """A quoted nickname is searched after the birth name, not instead."""
+        ind = {"names": ['Margaret "Peggy" /Brown/'], "birth_year": 1895}
+        names = [q["first_name"] for q in build_geni_queries(ind)]
+        self.assertEqual(names, ["Margaret", "Peggy"])
+        primary = build_primary_geni_query(ind)
+        assert primary is not None
+        self.assertEqual(primary["first_name"], "Margaret")
+
 
 if __name__ == "__main__":
     unittest.main()

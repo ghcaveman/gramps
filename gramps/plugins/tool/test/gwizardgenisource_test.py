@@ -136,6 +136,35 @@ class TestGwGeniSource(unittest.TestCase):
         self.assertEqual(src.requests_left(), 0)
         self.assertIn("Subscription required", src.usage_text())
 
+    def test_other_first_name_searched_after_birth_name(self) -> None:
+        """Another first name is searched when the birth name finds nobody."""
+        profile = {
+            "id": "profile-1",
+            "first_name": "Peggy",
+            "last_name": "Brown",
+            "name": "Peggy Brown",
+            "birth": {"date": {"year": 1895}},
+            "death": {"date": {"year": 1970}},
+        }
+        client = MagicMock()
+        client.search_profiles.side_effect = [{"results": []}, {"results": [profile]}]
+        client.extract_hits = lambda resp: resp.get("results", [])
+        query = RecordQuery(
+            given="Margaret",
+            surnames=["Brown"],
+            birth_year=1895,
+            death_year=1970,
+            gender="female",
+            places=["Boston, Massachusetts, USA"],
+        )
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy"]
+        matches = GeniSource(client=client).search(query)
+        names = [c.kwargs["first_name"] for c in client.search_profiles.call_args_list]
+        self.assertEqual(names, ["Margaret", "Peggy"])
+        self.assertEqual([m.key for m in matches], ["profile-1"])
+
 
 if __name__ == "__main__":
     unittest.main()

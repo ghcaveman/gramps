@@ -65,11 +65,6 @@ def _extract_name_parts(
             add_surname(s_match.group(1))
 
         given_part = raw.split("/")[0].strip()
-        for n1, n2 in re.findall(r'["\']([^"\']+)["\']|\(([^)]+)\)', given_part):
-            nick = (n1 or n2).strip()
-            if len(nick) > 1:
-                add_given(nick)
-
         clean_given = re.sub(r'["\'].*?["\']|\(.*?\)', " ", given_part).strip()
         clean_given = re.sub(r"\s+", " ", clean_given)
         if clean_given:
@@ -79,6 +74,11 @@ def _extract_name_parts(
                 add_given(" ".join(tokens))
             if tokens:
                 add_given(tokens[0])
+
+        for n1, n2 in re.findall(r'["\']([^"\']+)["\']|\(([^)]+)\)', given_part):
+            nick = (n1 or n2).strip()
+            if len(nick) > 1:
+                add_given(nick)
 
     for ms in sorted(married_surnames):
         add_surname(ms)
@@ -123,6 +123,16 @@ def build_geni_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
             push_query(g, s)
 
     return queries
+
+
+def build_other_name_geni_query(ind: dict[str, Any]) -> dict[str, Any] | None:
+    """
+    Return the query for the likeliest of the person's other first names (a
+    nickname or alternate name) with the birth surname, or None.
+    """
+    others = list(ind.get("other_givens") or [])
+    primary = build_primary_geni_query(ind) if others else None
+    return dict(primary, first_name=others[0]) if primary else None
 
 
 def build_primary_geni_query(ind: dict[str, Any]) -> dict[str, Any] | None:

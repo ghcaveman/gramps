@@ -46,6 +46,7 @@ for _path in (
 if TYPE_CHECKING:
     from gramps.plugins.tool.gwizardgeniquerybuilder import (
         build_geni_queries,
+        build_other_name_geni_query,
         build_primary_geni_query,
         is_valid_geni_hit,
     )
@@ -53,12 +54,14 @@ else:
     try:
         from gwizardgeniquerybuilder import (
             build_geni_queries,
+            build_other_name_geni_query,
             build_primary_geni_query,
             is_valid_geni_hit,
         )
     except ImportError:
         from gramps.plugins.tool.gwizardgeniquerybuilder import (
             build_geni_queries,
+            build_other_name_geni_query,
             build_primary_geni_query,
             is_valid_geni_hit,
         )
@@ -114,6 +117,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "death_year": query.death_year,
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
+        "other_givens": list(getattr(query, "other_givens", []) or []),
     }
 
 
@@ -134,6 +138,7 @@ class GeniSource(RecordSource):
     tiers = (TIER_SCORE,)
     max_queries_per_person = 1
     skip_cited = False
+    searches_other_names = True
     max_searches_per_scan = 50
     first_record_year = 1000
     lifespan_years = 90
@@ -167,11 +172,15 @@ class GeniSource(RecordSource):
         """Return search queries for an individual."""
         if self.max_queries_per_person == 1:
             primary = build_primary_geni_query(ind)
-            return [primary] if primary else []
-        queries = build_geni_queries(ind)
-        if self.max_queries_per_person > 1:
-            queries = queries[: self.max_queries_per_person]
-        return queries
+            queries = [primary] if primary else []
+        else:
+            queries = build_geni_queries(ind)
+            if self.max_queries_per_person > 1:
+                queries = queries[: self.max_queries_per_person]
+        # Kept apart from the limit, so another first name gets a turn when
+        # the birth name finds nobody.
+        other = build_other_name_geni_query(ind) if queries else None
+        return queries + [other] if other else queries
 
     def cited_keys(self, db: Any, person: Any) -> list[str]:
         """Return Geni IDs already cited by the person."""

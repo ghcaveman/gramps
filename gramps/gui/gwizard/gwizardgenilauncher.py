@@ -50,6 +50,7 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizardgenimatch import (
     best_match,
     match_text,
@@ -478,24 +479,7 @@ class GeniSearchDialog(Gtk.Dialog):
 
         rec_query: RecordQuery | None = None
         if self.person:
-            pname = self.person.get_primary_name()
-            fn = str(pname.get_first_name() or "") if pname else ""
-            ln = str(surname_text(pname) or "") if pname else ""
-            rec_query = RecordQuery(
-                given=fn.split()[0] if fn else "",
-                middle=" ".join(fn.split()[1:]) if len(fn.split()) > 1 else "",
-                surnames=[ln] if ln else [],
-                birth_year=(
-                    int(self.defaults["birth_year"])
-                    if self.defaults["birth_year"]
-                    else None
-                ),
-                death_year=(
-                    int(self.defaults["death_year"])
-                    if self.defaults["death_year"]
-                    else None
-                ),
-            )
+            rec_query = query_for_person(self.dbstate.db, self.person)
 
         selected_iter = None
         for idx, hit in enumerate(raw_hits):
