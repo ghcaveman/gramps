@@ -446,12 +446,14 @@ class QueryNames:
 def query_names(query: RecordQuery) -> QueryNames:
     """
     Return the person's first given name, middle names and nicknames (the
-    quoted or bracketed ones, as in 'John "Jack"'), and surnames.
+    quoted or bracketed ones, as in 'John "Jack"', and the other first names
+    the Family Tree has for them), and surnames.
     """
     raw = f"{query.given} {query.middle}"
     nicknames = [
         next(g for g in m.groups() if g).strip() for m in _QUOTED.finditer(raw)
     ]
+    nicknames += list(getattr(query, "other_givens", []) or [])
     plain = _QUOTED.sub(" ", raw)
     words = [w.strip(".,") for w in plain.split() if w.strip(".,")]
     given = words[0] if words else ""
@@ -466,6 +468,8 @@ def query_names(query: RecordQuery) -> QueryNames:
 
 # DPLA refuses a search (q) longer than this.
 MAX_QUERY_CHARS = 200
+# Most nicknames searched, so the married surnames keep their place.
+MAX_SEARCHED_NICKNAMES = 2
 
 
 def dpla_name_query(names: QueryNames, max_phrases: int = 8) -> str:
@@ -485,7 +489,7 @@ def dpla_name_query(names: QueryNames, max_phrases: int = 8) -> str:
             phrases.append(f"{names.given} {middle[0]} {surname}")
             if len(middle) > 1:
                 phrases.append(f"{names.given} {middle} {surname}")
-        for nick in names.nicknames:
+        for nick in names.nicknames[:MAX_SEARCHED_NICKNAMES]:
             phrases.append(f"{nick} {surname}")
     # The most telling forms come first, so the ones left out to keep under
     # DPLA's length limit are the least needed.
