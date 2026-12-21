@@ -47,6 +47,7 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import other_given_names
 from gramps.gen.gwizard.gwizardgedcom import format_link_summary
 from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
@@ -63,7 +64,6 @@ from gramps.gen.gwizard.gwizardwikitreematch import (
     score_profile,
 )
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
-    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -104,6 +104,7 @@ _DIALOG_SEARCH_FIELDS = (
 # exact lookup and stays checked.
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "first_name": True,
+    "nickname": False,
     "middle_name": False,
     "last_name": True,
     "married_name": False,
@@ -136,12 +137,16 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     'married_name' comes from a Married Name alternate name, or failing that
     (for women only) from the husband's surname in the most recent family.
 
-    :returns: Dictionary with keys 'first_name', 'middle_name', 'last_name',
+    'nickname' is the first other name the person goes by: a nickname, call
+    name or the first name of an alternate name.
+
+    :returns: Dictionary with keys 'first_name', 'nickname', 'middle_name', 'last_name',
         'birth_year', 'death_year', 'wt_id', 'gender', 'birth_location',
         'death_location', 'married_name'.
     """
     defaults = {
         "first_name": "",
+        "nickname": "",
         "middle_name": "",
         "last_name": "",
         "birth_year": "",
@@ -169,6 +174,12 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
         )
         defaults["first_name"] = first
         defaults["middle_name"] = middle
+        others = [
+            name
+            for name in other_given_names(person)
+            if name.casefold() != defaults["first_name"].casefold()
+        ]
+        defaults["nickname"] = others[0] if others else ""
         surn_variants = expand_surname_variants([str(surname_text(pname) or "")])
         defaults["last_name"] = surn_variants[0] if surn_variants else ""
 
@@ -400,6 +411,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
             self.term_entries[key] = entry
 
         self.first_name_entry = self.term_entries["first_name"]
+        self.nickname_entry = self.term_entries["nickname"]
         self.middle_name_entry = self.term_entries["middle_name"]
         self.last_name_entry = self.term_entries["last_name"]
         self.married_name_entry = self.term_entries["married_name"]
@@ -417,13 +429,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 
         # Surname options: which last name to match, and spelling variants.
         name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        # Under the First Name box, for someone known by another first name.
-        self.other_name = OtherNameButton(
-            self.term_entries["first_name"],
-            self.term_checks["first_name"],
-            self.term_checks["middle_name"],
-        )
-        name_box.pack_start(self.other_name.widget, False, False, 0)
         match_label = Gtk.Label(label=_("Last name matc_h:"), use_underline=True)
         self.last_name_match_combo = Gtk.ComboBoxText()
         for match_id, match_text in self._last_name_match_options():
@@ -484,8 +489,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         date_column = term_keys.index("birth_year")
         search_grid.attach(date_box, date_column, 2, len(term_keys) - date_column, 1)
 
-        # Reset and Search Buttons
-        button_column = len(self.term_entries)
+        # Reset and Search stand at the end of the status line, below.
         self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
         self.btn_reset.set_tooltip_text(
             _(
@@ -494,7 +498,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
             )
         )
         self.btn_reset.connect("clicked", self.cb_reset_terms)
-        search_grid.attach(self.btn_reset, button_column, 1, 1, 1)
 
         self.btn_search = Gtk.Button(label=_("_Search"), use_underline=True)
         self.btn_search.get_style_context().add_class("suggested-action")
@@ -502,12 +505,11 @@ class WikiTreeSearchDialog(Gtk.Dialog):
             _("Search WikiTree using the checked terms above.")
         )
         self.btn_search.connect("clicked", self.cb_search)
-        search_grid.attach(self.btn_search, button_column + 1, 1, 1, 1)
 
         content.pack_start(search_grid, False, False, 0)
 
         # -----------------------------------------------------------------
-        # 3. Status Message
+        # 3. Status Message, with Reset and Search at its end
         # -----------------------------------------------------------------
         self.status_label = Gtk.Label()
         # Status and error messages can be selected and copied.
@@ -521,7 +523,13 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 "a term."
             )
         )
-        content.pack_start(self.status_label, False, False, 0)
+        self.status_label.set_hexpand(True)
+        status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_box.pack_start(self.status_label, True, True, 0)
+        for button in (self.btn_reset, self.btn_search):
+            button.set_valign(Gtk.Align.CENTER)
+            status_box.pack_start(button, False, False, 0)
+        content.pack_start(status_box, False, False, 0)
 
         # -----------------------------------------------------------------
         # 4. Results Table
@@ -600,6 +608,23 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         self.show_all()
 
     @staticmethod
+    def _nickname_tooltip(person: Any = None) -> str:
+        """
+        Return what the Nickname box is for, with the person's other first
+        names when there are several (the box holds one).
+        """
+        text = _(
+            "Another first name of the person: a nickname, call name or "
+            "alternate name from the Family Tree. Checked together with "
+            "First Name, records under either name are found (this searches "
+            "twice); checked alone, only this name is searched."
+        )
+        names = other_given_names(person) if person is not None else []
+        if len(names) > 1:
+            text += "\n\n" + _("Names in the Family Tree: %s.") % ", ".join(names)
+        return str(text)
+
+    @staticmethod
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
         """
         Return (key, check label, placeholder, entry tooltip, width) for each
@@ -618,12 +643,19 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 0,
             ),
             (
+                "nickname",
+                _("Nic_kname"),
+                _("Other first name"),
+                WikiTreeSearchDialog._nickname_tooltip(),
+                10,
+            ),
+            (
                 "middle_name",
                 _("M_iddle Name"),
                 _("Other given names"),
                 _(
                     "Other given names. When checked, they are searched "
-                    "together with the first name."
+                    "together with the first name or nickname."
                 ),
                 10,
             ),
@@ -789,6 +821,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         surnames = [name for name in (text("last_name"), text("married_name")) if name]
         return MatchQuery(
             given=text("first_name"),
+            other_givens=[name for name in (text("nickname"),) if name],
             middle=text("middle_name"),
             surnames=surnames,
             birth_year=year("birth_year"),
@@ -804,13 +837,43 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         """
         return max(0, int(self.date_spread_spin.get_value_as_int()))
 
-    def _search_first_name(self) -> str:
+    def _first_names(self) -> list[str]:
+        """
+        Return the first names to search, each on its own: the checked ones
+        of First Name and Nickname, or none.
+        """
+        names = [self._term_value("first_name"), self._term_value("nickname")]
+        return [name for name in dict.fromkeys(names) if name]
+
+    def _with_middle_name(self, first_name: str) -> str:
         """
         Return the given names to search on: the first name, followed by the
         middle name when that term is checked.
         """
-        parts = [self._term_value("first_name"), self._term_value("middle_name")]
+        parts = [first_name, self._term_value("middle_name")]
         return " ".join(part for part in parts if part)
+
+    def _given_candidates(self, first_names: list[str]) -> list[list[str]]:
+        """
+        Return the given names to try, a list for each first name. A list is
+        tried in order until one finds somebody: the name with the middle
+        name when that is checked, the name alone, then its other forms.
+        """
+        from gramps.gen.gwizard.gwizardwikitreenorm import expand_given_variants
+
+        # The names as typed are always searched, never as a form of another.
+        taken = {name.casefold() for name in first_names}
+        groups: list[list[str]] = []
+        for name in first_names or [""]:
+            exact = [text for text in (self._with_middle_name(name), name) if text]
+            group = list(dict.fromkeys(exact)) or [""]
+            for text in list(group):
+                for form in expand_given_variants(text)[1:]:
+                    if form.casefold() not in taken:
+                        taken.add(form.casefold())
+                        group.append(form)
+            groups.append(group)
+        return groups
 
     def cb_term_toggled(self, _check: Gtk.CheckButton, key: str) -> None:
         """
@@ -876,6 +939,8 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         if target_person:
             defaults = _extract_person_search_defaults(db, target_person)
             self.first_name_entry.set_text(defaults["first_name"])
+            self.nickname_entry.set_text(defaults["nickname"])
+            self.nickname_entry.set_tooltip_text(self._nickname_tooltip(target_person))
             self.middle_name_entry.set_text(defaults["middle_name"])
             self.last_name_entry.set_text(defaults["last_name"])
             self.married_name_entry.set_text(defaults["married_name"])
@@ -896,8 +961,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 fn, ln = WikiTreeGWizard._parse_query_names(query)
                 self.first_name_entry.set_text(fn)
                 self.last_name_entry.set_text(ln)
-        first_name = defaults["first_name"] if target_person else ""
-        self.other_name.set_person(target_person, first_name)
 
     def _update_target_label(self) -> None:
         """
@@ -936,7 +999,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 
         Only checked terms are used.
         """
-        first_name = self._search_first_name()
+        first_names = self._first_names()
         last_name = self._term_value("last_name")
         birth_year = self._term_value("birth_year")
         death_year = self._term_value("death_year")
@@ -959,10 +1022,13 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 wt_id = extracted_ln
                 last_name = ""
             else:
-                extracted_fn = extract_wikitree_id(first_name)
-                if extracted_fn:
-                    wt_id = extracted_fn
-                    first_name = ""
+                for name in first_names:
+                    extracted_fn = extract_wikitree_id(name)
+                    if extracted_fn:
+                        wt_id = extracted_fn
+                        first_names = [n for n in first_names if n != name]
+                        break
+        first_name = " ".join(first_names) or self._term_value("middle_name")
 
         if not (
             first_name
@@ -1016,45 +1082,36 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                     expand_surname_variants,
                 )
 
-                from gramps.gen.gwizard.gwizardwikitreenorm import (
-                    expand_given_variants,
-                )
-
                 search_opts = self._search_options()
-                first_only = self._term_value("first_name")
-                first_candidates = list(
-                    dict.fromkeys([fn for fn in (first_name, first_only) if fn])
-                ) or [""]
-                exact_first_candidates = list(first_candidates)
-                for fn in exact_first_candidates:
-                    first_candidates.extend(expand_given_variants(fn)[1:])
-                first_candidates = list(dict.fromkeys(first_candidates))
                 last_candidates = (
                     expand_surname_variants([last_name]) if last_name else [""]
                 )
 
                 search_matches: list[dict[str, Any]] = []
-                for fn_cand in first_candidates:
-                    for ln_cand in last_candidates:
-                        found = self.client.search_person(
-                            first_name=fn_cand,
-                            last_name=ln_cand,
-                            birth_date=birth_year,
-                            death_date=death_year,
-                            Gender=gender,
-                            BirthLocation=birth_location,
-                            DeathLocation=death_location,
-                            FatherFirstName=father_first_name,
-                            MotherFirstName=mother_first_name,
-                            date_spread=date_spread,
-                            limit=WikiTreeInterface.MAX_SEARCH_LIMIT,
-                            fields=_DIALOG_SEARCH_FIELDS,
-                            **search_opts,
-                        )
-                        if found:
-                            search_matches.extend(found)
-                    if search_matches:
-                        break
+                for group in self._given_candidates(first_names):
+                    group_matches: list[dict[str, Any]] = []
+                    for fn_cand in group:
+                        for ln_cand in last_candidates:
+                            found = self.client.search_person(
+                                first_name=fn_cand,
+                                last_name=ln_cand,
+                                birth_date=birth_year,
+                                death_date=death_year,
+                                Gender=gender,
+                                BirthLocation=birth_location,
+                                DeathLocation=death_location,
+                                FatherFirstName=father_first_name,
+                                MotherFirstName=mother_first_name,
+                                date_spread=date_spread,
+                                limit=WikiTreeInterface.MAX_SEARCH_LIMIT,
+                                fields=_DIALOG_SEARCH_FIELDS,
+                                **search_opts,
+                            )
+                            if found:
+                                group_matches.extend(found)
+                        if group_matches:
+                            break
+                    search_matches.extend(group_matches)
 
                 for item in search_matches:
                     m_id = str(item.get("Name") or "")
@@ -1263,7 +1320,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         :returns: Parameter dictionary for WikiTreeGWizard.
         :rtype: dict[str, Any]
         """
-        first_name = self._search_first_name()
+        first_name = self._with_middle_name((self._first_names() or [""])[0])
         last_name = self._term_value("last_name")
         birth_year = self._term_value("birth_year")
         death_year = self._term_value("death_year")

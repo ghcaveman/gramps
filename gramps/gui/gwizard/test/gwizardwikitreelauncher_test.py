@@ -325,6 +325,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
             _extract_person_search_defaults(self.db, None),
             {
                 "first_name": "",
+                "nickname": "",
                 "middle_name": "",
                 "last_name": "",
                 "birth_year": "",
@@ -466,7 +467,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
         dialog.birth_year_entry.get_text.return_value = "1706"
         dialog.death_year_entry.get_text.return_value = "1790"
         dialog.wt_id_entry.get_text.return_value = ""
-        for key in ("middle_name", "married_name", "gender"):
+        for key in ("nickname", "middle_name", "married_name", "gender"):
             dialog.term_entries[key].get_text.return_value = ""
 
         first_iter = Mock()
@@ -656,6 +657,7 @@ class TestWikiTreeLauncher(unittest.TestCase):
             "https://www.wikitree.com/wiki/Washington-11"
         )
         dialog.first_name_entry.get_text.return_value = ""
+        dialog.nickname_entry.get_text.return_value = ""
         dialog.middle_name_entry.get_text.return_value = ""
         dialog.last_name_entry.get_text.return_value = ""
         dialog.married_name_entry.get_text.return_value = ""
@@ -1225,3 +1227,55 @@ class TestWikiTreeLauncher(unittest.TestCase):
         """No search term has two boxes (only the last one would work)."""
         keys = [spec[0] for spec in WikiTreeSearchDialog._term_specs()]
         self.assertEqual(len(keys), len(set(keys)))
+
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box, or nothing does."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Margaret, Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["first_name"], "Margaret")
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = WikiTreeSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+        self.assertNotIn("Peggy", WikiTreeSearchDialog._nickname_tooltip(Person()))
+
+        name.set_nick_name("")
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "")
+
+    def test_search_with_nickname(self) -> None:
+        """
+        The nickname is searched in place of the first name or as well as
+        it, and a profile found under both is listed once.
+        """
+        found = {
+            "Margaret": [{"Name": "Smith-1"}, {"Name": "Smith-2"}],
+            "Peggy": [{"Name": "Smith-2"}, {"Name": "Smith-3"}],
+        }
+        for first, nickname, names, ids in (
+            (True, False, ["Margaret"], ["Smith-1", "Smith-2"]),
+            (False, True, ["Peggy"], ["Smith-2", "Smith-3"]),
+            (True, True, ["Margaret", "Peggy"], ["Smith-1", "Smith-2", "Smith-3"]),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                dialog = self._make_term_dialog(
+                    {
+                        "first_name": "Margaret",
+                        "nickname": "Peggy",
+                        "last_name": "Smith",
+                    }
+                )
+                dialog.term_checks["first_name"].get_active.return_value = first
+                dialog.term_checks["nickname"].get_active.return_value = nickname
+                dialog.client.search_person.side_effect = lambda **options: found.get(
+                    options["first_name"], []
+                )
+                dialog.cb_search()
+                calls = dialog.client.search_person.call_args_list
+                self.assertEqual([c.kwargs["first_name"] for c in calls], names)
+                rows = [c.args[0] for c in dialog.results_store.append.call_args_list]
+                self.assertEqual(sorted(row[0] for row in rows), ids)
+        self.assertEqual(dialog._match_query().other_givens, ["Peggy"])
