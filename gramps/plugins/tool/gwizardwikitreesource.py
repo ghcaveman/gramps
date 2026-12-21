@@ -81,6 +81,8 @@ SEARCH_FIELDS = (
 PARENT_FIELDS = "Id,FirstName,RealName,ColloquialName,Gender"
 # Most profiles one getPeople request may ask for.
 PEOPLE_PER_REQUEST = 100
+# Most other first names searched for a person, one request each.
+MAX_SEARCHED_NICKNAMES = 2
 
 # Score columns in the Multi-Archive Record Scan: g/m/s/b with both parents,
 # with either parent, then the usual levels. GWizard File Merge versions
@@ -102,6 +104,7 @@ class WikiTreeSource(RecordSource):
     title = "WikiTree"
     min_interval = 1.0
     has_links = True
+    searches_other_names = True
     # Profiles asked for per person, and the birth-year spread allowed.
     search_limit = 20
     date_spread = 2
@@ -139,7 +142,7 @@ class WikiTreeSource(RecordSource):
         1. Given (+ middle) + birth surname + birth year (±2) + gender
         2. Given alone + birth surname + birth year (±2) (if middle name missed)
         3. Alternate surnames (married name, collapsed particles like Dimarco)
-           or inline nicknames (Mamie, King, Buzz) with birth year
+           or other first names (a nickname, an alternate name) with birth year
         4. Death year (±2), when the person has one and Tiers 1-3 found
            nobody: finds profiles with no or a wrong birth date.
         5. Dateless fallback (first + birth surname) only when Tiers 1-4
@@ -209,7 +212,7 @@ class WikiTreeSource(RecordSource):
                         spread=plan.date_spread,
                     )
                 )
-            for nick in plan.nicknames:
+            for nick in plan.nicknames[:MAX_SEARCHED_NICKNAMES]:
                 if nick.casefold() != plan.given.casefold():
                     profiles.extend(
                         _run(

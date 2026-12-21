@@ -257,6 +257,27 @@ class WikiTreeSourceTest(unittest.TestCase):
         self.assertEqual(args, ("dbstate", "Franklin-1", "h1"))
         self.assertIs(kwargs["client"], self.client)
 
+    def test_other_first_name_searched_when_birth_name_finds_nobody(self) -> None:
+        """Another first name is tried after the birth name."""
+        profile = dict(FRANKLIN, Name="Brown-1", FirstName="Peggy", Gender="Female")
+        self.client.search_person.side_effect = lambda **kwargs: (
+            [profile] if kwargs["first_name"] == "Peggy" else []
+        )
+        query = RecordQuery(
+            given="Margaret",
+            surnames=["Brown"],
+            birth_year=1895,
+            death_year=1970,
+            gender="female",
+            places=["Boston, Massachusetts, USA"],
+        )
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy"]
+        matches = self.source.search(query)
+        self.assertEqual(self._first_names(), [("Margaret", "1895"), ("Peggy", "1895")])
+        self.assertEqual([m.key for m in matches], ["Brown-1"])
+
 
 # ------------------------------------------------------------------
 #

@@ -293,6 +293,9 @@ def build_search_plan(query: RecordQuery) -> WikiTreeSearchPlan:
     """Build a thread-safe WikiTreeSearchPlan strictly from a RecordQuery."""
     raw_given = f"{query.given} {query.middle}".strip()
     given, middle, nicknames = clean_given_and_nicknames(raw_given)
+    for other in getattr(query, "other_givens", []) or []:
+        if other not in nicknames:
+            nicknames.append(other)
     surnames = expand_surname_variants(list(query.surnames))
 
     if not surnames or given.lower().startswith(_PLACEHOLDER_GIVENS):
