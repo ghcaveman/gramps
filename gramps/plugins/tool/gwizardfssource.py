@@ -33,6 +33,7 @@ FamilySearch as an available archive column.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
+import time
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -85,6 +86,7 @@ class FamilySearchSource(RecordSource):
     # had an empty record, shown as n/a).
     results_version = 1
     has_links = True
+    searches_other_names = True
     search_limit = 20
     date_spread = 2
 
@@ -182,6 +184,10 @@ class FamilySearchSource(RecordSource):
         fits rather than requiring it, so every known part sharpens the
         ranking without hiding people whose profile lacks it.
 
+        A search always finds somebody, so someone with another first name
+        (a nickname or alternate name) is searched under the likeliest one
+        as well, not only when the first search comes back empty.
+
         :param query: RecordQuery from the Multi-Archive Record Scan.
         :returns: List of SourceMatch candidates.
         """
@@ -189,15 +195,22 @@ class FamilySearchSource(RecordSource):
         birth = str(query.birth_year) if query.birth_year else ""
         death = str(query.death_year) if query.death_year else ""
 
+        others = list(getattr(query, "other_givens", []) or [])
+
+        results: list[dict[str, Any]] = []
         try:
-            results = self.client().search_person(
-                first_name=query.given,
-                last_name=surname,
-                birth_date=birth,
-                death_date=death,
-                gender=query.gender or "",
-                limit=self.search_limit,
-            )
+            for number, given in enumerate([query.given] + others[:1]):
+                if number:
+                    # The scan spaces out people, not the searches for one.
+                    time.sleep(self.min_interval)
+                results += self.client().search_person(
+                    first_name=given,
+                    last_name=surname,
+                    birth_date=birth,
+                    death_date=death,
+                    gender=query.gender or "",
+                    limit=self.search_limit,
+                )
         except FamilySearchAuthenticationError:
             self.forget_client()
             raise

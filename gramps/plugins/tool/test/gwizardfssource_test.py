@@ -259,6 +259,28 @@ class FamilySearchSourceTest(unittest.TestCase):
             self.assertTrue(result)
             mock_launcher.merge_familysearch_person.assert_called_once()
 
+    def test_other_first_name_is_searched_too(self) -> None:
+        """Someone with another first name is searched under both."""
+        self.source.min_interval = 0.0
+        query = RecordQuery(
+            given="Margaret",
+            surnames=["Brown"],
+            birth_year=1895,
+            death_year=1970,
+            gender="female",
+            places=["Boston, Massachusetts, USA"],
+        )
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy"]
+        matches = self.source.search(query)
+        names = [
+            c.kwargs["first_name"]
+            for c in self.mock_client.search_person.call_args_list
+        ]
+        self.assertEqual(names, ["Margaret", "Peggy"])
+        self.assertEqual(len(matches), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
