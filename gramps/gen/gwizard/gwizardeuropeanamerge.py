@@ -37,6 +37,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import requests
 
@@ -279,7 +280,9 @@ class EuropeanaCatalogInterface:
         params["rows"] = rows
         start_idx = max(1, (page - 1) * rows + 1)
         params["start"] = start_idx
-        params["profile"] = "standard"
+        # The fullest profile: it always has the full image's address
+        # (edmIsShownBy) and the description.
+        params["profile"] = "rich"
 
         if self._paused():
             return None
@@ -401,18 +404,7 @@ class EuropeanaCatalogInterface:
             else str(preview_imgs or "").strip()
         )
 
-        digital_objects: list[dict[str, Any]] = []
-        if thumb_url:
-            digital_objects.append(
-                {
-                    "object_id": f"{ident.replace('/', '_')}_img",
-                    "url": thumb_url,
-                    "mime_type": "image/jpeg",
-                    "description": f"{title} (Europeana preview)",
-                    "filename": f"{ident.replace('/', '_')}.jpg",
-                    "size": 0,
-                }
-            )
+        digital_objects = record_media(hit, ident, title, thumb_url)
 
         return {
             "id": ident,
@@ -431,7 +423,7 @@ class EuropeanaCatalogInterface:
             "language": hit.get("language"),
             "text_languages": text_languages(hit),
             "web_url": web_url,
-            "image_url": thumb_url,
+            "image_url": digital_objects[0]["url"] if digital_objects else "",
             "digital_objects": digital_objects,
         }
 
@@ -662,6 +654,10 @@ class ImageStatus:
     status: str = IMAGE_NEW
     media_handle: MediaHandle = MediaHandle("")
     media_path: str = ""
+    # Europeana's small copy, saved when the archive's file cannot be had.
+    preview_url: str = ""
+    # False when the rights statement only allows linking to the file.
+    download: bool = True
 
 
 # ------------------------------------------------------------
@@ -788,8 +784,15 @@ class EuropeanaRecordAttacher:
                 size=int(dobj.get("size") or 0),
                 url=str(dobj.get("url") or ""),
                 mime_type=str(dobj.get("mime_type") or "image/jpeg"),
+                preview_url=str(dobj.get("preview_url") or ""),
+                download=bool(dobj.get("download", True)),
             )
-            media_handle = index.get(img.url) or index.get(img.object_id)
+            # An earlier version linked the small copy: that is this image.
+            media_handle = (
+                index.get(img.url)
+                or index.get(img.object_id)
+                or index.get(img.preview_url)
+            )
             if media_handle:
                 img.media_handle = media_handle
                 img.status = IMAGE_LINKED if media_handle in linked else IMAGE_IN_TREE
@@ -997,15 +1000,26 @@ class EuropeanaRecordAttacher:
         result.translation_added = True
 
     def download_one(self, parsed: dict[str, Any], image: ImageStatus) -> str:
-        """Download image to disk and return path."""
+        """
+        Download image to disk and return path: the archive's own file, or
+        Europeana's small copy when that cannot be had.
+        """
         target_path = self.download_path(parsed, image)
+        path = self._fetch(image.url, target_path)
+        if not path and image.preview_url and image.preview_url != image.url:
+            stem = os.path.splitext(target_path)[0].removesuffix("_full")
+            path = self._fetch(image.preview_url, f"{stem}.jpg")
+        return path
+
+    def _fetch(self, url: str, target_path: str) -> str:
+        """Download url to target_path and return it, or '' on failure."""
         if os.path.isfile(target_path) and os.path.getsize(target_path) > 0:
             return target_path
         os.makedirs(os.path.dirname(target_path), exist_ok=True)
         part_path = target_path + ".part"
         try:
             resp = self.session.get(
-                image.url,
+                url,
                 stream=True,
                 timeout=self.timeout,
                 headers={"User-Agent": "Gramps-GWizard-Europeana/1.0"},
@@ -1014,8 +1028,11 @@ class EuropeanaRecordAttacher:
                 LOG.warning(
                     "Europeana download failed (HTTP %s): %s",
                     resp.status_code,
-                    image.url,
+                    url,
                 )
+                return ""
+            if "html" in str(resp.headers.get("Content-Type") or "").lower():
+                LOG.warning("Not an image but a web page: %s", url)
                 return ""
             with open(part_path, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=65536):
@@ -1027,7 +1044,7 @@ class EuropeanaRecordAttacher:
             os.replace(part_path, target_path)
             return target_path
         except (OSError, requests.RequestException) as err:
-            LOG.warning("Could not download Europeana image %s: %s", image.url, err)
+            LOG.warning("Could not download Europeana image %s: %s", url, err)
             if os.path.exists(part_path):
                 try:
                     os.remove(part_path)
@@ -1053,6 +1070,9 @@ class EuropeanaRecordAttacher:
         downloaded_paths: dict[int, str] = {}
         images = images_to_attach if images_to_attach is not None else []
         for img in images:
+            if img.media_handle or not img.download:
+                # In the tree already, or only to be linked.
+                continue
             if progress_callback:
                 progress_callback(
                     _("Downloading image %(num)d...") % {"num": img.index + 1}
@@ -1089,7 +1109,10 @@ class EuropeanaRecordAttacher:
                 if not m_handle:
                     media = Media()
                     media.set_path(m_path)
-                    media.set_mime_type(img.mime_type)
+                    media.set_mime_type(
+                        (mimetypes.guess_type(local_file)[0] if local_file else None)
+                        or img.mime_type
+                    )
                     desc = f"{parsed['title']} (Europeana Record {parsed['id']})"
                     media.set_description(desc)
                     if img.object_id:
@@ -1199,6 +1222,71 @@ def _first(value: Any) -> str:
     return ""
 
 
+def rights_allow_saving(hit: dict[str, Any]) -> bool:
+    """Return whether a record's rights statement lets its media be saved."""
+    rights = " ".join(str(r) for r in (hit.get("rights") or []) if isinstance(r, str))
+    return any(mark in rights for mark in _FREE_RIGHTS)
+
+
+def full_media(hit: dict[str, Any]) -> tuple[str, str]:
+    """
+    Return the address and type of the archive's own file of a record
+    (edmIsShownBy) when it is an image or a PDF, else ('', '').
+    """
+    url = _first(hit.get("edmIsShownBy"))
+    if not url:
+        return "", ""
+    mime = mimetypes.guess_type(urlparse(url).path)[0] or ""
+    if mime.startswith("image/") or mime == "application/pdf":
+        return url, mime
+    kind = _first(hit.get("type")).upper()
+    # Many image servers' addresses do not end in a file extension.
+    if not mime and kind in ("", "IMAGE", "TEXT"):
+        return url, "image/jpeg"
+    return "", ""
+
+
+def record_media(
+    hit: dict[str, Any], ident: str, title: str, preview_url: str
+) -> list[dict[str, Any]]:
+    """
+    Return a record's image: the archive's own file when Europeana has its
+    address, else Europeana's small copy. ``download`` is False when the
+    rights statement only allows linking to the archive's file.
+    """
+    stem = ident.replace("/", "_")
+    url, mime = full_media(hit)
+    if url:
+        ext = mimetypes.guess_extension(mime) or ".jpg"
+        return [
+            {
+                "object_id": f"{stem}_img",
+                "url": url,
+                "preview_url": preview_url,
+                "download": rights_allow_saving(hit),
+                "mime_type": mime,
+                "description": f"{title} (Europeana)",
+                # A name of its own: a small copy saved earlier is not reused.
+                "filename": f"{stem}_full{ext}",
+                "size": 0,
+            }
+        ]
+    if not preview_url:
+        return []
+    return [
+        {
+            "object_id": f"{stem}_img",
+            "url": preview_url,
+            "preview_url": preview_url,
+            "download": True,
+            "mime_type": "image/jpeg",
+            "description": f"{title} (Europeana preview)",
+            "filename": f"{stem}.jpg",
+            "size": 0,
+        }
+    ]
+
+
 def image_data(hit: dict[str, Any]) -> dict[str, Any]:
     """
     Return what the Multi-Archive Citation Scan needs to know of a record's
@@ -1208,8 +1296,7 @@ def image_data(hit: dict[str, Any]) -> dict[str, Any]:
     url = _first(hit.get("edmIsShownBy")) or _first(hit.get("edmPreview"))
     if not url:
         return {}
-    rights = " ".join(str(r) for r in (hit.get("rights") or []) if isinstance(r, str))
-    free = any(mark in rights for mark in _FREE_RIGHTS)
+    free = rights_allow_saving(hit)
     return {"image": True, "image_url": url, "download": "file" if free else "link"}
 
 
