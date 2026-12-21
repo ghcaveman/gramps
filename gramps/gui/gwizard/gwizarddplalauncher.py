@@ -122,13 +122,17 @@ def _married_surname(db: Any, person: Any) -> str:
                 return married
     gender = getattr(person, "get_gender", lambda: None)()
     if gender == Person.FEMALE:
-        fams = person.get_family_handle_list()
-        if fams and db:
-            fam = db.get_family_from_handle(fams[-1])
-            if fam:
-                husb = db.get_person_from_handle(fam.get_father_handle())
-                if husb and husb.get_primary_name():
-                    return str(surname_text(husb.get_primary_name()) or "").strip()
+        # The most recent family first; a family may have no husband.
+        for fam_handle in reversed(person.get_family_handle_list() if db else []):
+            fam = db.get_family_from_handle(fam_handle)
+            husb_handle = fam.get_father_handle() if fam else None
+            if not husb_handle or husb_handle == person.get_handle():
+                continue
+            husb = db.get_person_from_handle(husb_handle)
+            if husb and husb.get_primary_name():
+                married = str(surname_text(husb.get_primary_name()) or "").strip()
+                if married:
+                    return married
     return ""
 
 
