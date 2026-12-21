@@ -70,6 +70,7 @@ from gramps.gen.gwizard.gwizardlocmerge import (
 from gramps.gui.gwizard.gwizardlocattachdialog import LocAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -344,6 +345,11 @@ class LocSearchDialog(Gtk.Dialog):
         self.ent_mnm = Gtk.Entry(text=self.defaults["married_name"])
         grid_names.attach(self.chk_mnm, 6, 0, 1, 1)
         grid_names.attach(self.ent_mnm, 7, 0, 1, 1)
+
+        # Under the First Name box, for someone known by another first name.
+        self.other_name = OtherNameButton(self.ent_fn, self.chk_fn, self.chk_mn)
+        self.other_name.set_person(self.person, self.defaults["first_name"])
+        grid_names.attach(self.other_name.widget, 1, 1, 1, 1)
 
         vbox_params.pack_start(grid_names, False, False, 0)
 
