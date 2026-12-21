@@ -66,6 +66,7 @@ from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog
 from gramps.gui.fs.manager import get_session
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -378,9 +379,20 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             field_box.pack_start(check, False, False, 0)
             field_box.pack_start(entry, False, False, 0)
             search_grid.attach(field_box, index % 3, index // 3, 1, 1)
+            if key == "first_name":
+                first_name_box = field_box
 
             self.term_checks[key] = check
             self.term_entries[key] = entry
+
+        # Under the First Name box, for someone known by another first name.
+        self.other_name = OtherNameButton(
+            self.term_entries["first_name"],
+            self.term_checks["first_name"],
+            self.term_checks["middle_name"],
+        )
+        self.other_name.widget.set_halign(Gtk.Align.START)
+        first_name_box.pack_start(self.other_name.widget, False, False, 0)
 
         self.given_name_entry = self.term_entries["first_name"]
         self.middle_name_entry = self.term_entries["middle_name"]
@@ -700,6 +712,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 self.fs_id_entry.set_text(extracted_id)
             else:
                 self.given_name_entry.set_text(query)
+        first_name = defaults["first_name"] if target_person else ""
+        self.other_name.set_person(target_person, first_name)
 
     def cb_term_toggled(self, _check: Gtk.CheckButton, key: str) -> None:
         """Enable or disable a search entry when its check button is toggled."""
