@@ -202,6 +202,38 @@ class TestGwLocSource(unittest.TestCase):
         sent = [call.kwargs["query"] for call in client.search_pages.call_args_list]
         self.assertEqual(sent, ["Mary Jones", "Mrs John Brown", "Mary Brown"])
 
+    def test_other_first_name_gets_its_turn(self) -> None:
+        """
+        Another first name is searched after the usual queries, whatever
+        their limit, and a page naming the person by it is a match.
+        """
+        page = self._page(
+            "sn1", "1925-05-01", "A tea was given by Miss Peggy Brown, of this city."
+        )
+        client = MagicMock()
+        client.search_pages.side_effect = lambda **kwargs: {
+            "results": [page] if kwargs["query"] == "Peggy Brown" else []
+        }
+        client.extract_hits = lambda resp: resp.get("results", [])
+        query = RecordQuery(
+            given="Margaret",
+            surnames=["Brown", "Green"],
+            birth_year=1895,
+            death_year=1970,
+            gender="female",
+            places=["Boston, Massachusetts, USA"],
+        )
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy"]
+        source = LocSource(client=client)
+        matches = source.search(query)
+        texts = [c.kwargs["query"] for c in client.search_pages.call_args_list]
+        self.assertEqual(texts[0], "Margaret Brown")
+        self.assertEqual(len(texts), source.max_queries_per_person + 1)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].candidate.given, "Peggy")
+
 
 if __name__ == "__main__":
     unittest.main()

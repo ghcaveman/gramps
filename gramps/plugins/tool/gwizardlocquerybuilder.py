@@ -392,6 +392,9 @@ YEARS_AFTER_DEATH = 10
 # Years searched past a birth when no death year is known.
 LIFESPAN_YEARS = 90
 
+# Most queries made for a person's other first names.
+MAX_OTHER_NAME_QUERIES = 2
+
 
 def loc_year_window(ind: dict[str, Any]) -> tuple[int, int] | None:
     """
@@ -438,6 +441,39 @@ def _wife_names(ind: dict[str, Any]) -> list[str]:
     return found
 
 
+def _query_dict(name: str, window: tuple[int, int], state: str = "") -> dict[str, Any]:
+    """Return the search parameters for a name phrase in a span of years."""
+    query: dict[str, Any] = {
+        "qs": name,
+        "ops": "PHRASE",
+        "rows": 20,
+        "start_year": str(window[0]),
+        "end_year": str(window[1]),
+    }
+    if state:
+        query["state"] = state
+    return query
+
+
+def build_loc_other_name_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
+    """
+    Return up to MAX_OTHER_NAME_QUERIES queries for the person's other first
+    names (nicknames, alternate names), to search when the birth name finds
+    nothing: the likeliest one with the birth surname, then with a married
+    surname, in the person's main state.
+    """
+    window = loc_year_window(ind)
+    others = list(ind.get("other_givens") or [])
+    if window is None or not others:
+        return []
+    _givens, surnames = _extract_name_parts(
+        ind.get("names") or [], sorted(ind.get("married_surnames") or set())
+    )
+    state = _primary_state(list(ind.get("places") or [])).lower()
+    names = [f"{other} {surname}" for other in others for surname in surnames]
+    return [_query_dict(n, window, state) for n in names[:MAX_OTHER_NAME_QUERIES]]
+
+
 def build_loc_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Return an ordered list of query parameter dictionaries for an individual,
@@ -468,21 +504,12 @@ def build_loc_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
         key = f"{q_clean}::{st}"
         if q_clean and key not in seen:
             seen.add(key)
-            q_dict: dict[str, Any] = {
-                "qs": q_clean,
-                "ops": "PHRASE",
-                "rows": 20,
-                "start_year": str(window[0]),
-                "end_year": str(window[1]),
-            }
-            if st:
-                q_dict["state"] = st
-            queries.append(q_dict)
+            queries.append(_query_dict(q_clean, window, st))
 
     first = given_variants[0]
     names = [f"{first} {surnames[0]}"] + _wife_names(ind)
     names += [f"{first} {surname}" for surname in surnames[1:]]
-    for st in ([state, ""] if state else [""]):
+    for st in [state, ""] if state else [""]:
         for name in names:
             push_query(name, st=st)
     for variant in given_variants[1:]:
