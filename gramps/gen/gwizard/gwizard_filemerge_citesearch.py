@@ -165,6 +165,7 @@ class CitationQuery:
             "events": self.event_types,
             "people": [
                 [p.given, p.middle, list(p.surnames), p.birth_year, p.death_year]
+                + ([list(p.other_givens)] if p.other_givens else [])
                 for p in self.people
             ],
         }
