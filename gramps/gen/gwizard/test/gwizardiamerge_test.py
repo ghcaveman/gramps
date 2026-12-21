@@ -26,8 +26,11 @@
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import json
+import tempfile
 import unittest
-from unittest.mock import MagicMock
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -39,9 +42,11 @@ from gramps.gen.db.txn import DbTxn
 from gramps.gen.lib import Person, Name, Surname, EventType
 from gramps.gen.gwizard.gwizardiamerge import (
     IA_ID_ATTRIBUTE,
+    PAGE_KEY,
     IA_REPOSITORY_NAME,
     IaCatalogInterface,
     IaGWizard,
+    IaPagesError,
     IaRecordAttacher,
     format_size,
     parse_ia_date,
@@ -258,6 +263,167 @@ class TestGwIaMerge(unittest.TestCase):
             if str(a.get_type()) == IA_ID_ATTRIBUTE
         ]
         self.assertIn("historyofhingham01hing", ia_attrs)
+
+
+# Replies in the shape Internet Archive gives: scans 0, 3 and 4 are not shown.
+_SCANDATA = (
+    "<book><pageData>"
+    + "".join(
+        f'<page leafNum="{leaf}"><addToAccessFormats>'
+        f"{str(leaf not in (0, 3, 4)).lower()}</addToAccessFormats></page>"
+        for leaf in range(9)
+    )
+    + "</pageData></book>"
+)
+_INSIDE = {
+    "indexed": True,
+    "matches": [
+        {
+            "text": "See  <IA_FTS_MATCH>John  Smith</IA_FTS_MATCH>,  Jr.",
+            "par": [{"page": 7, "page_width": 1762, "l": 1, "t": 2, "r": 3, "b": 4}],
+        },
+        {"text": "a scan nobody sees", "par": [{"page": 3}]},
+    ],
+}
+
+
+# ------------------------------------------------------------
+#
+# TestBookPages
+#
+# ------------------------------------------------------------
+class TestBookPages(unittest.TestCase):
+    """Test finding, citing and saving the page of a book."""
+
+    def setUp(self) -> None:
+        """Make a client whose requests are answered here."""
+        self.volumes = ["smithbook"]
+        self.details: dict[str, Any] = {}
+        self.urls: list[tuple[str, Any]] = []
+        self.client = IaCatalogInterface(usage=MagicMock())
+        self.client.usage.blocked = MagicMock(return_value=False)  # type: ignore
+        self.client.session = MagicMock(get=MagicMock(side_effect=self._answer))
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+        self.addCleanup(self.db.close)
+
+    def _answer(self, url: str, params: Any = None, **_kwargs: Any) -> Any:
+        """Answer one request."""
+        self.urls.append((url, params))
+        reply: Any = None
+        if "/metadata/" in url:
+            reply = {
+                "server": "ia1.us.archive.org",
+                "dir": "/5/items/smithbook",
+                "metadata": self.details,
+                "files": [{"name": f"{name}_djvu.xml"} for name in self.volumes],
+            }
+        elif "inside.php" in url:
+            wanted = params["doc"] == self.volumes[-1] and params["q"] == '"John Smith"'
+            reply = _INSIDE if wanted else {"matches": []}
+        elif url.endswith("_page_numbers.json"):
+            reply = {
+                "pages": [
+                    {"leafNum": 7, "pageNumber": "12"},
+                    {"leafNum": 8, "pageNumber": ""},
+                ]
+            }
+        text = _SCANDATA if reply is None else json.dumps(reply)
+        answer = MagicMock(status_code=200, content=text.encode())
+        answer.json.return_value = reply
+        answer.iter_content.return_value = [b"picture"]
+        return answer
+
+    def test_pages_are_asked_for_by_scan(self) -> None:
+        """The search's scan number is kept, though scans are not shown."""
+        pages = self.client.find_pages("smithbook", ["John Smith", "Smith John"])
+        self.assertEqual(pages.leaves, [1, 2, 5, 6, 7, 8])
+        self.assertEqual(pages.texts, {7: "See John Smith, Jr."})
+        self.assertEqual(
+            pages.image_url(7),
+            "https://archive.org/download/smithbook/page/leaf7_w2000.jpg",
+        )
+        self.assertEqual(
+            pages.web_url(7), "https://archive.org/details/smithbook/page/n4"
+        )
+        self.assertEqual(pages.label(7), "Page 12 (scan 7)")
+        self.assertEqual(pages.label(8), "Scan 8")
+        self.assertEqual(len(self.urls), 5)
+
+    def test_volume_with_the_name_is_used(self) -> None:
+        """An item of several volumes gives the one that has the name."""
+        self.volumes = ["volume 1", "volume 2"]
+        pages = self.client.find_pages("smithbook", ["John Smith"])
+        self.assertEqual(pages.volume, "volume 2")
+        self.assertIn("/smithbook/volume%202/page/leaf7", pages.image_url(7))
+        self.assertEqual(pages.page(7)["key"], "volume 2/leaf7")
+
+    def test_books_that_cannot_be_shown(self) -> None:
+        """Borrow-only books and items without scans say why, and no more."""
+        self.details = {"access-restricted-item": "true"}
+        with self.assertRaisesRegex(IaPagesError, "borrowed"):
+            self.client.find_pages("smithbook", ["John Smith"])
+        self.assertEqual(len(self.urls), 1)
+        self.details = {}
+        self.volumes = []
+        with self.assertRaises(IaPagesError):
+            self.client.find_pages("smithbook", ["John Smith"])
+
+    def _parsed(self, leaf: int | None) -> dict[str, Any]:
+        """Return the book as a search hit, with a page chosen."""
+        hit: dict[str, Any] = {"identifier": "smithbook", "title": "Smith Book"}
+        if leaf is not None:
+            pages = self.client.find_pages("smithbook", ["John Smith"])
+            hit[PAGE_KEY] = pages.page(leaf)
+        return IaCatalogInterface.parse_record(hit)
+
+    def test_attach_saves_and_cites_the_page(self) -> None:
+        """Each page has a citation; the same page is not cited twice."""
+        with DbTxn("Add", self.db) as trans:
+            handles = [self.db.add_person(Person(), trans) for _number in range(4)]
+        attacher = IaRecordAttacher(self.db, session=self.client.session)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(attacher, "download_folder", return_value=folder),
+        ):
+            cited = []
+            for handle, leaf in zip(handles, (7, 7, 8, None)):
+                parsed = self._parsed(leaf)
+                images = attacher.review(handle, parsed).images
+                result = attacher.attach_record(handle, parsed, images_to_attach=images)
+                cited.append(result.citation_handle)
+        self.assertEqual(cited[0], cited[1])
+        self.assertEqual(len(set(cited)), 3)
+        citation = self.db.get_citation_from_handle(cited[0])
+        self.assertEqual(citation.get_page(), "Page 12 (scan 7), Identifier smithbook")
+        values = [str(a.get_value()) for a in citation.get_attribute_list()]
+        self.assertIn("https://archive.org/details/smithbook/page/n4", values)
+        note = self.db.get_note_from_handle(citation.get_note_list()[0])
+        self.assertIn("See John Smith, Jr.", note.get())
+        media = self.db.get_media_from_handle(citation.get_media_list()[0].ref)
+        self.assertTrue(media.get_path().endswith("smithbook_leaf7.jpg"))
+        self.assertEqual(self.db.get_number_of_media(), 3)
+        # One source for the book, whatever the page.
+        self.assertEqual(self.db.get_number_of_sources(), 1)
+
+    def test_merge_cites_the_page(self) -> None:
+        """The merge window's citation is for the page chosen."""
+        pages = self.client.find_pages("smithbook", ["John Smith"])
+        hit = {
+            "identifier": "smithbook",
+            "title": "Smith Book",
+            PAGE_KEY: pages.page(7),
+        }
+        wizard = IaGWizard(self.db)
+        wizard.connect(query="John Smith", hits=[hit])
+        wizard.load()
+        source_db = wizard.context["source_db"]
+        citation = next(source_db.iter_citations())
+        self.assertIn("Page 12", citation.get_page())
+        self.assertEqual(
+            [m.get_path() for m in source_db.iter_media()], [pages.image_url(7)]
+        )
+        wizard.close()
 
 
 if __name__ == "__main__":

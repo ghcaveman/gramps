@@ -37,7 +37,9 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, field
+from xml.etree import ElementTree
 from typing import Any, Callable
+from urllib.parse import quote
 
 import requests
 
@@ -108,6 +110,15 @@ IA_REPOSITORY_ADDRESS = "300 Funston Ave, San Francisco, CA 94118, USA"
 IA_ID_ATTRIBUTE = "IA_ID"
 IA_URL_ATTRIBUTE = "IA_URL"
 IA_MEDIA_FOLDER = "InternetArchive"
+# The scan of the book a citation is for, such as "leaf17".
+IA_PAGE_ATTRIBUTE = "IA_PAGE"
+# The key of a search hit that holds the page chosen in the preview window.
+PAGE_KEY = "gwizard_page"
+
+# Volumes of one item searched for a name, at most.
+MAX_VOLUMES = 6
+# Asked of a page image: at least this many pixels wide (or the full size).
+PAGE_WIDTH = 2000
 
 IMAGE_NEW = "new"
 IMAGE_IN_TREE = "in_tree"
@@ -135,6 +146,13 @@ def format_size(bytes_count: int) -> str:
     return f"{bytes_count / (1024 * 1024):.1f} MB"
 
 
+def citation_page(parsed: dict[str, Any]) -> str:
+    """Return a citation's volume/page: the page chosen, and the identifier."""
+    label = str(parsed.get("page_label") or "")
+    ident = f"Identifier {parsed['identifier']}"
+    return f"{label}, {ident}" if label else ident
+
+
 def parse_ia_date(date_str: str) -> Date | None:
     """Parse date or year string into Gramps Date object."""
     date_str = (date_str or "").strip()
@@ -154,6 +172,123 @@ def parse_ia_date(date_str: str) -> Date | None:
         return dateparser.parse(date_str)
     except Exception:
         return None
+
+
+# ------------------------------------------------------------
+#
+# Pages of a book
+#
+# ------------------------------------------------------------
+class IaPagesError(RuntimeError):
+    """The pages of a book cannot be shown; the message says why."""
+
+
+@dataclass
+class BookPages:
+    """
+    The pages of one book (or one volume of an item) and where a name is.
+
+    Internet Archive numbers a book's scans ("leaves") from 0. Some, such as
+    colour cards, are not shown to readers, so a scan's place among the pages
+    shown ("n14") is not its number ("leaf17"). The search inside a book
+    answers with scan numbers, which "/page/leaf17" takes as they are.
+    """
+
+    identifier: str
+    base_url: str
+    # The volume's name; the identifier for an item that is one book.
+    volume: str
+    # The scans shown to readers, in order.
+    leaves: list[int]
+    # Text around the name, by scan; and the page numbers printed.
+    texts: dict[int, str] = field(default_factory=dict)
+    printed: dict[int, str] = field(default_factory=dict)
+
+    def _address(self, kind: str) -> str:
+        """Return the start of the book's page addresses."""
+        address = f"{self.base_url}/{kind}/{quote(self.identifier)}"
+        if self.volume != self.identifier:
+            address += f"/{quote(self.volume)}"
+        return address
+
+    def image_url(self, leaf: int) -> str:
+        """Return the address of a page's picture."""
+        return f"{self._address('download')}/page/leaf{leaf}_w{PAGE_WIDTH}.jpg"
+
+    def web_url(self, leaf: int) -> str:
+        """Return the address that opens the online book at a page."""
+        return f"{self._address('details')}/page/n{self.leaves.index(leaf)}"
+
+    def label(self, leaf: int) -> str:
+        """Return a page's name: "Page 12 (scan 17)", or "Scan 17"."""
+        printed = self.printed.get(leaf, "")
+        text = (
+            _("Page %(page)s (scan %(scan)d)") % {"page": printed, "scan": leaf}
+            if printed
+            else _("Scan %d") % leaf
+        )
+        if self.volume != self.identifier:
+            text = f"{self.volume}, {text}"
+        return text
+
+    def page(self, leaf: int) -> dict[str, Any]:
+        """Return a page as parse_record reads it from a hit's PAGE_KEY."""
+        key = f"leaf{leaf}"
+        if self.volume != self.identifier:
+            key = f"{self.volume}/{key}"
+        return {
+            "key": key,
+            "label": self.label(leaf),
+            "image_url": self.image_url(leaf),
+            "web_url": self.web_url(leaf),
+            "text": self.texts.get(leaf, ""),
+        }
+
+
+def item_volumes(meta: dict[str, Any]) -> list[str]:
+    """Return an item's volumes: the names its page text files start with."""
+    names = [str(f.get("name") or "") for f in meta.get("files") or []]
+    for ending in ("_djvu.xml", "_djvu.txt", "_scandata.xml"):
+        found = {name[: -len(ending)] for name in names if name.endswith(ending)}
+        if found:
+            return sorted(found)
+    return []
+
+
+def shown_leaves(scandata: bytes) -> list[int]:
+    """Return the scans shown to readers, from a book's scandata.xml."""
+    try:
+        root = ElementTree.fromstring(scandata)
+    except ElementTree.ParseError:
+        return []
+    leaves = []
+    for page in root.iter():
+        if page.tag.rsplit("}", 1)[-1] != "page":
+            continue
+        shown = "true"
+        for child in page:
+            if child.tag.rsplit("}", 1)[-1] == "addToAccessFormats":
+                shown = (child.text or "").strip().lower()
+        number = str(page.get("leafNum") or "")
+        if shown != "false" and number.isdigit():
+            leaves.append(int(number))
+    return leaves
+
+
+def passages_by_leaf(reply: Any) -> dict[int, list[str]]:
+    """Return the passages of a search inside a book, by scan."""
+    found: dict[int, list[str]] = {}
+    matches = reply.get("matches") if isinstance(reply, dict) else None
+    for match in matches if isinstance(matches, list) else []:
+        text = re.sub(
+            r"</?IA_FTS_MATCH>|\{\{\{|\}\}\}", "", str(match.get("text") or "")
+        )
+        text = " ".join(text.split())
+        for part in match.get("par") or []:
+            leaf = part.get("page")
+            if isinstance(leaf, int) and text not in found.setdefault(leaf, []):
+                found[leaf].append(text)
+    return found
 
 
 # ------------------------------------------------------------
@@ -390,6 +525,109 @@ class IaCatalogInterface:
             LOG.warning("Error fetching IA metadata for %s: %s", ident, err)
             return None
 
+    def _get(self, url: str, **params: str) -> Any:
+        """Return a successful response, or None. Counts as a details query."""
+        if self._paused():
+            return None
+        try:
+            resp = self.session.get(
+                url,
+                headers=self.headers,
+                params=params or None,
+                timeout=self.timeout,
+                verify=self.verify_ssl,
+            )
+        except requests.RequestException as err:
+            LOG.warning("Error fetching %s: %s", url, err)
+            return None
+        self.usage.record(KIND_METADATA, resp.status_code, resp.headers)
+        if resp.status_code != 200:
+            LOG.warning("%s returned HTTP %s", url, resp.status_code)
+            return None
+        return resp
+
+    def _get_json(self, url: str, **params: str) -> Any:
+        """Return a JSON reply, or None."""
+        resp = self._get(url, **params)
+        try:
+            return resp.json() if resp is not None else None
+        except ValueError:
+            return None
+
+    def find_pages(self, identifier: str, phrases: list[str]) -> BookPages:
+        """
+        Return a book's pages, with the text around a name on those that
+        have it. About five requests; more for an item of several volumes,
+        whose volumes are searched until one has the name.
+
+        :param identifier: The item's identifier.
+        :param phrases: The name as it may be written: "John Smith",
+            "Smith John" (punctuation does not matter).
+        :raises IaPagesError: When the pages cannot be shown.
+        """
+        meta = self.fetch_metadata(identifier)
+        if not meta or not meta.get("files"):
+            raise IaPagesError(
+                _("Internet Archive did not return this book's details.")
+            )
+        details = meta.get("metadata") or {}
+        if str(details.get("access-restricted-item")).lower() == "true":
+            raise IaPagesError(
+                _(
+                    "This book can only be borrowed, so its pages cannot be shown "
+                    "here. Use View in Browser."
+                )
+            )
+        volumes = item_volumes(meta)
+        if not volumes:
+            raise IaPagesError(_("This item has no scanned pages."))
+        server = str(meta.get("server") or meta.get("d1") or "")
+        passages: dict[int, list[str]] = {}
+        volume = volumes[0]
+        if server.endswith(".archive.org"):
+            for candidate in volumes[:MAX_VOLUMES]:
+                for phrase in phrases:
+                    reply = self._get_json(
+                        f"https://{server}/fulltext/inside.php",
+                        item_id=identifier,
+                        doc=candidate,
+                        path=str(meta.get("dir") or ""),
+                        q=f'"{phrase}"',
+                    )
+                    for leaf, texts in passages_by_leaf(reply).items():
+                        passages.setdefault(leaf, []).extend(texts)
+                if passages:
+                    volume = candidate
+                    break
+
+        files = f"{self.base_url}/download/{quote(identifier)}/{quote(volume)}"
+        resp = self._get(f"{files}_scandata.xml")
+        leaves = shown_leaves(resp.content) if resp is not None else []
+        if not leaves:
+            leaves = sorted(passages)
+        if not leaves:
+            raise IaPagesError(_("Internet Archive did not list this book's pages."))
+        numbers = self._get_json(f"{files}_page_numbers.json")
+        listed = numbers.get("pages") if isinstance(numbers, dict) else None
+        return BookPages(
+            identifier=identifier,
+            base_url=self.base_url,
+            volume=volume,
+            leaves=leaves,
+            texts={
+                leaf: "\n".join(texts)
+                for leaf, texts in sorted(passages.items())
+                if leaf in leaves
+            },
+            printed={
+                entry["leafNum"]: str(entry["pageNumber"])
+                for entry in (listed if isinstance(listed, list) else [])
+                if isinstance(entry, dict)
+                and isinstance(entry.get("leafNum"), int)
+                and entry.get("pageNumber")
+            },
+        )
+
     @staticmethod
     def extract_hits(response: dict[str, Any]) -> list[dict[str, Any]]:
         """Extract item doc dictionaries from a search response."""
@@ -448,6 +686,21 @@ class IaCatalogInterface:
                 }
             )
 
+        # The page chosen in the preview window takes the cover's place.
+        page = hit.get(PAGE_KEY) or {}
+        if page:
+            name = re.sub(r"[^\w.-]+", "_", f"{ident}_{page['key']}")
+            digital_objects = [
+                {
+                    "object_id": f"{ident}/{page['key']}",
+                    "url": page["image_url"],
+                    "mime_type": "image/jpeg",
+                    "description": f"{title}, {page['label']}",
+                    "filename": f"{name}.jpg",
+                    "size": 0,
+                }
+            ]
+
         publisher = str(hit.get("publisher") or "").strip()
         raw_snippets = hit.get("snippets") or []
         if isinstance(raw_snippets, str):
@@ -473,6 +726,10 @@ class IaCatalogInterface:
             "ocr_text": descriptions,
             "digital_objects": digital_objects,
             "snippets": snippets,
+            "page_key": page.get("key", ""),
+            "page_label": page.get("label", ""),
+            "page_url": page.get("web_url", ""),
+            "page_text": page.get("text", ""),
         }
 
 
@@ -605,8 +862,12 @@ class IaGWizard(GedGWizard):
                     # Citation
                     citation = Citation()
                     citation.set_reference_handle(source.handle)
-                    cit_page = f"Identifier {parsed['identifier']}"
-                    citation.set_page(cit_page)
+                    citation.set_page(citation_page(parsed))
+                    if parsed.get("page_key"):
+                        attr = SrcAttribute()
+                        attr.set_type(IA_PAGE_ATTRIBUTE)
+                        attr.set_value(parsed["page_key"])
+                        citation.add_attribute(attr)
                     if parsed.get("identifier"):
                         attr = SrcAttribute()
                         attr.set_type(IA_ID_ATTRIBUTE)
@@ -615,7 +876,7 @@ class IaGWizard(GedGWizard):
                     if parsed.get("web_url"):
                         attr = SrcAttribute()
                         attr.set_type(IA_URL_ATTRIBUTE)
-                        attr.set_value(parsed["web_url"])
+                        attr.set_value(parsed.get("page_url") or parsed["web_url"])
                         citation.add_attribute(attr)
 
                     dt_obj = parse_ia_date(parsed["date_str"])
@@ -627,7 +888,11 @@ class IaGWizard(GedGWizard):
                         for text in parsed.get("snippets") or []
                     ]
                     note_parts = []
-                    if passages:
+                    if parsed.get("page_text"):
+                        note_parts.append(
+                            _("Text on this page:") + "\n" + parsed["page_text"]
+                        )
+                    elif passages:
                         note_parts.append(
                             _("Passages naming the person:")
                             + "\n"
@@ -972,10 +1237,20 @@ class IaRecordAttacher:
         return src
 
     def _find_citation(self, parsed: dict[str, Any]) -> Citation | None:
-        """Find an existing Citation by identifier or URL."""
+        """
+        Find an existing Citation by identifier or URL, and for the same page:
+        another page of the same book needs a citation of its own.
+        """
         target_id = str(parsed.get("identifier") or "").strip()
         target_url = str(parsed.get("web_url") or "").strip()
+        target_page = str(parsed.get("page_key") or "")
         for cit in self.db.iter_citations():
+            cited_page = ""
+            for a in cit.get_attribute_list():
+                if str(a.get_type()) == IA_PAGE_ATTRIBUTE:
+                    cited_page = str(a.get_value() or "").strip()
+            if cited_page != target_page:
+                continue
             for a in cit.get_attribute_list():
                 if str(a.get_type()) == IA_ID_ATTRIBUTE and target_id:
                     if str(a.get_value() or "").strip() == target_id:
@@ -998,7 +1273,12 @@ class IaRecordAttacher:
             return existing
         cit = Citation()
         cit.set_reference_handle(source.get_handle())
-        cit.set_page(f"Identifier {parsed['identifier']}")
+        cit.set_page(citation_page(parsed))
+        if parsed.get("page_key"):
+            attr = SrcAttribute()
+            attr.set_type(IA_PAGE_ATTRIBUTE)
+            attr.set_value(parsed["page_key"])
+            cit.add_attribute(attr)
         if parsed.get("identifier"):
             attr = SrcAttribute()
             attr.set_type(IA_ID_ATTRIBUTE)
@@ -1007,7 +1287,7 @@ class IaRecordAttacher:
         if parsed.get("web_url"):
             attr = SrcAttribute()
             attr.set_type(IA_URL_ATTRIBUTE)
-            attr.set_value(parsed["web_url"])
+            attr.set_value(parsed.get("page_url") or parsed["web_url"])
             cit.add_attribute(attr)
 
         dt_obj = parse_ia_date(parsed["date_str"])
@@ -1015,8 +1295,9 @@ class IaRecordAttacher:
             cit.set_date_object(dt_obj)
 
         note_lines = [
-            parsed.get("web_url"),
+            parsed.get("page_url") or parsed.get("web_url"),
             parsed.get("date_str"),
+            parsed.get("page_text"),
             "\n".join(parsed.get("description") or []),
         ]
         text = "\n".join(l for l in note_lines if l)
@@ -1084,6 +1365,9 @@ class IaRecordAttacher:
         downloaded_paths: dict[int, str] = {}
         images = images_to_attach if images_to_attach is not None else []
         for img in images:
+            if img.media_handle:
+                # Already in the tree: it is linked below as it is.
+                continue
             if progress_callback:
                 progress_callback(
                     _("Downloading file %(num)d...") % {"num": img.index + 1}
@@ -1119,7 +1403,7 @@ class IaRecordAttacher:
                     media = Media()
                     media.set_path(m_path)
                     media.set_mime_type(img.mime_type)
-                    desc = f"{parsed['title']} (Identifier {parsed['identifier']})"
+                    desc = f"{parsed['title']} ({citation_page(parsed)})"
                     media.set_description(desc)
                     if img.object_id:
                         attr = SrcAttribute()

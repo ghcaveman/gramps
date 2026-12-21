@@ -367,6 +367,89 @@ class TestGwIaLauncher(unittest.TestCase):
         form.ent_coll = entry("")
         self.assertIn("allen_county", IaSearchDialog.collections(dialog))
 
+    def _preview_dialog(self, client: Any) -> Any:
+        """Return a window with one selected book."""
+        module = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        window_class = getattr(module, "IaSearchDialog")
+        with patch.object(window_class, "_build_ui"):
+            dialog = window_class(MagicMock(), MagicMock(db=self.db), client=client)
+        for name, text in (("ent_fn", "John"), ("ent_ln", "Smith"), ("ent_mnm", "")):
+            setattr(dialog, name, MagicMock(get_text=MagicMock(return_value=text)))
+        for name in (
+            "btn_attach",
+            "btn_browser",
+            "btn_merge",
+            "btn_preview",
+            "chk_mnm",
+            "lbl_status",
+            "spinner",
+            "tree_results",
+            "txt_preview",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.chk_mnm.get_active.return_value = False
+        dialog.hits = [{"identifier": "smithbook", "title": "Smith Book"}]
+        dialog.parsed_records = [module.IaCatalogInterface.parse_record(dialog.hits[0])]
+        model = MagicMock()
+        model.get_value.return_value = 0
+        dialog.tree_results.get_selection().get_selected.return_value = (model, "row")
+        return dialog
+
+    def _click_preview(self, dialog: Any, chosen: int | None) -> Any:
+        """Click Preview; the preview window answers with ``chosen``."""
+        module = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        window = MagicMock()
+        window.ImagePreviewDialog.return_value.run_preview.return_value = chosen
+        name = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with (
+            patch.dict(sys.modules, {name: window}),
+            patch.object(module.GLib, "idle_add", lambda work: work()),
+            patch.object(module.threading, "Thread") as thread,
+        ):
+            thread.side_effect = lambda target, daemon: MagicMock(start=target)
+            dialog.cb_preview()
+        return window
+
+    def test_preview_opens_at_the_name_and_keeps_the_page(self) -> None:
+        """The page chosen is cited; closing the preview changes nothing."""
+        from gramps.gen.gwizard.gwizardiamerge import BookPages
+
+        client = MagicMock()
+        client.find_pages.return_value = BookPages(
+            "smithbook",
+            "https://archive.org",
+            "smithbook",
+            [1, 2, 5, 7],
+            texts={5: "John Smith"},
+            printed={5: "9"},
+        )
+        dialog = self._preview_dialog(client)
+        window = self._click_preview(dialog, None)
+        options = window.ImagePreviewDialog.call_args.kwargs
+        self.assertEqual(options["found"], [2])
+        self.assertEqual(options["texts"], ["", "", "John Smith", ""])
+        self.assertEqual(dialog.parsed_records[0]["page_label"], "")
+
+        self._click_preview(dialog, 2)
+        self.assertEqual(dialog.parsed_records[0]["page_label"], "Page 9 (scan 5)")
+        self.assertIn("Page 9", dialog.lbl_status.set_text.call_args.args[0])
+        # The book was looked up once.
+        client.find_pages.assert_called_once_with(
+            "smithbook", ["John Smith", "Smith John"]
+        )
+
+    def test_preview_says_why_a_book_cannot_be_shown(self) -> None:
+        """A borrow-only book gives a message, not a window."""
+        from gramps.gen.gwizard.gwizardiamerge import IaPagesError
+
+        client = MagicMock()
+        client.find_pages.side_effect = IaPagesError("only be borrowed")
+        dialog = self._preview_dialog(client)
+        window = self._click_preview(dialog, None)
+        window.ImagePreviewDialog.assert_not_called()
+        dialog.lbl_status.set_text.assert_called_with("only be borrowed")
+        dialog.btn_preview.set_sensitive.assert_called_with(True)
+
 
 if __name__ == "__main__":
     unittest.main()
