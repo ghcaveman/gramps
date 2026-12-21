@@ -378,6 +378,70 @@ def place_specificity_score(place: Any, db: Any = None) -> float:
     return score
 
 
+# Names of one country that places are written with.
+_COUNTRY_NAMES = {
+    "usa": "united states",
+    "u.s.a.": "united states",
+    "united states of america": "united states",
+}
+
+
+def place_parts(db: Any, place: Any) -> list[str]:
+    """
+    Return the levels of a place, smallest first, ready to compare.
+
+    A place may hold its whole path in its name ("Reno, Nevada"), or only
+    its own name and be enclosed by other places; both give the same list.
+    """
+    parts: list[str] = []
+    seen: set[str] = set()
+    while place is not None and place.handle not in seen:
+        seen.add(place.handle)
+        text = (place.get_name().get_value() or "").strip() or place.get_title()
+        for part in (text or "").split(","):
+            level = " ".join(part.split()).casefold()
+            if level:
+                parts.append(_COUNTRY_NAMES.get(level, level))
+        enclosing = place.get_placeref_list()
+        place = safe_get_place(db, enclosing[0].ref) if enclosing else None
+    return parts
+
+
+def place_covers(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool:
+    """
+    Return True when ``fuller`` names every level ``other`` names, in the
+    same order: "Reno, Washoe, Nevada" covers "Reno, Nevada" and "Nevada".
+
+    :param fuller: The place expected to say as much or more, or None.
+    :param other: The place it is compared with, or None.
+    """
+    wanted = place_parts(other_db, other)
+    if not wanted:
+        return True
+    have = place_parts(fuller_db, fuller)
+    if not have:
+        return False
+
+    def same(level: str, name: str) -> bool:
+        """Return True for the same level, "Reno (Ward 2)" being in "Reno"."""
+        return name in (level, re.sub(r"\s*\([^)]*\)", "", level).strip())
+
+    def contains(names: list[str]) -> bool:
+        """Return True when the levels hold these names in this order."""
+        levels = iter(have)
+        return all(any(same(level, name) for level in levels) for name in names)
+
+    if len(wanted) == 1:
+        # A lone name in the middle of a path is ambiguous: "New York" is
+        # not known to be the state in "Albany, New York, United States".
+        return same(have[0], wanted[0]) or same(have[-1], wanted[0])
+    if contains(wanted):
+        return True
+    # A city and its county of the same name are often written once.
+    once = [name for i, name in enumerate(wanted) if i == 0 or name != wanted[i - 1]]
+    return len(once) < len(wanted) and same(have[0], once[0]) and contains(once)
+
+
 def compare_place_specificity(
     place_a: Any, place_b: Any, db_a: Any = None, db_b: Any = None
 ) -> int:
@@ -389,6 +453,13 @@ def compare_place_specificity(
               0 if both have equivalent specificity.
     :rtype: int
     """
+    if db_a is not None and db_b is not None and place_a and place_b:
+        # When one names all the levels of the other the answer is certain,
+        # whichever way each of them is stored.
+        covers_a = place_covers(place_a, place_b, db_a, db_b)
+        covers_b = place_covers(place_b, place_a, db_b, db_a)
+        if covers_a != covers_b:
+            return 1 if covers_a else -1
     score_a = place_specificity_score(place_a, db_a)
     score_b = place_specificity_score(place_b, db_b)
     if score_a > score_b:
