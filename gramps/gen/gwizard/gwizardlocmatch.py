@@ -471,9 +471,16 @@ def candidates_from_record(
         middle = (query.middle or "").strip()
         surnames = [s.strip() for s in query.surnames if s and s.strip()]
         name_in_text = False
+        # The person's other first names are looked for like the given name.
+        others = [n for n in getattr(query, "other_givens", []) or [] if n != given]
         if given:
-            for surname in surnames:
-                for match in _name_pattern(given, middle, surname).finditer(text):
+            patterns = [
+                (surname, _name_pattern(first, mid, surname))
+                for first, mid in [(given, middle)] + [(n, "") for n in others]
+                for surname in surnames
+            ]
+            for surname, pattern in patterns:
+                for match in pattern.finditer(text):
                     before = text[max(0, match.start() - _BEFORE_SPAN) : match.start()]
                     after = text[match.end() : match.end() + _AFTER_SPAN]
                     name_in_text = True

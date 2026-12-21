@@ -46,6 +46,7 @@ for _path in (
 
 if TYPE_CHECKING:
     from gramps.plugins.tool.gwizardlocquerybuilder import (
+        build_loc_other_name_queries,
         build_loc_queries,
         build_primary_loc_query,
         is_valid_loc_hit,
@@ -53,12 +54,14 @@ if TYPE_CHECKING:
 else:
     try:
         from gwizardlocquerybuilder import (
+            build_loc_other_name_queries,
             build_loc_queries,
             build_primary_loc_query,
             is_valid_loc_hit,
         )
     except ImportError:
         from gramps.plugins.tool.gwizardlocquerybuilder import (
+            build_loc_other_name_queries,
             build_loc_queries,
             build_primary_loc_query,
             is_valid_loc_hit,
@@ -120,6 +123,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "spouses": list(getattr(query, "spouses", []) or []),
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
+        "other_givens": list(getattr(query, "other_givens", []) or []),
     }
 
 
@@ -144,6 +148,7 @@ class LocSource(RecordSource):
     # only run when the earlier ones find nothing.
     max_queries_per_person = 3
     skip_cited = False
+    searches_other_names = True
     max_searches_per_scan = 50
     first_record_year = 1770
     lifespan_years = 90
@@ -172,7 +177,8 @@ class LocSource(RecordSource):
         queries = build_loc_queries(ind)
         if self.max_queries_per_person > 1:
             queries = queries[: self.max_queries_per_person]
-        return queries
+        # Kept apart from the limit, so the other names always get a turn.
+        return queries + build_loc_other_name_queries(ind) if queries else []
 
     def cited_keys(self, db: Any, person: Any) -> list[str]:
         """Return LCCNs of Chronicling America records already cited by the person."""
