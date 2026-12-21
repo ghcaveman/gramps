@@ -55,6 +55,7 @@ from gramps.gen.gwizard.gwizardwikitree import (
     WikiTreeInterface,
     extract_wikitree_id,
     get_wikitree_id,
+    profile_image_data,
 )
 from gramps.gen.gwizard.gwizardwikitreematch import (
     MatchQuery,
@@ -76,6 +77,9 @@ RESPONSE_MERGE = 1
 # Response id of the Save as CSV button (a non-closing action button).
 RESPONSE_SAVE_CSV = 2
 
+# Response id of the Preview button, which keeps the window open too.
+RESPONSE_PREVIEW = 10
+
 # The sort value of the profile looked up by its WikiTree ID: above any
 # scored result (at most 100), so it stays first when sorted by Match.
 ID_MATCH_SORT_SCORE = 101.0
@@ -89,7 +93,8 @@ _DIALOG_SEARCH_FIELDS = (
     "Id,Name,FirstName,MiddleName,MiddleInitial,RealName,ColloquialName,"
     "Nicknames,LastNameAtBirth,LastNameBirth,LastNameCurrent,LastNameOther,"
     "LongName,ShortName,Gender,BirthDate,DeathDate,BirthDateDecade,"
-    "DeathDateDecade,BirthLocation,DeathLocation,Father,Mother,Parents"
+    "DeathDateDecade,BirthLocation,DeathLocation,Father,Mother,Parents,"
+    "Photo,PhotoData"
 )
 
 # Search terms that start checked. First name, last name and birth year are
@@ -558,6 +563,16 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         # (gtk-alternative-button-order). Merge keeps the window open;
         # cb_response handles it.
         self.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+
+        # Preview: look at the selected profile's photo first (cb_preview).
+        self.btn_preview = self.add_button(_("Pre_view..."), RESPONSE_PREVIEW)
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Look at the selected profile's photo before merging it. "
+                "Nothing is added to your tree or media folder."
+            )
+        )
+        self.btn_preview.set_sensitive(False)
 
         self.btn_merge = self.add_button(_("_Merge..."), RESPONSE_MERGE)
         self.btn_merge.get_style_context().add_class("suggested-action")
@@ -1057,6 +1072,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 
         self.results_store.clear()
         self.btn_merge.set_sensitive(False)
+        self.btn_preview.set_sensitive(False)
 
         if not matches:
             self.status_label.set_text(
@@ -1140,10 +1156,14 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 
     def cb_selection_changed(self, selection: Gtk.TreeSelection) -> None:
         """
-        Enable or disable the Merge button based on table row selection.
+        Enable Merge for a selected profile, and Preview when it has a photo.
         """
         model, tree_iter = selection.get_selected()
         self.btn_merge.set_sensitive(tree_iter is not None)
+        self.btn_preview.set_sensitive(
+            tree_iter is not None
+            and bool(profile_image_data(model.get_value(tree_iter, 8)).get("image"))
+        )
 
     def cb_response(self, _dialog: Any, response: int) -> None:
         """
@@ -1153,6 +1173,9 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         if response == RESPONSE_MERGE:
             self.stop_emission_by_name("response")
             self.cb_merge()
+        elif response == RESPONSE_PREVIEW:
+            self.stop_emission_by_name("response")
+            self.cb_preview()
         elif response == RESPONSE_SAVE_CSV:
             self.stop_emission_by_name("response")
             self.cb_save_csv()
@@ -1178,6 +1201,30 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         """
         if self.btn_merge.get_sensitive():
             self.cb_merge()
+
+    def cb_preview(self, _widget: Any = None) -> None:
+        """Look at the selected profile's photo, without merging anything."""
+        model, tree_iter = self.tree_view.get_selection().get_selected()
+        if not tree_iter:
+            return
+        photo = profile_image_data(model.get_value(tree_iter, 8))
+        url = str(photo.get("image_url") or "")
+        if not url:
+            return
+
+        from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
+            ImagePreviewDialog,
+            PreviewImage,
+        )
+
+        wt_id = model.get_value(tree_iter, 0)
+        ImagePreviewDialog(
+            [PreviewImage(url, url.rsplit("/", 1)[-1])],
+            title=f"{model.get_value(tree_iter, 1)} ({wt_id})",
+            page_url=f"https://www.wikitree.com/wiki/{wt_id}",
+            parent=self,
+            uistate=self.uistate,
+        ).run_preview()
 
     def cb_merge(self, _widget: Any = None) -> None:
         """
