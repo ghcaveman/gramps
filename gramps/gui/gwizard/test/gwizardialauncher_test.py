@@ -346,6 +346,8 @@ class TestGwIaLauncher(unittest.TestCase):
         form = SimpleNamespace(
             ent_fn=entry("John"),
             chk_fn=check(True),
+            ent_nn=entry("Jack"),
+            chk_nn=check(False),
             ent_mn=entry("Henry"),
             chk_mn=check(False),
             ent_ln=entry("Smith"),
@@ -358,6 +360,7 @@ class TestGwIaLauncher(unittest.TestCase):
         )
         dialog = cast(IaSearchDialog, form)
         form.collections = lambda: IaSearchDialog.collections(dialog)
+        form.first_names = lambda: IaSearchDialog.first_names(dialog)
         self.assertEqual(form.collections(), ["allen_county", "americana"])
         self.assertEqual(
             IaSearchDialog.build_fulltext_query(dialog),
@@ -380,7 +383,10 @@ class TestGwIaLauncher(unittest.TestCase):
             "btn_browser",
             "btn_merge",
             "btn_preview",
+            "chk_fn",
             "chk_mnm",
+            "chk_nn",
+            "ent_nn",
             "lbl_status",
             "spinner",
             "tree_results",
@@ -388,6 +394,7 @@ class TestGwIaLauncher(unittest.TestCase):
         ):
             setattr(dialog, name, MagicMock())
         dialog.chk_mnm.get_active.return_value = False
+        dialog.chk_nn.get_active.return_value = False
         dialog.hits = [{"identifier": "smithbook", "title": "Smith Book"}]
         dialog.parsed_records = [module.IaCatalogInterface.parse_record(dialog.hits[0])]
         model = MagicMock()
@@ -545,6 +552,123 @@ class TestGwIaLauncher(unittest.TestCase):
                 status, below = self._search_messages(client)
                 self.assertIn("Search failed", status)
                 self.assertEqual(status, below)
+
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box, or nothing does."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Margaret, Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["first_name"], "Margaret")
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = IaSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+        self.assertNotIn("Peggy", IaSearchDialog._nickname_tooltip(Person()))
+
+        name.set_nick_name("")
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "")
+
+    def _name_form(self, first: bool, nickname: bool) -> Any:
+        """
+        Return a window for Margaret "Peggy" Smith, with First Name and
+        Nickname checked as asked.
+        """
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        with patch.object(IaSearchDialog, "_build_ui"):
+            dialog = IaSearchDialog(MagicMock(), MagicMock(db=self.db), client=client)
+        for name, text, checked in (
+            ("fn", "Margaret", first),
+            ("nn", "Peggy", nickname),
+            ("mn", "Ann", False),
+            ("ln", "Smith", True),
+            ("mnm", "", False),
+        ):
+            setattr(dialog, f"ent_{name}", MagicMock(**{"get_text.return_value": text}))
+            setattr(
+                dialog, f"chk_{name}", MagicMock(**{"get_active.return_value": checked})
+            )
+        for name in (
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "ent_coll",
+            "chk_kw",
+            "ent_kw",
+        ):
+            widget = MagicMock()
+            widget.get_active.return_value = False
+            widget.get_text.return_value = ""
+            setattr(dialog, name, widget)
+        return dialog
+
+    def test_queries_with_nickname(self) -> None:
+        """One query has the checked first names; Preview looks for each."""
+        margaret = ["Margaret Smith", "Smith Margaret"]
+        peggy = ["Peggy Smith", "Smith Peggy"]
+        for first, nickname, query, phrases in (
+            (True, False, '"Margaret Smith"', margaret),
+            (False, True, '"Peggy Smith"', peggy),
+            (True, True, '("Margaret Smith" OR "Peggy Smith")', margaret + peggy),
+            (False, False, '"Smith"', margaret),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                dialog = self._name_form(first, nickname)
+                self.assertEqual(dialog.build_query()[0], query)
+                self.assertEqual(dialog.name_phrases(), phrases)
+                if first or nickname:
+                    forms = " OR ".join(f'"{phrase}"' for phrase in phrases)
+                    self.assertTrue(
+                        dialog.build_fulltext_query().startswith(f"({forms}) AND ")
+                    )
+        dialog = self._name_form(True, True)
+        self.assertEqual(dialog.shown_first_name("Miss Peggy Smith"), "Peggy")
+        self.assertEqual(dialog.shown_first_name(), "Margaret")
+
+    def test_reset_restores_the_terms(self) -> None:
+        """
+        Reset refills the boxes and the default checks, and a term's box can
+        be used only while it is checked.
+        """
+        with patch.object(IaSearchDialog, "_build_ui"):
+            dialog = IaSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "chk_fn",
+            "ent_fn",
+            "chk_nn",
+            "ent_nn",
+            "chk_mn",
+            "ent_mn",
+            "chk_ln",
+            "ent_ln",
+            "chk_mnm",
+            "ent_mnm",
+            "chk_kw",
+            "ent_kw",
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "years_box",
+            "ent_coll",
+            "chk_fulltext",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.defaults["first_name"] = "Margaret"
+        dialog.defaults["death_year"] = "1950"
+        dialog.chk_fn.get_active.return_value = True
+        dialog.chk_mn.get_active.return_value = False
+        dialog.cb_reset_terms()
+        dialog.ent_fn.set_text.assert_called_with("Margaret")
+        dialog.chk_fn.set_active.assert_called_with(True)
+        dialog.chk_mn.set_active.assert_called_with(False)
+        dialog.ent_fn.set_sensitive.assert_called_with(True)
+        dialog.ent_mn.set_sensitive.assert_called_with(False)
+        dialog.ent_eyear.set_text.assert_called_with("")
 
 
 if __name__ == "__main__":
