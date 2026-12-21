@@ -63,8 +63,11 @@ from gramps.gen.gwizard.gwizardiamatch import (
 from gramps.gen.lib import NameType, Person
 from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardiamerge import (
+    PAGE_KEY,
+    BookPages,
     IaCatalogInterface,
     IaGWizard,
+    IaPagesError,
     IaRecordAttacher,
 )
 from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
@@ -205,6 +208,11 @@ class IaSearchDialog(Gtk.Dialog):
         self.hits: list[dict[str, Any]] = []
         self.parsed_records: list[dict[str, Any]] = []
         self._search_thread: threading.Thread | None = None
+        # Pages already looked up, by identifier and the phrases looked for.
+        self._book_pages: dict[tuple[str, ...], BookPages] = {}
+        self._finding = False
+        self._closed = False
+        self.connect("destroy", self.cb_destroy)
 
         self.person = (
             self.dbstate.db.get_person_from_handle(target_handle)
@@ -410,6 +418,17 @@ class IaSearchDialog(Gtk.Dialog):
         self.btn_browser.set_sensitive(False)
         self.get_action_area().pack_start(self.btn_browser, False, False, 0)
 
+        self.btn_preview = Gtk.Button(label=_("Preview..."))
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Open the book at the page that names the person, and choose "
+                "the page to cite. About five Internet Archive requests per book."
+            )
+        )
+        self.btn_preview.connect("clicked", self.cb_preview)
+        self.btn_preview.set_sensitive(False)
+        self.get_action_area().pack_start(self.btn_preview, False, False, 0)
+
         self.btn_merge = Gtk.Button(label=_("Merge"))
         self.btn_merge.connect("clicked", self.cb_merge)
         self.btn_merge.set_sensitive(False)
@@ -608,6 +627,7 @@ class IaSearchDialog(Gtk.Dialog):
             self.btn_attach.set_sensitive(False)
             self.btn_merge.set_sensitive(False)
             self.btn_browser.set_sensitive(False)
+            self.btn_preview.set_sensitive(False)
             self.txt_preview.get_buffer().set_text("")
             return
 
@@ -616,12 +636,15 @@ class IaSearchDialog(Gtk.Dialog):
         self.btn_attach.set_sensitive(bool(self.target_handle))
         self.btn_merge.set_sensitive(True)
         self.btn_browser.set_sensitive(bool(parsed.get("web_url")))
+        self.btn_preview.set_sensitive(not self._finding)
 
         passages = [
             "\u2022 " + re.sub(r"\{\{\{|\}\}\}", "", text)
             for text in parsed.get("snippets") or []
         ]
         parts = []
+        if parsed.get("page_label"):
+            parts.append(_("Page chosen: %s") % parsed["page_label"])
         if passages:
             parts.append(_("Passages:") + "\n" + "\n".join(passages))
         parts.extend(parsed.get("description") or [])
@@ -652,6 +675,107 @@ class IaSearchDialog(Gtk.Dialog):
             url = self.parsed_records[idx].get("web_url")
             if url:
                 webbrowser.open(url)
+
+    def cb_destroy(self, _widget: Any = None) -> None:
+        """Note that the window is gone, for work still running."""
+        self._closed = True
+
+    def name_phrases(self) -> list[str]:
+        """Return the name in the boxes both ways round, to look for in a book."""
+        given = self.ent_fn.get_text().strip()
+        married = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
+        surname = married or self.ent_ln.get_text().strip()
+        if given and surname:
+            return [f"{given} {surname}", f"{surname} {given}"]
+        return [name for name in (given or surname,) if name]
+
+    def cb_preview(self, _widget: Any = None) -> None:
+        """Find the pages of the selected book that name the person."""
+        model, it = self.tree_results.get_selection().get_selected()
+        if not it or self._finding:
+            return
+        hit = self.hits[model.get_value(it, COL_INDEX)]
+        identifier = str(hit.get("identifier") or "")
+        phrases = self.name_phrases()
+        key = (identifier, *phrases)
+        if key in self._book_pages:
+            self._show_pages(hit, self._book_pages[key])
+            return
+
+        self._finding = True
+        self.btn_preview.set_sensitive(False)
+        self.spinner.start()
+        self.lbl_status.set_text(_("Looking for the name inside the book..."))
+
+        def cb_find_worker() -> None:
+            """Look inside the book in the background."""
+            pages: BookPages | None = None
+            problem = ""
+            try:
+                pages = self.client.find_pages(identifier, phrases)
+            except IaPagesError as err:
+                problem = str(err)
+            except Exception as err:
+                LOG.warning("Could not look inside %s: %s", identifier, err)
+                problem = _("Could not look inside the book: %s") % err
+
+            def cb_find_finish() -> bool:
+                """Open the preview, or say why not."""
+                self._finding = False
+                if self._closed:
+                    return False
+                self.spinner.stop()
+                self.btn_preview.set_sensitive(True)
+                self.lbl_status.set_text(problem or self.client.usage.summary_text())
+                if pages is not None:
+                    self._book_pages[key] = pages
+                    self._show_pages(hit, pages)
+                return False
+
+            GLib.idle_add(cb_find_finish)
+
+        threading.Thread(target=cb_find_worker, daemon=True).start()
+
+    def _show_pages(self, hit: dict[str, Any], pages: BookPages) -> None:
+        """Show a book's pages, and note the page the user chooses to cite."""
+        from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
+            ImagePreviewDialog,
+            PreviewImage,
+        )
+
+        found = [i for i, leaf in enumerate(pages.leaves) if leaf in pages.texts]
+        chosen = ImagePreviewDialog(
+            [
+                PreviewImage(pages.image_url(leaf), pages.label(leaf))
+                for leaf in pages.leaves
+            ],
+            title=str(hit.get("title") or pages.identifier),
+            page_url=pages.web_url(pages.leaves[found[0] if found else 0]),
+            texts=[pages.texts.get(leaf, "") for leaf in pages.leaves],
+            found=found,
+            found_message=(
+                _("Pages with the name: %d.") % len(found)
+                if found
+                else _("The name was not found inside this book.")
+            ),
+            given=self.ent_fn.get_text().strip(),
+            surnames=[self.ent_ln.get_text(), self.ent_mnm.get_text()],
+            choose_label=_("_Use This Page"),
+            choose_tooltip=_("Cite this page, with its picture, when you merge."),
+            parent=self,
+            uistate=self.uistate,
+        ).run_preview()
+        # A new search may have replaced the results in the meantime.
+        index = next((i for i, item in enumerate(self.hits) if item is hit), None)
+        if chosen is None or index is None:
+            return
+        hit[PAGE_KEY] = pages.page(pages.leaves[chosen])
+        self.parsed_records[index] = IaCatalogInterface.parse_record(hit)
+        self.cb_result_selected(None)
+        self.lbl_status.set_text(
+            _("%s will be cited. Click Merge or Review & Attach.")
+            % self.parsed_records[index]["page_label"]
+        )
 
     def cb_attach(self, widget: Any | None = None) -> None:
         """Open the record review and attachment dialog."""

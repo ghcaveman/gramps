@@ -63,6 +63,25 @@ File Downloads & Thumbnail:
     Book Reader:
         https://archive.org/stream/{identifier}
 
+Search Inside One Book (experimental):
+    GET https://{server}/fulltext/inside.php
+        item_id=<identifier>, doc=<volume>, path=<dir>, q="John Smith"
+    server and dir come from the item metadata; doc is the start of the
+    volume's _djvu.xml file name, usually the identifier.
+    Response: matches[], each with .text (the words found inside
+    <IA_FTS_MATCH> tags) and .par[].page, the SCAN number.
+
+Page Pictures:
+    https://archive.org/download/{identifier}/page/leaf{scan}_w2000.jpg
+    Use "leaf" with the scan number from the search. "n" counts only the
+    pages shown to readers: in genealogyoflambr00inlamb, scans 0, 13 and 14
+    are not shown, so leaf17 and n14 are the same page and n17 is another.
+    {volume}_scandata.xml says which scans are shown (addToAccessFormats)
+    and {volume}_page_numbers.json gives the printed page numbers.
+    Borrow-only books (access-restricted-item) answer the search with 403.
+    Checked Dec 21, 2026 with ia_page_check.py; no item with several
+    volumes was found to check.
+
 How GWizard Uses This:
 ----------------------
 1. Multi-Archive Record Scan (gwizardiasource.py):
