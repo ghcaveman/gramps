@@ -51,6 +51,8 @@ from gramps.gen.gwizard.gwizardeuropeanamatch import (
 
 # Most given-name forms put in one query (each is searched in both orders).
 MAX_NAME_FORMS = 4
+# Most other first names (nicknames, alternate names) put in one query.
+MAX_OTHER_GIVENS = 2
 # Most towns put in the surname-and-town query.
 MAX_TOWNS = 3
 # Years searched after the death year, and lifespan assumed without one.
@@ -145,6 +147,17 @@ def search_given_forms(first: str, middle: str) -> list[str]:
     return ordered
 
 
+def with_other_givens(forms: list[str], others: list[str]) -> list[str]:
+    """
+    Return the given-name forms with the person's other first names put
+    where the first query still has room for them: after the tree's own
+    form, up to MAX_OTHER_GIVENS of them.
+    """
+    known = {form.casefold() for form in forms}
+    new = [name for name in others if name.casefold() not in known]
+    return forms[:1] + new[:MAX_OTHER_GIVENS] + forms[1:]
+
+
 def _year_window(ind: dict[str, Any]) -> tuple[str, str]:
     """Return the item years to search: from birth to after death."""
     byear = ind.get("birth_year")
@@ -210,6 +223,7 @@ def build_europeana_queries(ind: dict[str, Any]) -> list[dict[str, Any]]:
 
     first, middle = _formal_given(ind)
     forms = search_given_forms(first, middle) or given_variants[:1]
+    forms = with_other_givens(forms, list(ind.get("other_givens") or []))
     start_yr, end_yr = _year_window(ind)
     towns = european_towns(list(ind.get("places") or []))
 

@@ -159,6 +159,31 @@ class TestGwEuropeanaSource(unittest.TestCase):
         self.assertIn('"Rossi Luigi"', sent["query"])
         self.assertEqual(sent["creator"], "")
 
+    def test_other_first_name_in_the_first_query(self) -> None:
+        """Another first name is searched and matched like the birth name."""
+        client = MagicMock()
+        client.search_records.return_value = {
+            "items": [{"id": "/1/a", "title": ["Portrait of Peggy Brown"]}]
+        }
+        client.extract_hits = lambda resp: resp.get("items", [])
+        query = RecordQuery(
+            given="Margaret",
+            surnames=["Brown"],
+            birth_year=1895,
+            death_year=1970,
+            gender="female",
+            places=["London, England"],
+        )
+        if not hasattr(query, "other_givens"):
+            self.skipTest("needs a GWizard File Merge with other_givens")
+        query.other_givens = ["Peggy"]
+        matches = EuropeanaSource(client=client).search(query)
+        text = client.search_records.call_args_list[0].kwargs["query"]
+        self.assertIn('"Margaret Brown"', text)
+        self.assertIn('"Peggy Brown"', text)
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].candidate.given, "Margaret")
+
 
 if __name__ == "__main__":
     unittest.main()
