@@ -99,7 +99,13 @@ from .gwizard_base import (
     name_covers,
     parent_age_problem,
     person_birth_year,
+    place_covers,
     relative_match_problem,
+)
+from .gwizard_filemerge_events import (
+    event_covers,
+    pair_events,
+    person_event_handles,
 )
 from .gwizard_filemerge_media import (
     TargetMediaIndex,
@@ -933,6 +939,24 @@ class GedGWizard(GWizardBase):
                     continue
             return "", "", None
 
+        def vital_status(
+            s_handle: EventHandle | None,
+            t_handle: EventHandle | None,
+            s_val: str,
+            t_val: str,
+        ) -> str:
+            """Return the row status; a birth the tree has in full matches."""
+            s_event = safe_get_event(source_db, s_handle)
+            t_event = safe_get_event(self.db, t_handle)
+            if (
+                s_val
+                and s_event is not None
+                and t_event is not None
+                and event_covers(self.db, t_event, source_db, s_event)
+            ):
+                return "match"
+            return get_status(s_val, t_val)
+
         # 4. Compare Birth Event
         s_birth_dt, s_birth_pl, s_birth_h = get_event_details(
             source_db, s_person, EventType.BIRTH
@@ -946,7 +970,7 @@ class GedGWizard(GWizardBase):
 
         rows.append(
             GWizardCompareRow(
-                status=get_status(s_birth_val, t_birth_val),
+                status=vital_status(s_birth_h, t_birth_h, s_birth_val, t_birth_val),
                 field=_("Birth"),
                 source_val=s_birth_val,
                 target_val=t_birth_val,
@@ -973,7 +997,7 @@ class GedGWizard(GWizardBase):
 
         rows.append(
             GWizardCompareRow(
-                status=get_status(s_death_val, t_death_val),
+                status=vital_status(s_death_h, t_death_h, s_death_val, t_death_val),
                 field=_("Death"),
                 source_val=s_death_val,
                 target_val=t_death_val,
@@ -1167,7 +1191,7 @@ class GedGWizard(GWizardBase):
 
         # First pass: pair events whose display values are identical. A
         # different place makes them different events; an incoming event
-        # with no place has nothing to add to one that has it.
+        # with no place, or a less detailed one, has nothing to add.
         matched_target_idx: set[int] = set()
         s_unmatched: list[tuple[str, str]] = []
         for s_ref, s_ev in s_generic:
@@ -1183,7 +1207,12 @@ class GedGWizard(GWizardBase):
                 if s_place == t_place:
                     found = idx
                     break
-                if not s_place and found is None:
+                if found is None and place_covers(
+                    safe_get_place(self.db, t_ev.get_place_handle()),
+                    safe_get_place(source_db, s_ev.get_place_handle()),
+                    self.db,
+                    source_db,
+                ):
                     found = idx
             if found is None:
                 s_unmatched.append((s_ref, event_text(source_db, s_ev)))
@@ -2341,8 +2370,11 @@ class GedGWizard(GWizardBase):
             if s_place_handle:
                 s_pl = safe_get_place(source_db, s_place_handle)
                 t_pl = safe_get_place(self.db, t_evt.get_place_handle())
+                # A tree place that already names all of the incoming one's
+                # levels stays, however the two are stored.
                 if t_pl is None or (
-                    compare_place_specificity(s_pl, t_pl, source_db, self.db) >= 0
+                    not place_covers(t_pl, s_pl, self.db, source_db)
+                    and compare_place_specificity(s_pl, t_pl, source_db, self.db) >= 0
                 ):
                     new_place = get_or_create_place(s_place_handle, trans)
                     if new_place:
@@ -3542,13 +3574,26 @@ class GedGWizard(GWizardBase):
                         place_key(db, place) if place is not None else "",
                     )
 
+                # The tree event each incoming event was shown beside in the
+                # merge dialog, taken before anything is changed.
+                counterparts = {
+                    s_h: t_h
+                    for s_h, t_h in pair_events(
+                        source_db,
+                        person_event_handles(source_db, s_person),
+                        self.db,
+                        person_event_handles(self.db, t_person),
+                    )
+                    if s_h and t_h
+                }
+
                 def same_event_on_person(
                     s_evt_h: EventHandle, skip: EventHandle | None = None
                 ) -> EventHandle | None:
                     """
                     Return the tree person's event that is the incoming
-                    event again (same type, date and place), if any, other
-                    than ``skip``.
+                    event again (same type, date and place, or the event
+                    it was paired with), if any, other than ``skip``.
                     """
                     s_evt = safe_get_event(source_db, s_evt_h)
                     if s_evt is None:
@@ -3560,7 +3605,17 @@ class GedGWizard(GWizardBase):
                         t_evt = safe_get_event(self.db, ref.ref)
                         if t_evt is not None and event_key(self.db, t_evt) == wanted:
                             return t_evt.handle
-                    return None
+                    paired = counterparts.get(s_evt_h)
+                    t_evt = safe_get_event(self.db, paired) if paired else None
+                    if paired is None or paired == skip or t_evt is None:
+                        return None
+                    # An event others share only gains records, never a new
+                    # date or place.
+                    if event_shared(paired, t_person.handle) and not event_covers(
+                        self.db, t_evt, source_db, s_evt
+                    ):
+                        return None
+                    return paired
 
                 def merged_again(
                     s_evt_h: EventHandle, s_evt: Any, primary: Any
