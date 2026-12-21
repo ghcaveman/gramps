@@ -38,6 +38,11 @@ archive has them, a function that returns the images' machine-read text:
         surnames=["Smith"],
         parent=self,
     ).run_preview()
+
+An archive that already knows which images name the person gives ``texts``
+and ``found`` instead: the window opens at the first of them. With
+``choose_label`` it has a button to use the image being looked at, and
+run_preview returns that image's index.
 """
 
 # -------------------------------------------------------------------------
@@ -102,6 +107,7 @@ MAX_ZOOM = 4.0
 
 RESPONSE_OPEN = 1
 RESPONSE_PAGE = 2
+RESPONSE_CHOOSE = 3
 
 # How well the pages find_name_pages returns fit the name.
 FOUND_NAME = "name"
@@ -330,6 +336,11 @@ class ImagePreviewDialog(Gtk.Dialog):
         parent: Any = None,
         uistate: Any = None,
         cache: PreviewCache | None = None,
+        texts: list[str] | None = None,
+        found: list[int] | None = None,
+        found_message: str = "",
+        choose_label: str = "",
+        choose_tooltip: str = "",
     ) -> None:
         """
         :param images: The record's images, in page order.
@@ -346,6 +357,13 @@ class ImagePreviewDialog(Gtk.Dialog):
         :param parent: The window this one belongs to.
         :param uistate: Gramps' UI state (lets a viewer report errors).
         :param cache: Where downloads are kept; the shared cache by default.
+        :param texts: Every image's text ('' for none), when known already.
+        :param found: With ``texts``, the indexes of the images that name the
+            person; the window opens at the first.
+        :param found_message: With ``texts``, what to say about them.
+        :param choose_label: Label of a button that closes the window and
+            has run_preview return the image shown; none without it.
+        :param choose_tooltip: That button's tooltip.
         """
         super().__init__(
             title=_("Image Preview"),
@@ -366,9 +384,9 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.pixbuf: Any = None
         self.zoom = 1.0
         self.fit = True
-        self.texts: list[str] | None = None
-        self.found: list[int] = []
-        self.found_message = ""
+        self.texts = texts
+        self.found: list[int] = sorted(found or [])
+        self.found_message = found_message
         self.closed = False
         self._message = ""
         self._cancel = threading.Event()
@@ -429,10 +447,15 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.btn_open.set_tooltip_text(
             _("Open this image at full size in its usual program.")
         )
+        self.btn_choose: Any = None
+        if choose_label:
+            self.btn_choose = self.add_button(choose_label, RESPONSE_CHOOSE)
+            self.btn_choose.get_style_context().add_class("suggested-action")
+            self.btn_choose.set_tooltip_text(choose_tooltip)
         self.connect("response", self.cb_response)
         self.connect("destroy", self.cb_destroy)
         self.show_all()
-        self.show_index(0, delay=0)
+        self.show_index(self.found[0] if self.found else 0, delay=0)
 
     # -----------------------------------------------------------------
     # Layout
@@ -463,10 +486,12 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.btn_find: Any = None
         self.btn_found_previous: Any = None
         self.btn_found_next: Any = None
-        if self.load_texts is not None and self.surnames:
+        can_find = self.load_texts is not None and bool(self.surnames)
+        if can_find or self.texts is not None:
             box.pack_start(
                 Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 6
             )
+        if can_find:
             tooltip = (
                 _(
                     'Find the pages whose machine-read text has "%s", and go to the '
@@ -477,6 +502,7 @@ class ImagePreviewDialog(Gtk.Dialog):
             self.btn_find = self._button(
                 box, _("_Find Name"), f"{tooltip} {texts_tooltip}".strip(), self.cb_find
             )
+        if can_find or self.texts is not None:
             self.btn_found_previous = self._button(
                 box,
                 _("P_revious Match"),
@@ -514,6 +540,8 @@ class ImagePreviewDialog(Gtk.Dialog):
         if not self.images:
             self.status.set_text(_("This record has no images."))
             self.btn_open.set_sensitive(False)
+            if self.btn_choose is not None:
+                self.btn_choose.set_sensitive(False)
             self._update_buttons()
             return
         self.index = max(0, min(index, len(self.images) - 1))
@@ -532,6 +560,8 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.fit = True
         self.picture.clear()
         self.btn_open.set_sensitive(False)
+        if self.btn_choose is not None:
+            self.btn_choose.set_sensitive(False)
         self._update_buttons()
         self.show_page_text()
         self._say(_("Downloading..."))
@@ -593,6 +623,8 @@ class ImagePreviewDialog(Gtk.Dialog):
             return False
         self.path = path
         self.btn_open.set_sensitive(bool(path))
+        if self.btn_choose is not None:
+            self.btn_choose.set_sensitive(bool(path))
         if error:
             self._say(_("Could not get this image: %s") % error)
         elif pixbuf is None:
@@ -633,6 +665,7 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.btn_next.set_sensitive(self.index < len(self.images) - 1)
         if self.btn_find is not None:
             self.btn_find.set_sensitive(self.texts is None and bool(self.images))
+        if self.btn_found_next is not None:
             self.btn_found_previous.set_sensitive(
                 any(page < self.index for page in self.found)
             )
@@ -842,9 +875,12 @@ class ImagePreviewDialog(Gtk.Dialog):
             GLib.source_remove(self._timer)
             self._timer = 0
 
-    def run_preview(self) -> None:
-        """Show the window until it is closed."""
+    def run_preview(self) -> int | None:
+        """
+        Show the window until it is closed. Return the index of the image
+        chosen with the ``choose_label`` button, or None.
+        """
         try:
-            self.run()
+            return self.index if self.run() == RESPONSE_CHOOSE else None
         finally:
             self.destroy()
