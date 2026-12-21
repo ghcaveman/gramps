@@ -114,6 +114,15 @@ class TestCandidates(unittest.TestCase):
         )
         self.assertEqual([c.role for c in names], ["subject", "widow"])
 
+    def test_alien_case_file_titles(self) -> None:
+        """Verify "Alien Case File (A-File) for Mary Smith" names the person."""
+        title = "Alien Case File (A-File) for Mary Smith"
+        self.assertEqual(_names(title), ["Smith, Mary"])
+        self.assertEqual(_names("Alien Case File for Mary Smith"), ["Smith, Mary"])
+        query = MatchQuery(given="Mary", surnames=["Smith"])
+        result = best_match(query, {"title": title})
+        self.assertEqual(match_text(result), "100% (name only)")
+
     def test_index_and_related_titles(self) -> None:
         """Verify the common title shapes."""
         self.assertEqual(

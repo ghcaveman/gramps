@@ -427,9 +427,11 @@ def candidates_from_record(parsed: dict[str, Any]) -> list[Candidate]:
             found.append(candidate)
 
     # "... File for Mary Kreizer Smith, Widow of John A Smith, ...",
-    # "Headstone Application for John Smith", "Death Certificate of John Smith"
+    # "Headstone Application for John Smith", "Death Certificate of John Smith",
+    # "Alien Case File (A-File) for John Smith"
     match = re.search(
-        r"\b(?:file|application|record|certificate|card|report)s? (?:for|of|provided for) (.+)",
+        r"\b(?:file|application|record|certificate|card|report)s?(?: \([^)]*\))?"
+        r" (?:for|of|provided for) (.+)",
         title,
         re.I,
     )
