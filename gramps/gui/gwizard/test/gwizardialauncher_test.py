@@ -490,6 +490,62 @@ class TestGwIaLauncher(unittest.TestCase):
             wife.set_family_handle_list(handles + wife.get_family_handle_list())
         self.assertEqual(_married_surname(self.db, wife), "Smith")
 
+    def test_match_is_the_first_results_column(self) -> None:
+        """The score comes first, where long titles cannot push it out of view."""
+        module = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        window_class = getattr(module, "IaSearchDialog")
+        with patch.object(module.Gtk, "TreeViewColumn") as column:
+            window_class(MagicMock(), MagicMock(db=self.db), client=MagicMock())
+        first = column.call_args_list[0]
+        self.assertEqual(first.args[0], "Match")
+        self.assertEqual(first.kwargs["text"], getattr(module, "COL_MATCH"))
+
+    def _search_messages(self, client: Any) -> tuple[str, str]:
+        """Run a search; return the status line and the text below the table."""
+        dialog = self._preview_dialog(client)
+        module = sys.modules["gramps.gui.gwizard.gwizardialauncher"]
+        for name in ("btn_search", "chk_fulltext", "store_results"):
+            setattr(dialog, name, MagicMock())
+        dialog.store_results.__len__.return_value = 0
+        query = '"John Smith"'
+        with (
+            patch.object(dialog, "build_query", return_value=(query, "", "", "x")),
+            patch.object(dialog, "build_fulltext_query", return_value=query),
+            patch.object(module.GLib, "idle_add", lambda work: work()),
+            patch.object(module.threading, "Thread") as thread,
+            patch.object(module.LOG, "exception"),
+        ):
+            thread.side_effect = lambda target, daemon: MagicMock(start=target)
+            dialog.cb_search(None)
+        dialog.spinner.stop.assert_called_once()
+        dialog.btn_search.set_sensitive.assert_called_with(True)
+        return (
+            dialog.lbl_status.set_text.call_args.args[0],
+            dialog.txt_preview.get_buffer().set_text.call_args.args[0],
+        )
+
+    def test_search_with_no_results_says_so(self) -> None:
+        """An empty search names what was searched for."""
+        client = MagicMock()
+        client.search_fulltext.return_value = []
+        status, below = self._search_messages(client)
+        self.assertIn("No matching records found", status)
+        self.assertIn('"John Smith"', status)
+        self.assertEqual(status, below)
+
+    def test_failed_search_says_so(self) -> None:
+        """A failed search, or an unexpected error in it, is reported."""
+        failed = MagicMock()
+        failed.search_fulltext.return_value = None
+        failed.search_records.return_value = None
+        broken = MagicMock()
+        broken.search_fulltext.side_effect = AttributeError("odd reply")
+        for client in (failed, broken):
+            with self.subTest(client=client):
+                status, below = self._search_messages(client)
+                self.assertIn("Search failed", status)
+                self.assertEqual(status, below)
+
 
 if __name__ == "__main__":
     unittest.main()

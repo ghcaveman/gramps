@@ -74,6 +74,7 @@ from gramps.gen.gwizard.gwizardiamerge import (
 from gramps.gui.gwizard.gwizardiaattachdialog import IaAttachDialog
 from gramps.plugins.tool.gwizard_mediafix_common import SelectableLabel
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -286,6 +287,11 @@ class IaSearchDialog(Gtk.Dialog):
         grid_names.attach(self.chk_mnm, 6, 0, 1, 1)
         grid_names.attach(self.ent_mnm, 7, 0, 1, 1)
 
+        # Under the First Name box, for someone known by another first name.
+        self.other_name = OtherNameButton(self.ent_fn, self.chk_fn, self.chk_mn)
+        self.other_name.set_person(self.person, self.defaults["first_name"])
+        grid_names.attach(self.other_name.widget, 1, 1, 1, 1)
+
         vbox_params.pack_start(grid_names, False, False, 0)
 
         # Row 2: Years, Collection, Mediatype, Keywords
@@ -366,25 +372,38 @@ class IaSearchDialog(Gtk.Dialog):
         self.tree_results.get_selection().connect("changed", self.cb_result_selected)
 
         r_text = Gtk.CellRendererText()
+        # Long titles and author lists are cut short with "..." so that they
+        # cannot push the other columns out of the window.
+        r_long = Gtk.CellRendererText()
+        r_long.set_property("ellipsize", Pango.EllipsizeMode.END)
+
+        col_match = Gtk.TreeViewColumn(_("Match"), r_text, text=COL_MATCH)
+        # Rows are numbered best match first.
+        col_match.set_sort_column_id(COL_INDEX)
+        self.tree_results.append_column(col_match)
+
         col_year = Gtk.TreeViewColumn(_("Year/Date"), r_text, text=COL_YEAR)
         col_year.set_sort_column_id(COL_YEAR)
         self.tree_results.append_column(col_year)
 
-        col_title = Gtk.TreeViewColumn(_("Title"), r_text, text=COL_TITLE)
+        col_title = Gtk.TreeViewColumn(_("Title"), r_long, text=COL_TITLE)
         col_title.set_expand(True)
+        col_title.set_min_width(200)
+        col_title.set_resizable(True)
         self.tree_results.append_column(col_title)
 
-        col_author = Gtk.TreeViewColumn(_("Author / Creator"), r_text, text=COL_CREATOR)
+        col_author = Gtk.TreeViewColumn(_("Author / Creator"), r_long, text=COL_CREATOR)
+        col_author.set_min_width(150)
+        col_author.set_resizable(True)
         self.tree_results.append_column(col_author)
-
-        col_ident = Gtk.TreeViewColumn(_("Identifier"), r_text, text=COL_IDENTIFIER)
-        self.tree_results.append_column(col_ident)
-
-        col_match = Gtk.TreeViewColumn(_("Match"), r_text, text=COL_MATCH)
-        self.tree_results.append_column(col_match)
 
         col_media = Gtk.TreeViewColumn(_("Media"), r_text, text=COL_MEDIA)
         self.tree_results.append_column(col_media)
+
+        col_ident = Gtk.TreeViewColumn(_("Identifier"), r_long, text=COL_IDENTIFIER)
+        col_ident.set_min_width(130)
+        col_ident.set_resizable(True)
+        self.tree_results.append_column(col_ident)
 
         scrolled_results = Gtk.ScrolledWindow()
         scrolled_results.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -519,6 +538,7 @@ class IaSearchDialog(Gtk.Dialog):
         self.hits.clear()
         self.parsed_records.clear()
         self.lbl_status.set_text(_("Searching Internet Archive..."))
+        self.txt_preview.get_buffer().set_text("")
 
         fulltext = self.build_fulltext_query() if self.chk_fulltext.get_active() else ""
 
@@ -528,21 +548,25 @@ class IaSearchDialog(Gtk.Dialog):
             """
             hits: list[dict[str, Any]] | None = None
             how = _("titles and descriptions")
-            if fulltext:
-                hits = self.client.search_fulltext(fulltext, rows=25)
-                how = _("inside books")
-            if hits is None:
-                resp = self.client.search_records(
-                    query=q_text,
-                    collection=coll,
-                    mediatype="texts",
-                    start_year=s_yr,
-                    end_year=e_yr,
-                    rows=25,
-                )
-                if resp is not None:
-                    hits = IaCatalogInterface.extract_hits(resp)
-                    how = _("titles and descriptions")
+            try:
+                if fulltext:
+                    hits = self.client.search_fulltext(fulltext, rows=25)
+                    how = _("inside books")
+                if hits is None:
+                    resp = self.client.search_records(
+                        query=q_text,
+                        collection=coll,
+                        mediatype="texts",
+                        start_year=s_yr,
+                        end_year=e_yr,
+                        rows=25,
+                    )
+                    if resp is not None:
+                        hits = IaCatalogInterface.extract_hits(resp)
+                        how = _("titles and descriptions")
+            except Exception as err:  # the window must always get an answer
+                LOG.exception("Internet Archive search failed: %s", err)
+                hits = None
 
             def cb_search_finish() -> bool:
                 """
@@ -551,12 +575,24 @@ class IaSearchDialog(Gtk.Dialog):
                 self.spinner.stop()
                 self.btn_search.set_sensitive(True)
                 if hits is None:
-                    self.lbl_status.set_text(
+                    self._show_message(
                         _("Search failed or timed out. Please try again.")
                     )
                     return False
 
                 self._show_hits(hits)
+                if not hits:
+                    self._show_message(
+                        _(
+                            "No matching records found in the Internet Archive "
+                            "for %(query)s, searching %(how)s. Names are searched "
+                            "exactly as spelled; adjust your search terms and "
+                            "try again."
+                        )
+                        % {"query": q_text, "how": how}
+                    )
+                    return False
+
                 self.lbl_status.set_text(
                     ngettext(
                         "Found %(count)d item searching %(how)s. %(usage)s",
@@ -575,6 +611,11 @@ class IaSearchDialog(Gtk.Dialog):
 
         self._search_thread = threading.Thread(target=cb_search_worker, daemon=True)
         self._search_thread.start()
+
+    def _show_message(self, message: str) -> None:
+        """Say why the results table is empty, below it and in the status line."""
+        self.txt_preview.get_buffer().set_text(message)
+        self.lbl_status.set_text(message)
 
     def _show_hits(self, raw_hits: list[dict[str, Any]], select_id: str = "") -> None:
         """Populate the tree view with normalized search results."""
