@@ -377,7 +377,10 @@ class TestGwLocLauncher(unittest.TestCase):
             "btn_browser",
             "btn_merge",
             "btn_preview",
+            "chk_fn",
+            "chk_nn",
             "ent_fn",
+            "ent_nn",
             "ent_ln",
             "ent_mnm",
             "tree_results",
@@ -397,6 +400,7 @@ class TestGwLocLauncher(unittest.TestCase):
             }
         ]
         dialog.ent_fn.get_text.return_value = "John"
+        dialog.ent_nn.get_text.return_value = "Jack"
         dialog.ent_ln.get_text.return_value = "Smith"
         dialog.ent_mnm.get_text.return_value = ""
         model = MagicMock()
@@ -425,6 +429,10 @@ class TestGwLocLauncher(unittest.TestCase):
         options = window.ImagePreviewDialog.call_args.kwargs
         self.assertEqual(options["given"], "John")
         self.assertEqual(options["load_texts"](), ["Mr. John Smith"])
+
+        # Both names searched: the one on the page is looked for.
+        window = self._preview(self._dialog(full_text=["Mr. Jack Smith"]))
+        self.assertEqual(window.ImagePreviewDialog.call_args.kwargs["given"], "Jack")
 
         window = self._preview(self._dialog(full_text=[]))
         self.assertIsNone(window.ImagePreviewDialog.call_args.kwargs["load_texts"])
@@ -455,6 +463,154 @@ class TestGwLocLauncher(unittest.TestCase):
             handles = [self.db.add_family(family, trans)]
             wife.set_family_handle_list(handles + wife.get_family_handle_list())
         self.assertEqual(_married_surname(self.db, wife), "Smith")
+
+    def test_nickname_filled_in(self) -> None:
+        """The first other first name fills the Nickname box, or nothing does."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Margaret, Peggy, Meg")
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["first_name"], "Margaret")
+        self.assertEqual(defaults["nickname"], "Peggy")
+        tooltip = LocSearchDialog._nickname_tooltip(person)
+        self.assertIn("Peggy, Meg", tooltip)
+        self.assertNotIn("Peggy", LocSearchDialog._nickname_tooltip(Person()))
+
+        name.set_nick_name("")
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "")
+
+    def _name_form(self, first: bool, nickname: bool) -> Any:
+        """
+        Return a window for Margaret "Peggy" Smith, with First Name and
+        Nickname checked as asked.
+        """
+        client = MagicMock()
+        client.usage.summary_text.return_value = "Usage"
+        with patch.object(LocSearchDialog, "_build_ui"):
+            dialog = LocSearchDialog(MagicMock(), MagicMock(db=self.db), client=client)
+        for name, text, checked in (
+            ("fn", "Margaret", first),
+            ("nn", "Peggy", nickname),
+            ("mn", "Ann", False),
+            ("ln", "Smith", True),
+            ("mnm", "", False),
+        ):
+            setattr(dialog, f"ent_{name}", MagicMock(**{"get_text.return_value": text}))
+            setattr(
+                dialog, f"chk_{name}", MagicMock(**{"get_active.return_value": checked})
+            )
+        for name in (
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "chk_state",
+            "ent_state",
+            "chk_city",
+            "ent_city",
+            "chk_title",
+            "ent_title",
+            "chk_phrase",
+            "btn_search",
+            "lbl_status",
+            "spinner",
+            "store_results",
+        ):
+            widget = MagicMock()
+            widget.get_active.return_value = False
+            widget.get_text.return_value = ""
+            setattr(dialog, name, widget)
+        return dialog
+
+    def test_search_with_nickname(self) -> None:
+        """
+        Each checked first name is searched; a record found under both is
+        listed once, and a failed search is reported.
+        """
+        module = sys.modules["gramps.gui.gwizard.gwizardloclauncher"]
+
+        def search(dialog: Any, replies: list[Any]) -> list[str]:
+            """Click Search with these replies; return the names searched."""
+            dialog.client.search_pages.side_effect = replies
+            with (
+                patch.object(module.GLib, "idle_add", lambda work: work()),
+                patch.object(module.threading, "Thread") as thread,
+                patch.object(dialog, "_show_hits"),
+            ):
+                thread.side_effect = lambda target, daemon: MagicMock(start=target)
+                dialog.cb_search(None)
+                self.shown = [
+                    hit["id"]
+                    for call in dialog._show_hits.call_args_list
+                    for hit in call.args[0]
+                ]
+            return [
+                c.kwargs["query"] for c in dialog.client.search_pages.call_args_list
+            ]
+
+        pages = [
+            {"id": f"page{n}", "number_lccn": ["sn12345678"], "date": f"1912-03-0{n}"}
+            for n in (1, 2, 3)
+        ]
+        one = {"results": pages[:2]}
+        two = {"results": pages[1:]}
+        self.assertEqual(
+            search(self._name_form(True, False), [one]), ["Margaret Smith"]
+        )
+        self.assertEqual(search(self._name_form(False, True), [two]), ["Peggy Smith"])
+        names = search(self._name_form(True, True), [one, two])
+        self.assertEqual(names, ["Margaret Smith", "Peggy Smith"])
+        self.assertEqual(self.shown, ["page1", "page2", "page3"])
+
+        search(self._name_form(True, True), [one, None])
+        self.assertEqual(self.shown, [])
+
+    def test_reset_restores_the_terms(self) -> None:
+        """
+        Reset refills the boxes and the default checks, and a term's box can
+        be used only while it is checked.
+        """
+        with patch.object(LocSearchDialog, "_build_ui"):
+            dialog = LocSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "chk_fn",
+            "ent_fn",
+            "chk_nn",
+            "ent_nn",
+            "chk_mn",
+            "ent_mn",
+            "chk_ln",
+            "ent_ln",
+            "chk_mnm",
+            "ent_mnm",
+            "chk_state",
+            "ent_state",
+            "chk_city",
+            "ent_city",
+            "chk_title",
+            "ent_title",
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "years_box",
+            "chk_phrase",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.defaults["first_name"] = "Margaret"
+        dialog.defaults["death_year"] = "1950"
+        dialog.chk_fn.get_active.return_value = True
+        dialog.chk_mn.get_active.return_value = False
+        dialog.cb_reset_terms()
+        dialog.ent_fn.set_text.assert_called_with("Margaret")
+        dialog.chk_fn.set_active.assert_called_with(True)
+        dialog.chk_mn.set_active.assert_called_with(False)
+        dialog.ent_fn.set_sensitive.assert_called_with(True)
+        dialog.ent_mn.set_sensitive.assert_called_with(False)
+        dialog.ent_eyear.set_text.assert_called_with("1955")
 
 
 if __name__ == "__main__":
