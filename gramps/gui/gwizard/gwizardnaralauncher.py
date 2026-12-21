@@ -50,6 +50,7 @@ from gi.repository import Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import surname_text
 from gramps.gen.gwizard.gwizard_filemerge_media import base_path_configured
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import other_given_names
 from gramps.gen.display.place import displayer as place_displayer
 from gramps.gen.gwizard.gwizardnaramatch import (
     CENSUS_COUNTY_SCORE,
@@ -75,7 +76,6 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     wars_of,
 )
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
-    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -87,6 +87,7 @@ LOG = logging.getLogger(__name__)
 # filled in from the target person but left out until checked.
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "first_name": True,
+    "nickname": False,
     "middle_name": False,
     "last_name": True,
     "married_name": False,
@@ -136,12 +137,16 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     'birth_place' and 'death_place' are the city (the place's own name, not
     its enclosing county or country) of the birth and death events.
 
-    :returns: Dictionary with keys 'first_name', 'middle_name', 'last_name',
+    'nickname' is the first other name the person goes by: a nickname, call
+    name or the first name of an alternate name.
+
+    :returns: Dictionary with keys 'first_name', 'nickname', 'middle_name', 'last_name',
         'married_name', 'query', 'birth_year', 'birth_place', 'death_year',
         'death_place'.
     """
     defaults = {
         "first_name": "",
+        "nickname": "",
         "middle_name": "",
         "last_name": "",
         "married_name": "",
@@ -164,6 +169,12 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
             defaults["middle_name"] = " ".join(given_names[1:])
         defaults["last_name"] = ln
         defaults["query"] = f"{fn} {ln}".strip() or pname.get_name().strip()
+    others = [
+        name
+        for name in other_given_names(person)
+        if name.casefold() != defaults["first_name"].casefold()
+    ]
+    defaults["nickname"] = others[0] if others else ""
     defaults["married_name"] = _married_surname(db, person)
 
     # Birth year
@@ -508,7 +519,7 @@ class NaraSearchDialog(Gtk.Dialog):
         self.married_name_entry = self.term_entries["married_name"]
         self.query_entry = self.term_entries["keywords"]
 
-        button_column = len(self.term_entries)
+        # Reset and Search stand at the end of the status line, below.
         self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
         self.btn_reset.set_tooltip_text(
             _(
@@ -517,7 +528,6 @@ class NaraSearchDialog(Gtk.Dialog):
             )
         )
         self.btn_reset.connect("clicked", self.cb_reset_terms)
-        search_grid.attach(self.btn_reset, button_column, 1, 1, 1)
 
         self.btn_search = Gtk.Button(label=_("_Search"), use_underline=True)
         self.btn_search.get_style_context().add_class("suggested-action")
@@ -525,7 +535,6 @@ class NaraSearchDialog(Gtk.Dialog):
             _("Search the National Archives Catalog using the checked terms.")
         )
         self.btn_search.connect("clicked", self.cb_search)
-        search_grid.attach(self.btn_search, button_column + 1, 1, 1, 1)
 
         # Row 2: options under the name and date columns, as on the WikiTree
         # dialog: Exact name under the names, the years after death under
@@ -540,16 +549,7 @@ class NaraSearchDialog(Gtk.Dialog):
                 'Angus".'
             )
         )
-        # Offered only for a target person known by another first name.
-        self.other_name = OtherNameButton(
-            self.term_entries["first_name"],
-            self.term_checks["first_name"],
-            self.term_checks["middle_name"],
-        )
-        name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        name_box.pack_start(self.exact_check, False, False, 0)
-        name_box.pack_start(self.other_name.widget, False, False, 0)
-        search_grid.attach(name_box, 0, 2, term_keys.index("birth_year"), 1)
+        search_grid.attach(self.exact_check, 0, 2, term_keys.index("birth_year"), 1)
 
         after_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         after_label = Gtk.Label(label=_("Records up to"))
@@ -581,7 +581,7 @@ class NaraSearchDialog(Gtk.Dialog):
         )
         self.online_check.set_active(False)
         filter_box.pack_start(self.online_check, False, False, 0)
-        search_grid.attach(filter_box, 0, 3, button_column + 2, 1)
+        search_grid.attach(filter_box, 0, 3, len(term_keys), 1)
 
         # Row 4: maximum number of records
         adv_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -593,12 +593,12 @@ class NaraSearchDialog(Gtk.Dialog):
         self.limit_spin = Gtk.SpinButton(adjustment=limit_adj, climb_rate=1, digits=0)
         adv_box.pack_start(self.limit_spin, False, False, 0)
 
-        search_grid.attach(adv_box, 0, 4, button_column + 2, 1)
+        search_grid.attach(adv_box, 0, 4, len(term_keys), 1)
 
         content.pack_start(search_grid, False, False, 0)
 
         # -----------------------------------------------------------------
-        # 3. Status Message
+        # 3. Status Message, with Reset and Search at its end
         # -----------------------------------------------------------------
         self.status_label = Gtk.Label()
         # Status and error messages can be selected and copied.
@@ -612,7 +612,13 @@ class NaraSearchDialog(Gtk.Dialog):
                 "checks or unchecks a term."
             )
         )
-        content.pack_start(self.status_label, False, False, 0)
+        self.status_label.set_hexpand(True)
+        status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        status_box.pack_start(self.status_label, True, True, 0)
+        for button in (self.btn_reset, self.btn_search):
+            button.set_valign(Gtk.Align.CENTER)
+            status_box.pack_start(button, False, False, 0)
+        content.pack_start(status_box, False, False, 0)
 
         # -----------------------------------------------------------------
         # 4. Results Table
@@ -752,10 +758,25 @@ class NaraSearchDialog(Gtk.Dialog):
                 if key != "keywords":
                     self.term_entries[key].set_text(defaults.get(key, ""))
             self.query_entry.set_text("")
+            # The box holds one name; the others can be typed over it.
+            names = other_given_names(target_person)
+            self.term_entries["nickname"].set_tooltip_text(
+                _("Other first names in the Family Tree: %s.") % ", ".join(names)
+                if len(names) > 1
+                else self._nickname_tooltip()
+            )
         elif default_query:
             self.query_entry.set_text(default_query.strip())
-        first_name = defaults.get("first_name", "") if target_person else ""
-        self.other_name.set_person(target_person, first_name)
+
+    @staticmethod
+    def _nickname_tooltip() -> str:
+        """Return what the Nickname box is for."""
+        return _(
+            "Another first name of the person: a nickname, call name or "
+            "alternate name from the Family Tree. Checked together with "
+            "First Name, records under either name are found (this uses "
+            "two NARA queries); checked alone, only this name is searched."
+        )
 
     @staticmethod
     def _term_specs() -> list[tuple[str, str, str, str, int]]:
@@ -765,7 +786,7 @@ class NaraSearchDialog(Gtk.Dialog):
 
         The underlined letters must not clash with each other, with E_xact
         name, or with the dialog's buttons (Change Tar_get, _Reset, _Search,
-        _Merge, _Help, _Close).
+        _Merge, _Help, _Close, Pre_view).
         """
         return [
             (
@@ -774,6 +795,13 @@ class NaraSearchDialog(Gtk.Dialog):
                 _("Given name"),
                 _("First given name (wildcard * allowed)."),
                 0,
+            ),
+            (
+                "nickname",
+                _("N_ickname"),
+                _("Other first name"),
+                NaraSearchDialog._nickname_tooltip(),
+                10,
             ),
             (
                 "middle_name",
@@ -872,10 +900,22 @@ class NaraSearchDialog(Gtk.Dialog):
             return ""
         return str(self.term_entries[key].get_text()).strip()
 
-    def _search_query(self) -> str:
-        """Return the NARA keyword query built from the checked terms."""
+    def _search_terms(self) -> list[dict[str, str]]:
+        """
+        Return the checked terms, once for each first name to search: the
+        First Name and the Nickname when both are checked, as NARA's search
+        has no OR.
+        """
         terms = {key: self._term_value(key) for key in self.term_entries}
-        return build_nara_query(terms, exact=bool(self.exact_check.get_active()))
+        names = [terms["first_name"], terms.pop("nickname")]
+        names = [name for name in dict.fromkeys(names) if name] or [""]
+        return [{**terms, "first_name": name} for name in names]
+
+    def _search_queries(self) -> list[str]:
+        """Return the NARA keyword queries built from the checked terms."""
+        exact = bool(self.exact_check.get_active())
+        queries = [build_nara_query(terms, exact) for terms in self._search_terms()]
+        return [query for query in dict.fromkeys(queries) if query]
 
     def _record_years(self) -> tuple[str, str]:
         """
@@ -967,13 +1007,13 @@ class NaraSearchDialog(Gtk.Dialog):
         """
         Execute search against NARA Catalog API and populate the results table.
         """
-        query = self._search_query()
+        queries = self._search_queries()
         start_year, end_year = self._record_years()
         limit = int(self.limit_spin.get_value())
         selected_mat = self.material_combo.get_active_id() or None
         online_only = self.online_check.get_active()
 
-        if not query:
+        if not queries:
             self.status_label.set_text(
                 _("Please check and fill in a name, keyword, or NAID to search.")
             )
@@ -983,22 +1023,31 @@ class NaraSearchDialog(Gtk.Dialog):
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
 
+        hits: list[dict[str, Any]] = []
         try:
-            response = self.client.search_records(
-                query=query,
-                rows=limit,
-                material_type=selected_mat,
-                available_online=bool(online_only),
-                start_year=start_year,
-                end_year=end_year,
-            )
-            hits = self.client.extract_hits(response)
+            for query in queries:
+                response = self.client.search_records(
+                    query=query,
+                    rows=limit,
+                    material_type=selected_mat,
+                    available_online=bool(online_only),
+                    start_year=start_year,
+                    end_year=end_year,
+                )
+                # A record found under both names is listed once.
+                seen = {NaraCatalogInterface.parse_record(hit)["naid"] for hit in hits}
+                hits += [
+                    hit
+                    for hit in self.client.extract_hits(response)
+                    if not seen
+                    or NaraCatalogInterface.parse_record(hit)["naid"] not in seen
+                ]
         except Exception as err:
             LOG.error("NARA search failed: %s", err)
             self.status_label.set_text(_("NARA search failed: %s") % str(err))
             return
 
-        self._show_hits(hits, query)
+        self._show_hits(hits, _(" or ").join(queries))
 
     def _show_hits(self, hits: list[dict[str, Any]], query: str) -> None:
         """
@@ -1021,24 +1070,15 @@ class NaraSearchDialog(Gtk.Dialog):
             return
 
         match_query = self._match_query()
-        # The names sent in the search; none when a NAID was asked for.
-        searched_names = (
-            []
-            if _is_naid(query)
-            else [
-                name
-                for name in (
-                    self._term_value(key)
-                    for key in (
-                        "first_name",
-                        "middle_name",
-                        "last_name",
-                        "married_name",
-                    )
-                )
-                if name
+        # The names sent in each search; none when a NAID was asked for.
+        searched_names = [
+            [
+                terms[key]
+                for key in ("first_name", "middle_name", "last_name", "married_name")
+                if terms[key] and not _is_naid(query)
             ]
-        )
+            for terms in self._search_terms()
+        ]
         places = self._person_places()
         # A record asked for by its NAID is always shown.
         start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
@@ -1071,7 +1111,7 @@ class NaraSearchDialog(Gtk.Dialog):
                         if census == CENSUS_SAME_COUNTY
                         else CENSUS_STATE_SCORE
                     )
-                elif only_in_page_text(searched_names, hit):
+                elif all(only_in_page_text(names, hit) for names in searched_names):
                     # Nobody to score: say why the record was found.
                     text = PAGE_TEXT_ONLY
             if people:
@@ -1187,6 +1227,9 @@ class NaraSearchDialog(Gtk.Dialog):
             'catalog titles have it ("Grant Harold"), so records that only have '
             "the words somewhere apart are left out. With Married Name checked, "
             "the married surname is used and the birth surname must also appear.\n"
+            "• <b>Nickname:</b> Another first name of the person, from the Family "
+            "Tree. Checked with First Name, records under either name are found; "
+            "uncheck First Name to search the nickname only.\n"
             "• <b>Exact name:</b> Searches the name in the order written "
             '("Harold Grant").\n'
             "• <b>Birth and Death Year:</b> Filter by the records' dates, not the "
@@ -1248,6 +1291,7 @@ class NaraSearchDialog(Gtk.Dialog):
         surnames = [name for name in (text("last_name"), text("married_name")) if name]
         return MatchQuery(
             given=text("first_name"),
+            other_givens=[name for name in (text("nickname"),) if name],
             middle=text("middle_name"),
             surnames=surnames,
             birth_year=year("birth_year"),
@@ -1373,7 +1417,7 @@ class NaraSearchDialog(Gtk.Dialog):
             % {"naid": naid, "title": parsed["title"]},
             page_url=parsed["web_url"],
             load_texts=load_texts,
-            given=query.given,
+            given=self._search_terms()[0]["first_name"] or query.given,
             surnames=query.surnames,
             texts_tooltip=_("Uses one NARA query per record."),
             parent=self,
@@ -1636,7 +1680,7 @@ class NaraSearchDialog(Gtk.Dialog):
         :returns: Parameter dictionary for NaraGWizard.
         :rtype: dict[str, Any]
         """
-        query = self._search_query()
+        query = next(iter(self._search_queries()), "")
         start_year, end_year = self._record_years()
         limit = int(self.limit_spin.get_value())
         selected_mat = self.material_combo.get_active_id() or None
