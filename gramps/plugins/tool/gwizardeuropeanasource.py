@@ -117,6 +117,7 @@ def _record_query_to_ind(query: RecordQuery) -> dict[str, Any]:
         "death_year": query.death_year,
         "places": list(getattr(query, "places", []) or []),
         "tags": set(getattr(query, "tags", set()) or set()),
+        "other_givens": list(getattr(query, "other_givens", []) or []),
     }
 
 
@@ -146,6 +147,7 @@ class EuropeanaSource(RecordSource):
     tiers = (TIER_SCORE,)
     max_queries_per_person = 3
     skip_cited = False
+    searches_other_names = True
     max_searches_per_scan = 150
     europe_only = True
     first_record_year = 1000

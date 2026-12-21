@@ -261,7 +261,15 @@ _GIVEN_NAME_GROUPS: tuple[tuple[str, ...], ...] = (
     ("Maria", "Mary", "Marie", "María"),
     ("Caterina", "Catherine", "Katherine", "Catharina", "Katharina", "Catalina"),
     ("Francesca", "Frances", "Françoise", "Franziska", "Francisca"),
-    ("Giuseppina", "Josephine", "Joséphine", "Josefina", "Josepha"),
+    (
+        "Giuseppina",
+        "Giuseppa",
+        "Josephine",
+        "Joséphine",
+        "Josefina",
+        "Josepha",
+        "Josefa",
+    ),
     ("Angela", "Angèle", "Ángela"),
     ("Angiolina", "Angelina"),
     ("Anna", "Anne", "Ann", "Ana"),
@@ -1036,6 +1044,8 @@ def candidates_from_record(
     # The target's own name, in any language and in either order.
     if query is not None:
         forms = given_name_forms(query.given, query.middle)
+        for other in getattr(query, "other_givens", []) or []:
+            forms += [f for f in given_name_forms(other) if f not in forms]
         for surname in query.surnames:
             surname = (surname or "").strip()
             if not surname:
@@ -1156,8 +1166,8 @@ def record_candidate(
     """
     Convert Candidate into the shared GWizard RecordCandidate model. With
     ``query``, a given name that is the target's in another language
-    ("Louis" for "Luigi") is written in the tree's form, so shared scoring
-    counts it as the same name.
+    ("Louis" for "Luigi"), or one of the target's other first names, is
+    written in the tree's form, so shared scoring counts it as the same name.
     """
     given = candidate.given
     middle = candidate.middle
@@ -1175,6 +1185,11 @@ def record_candidate(
             given = query.given
         elif not middle and same_given_name(given, tree_double):
             given, middle = query.given, query.middle
+        elif any(
+            same_given_name(given, other)
+            for other in getattr(query, "other_givens", []) or []
+        ):
+            given = query.given
     return RecordCandidate(
         given=given,
         middle=middle,

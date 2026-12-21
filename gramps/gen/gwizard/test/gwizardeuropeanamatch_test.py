@@ -253,6 +253,12 @@ class TestGwEuropeanaMatchingRules(unittest.TestCase):
         older, _compared = score_candidate(_luigi(), cand, {"title": "x", "year": 1800})
         self.assertGreater(alone, older)
 
+    def test_giuseppa_is_a_known_form(self) -> None:
+        """Giuseppa is in the same group as Giuseppina and Josefa."""
+        self.assertTrue(same_given_name("Giuseppa", "Josefa"))
+        self.assertTrue(same_given_name("Giuseppina", "Giuseppa"))
+        self.assertIn("Josephine", given_name_forms("Giuseppa")[:4])
+
 
 if __name__ == "__main__":
     unittest.main()
