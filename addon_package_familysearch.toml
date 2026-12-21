@@ -11,7 +11,7 @@
 package = "GWizardFamilySearchMerge"
 
 # The branch this config is built from; package_addon.py picks it by this.
-branch = "gwizard_familysearch"
+branch = "gwizard_familysearch_merge"
 
 [registration]
 id = "gwizardfsmerge"
