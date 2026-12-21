@@ -59,7 +59,6 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
 from gramps.gen.const import GRAMPS_LOCALE as glocale, USER_HOME
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import other_given_names
 from gramps.gui.dialog import ICON
 
 _ = glocale.translation.sgettext
@@ -107,91 +106,6 @@ class SelectableLabel(Gtk.Label):
 
         if size_request is not None:
             self.set_size_request(*size_request)
-
-
-# ------------------------------------------------------------
-#
-# OtherNameButton
-#
-# ------------------------------------------------------------
-class OtherNameButton:
-    """
-    A button for an archive's search window that puts another first name of
-    the person (a nickname, call name or alternate name) in the First Name
-    box: Use "Peggy" for a Margaret, then Use "Margaret" to go back.
-
-    ``widget`` is the button to put in the window. It is shown only while
-    the person has more than one first name.
-    """
-
-    def __init__(self, entry: Any, first_check: Any, middle_check: Any) -> None:
-        """
-        Make the button, hidden until set_person finds other names.
-
-        :param entry: The First Name box.
-        :param first_check: Its check button, checked when a name is used.
-        :param middle_check: The Middle Name check button. Middle names go
-            with the birth name, so it is unchecked with another one.
-        """
-        self.entry = entry
-        self.first_check = first_check
-        self.middle_check = middle_check
-        self.names: list[str] = []
-        self.widget = Gtk.Button()
-        # show_all() on the window must not show it for people with one name.
-        self.widget.set_no_show_all(True)
-        self.widget.set_tooltip_text(
-            _(
-                "Put another first name of this person in the First Name box: "
-                "a nickname, call name or alternate name from the Family Tree. "
-                "Then search as usual."
-            )
-        )
-        self.widget.connect("clicked", self.cb_clicked)
-        # Typing in the box changes which name comes next.
-        entry.connect("changed", self.cb_entry_changed)
-
-    def set_person(self, person: Any, first_name: str = "") -> None:
-        """
-        Offer the first names of ``person`` (None for nobody), starting from
-        ``first_name``, the one the window fills in.
-        """
-        others = other_given_names(person) if person is not None else []
-        self.names = [name for name in dict.fromkeys([first_name, *others]) if name]
-        self.update()
-
-    def next_name(self) -> str:
-        """
-        Return the name after the one in the First Name box, going round
-        through the person's names, or "" when they have only one.
-        """
-        if len(self.names) < 2:
-            return ""
-        current = str(self.entry.get_text()).strip()
-        if current not in self.names:
-            return self.names[0]
-        return self.names[(self.names.index(current) + 1) % len(self.names)]
-
-    def update(self) -> None:
-        """Name the next first name on the button, or hide the button."""
-        name = self.next_name()
-        self.widget.set_label(_('Use "%s"') % name if name else "")
-        self.widget.set_visible(bool(name))
-
-    def cb_entry_changed(self, _entry: Any = None) -> None:
-        """Keep the button's name right when the First Name box changes."""
-        self.update()
-
-    def cb_clicked(self, _widget: Any = None) -> None:
-        """Put the next first name in the First Name box."""
-        name = self.next_name()
-        if not name:
-            return
-        self.entry.set_text(name)
-        self.first_check.set_active(True)
-        if name != self.names[0]:
-            self.middle_check.set_active(False)
-        self.update()
 
 
 # ------------------------------------------------------------
