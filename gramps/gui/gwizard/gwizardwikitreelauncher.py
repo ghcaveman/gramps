@@ -63,6 +63,7 @@ from gramps.gen.gwizard.gwizardwikitreematch import (
     score_profile,
 )
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    OtherNameButton,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -406,8 +407,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         self.birth_year_entry = self.term_entries["birth_year"]
         self.father_first_name_entry = self.term_entries["father_first_name"]
         self.mother_first_name_entry = self.term_entries["mother_first_name"]
-        self.father_first_name_entry = self.term_entries["father_first_name"]
-        self.mother_first_name_entry = self.term_entries["mother_first_name"]
         self.birth_location_entry = self.term_entries["birth_location"]
         self.death_year_entry = self.term_entries["death_year"]
         self.death_location_entry = self.term_entries["death_location"]
@@ -418,6 +417,13 @@ class WikiTreeSearchDialog(Gtk.Dialog):
 
         # Surname options: which last name to match, and spelling variants.
         name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # Under the First Name box, for someone known by another first name.
+        self.other_name = OtherNameButton(
+            self.term_entries["first_name"],
+            self.term_checks["first_name"],
+            self.term_checks["middle_name"],
+        )
+        name_box.pack_start(self.other_name.widget, False, False, 0)
         match_label = Gtk.Label(label=_("Last name matc_h:"), use_underline=True)
         self.last_name_match_combo = Gtk.ComboBoxText()
         for match_id, match_text in self._last_name_match_options():
@@ -652,17 +658,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 _("Mother's first name"),
                 _("Mother's first name to search WikiTree by."),
                 10,
-            ),
-            (
-                "married_name",
-                _("Married _Name"),
-                _("Current surname"),
-                _(
-                    "Married or other current surname, searched as WikiTree's "
-                    "current last name. Filled from a Married Name alternate "
-                    "name, or for a woman from her husband's surname."
-                ),
-                14,
             ),
             (
                 "gender",
@@ -901,6 +896,8 @@ class WikiTreeSearchDialog(Gtk.Dialog):
                 fn, ln = WikiTreeGWizard._parse_query_names(query)
                 self.first_name_entry.set_text(fn)
                 self.last_name_entry.set_text(ln)
+        first_name = defaults["first_name"] if target_person else ""
+        self.other_name.set_person(target_person, first_name)
 
     def _update_target_label(self) -> None:
         """
