@@ -31,7 +31,7 @@ import sys
 import unittest
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -415,6 +415,95 @@ class TestGwDplaLauncher(unittest.TestCase):
             handles = [self.db.add_family(family, trans)]
             wife.set_family_handle_list(handles + wife.get_family_handle_list())
         self.assertEqual(_married_surname(self.db, wife), "Smith")
+
+    def test_reset_restores_the_terms(self) -> None:
+        """
+        Reset refills the boxes and the default checks, and a term's box can
+        be used only while it is checked.
+        """
+        with patch.object(DplaSearchDialog, "_build_ui"):
+            dialog = DplaSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for name in (
+            "chk_fn",
+            "ent_fn",
+            "chk_nn",
+            "ent_nn",
+            "chk_mn",
+            "ent_mn",
+            "chk_ln",
+            "ent_ln",
+            "chk_mnm",
+            "ent_mnm",
+            "chk_state",
+            "ent_state",
+            "chk_city",
+            "ent_city",
+            "chk_years",
+            "ent_syear",
+            "ent_eyear",
+            "years_box",
+        ):
+            setattr(dialog, name, MagicMock())
+        dialog.defaults["first_name"] = "Margaret"
+        dialog.defaults["death_year"] = "1950"
+        dialog.chk_fn.get_active.return_value = True
+        dialog.chk_mn.get_active.return_value = False
+        dialog.cb_reset_terms()
+        dialog.ent_fn.set_text.assert_called_with("Margaret")
+        dialog.chk_fn.set_active.assert_called_with(True)
+        dialog.chk_mn.set_active.assert_called_with(False)
+        dialog.ent_fn.set_sensitive.assert_called_with(True)
+        dialog.ent_mn.set_sensitive.assert_called_with(False)
+
+    def test_nicknames_are_a_search_term(self) -> None:
+        """The tree's nicknames fill the box and are searched while checked."""
+        person = Person()
+        name = Name()
+        name.set_first_name("Margaret")
+        name.set_nick_name("Peggy, Meg")
+        surname = Surname()
+        surname.set_surname("Smith")
+        name.add_surname(surname)
+        person.set_primary_name(name)
+        defaults = _extract_person_search_defaults(self.db, person)
+        self.assertEqual(defaults["nickname"], "Peggy, Meg")
+
+        with patch.object(DplaSearchDialog, "_build_ui"):
+            dialog = DplaSearchDialog(
+                MagicMock(), MagicMock(db=self.db), client=MagicMock()
+            )
+        for key, text, checked in (
+            ("fn", "Margaret", True),
+            ("nn", "Peggy, Meg", True),
+            ("mn", "", False),
+            ("ln", "Smith", True),
+            ("mnm", "", False),
+            ("state", "", False),
+            ("city", "", False),
+        ):
+            entry = MagicMock(**{"get_text.return_value": text})
+            check = MagicMock(**{"get_active.return_value": checked})
+            setattr(dialog, f"ent_{key}", entry)
+            setattr(dialog, f"chk_{key}", check)
+        dialog.chk_years = MagicMock(**{"get_active.return_value": False})
+        for first, nickname, query in (
+            (
+                True,
+                True,
+                '"Margaret Smith" OR "Smith, Margaret" OR "Peggy Smith" '
+                'OR "Meg Smith"',
+            ),
+            (True, False, '"Margaret Smith" OR "Smith, Margaret"'),
+            (False, True, '"Peggy Smith" OR "Smith, Peggy" OR "Meg Smith"'),
+        ):
+            with self.subTest(first=first, nickname=nickname):
+                dialog.chk_fn.get_active.return_value = first
+                dialog.chk_nn.get_active.return_value = nickname
+                self.assertEqual(dialog.build_query()[0], query)
+        dialog.chk_ln.get_active.return_value = False
+        self.assertEqual(dialog.build_query()[0], '"Peggy" OR "Meg"')
 
 
 if __name__ == "__main__":

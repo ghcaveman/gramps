@@ -53,6 +53,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import query_for_person
 from gramps.gen.gwizard.gwizarddplamatch import (
+    MAX_SEARCHED_NICKNAMES,
     QueryNames,
     best_match,
     dominant_us_state,
@@ -85,6 +86,8 @@ LOG = logging.getLogger(__name__)
 # Search term defaults
 SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "first_name": True,
+    # One search covers these too, so they are searched unless unchecked.
+    "nickname": True,
     "middle_name": False,
     "last_name": True,
     "married_name": False,
@@ -234,6 +237,7 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """Extract default search values from a Person object."""
     defaults = {
         "first_name": "",
+        "nickname": "",
         "middle_name": "",
         "last_name": "",
         "married_name": "",
@@ -283,6 +287,8 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
 
     if db:
         query = query_for_person(db, person)
+        nicknames = query_names(query).nicknames
+        defaults["nickname"] = ", ".join(nicknames[:MAX_SEARCHED_NICKNAMES])
         # The most named state fills the box even without a majority.
         states = extract_us_states(list(query.places))
         defaults["state"] = states[0] if states else ""
@@ -359,98 +365,23 @@ class DplaSearchDialog(Gtk.Dialog):
             )
             content.pack_start(lbl_banner, False, False, 0)
 
-        # Search parameters frame
-        frame_params = Gtk.Frame(label=_("Search DPLA Historical Records"))
-        vbox_params = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        vbox_params.set_margin_top(6)
-        vbox_params.set_margin_bottom(6)
-        vbox_params.set_margin_start(8)
-        vbox_params.set_margin_end(8)
-        frame_params.add(vbox_params)
-        content.pack_start(frame_params, False, False, 0)
-
-        # Row 1: First name, Middle name, Last name, Married name
-        grid_names = Gtk.Grid()
-        grid_names.set_column_spacing(10)
-        grid_names.set_row_spacing(4)
-
-        self.chk_fn = Gtk.CheckButton(label=_("First Name:"))
-        self.chk_fn.set_active(SEARCH_TERM_DEFAULTS["first_name"])
-        self.ent_fn = Gtk.Entry(text=self.defaults["first_name"])
-        grid_names.attach(self.chk_fn, 0, 0, 1, 1)
-        grid_names.attach(self.ent_fn, 1, 0, 1, 1)
-
-        self.chk_mn = Gtk.CheckButton(label=_("Middle Name:"))
-        self.chk_mn.set_active(SEARCH_TERM_DEFAULTS["middle_name"])
-        self.ent_mn = Gtk.Entry(text=self.defaults["middle_name"])
-        grid_names.attach(self.chk_mn, 2, 0, 1, 1)
-        grid_names.attach(self.ent_mn, 3, 0, 1, 1)
-
-        self.chk_ln = Gtk.CheckButton(label=_("Last Name:"))
-        self.chk_ln.set_active(SEARCH_TERM_DEFAULTS["last_name"])
-        self.ent_ln = Gtk.Entry(text=self.defaults["last_name"])
-        grid_names.attach(self.chk_ln, 4, 0, 1, 1)
-        grid_names.attach(self.ent_ln, 5, 0, 1, 1)
-
-        self.chk_mnm = Gtk.CheckButton(label=_("Married Name:"))
-        self.chk_mnm.set_active(SEARCH_TERM_DEFAULTS["married_name"])
-        self.ent_mnm = Gtk.Entry(text=self.defaults["married_name"])
-        grid_names.attach(self.chk_mnm, 6, 0, 1, 1)
-        grid_names.attach(self.ent_mnm, 7, 0, 1, 1)
-
-        vbox_params.pack_start(grid_names, False, False, 0)
-
-        # Row 2: Years, State, City
-        grid_filters = Gtk.Grid()
-        grid_filters.set_column_spacing(10)
-        grid_filters.set_row_spacing(4)
-
-        self.chk_years = Gtk.CheckButton(label=_("Years (Start - End):"))
-        has_years = bool(self.defaults["start_year"] or self.defaults["end_year"])
-        self.chk_years.set_active(has_years)
-        self.ent_syear = Gtk.Entry(text=self.defaults["start_year"])
-        self.ent_syear.set_width_chars(6)
-        lbl_dash = Gtk.Label(label="-")
-        self.ent_eyear = Gtk.Entry(text=self.defaults["end_year"])
-        self.ent_eyear.set_width_chars(6)
-
-        hbox_y = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        hbox_y.pack_start(self.ent_syear, False, False, 0)
-        hbox_y.pack_start(lbl_dash, False, False, 0)
-        hbox_y.pack_start(self.ent_eyear, False, False, 0)
-
-        grid_filters.attach(self.chk_years, 0, 0, 1, 1)
-        grid_filters.attach(hbox_y, 1, 0, 1, 1)
-
-        self.chk_state = Gtk.CheckButton(label=_("State:"))
-        # Common surnames are kept to the person's state, as the scan does.
-        surnames = [self.defaults["last_name"], self.defaults["married_name"]]
-        self.chk_state.set_active(
-            bool(self.defaults["state_dominant"])
-            and any(is_common_surname(s) for s in surnames if s)
+        # Search terms, in two rows: names, then the rest
+        names = self._add_term_row(content)
+        self.chk_fn, self.ent_fn = self._add_term(names, 0, _("First Name"))
+        self.chk_nn, self.ent_nn = self._add_term(
+            names, 1, _("Nickname"), tooltip=self._nickname_tooltip(self.person)
         )
-        self.ent_state = Gtk.Entry(text=self.defaults["state"])
-        grid_filters.attach(self.chk_state, 2, 0, 1, 1)
-        grid_filters.attach(self.ent_state, 3, 0, 1, 1)
+        self.chk_mn, self.ent_mn = self._add_term(names, 2, _("Middle Name"))
+        self.chk_ln, self.ent_ln = self._add_term(names, 3, _("Last Name"))
+        self.chk_mnm, self.ent_mnm = self._add_term(names, 4, _("Married Name"))
 
-        self.chk_city = Gtk.CheckButton(label=_("City:"))
-        self.chk_city.set_active(False)
-        self.ent_city = Gtk.Entry(text=self.defaults["city"])
-        grid_filters.attach(self.chk_city, 4, 0, 1, 1)
-        grid_filters.attach(self.ent_city, 5, 0, 1, 1)
+        filters = self._add_term_row(content)
+        self._add_years_term(filters, 0)
+        self.chk_state, self.ent_state = self._add_term(filters, 1, _("State"))
+        self.chk_city, self.ent_city = self._add_term(filters, 2, _("City"))
 
-        vbox_params.pack_start(grid_filters, False, False, 0)
-
-        # Row 3: Action & Search Button
-        hbox_action = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.btn_search = Gtk.Button(label=_("Search DPLA"))
-        self.btn_search.connect("clicked", self.cb_search)
-        hbox_action.pack_end(self.btn_search, False, False, 0)
-
-        self.spinner = Gtk.Spinner()
-        hbox_action.pack_end(self.spinner, False, False, 0)
-
-        vbox_params.pack_start(hbox_action, False, False, 0)
+        self._add_status_row(content)
+        self._fill_terms()
 
         # Results Paned view
         vpaned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
@@ -507,12 +438,6 @@ class DplaSearchDialog(Gtk.Dialog):
         vbox_preview.pack_start(scrolled_preview, True, True, 0)
         vpaned.pack2(vbox_preview, False, False)
 
-        # Status & usage footer
-        self.lbl_status = SelectableLabel(
-            label=self.client.usage.summary_text(), xalign=0
-        )
-        content.pack_start(self.lbl_status, False, False, 0)
-
         # Dialog Buttons
         self.btn_close = self.add_button(_("Close"), Gtk.ResponseType.CLOSE)
         self.btn_browser = Gtk.Button(label=_("View in Browser"))
@@ -537,21 +462,177 @@ class DplaSearchDialog(Gtk.Dialog):
 
         self.show_all()
 
+    def _add_term_row(self, content: Any) -> Any:
+        """Add an empty row for search terms to the window and return it."""
+        row = Gtk.Grid()
+        row.set_column_spacing(8)
+        row.set_row_spacing(4)
+        content.pack_start(row, False, False, 0)
+        return row
+
+    def _add_term(
+        self, row: Any, column: int, label: str, box: Any = None, tooltip: str = ""
+    ) -> tuple[Any, Any]:
+        """
+        Add a search term to a row: a check button above its box, which is
+        greyed out while the term is unchecked. The box is a text box
+        unless one is given.
+
+        :returns: The check button and the box.
+        """
+        check = Gtk.CheckButton(label=label)
+        if box is None:
+            box = Gtk.Entry()
+        box.set_hexpand(True)
+        if tooltip:
+            check.set_tooltip_text(tooltip)
+            box.set_tooltip_text(tooltip)
+        check.connect("toggled", self.cb_term_toggled, box)
+        row.attach(check, column, 0, 1, 1)
+        row.attach(box, column, 1, 1, 1)
+        return check, box
+
+    def _add_years_term(self, row: Any, column: int) -> None:
+        """Add the Years term, whose box is a first and a last year."""
+        self.ent_syear = Gtk.Entry()
+        self.ent_eyear = Gtk.Entry()
+        years = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for entry in (self.ent_syear, self.ent_eyear):
+            entry.set_width_chars(6)
+        years.pack_start(self.ent_syear, True, True, 0)
+        years.pack_start(Gtk.Label(label="-"), False, False, 0)
+        years.pack_start(self.ent_eyear, True, True, 0)
+        self.chk_years, self.years_box = self._add_term(
+            row, column, _("Years (Start - End)"), years
+        )
+
+    def cb_term_toggled(self, check: Any, box: Any) -> None:
+        """Let a term's box be used only while its check button is checked."""
+        box.set_sensitive(bool(check.get_active()))
+
+    def _add_status_row(self, content: Any) -> None:
+        """
+        Add the status line under the search terms, with Reset and Search
+        at its end.
+        """
+        self.lbl_status = SelectableLabel(
+            label=self.client.usage.summary_text(), can_focus=True
+        )
+        self.lbl_status.set_halign(Gtk.Align.FILL)
+        self.spinner = Gtk.Spinner()
+
+        self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
+        self.btn_reset.set_tooltip_text(
+            _(
+                "Restore the search terms taken from the target person and "
+                "the default selection."
+            )
+        )
+        self.btn_reset.connect("clicked", self.cb_reset_terms)
+
+        self.btn_search = Gtk.Button(label=_("_Search"), use_underline=True)
+        self.btn_search.get_style_context().add_class("suggested-action")
+        self.btn_search.set_tooltip_text(
+            _("Search DPLA using the checked terms above.")
+        )
+        self.btn_search.connect("clicked", self.cb_search)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.pack_start(self.lbl_status, True, True, 0)
+        for widget in (self.spinner, self.btn_reset, self.btn_search):
+            widget.set_valign(Gtk.Align.CENTER)
+            row.pack_start(widget, False, False, 0)
+        content.pack_start(row, False, False, 0)
+
+    def _fill_terms(self) -> None:
+        """
+        Fill in the search terms from the target person, and check the ones
+        searched by default.
+        """
+        for check, entry, key in (
+            (self.chk_fn, self.ent_fn, "first_name"),
+            (self.chk_nn, self.ent_nn, "nickname"),
+            (self.chk_mn, self.ent_mn, "middle_name"),
+            (self.chk_ln, self.ent_ln, "last_name"),
+            (self.chk_mnm, self.ent_mnm, "married_name"),
+        ):
+            entry.set_text(self.defaults[key])
+            check.set_active(SEARCH_TERM_DEFAULTS[key])
+        self.ent_syear.set_text(self.defaults["start_year"])
+        self.ent_eyear.set_text(self.defaults["end_year"])
+        self.chk_years.set_active(
+            bool(self.defaults["start_year"] or self.defaults["end_year"])
+        )
+        # Common surnames are kept to the person's state, as the scan does.
+        surnames = [self.defaults["last_name"], self.defaults["married_name"]]
+        self.ent_state.set_text(self.defaults["state"])
+        self.chk_state.set_active(
+            bool(self.defaults["state_dominant"])
+            and any(is_common_surname(s) for s in surnames if s)
+        )
+        self.ent_city.set_text(self.defaults["city"])
+        self.chk_city.set_active(False)
+        for check, box in (
+            (self.chk_fn, self.ent_fn),
+            (self.chk_nn, self.ent_nn),
+            (self.chk_mn, self.ent_mn),
+            (self.chk_ln, self.ent_ln),
+            (self.chk_mnm, self.ent_mnm),
+            (self.chk_years, self.years_box),
+            (self.chk_state, self.ent_state),
+            (self.chk_city, self.ent_city),
+        ):
+            self.cb_term_toggled(check, box)
+
+    def cb_reset_terms(self, _widget: Any = None) -> None:
+        """Restore the starting search terms and the default selection."""
+        self._fill_terms()
+
+    @staticmethod
+    def _nickname_tooltip(_person: Any = None) -> str:
+        """Return what the Nickname box is for."""
+        return str(
+            _(
+                "Other first names of the person: nicknames, call names or "
+                "alternate names from the Family Tree, separated by commas (at "
+                "most two are searched). Checked together with First Name, "
+                "records under any of them are found; checked alone, only these "
+                "names are searched."
+            )
+        )
+
+    def first_names(self) -> list[str]:
+        """
+        Return the first names to search: the First Name and the names in
+        the Nickname box, as checked.
+        """
+        names = [self.ent_fn.get_text()] if self.chk_fn.get_active() else []
+        if self.chk_nn.get_active():
+            names += self.ent_nn.get_text().split(",")[:MAX_SEARCHED_NICKNAMES]
+        return [name for name in dict.fromkeys(n.strip() for n in names) if name]
+
     def build_query(self) -> tuple[str, str, str, str, str]:
-        """Collect current form terms."""
-        fn = self.ent_fn.get_text().strip() if self.chk_fn.get_active() else ""
+        """
+        Collect current form terms. The nicknames, when checked, are more
+        first names in the same query, or stand in for an unchecked one.
+        """
+        givens = self.first_names()
+        fn = givens[0] if givens else ""
         mn = self.ent_mn.get_text().strip() if self.chk_mn.get_active() else ""
         ln = self.ent_ln.get_text().strip() if self.chk_ln.get_active() else ""
         mnm = self.ent_mnm.get_text().strip() if self.chk_mnm.get_active() else ""
 
         surnames = [s for s in (ln, mnm) if s]
-        nicknames = query_names(self.rec_query).nicknames if self.rec_query else []
-        query_text = dpla_name_query(
-            QueryNames(fn, mn.split(), nicknames if fn else [], surnames)
-        )
+        query_text = dpla_name_query(QueryNames(fn, mn.split(), givens[1:], surnames))
         if not query_text:
             # Only part of a name: search the words as they are.
-            query_text = " ".join(p for p in (fn, mn, *surnames) if p)
+            names = [
+                " ".join(p for p in (given, mn, *surnames) if p)
+                for given in givens or [""]
+            ]
+            query_text = names[0]
+            if len(names) > 1:
+                query_text = " OR ".join(f'"{name}"' for name in names)
 
         s_yr = self.ent_syear.get_text().strip() if self.chk_years.get_active() else ""
         e_yr = self.ent_eyear.get_text().strip() if self.chk_years.get_active() else ""
