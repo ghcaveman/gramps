@@ -926,7 +926,48 @@ class TestNaraLauncher(unittest.TestCase):
 
         rows = [call.args[0] for call in dialog.results_store.append.call_args_list]
         self.assertEqual([row[0] for row in rows], ["303", "302", "301"])
-        self.assertEqual([row[9] for row in rows], ["same county", "same state", "-"])
+        # The page elsewhere names no one: the name was in its page text.
+        self.assertEqual(
+            [row[9] for row in rows], ["same county", "same state", "page text only"]
+        )
+
+    def test_records_found_by_page_text_say_so(self) -> None:
+        """
+        Verify a name search marks records that do not hold the name in
+        their details, and that a NAID or keyword search does not.
+        """
+        hit = {
+            "_id": "91000001",
+            "_source": {"record": {"title": "September 16, 1891 - September 30, 1891"}},
+        }
+        for terms, checked, expected in (
+            ({}, {}, "page text only"),
+            ({"keywords": "91000001"}, {"keywords": True}, "-"),
+            (
+                {"keywords": "passengers"},
+                {"first_name": False, "last_name": False, "keywords": True},
+                "-",
+            ),
+        ):
+            with self.subTest(terms=terms):
+                mock_client = Mock()
+                mock_client.extract_hits.return_value = [hit]
+                dialog = NaraSearchDialog(client=mock_client)
+                _use_terms(
+                    dialog,
+                    {"first_name": "Mary", "last_name": "Smith", **terms},
+                    checked=checked,
+                )
+                dialog.limit_spin.get_value.return_value = 25
+                dialog.material_combo.get_active_id.return_value = None
+                dialog.online_check.get_active.return_value = False
+
+                dialog.cb_search()
+
+                row = dialog.results_store.append.call_args[0][0]
+                self.assertEqual(row[9], expected)
+                self.assertEqual(row[2], "-")
+                self.assertEqual(row[10], 0.0)
 
     def test_search_with_nothing_checked_asks_for_terms(self) -> None:
         """Verify an empty query does not call NARA."""
@@ -1214,6 +1255,54 @@ class TestNaraLauncher(unittest.TestCase):
             self.assertEqual(dialog.stopped, ["response", "response"])
             dialog.cb_response(dialog, _gtk.ResponseType.CLOSE)
             self.assertEqual(dialog.stopped, ["response", "response"])
+
+    def test_preview_button_needs_images(self) -> None:
+        """Preview needs a record with images, but no target person."""
+        from gramps.gui.gwizard.gwizardnaralauncher import RESPONSE_PREVIEW
+
+        dialog = NaraSearchDialog(client=Mock())
+        self.assertIs(dialog.buttons[RESPONSE_PREVIEW], dialog.btn_preview)
+        model = Mock()
+        for media, expected in (("2 (3 MB)", True), ("No", False)):
+            model.get_value.side_effect = lambda _it, _col, text=media: text
+            dialog._update_merge_button(model, Mock())
+            dialog.btn_preview.set_sensitive.assert_called_with(expected)
+        dialog._update_merge_button(model, None)
+        dialog.btn_preview.set_sensitive.assert_called_with(False)
+        with patch.object(NaraSearchDialog, "cb_preview") as cb_preview:
+            dialog.cb_response(dialog, RESPONSE_PREVIEW)
+        cb_preview.assert_called_once()
+        self.assertEqual(dialog.stopped, ["response"])
+
+    def test_preview_shows_the_records_images(self) -> None:
+        """
+        Preview gets the record's images in page order, the searched name
+        and the page text, which a merge afterwards does not fetch again.
+        """
+        dialog = self._attach_dialog()
+        _use_terms(dialog, {"first_name": "Lyman", "last_name": "MacDonald"})
+        hit = NaraCatalogInterface.extract_hits(_load_sample_response())[0]
+        parsed = NaraCatalogInterface.parse_record(hit)
+        objects = parsed["digital_objects"]
+        dialog.client.fetch_record_text.return_value = {
+            objects[1]["object_id"]: "MacDonald Lyman"
+        }
+        window = MagicMock()
+        module = "gramps.gui.gwizard.gwizard_filemerge_imagepreview"
+        with patch.dict(sys.modules, {module: window}):
+            dialog.cb_preview()
+        window.ImagePreviewDialog.return_value.run_preview.assert_called_once()
+        self.assertEqual(
+            [call.args[0] for call in window.PreviewImage.call_args_list],
+            [item["url"] for item in objects],
+        )
+        options = window.ImagePreviewDialog.call_args.kwargs
+        self.assertEqual(options["given"], "Lyman")
+        self.assertEqual(options["surnames"], ["MacDonald"])
+        dialog.client.fetch_record_text.assert_not_called()
+        self.assertEqual(options["load_texts"](), ["", "MacDonald Lyman"])
+        dialog._page_details(dialog.target_handle, parsed)
+        dialog.client.fetch_record_text.assert_called_once()
 
     def test_no_separate_person_merge_button(self) -> None:
         """Verify there is one Merge button (the record review) only."""

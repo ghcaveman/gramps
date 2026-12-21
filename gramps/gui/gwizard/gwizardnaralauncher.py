@@ -55,10 +55,12 @@ from gramps.gen.gwizard.gwizardnaramatch import (
     CENSUS_COUNTY_SCORE,
     CENSUS_SAME_COUNTY,
     CENSUS_STATE_SCORE,
+    PAGE_TEXT_ONLY,
     MatchQuery,
     best_match,
     census_place_match,
     match_text,
+    only_in_page_text,
     without_birth_years,
 )
 from gramps.gen.types import PersonHandle
@@ -104,6 +106,9 @@ RESPONSE_MERGE = 1
 
 # Response id of the Save as CSV button (a non-closing action button).
 RESPONSE_SAVE_CSV = 2
+
+# Response id of the Preview button, which keeps the window open too.
+RESPONSE_PREVIEW = 10
 
 # Merge window sections left out when attaching a record to a person: the
 # record's incoming copy of the person has no family.
@@ -427,6 +432,9 @@ class NaraSearchDialog(Gtk.Dialog):
 
         self.api_key = _get_nara_api_key()
         self.client = client or NaraCatalogInterface(api_key=self.api_key)
+        # Page text already read from NARA, by NAID, so that previewing a
+        # record and then merging it costs one query, not two.
+        self._page_texts: dict[str, dict[str, str]] = {}
 
         content = self.get_content_area()
         content.set_spacing(10)
@@ -645,6 +653,16 @@ class NaraSearchDialog(Gtk.Dialog):
         self.get_action_area().set_child_secondary(btn_action_help, True)
 
         self.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+
+        # Preview: look at the selected record's images first (cb_preview).
+        self.btn_preview = self.add_button(_("Pre_view..."), RESPONSE_PREVIEW)
+        self.btn_preview.set_tooltip_text(
+            _(
+                "Look at the selected record's images before merging it. "
+                "Nothing is added to your tree or media folder."
+            )
+        )
+        self.btn_preview.set_sensitive(False)
 
         # Merge: review the selected record against the target person and
         # copy its citation and images onto them (cb_attach).
@@ -978,6 +996,7 @@ class NaraSearchDialog(Gtk.Dialog):
         """
         self.results_store.clear()
         self.btn_attach.set_sensitive(False)
+        self.btn_preview.set_sensitive(False)
 
         if not hits:
             self.status_label.set_text(
@@ -990,6 +1009,24 @@ class NaraSearchDialog(Gtk.Dialog):
             return
 
         match_query = self._match_query()
+        # The names sent in the search; none when a NAID was asked for.
+        searched_names = (
+            []
+            if _is_naid(query)
+            else [
+                name
+                for name in (
+                    self._term_value(key)
+                    for key in (
+                        "first_name",
+                        "middle_name",
+                        "last_name",
+                        "married_name",
+                    )
+                )
+                if name
+            ]
+        )
         places = self._person_places()
         # A record asked for by its NAID is always shown.
         start_year, end_year = ("", "") if _is_naid(query) else self._record_years()
@@ -1022,6 +1059,9 @@ class NaraSearchDialog(Gtk.Dialog):
                         if census == CENSUS_SAME_COUNTY
                         else CENSUS_STATE_SCORE
                     )
+                elif only_in_page_text(searched_names, hit):
+                    # Nobody to score: say why the record was found.
+                    text = PAGE_TEXT_ONLY
             if people:
                 person_text = "; ".join(people)
             elif match.candidate is not None:
@@ -1089,6 +1129,9 @@ class NaraSearchDialog(Gtk.Dialog):
         elif response == RESPONSE_MERGE:
             self.stop_emission_by_name("response")
             self.cb_attach()
+        elif response == RESPONSE_PREVIEW:
+            self.stop_emission_by_name("response")
+            self.cb_preview()
         elif response == RESPONSE_SAVE_CSV:
             self.stop_emission_by_name("response")
             self.cb_save_csv()
@@ -1144,14 +1187,24 @@ class NaraSearchDialog(Gtk.Dialog):
             "city. Checked or not, census pages for the person's birth or death "
             'county are ranked first ("same county"), then those for the state '
             '("same state").\n'
+            '• <b>Match "page text only":</b> The record\'s details name no one, '
+            "and the name you searched for is only in the machine-read text of its "
+            "page images. Such text is often misread, and the words can be about "
+            "someone else, so look at the pages before merging.\n"
             "• <b>Material Type:</b> Narrow records to textual files, photographs, maps, etc.\n"
             "• <b>Online Only:</b> Restrict results to records with digitized online assets (images/documents).\n"
             "• Set the <b>NARA_API_KEY</b> environment variable before launching Gramps to authenticate with the catalog.\n\n"
+            "<b>Preview:</b>\n"
+            "Select a record and click <b>Preview...</b> to look through its images "
+            "before merging. Only the image you are looking at is downloaded, to a "
+            "temporary folder that is deleted when Gramps closes. <b>Find Name</b> "
+            "reads the pages' machine-read text (one NARA query per record) and goes "
+            "to the first page with the first and last name in the search boxes.\n\n"
             "<b>Merge:</b>\n"
             "Select a record and click <b>Merge...</b> (or double-click it) to review it: the left side "
             "shows the NARA citations the person already has, the right side this record's "
             "citation and images with their sizes and whether your tree already has them. "
-            "Check the images you want (Preview downloads just one to look at) and click "
+            "Check the images you want and click "
             "<b>Merge</b>: NARA becomes the repository, the record's series the source, "
             "and the record a citation with its catalog link. New images are saved under "
             "the NARA folder of your media base path (one folder per NAID) and linked to "
@@ -1238,8 +1291,12 @@ class NaraSearchDialog(Gtk.Dialog):
     def _update_merge_button(self, model: Any, tree_iter: Any) -> None:
         """
         Enable Merge for a selected record when a target person is set;
-        otherwise say a target person is needed.
+        otherwise say a target person is needed. Preview only needs a
+        record with images.
         """
+        self.btn_preview.set_sensitive(
+            tree_iter is not None and model.get_value(tree_iter, 6) != _("No")
+        )
         self.btn_attach.set_sensitive(tree_iter is not None and self._has_target())
         if tree_iter is not None and not self._has_target():
             self.status_label.set_text(
@@ -1250,6 +1307,66 @@ class NaraSearchDialog(Gtk.Dialog):
         """Update Merge for the current selection."""
         model, tree_iter = self.tree_view.get_selection().get_selected()
         self._update_merge_button(model, tree_iter)
+
+    def _record_text(self, naid: str) -> dict[str, str] | None:
+        """
+        Return the machine-read text of a record's images by object ID, or
+        None when NARA does not return it. One API call the first time.
+        """
+        if naid not in self._page_texts:
+            try:
+                texts = self.client.fetch_record_text(naid)
+            except Exception as err:
+                LOG.warning("NARA page text for %s failed: %s", naid, err)
+                texts = None
+            if texts is None:
+                return None
+            self._page_texts[naid] = texts
+        return self._page_texts[naid]
+
+    def cb_preview(self, _widget: Any = None) -> None:
+        """
+        Look through the selected record's images, and find the searched
+        name on them, without merging anything.
+        """
+        model, tree_iter = self.tree_view.get_selection().get_selected()
+        hit = model.get_value(tree_iter, 7) if tree_iter is not None else None
+        if not hit:
+            return
+        parsed = NaraCatalogInterface.parse_record(hit)
+        objects = parsed["digital_objects"]
+        if not objects:
+            return
+        naid = str(parsed["naid"])
+
+        def load_texts() -> list[str] | None:
+            """Return each image's text, in order. Worker thread."""
+            texts = self._record_text(naid)
+            if texts is None:
+                return None
+            return [texts.get(item["object_id"], "") for item in objects]
+
+        from gramps.gui.gwizard.gwizard_filemerge_imagepreview import (
+            ImagePreviewDialog,
+            PreviewImage,
+        )
+
+        query = self._match_query()
+        ImagePreviewDialog(
+            [
+                PreviewImage(item["url"], item["filename"], item["size"])
+                for item in objects
+            ],
+            title=_("NAID %(naid)s: %(title)s")
+            % {"naid": naid, "title": parsed["title"]},
+            page_url=parsed["web_url"],
+            load_texts=load_texts,
+            given=query.given,
+            surnames=query.surnames,
+            texts_tooltip=_("Uses one NARA query per record."),
+            parent=self,
+            uistate=self.uistate,
+        ).run_preview()
 
     def _page_details(
         self, person_handle: PersonHandle, parsed: dict[str, Any]
@@ -1269,11 +1386,7 @@ class NaraSearchDialog(Gtk.Dialog):
         naid = str(parsed.get("naid") or "")
         if not objects or not naid or self.client is None:
             return {}, {}
-        try:
-            texts = self.client.fetch_record_text(naid)
-        except Exception as err:
-            LOG.warning("NARA page text for %s failed: %s", naid, err)
-            texts = None
+        texts = self._record_text(naid)
         if not texts:
             return {}, {}
         person = self.dbstate.db.get_person_from_handle(person_handle)
