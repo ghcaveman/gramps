@@ -99,6 +99,7 @@ EXTERNAL_ID_PROPERTIES: dict[str, tuple[str, str]] = {
         "https://www.familysearch.org/tree/person/details/%s",
     ),
     "P535": ("Find a Grave ID", "https://www.findagrave.com/memorial/%s"),
+    "P10887": ("BillionGraves ID", "https://billiongraves.com/grave/%s"),
     "P214": ("VIAF ID", "https://viaf.org/viaf/%s"),
     "P244": ("LOC ID", "https://id.loc.gov/authorities/names/%s"),
     "P227": ("GND ID", "https://d-nb.info/gnd/%s"),
@@ -256,12 +257,12 @@ def entity_image_data(entity: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(entity, dict):
         return {}
     claims = entity.get("claims") or {}
-    p18 = claims.get("P18") or []
-    for claim in p18:
-        val = (claim.get("mainsnak") or {}).get("datavalue", {}).get("value")
-        if isinstance(val, str) and val.strip():
-            url = commons_image_url(val.strip())
-            return {"image": True, "image_url": url, "download": "file"}
+    for prop in ("P18", "P1442"):
+        for claim in claims.get(prop) or []:
+            val = (claim.get("mainsnak") or {}).get("datavalue", {}).get("value")
+            if isinstance(val, str) and val.strip():
+                url = commons_image_url(val.strip())
+                return {"image": True, "image_url": url, "download": "file"}
     return {"image": False}
 
 
@@ -947,6 +948,7 @@ class WikidataGWizard(GedGWizard):
                     person.set_death_ref(d_ref)
 
                 # Burial Event (P119)
+                bur_evt: Event | None = None
                 p119 = claims.get("P119") or []
                 if p119:
                     bur_val = (
@@ -1011,6 +1013,29 @@ class WikidataGWizard(GedGWizard):
                         m_ref = MediaRef()
                         m_ref.ref = m_h
                         person.add_media_reference(m_ref)
+
+                # Grave / Monument image (P1442)
+                p1442 = claims.get("P1442") or []
+                if p1442:
+                    grave_img = str(
+                        (p1442[0].get("mainsnak") or {})
+                        .get("datavalue", {})
+                        .get("value")
+                        or ""
+                    ).strip()
+                    if grave_img:
+                        media = Media()
+                        media.set_path(commons_image_url(grave_img))
+                        media.set_description(f"{en_label} - Grave / Monument")
+                        m_h = source_db.add_media(media, trans)
+                        m_ref = MediaRef()
+                        m_ref.ref = m_h
+                        person.add_media_reference(m_ref)
+                        if bur_evt:
+                            bur_m_ref = MediaRef()
+                            bur_m_ref.ref = m_h
+                            bur_evt.add_media_reference(bur_m_ref)
+                            source_db.commit_event(bur_evt, trans)
 
                 p_handle = source_db.add_person(person, trans)
                 person.handle = p_handle
