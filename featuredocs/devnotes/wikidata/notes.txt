@@ -1,0 +1,43 @@
+GWizard Wikidata Merge Search & Data Notes
+===========================================
+
+Overview
+--------
+Wikidata (https://www.wikidata.org) is a free, collaborative, multilingual knowledge base operated by the Wikimedia Foundation under a Creative Commons CC0 public domain dedication. While coverage primarily focuses on notable historical, cultural, scientific, and public figures, it offers exceptionally rich, machine-readable biographical statements, place coordinates, external cross-platform genealogical IDs, and Wikimedia Commons portraits.
+
+API Endpoints
+-------------
+1. Action API: https://www.wikidata.org/w/api.php
+   - Search: action=wbsearchentities&search=<query>&language=en&type=item&limit=20&format=json
+   - Retrieval: action=wbgetentities&ids=Q23|Q76&props=info|claims|labels|descriptions|aliases&languages=en&format=json
+2. Direct canonical URL: https://www.wikidata.org/wiki/<QID>
+3. Media (Commons): https://commons.wikimedia.org/wiki/Special:FilePath/<Filename>
+
+Key Properties for Genealogy
+----------------------------
+- P31: instance of (human = Q5)
+- P21: sex or gender (male = Q6581097, female = Q6581072)
+- P569: date of birth (ISO time, precision: 11=day, 10=month, 9=year, 8=decade)
+- P19: place of birth (QID resolved to place name and P625 GPS coordinates)
+- P570: date of death (ISO time)
+- P20: place of death (QID resolved to place name and P625 GPS coordinates)
+- P119: place of burial (QID resolved to cemetery/memorial name and GPS coordinates)
+- P22: father (QID)
+- P25: mother (QID)
+- P26: spouse (QID, with marriage start date P580 / end date P582)
+- P40: child (QID)
+- P18: image portrait on Wikimedia Commons
+- Cross-platform External IDs:
+  - P2949: WikiTree person ID
+  - P2889: FamilySearch person ID
+  - P535: Find a Grave memorial ID
+  - P214: VIAF ID
+  - P244: Library of Congress authority ID
+  - P227: GND ID
+  - P2600: Geni profile ID
+
+Search Strategy
+---------------
+1. Direct QID lookup: When user provides or target person already has a Wikidata QID (e.g. Q23 or https://www.wikidata.org/wiki/Q23), fetch entity directly.
+2. Given name + Primary Surname: Standard entity search query against wbsearchentities.
+3. Match scoring: Compare candidate name similarity, birth year, death year, and gender against the target person in Gramps to calculate a 0-100% confidence score.
