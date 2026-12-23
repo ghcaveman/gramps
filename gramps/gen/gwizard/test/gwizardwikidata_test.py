@@ -28,7 +28,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -38,6 +38,10 @@ from unittest.mock import patch
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.lib import Attribute, AttributeType, Person, Url, UrlType, Date
+from ..gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
+)
 from ..gwizardwikidata import (
     WikidataGWizard,
     WikidataInterface,
@@ -167,6 +171,22 @@ class TestSearchFullEntities(unittest.TestCase):
             patch.object(client, "get_entities", return_value={}),
         ):
             self.assertEqual(client.search_full_entities("John Smith"), self.FOUND)
+
+    def test_error_replies(self) -> None:
+        """Wikidata sends its error messages with HTTP 200."""
+        for status, reply, kind in (
+            (200, {"error": {"code": "ratelimited"}}, RecordSourceThrottled),
+            (200, {"error": {"code": "bad", "info": "Bad search"}}, RuntimeError),
+            (429, None, RecordSourceThrottled),
+            (503, None, RecordSourceNoAnswer),
+        ):
+            response = Mock(status_code=status)
+            response.json.return_value = reply
+            with (
+                patch("requests.get", return_value=response),
+                self.assertRaises(kind),
+            ):
+                WikidataInterface().search_full_entities("John", raise_errors=True)
 
     def test_nothing_found_fetches_nothing(self) -> None:
         """No results means no second request."""
