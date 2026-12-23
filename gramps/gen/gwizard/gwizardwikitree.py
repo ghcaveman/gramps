@@ -89,6 +89,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
 
 LOG = logging.getLogger(__name__)
@@ -387,6 +388,28 @@ def source_fits_year(title: str, event_year: int) -> bool:
         first - EVENT_YEAR_SLACK <= event_year <= last + EVENT_YEAR_SLACK
         for first, last in spans
     )
+
+
+def reply_status(data: Any) -> str:
+    """
+    Return the status of a WikiTree API reply as text: "0" when all is
+    well, else an error message (sent with HTTP 200 all the same).
+    """
+    item = data[0] if isinstance(data, list) and data else data
+    if isinstance(item, dict):
+        return str(item.get("status", item.get("error", "")))
+    return str(item or "")
+
+
+def is_limit_reply(data: Any) -> bool:
+    """Return whether a reply says that too many requests were sent."""
+    return "limit exceeded" in reply_status(data).casefold()
+
+
+def has_matches_list(data: Any) -> bool:
+    """Return whether a reply holds a (maybe empty) list of matches."""
+    item = data[0] if isinstance(data, list) and data else None
+    return isinstance(item, dict) and isinstance(item.get("matches"), list)
 
 
 def is_wikitree_id(value: str | None) -> bool:
@@ -758,16 +781,21 @@ class WikiTreeInterface:
                     item = data[0]
                     if isinstance(item, dict) and item.get("status") == 0:
                         return item.get("person")
+                if raise_errors and is_limit_reply(data):
+                    raise search_failure("WikiTree", 429)
             else:
                 LOG.warning("WikiTree API getPerson returned %d", response.status_code)
                 if raise_errors:
-                    raise RuntimeError(
-                        _("WikiTree getPerson returned HTTP %d") % response.status_code
+                    raise search_failure(
+                        "WikiTree",
+                        response.status_code,
+                        message=_("WikiTree getPerson returned HTTP %d")
+                        % response.status_code,
                     )
         except Exception as err:
             LOG.warning("WikiTree getPerson failed for %s: %s", key, err)
             if raise_errors:
-                raise RuntimeError(str(err)) from err
+                raise search_failure("WikiTree", err=err, message=str(err)) from err
         return None
 
     def get_people(
@@ -901,12 +929,20 @@ class WikiTreeInterface:
                         matches = item.get("matches", [])
                         if isinstance(matches, list):
                             return matches
+                if raise_errors and is_limit_reply(data):
+                    raise search_failure("WikiTree", 429)
+                if raise_errors and not has_matches_list(data):
+                    raise RuntimeError(
+                        _("WikiTree refused the search: %s") % reply_status(data)
+                    )
             else:
                 LOG.warning("WikiTree searchPerson returned %d", response.status_code)
                 if raise_errors:
-                    raise RuntimeError(
-                        _("WikiTree searchPerson returned HTTP %d")
-                        % response.status_code
+                    raise search_failure(
+                        "WikiTree",
+                        response.status_code,
+                        message=_("WikiTree searchPerson returned HTTP %d")
+                        % response.status_code,
                     )
         except Exception as err:
             search_desc = " / ".join(
@@ -918,7 +954,7 @@ class WikiTreeInterface:
                 err,
             )
             if raise_errors:
-                raise RuntimeError(str(err)) from err
+                raise search_failure("WikiTree", err=err, message=str(err)) from err
         return []
 
     def download_image(self, url: str, path: str, timeout: int = 60) -> bool:

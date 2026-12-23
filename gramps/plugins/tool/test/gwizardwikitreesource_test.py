@@ -26,6 +26,7 @@
 #
 # -------------------------------------------------------------------------
 import unittest
+from typing import Any
 from unittest.mock import Mock, patch
 
 # -------------------------------------------------------------------------
@@ -44,6 +45,8 @@ from gramps.gen.gwizard.gwizard_base import (
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STATUS_ERROR,
     STATUS_LINKED,
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
     ScanItem,
     scan_item,
     score_matches,
@@ -411,6 +414,39 @@ class WikiTreeParentsTest(unittest.TestCase):
         match = self.source.lookup("Smith-501")
         assert match is not None
         self.assertEqual(match.candidate.father_given, "John")
+
+
+# ------------------------------------------------------------
+#
+# TestErrorReplies
+#
+# ------------------------------------------------------------
+class TestErrorReplies(unittest.TestCase):
+    """WikiTree sends its error messages with HTTP 200."""
+
+    def _search(self, reply: Any, status: int = 200) -> list[Any]:
+        """Search with WikiTree answering ``reply``."""
+        from gramps.gen.gwizard.gwizardwikitree import WikiTreeInterface
+
+        response = Mock(status_code=status)
+        response.json.return_value = reply
+        with patch("requests.get", return_value=response):
+            return WikiTreeInterface().search_person(
+                first_name="John", last_name="Smith", raise_errors=True
+            )
+
+    def test_replies(self) -> None:
+        """Errors are raised; an empty list of matches is nothing found."""
+        self.assertEqual(self._search([{"status": 0, "matches": []}]), [])
+        self.assertEqual(self._search([{"status": "None", "matches": []}]), [])
+        with self.assertRaises(RecordSourceThrottled):
+            self._search([{"status": "Limit exceeded."}])
+        with self.assertRaisesRegex(RuntimeError, "Database error"):
+            self._search([{"status": "Database error"}])
+        with self.assertRaises(RecordSourceThrottled):
+            self._search(None, status=429)
+        with self.assertRaises(RecordSourceNoAnswer):
+            self._search(None, status=503)
 
 
 if __name__ == "__main__":
