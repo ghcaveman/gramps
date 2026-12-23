@@ -465,8 +465,9 @@ def deferred_text(scanner: RecordScanner, sources: list[RecordSource]) -> str:
             notes.append(
                 _(
                     "%(source)s: stopped with %(left)d left, as the site is "
-                    "down (it answered with a maintenance page). Nothing was "
-                    "saved for them; scan again when %(source)s is back."
+                    "down (it sent a maintenance page, or did not answer). "
+                    "Nothing was saved for them; scan again when %(source)s "
+                    "is back."
                 )
                 % {"source": source.title, "left": left}
             )
