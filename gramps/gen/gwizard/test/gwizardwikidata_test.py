@@ -28,6 +28,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import unittest
+from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
@@ -39,6 +40,7 @@ from gramps.gen.db.txn import DbTxn
 from gramps.gen.lib import Attribute, AttributeType, Person, Url, UrlType, Date
 from ..gwizardwikidata import (
     WikidataGWizard,
+    WikidataInterface,
     commons_image_url,
     entity_image_data,
     get_wikidata_id,
@@ -125,6 +127,56 @@ SAMPLE_SPOUSE = {
         ],
     },
 }
+
+
+# ------------------------------------------------------------
+#
+# TestSearchFullEntities
+#
+# ------------------------------------------------------------
+class TestSearchFullEntities(unittest.TestCase):
+    """Test the search that fetches full records."""
+
+    FOUND = [
+        {"id": "Q2", "label": "John Smith", "description": "farmer"},
+        {"id": "Q1", "label": "Johann Smith"},
+    ]
+
+    def test_full_records_in_search_order(self) -> None:
+        """Full records are merged in, over the search result's own text."""
+        full = {
+            "Q1": {"id": "Q1", "labels": {}, "claims": {"P569": ["b1"]}},
+            "Q2": {"id": "Q2", "claims": {"P569": ["b2"]}},
+        }
+        client = WikidataInterface()
+        with (
+            patch.object(client, "search_entities", return_value=self.FOUND),
+            patch.object(client, "get_entities", return_value=full) as get,
+        ):
+            result = client.search_full_entities("John Smith")
+        get.assert_called_once_with(["Q2", "Q1"], raise_errors=False)
+        self.assertEqual([item["id"] for item in result], ["Q2", "Q1"])
+        self.assertEqual(result[0]["claims"], {"P569": ["b2"]})
+        self.assertEqual(result[1]["label"], "Johann Smith")
+
+    def test_missing_full_record_keeps_result(self) -> None:
+        """A result whose full record was not fetched is still returned."""
+        client = WikidataInterface()
+        with (
+            patch.object(client, "search_entities", return_value=self.FOUND),
+            patch.object(client, "get_entities", return_value={}),
+        ):
+            self.assertEqual(client.search_full_entities("John Smith"), self.FOUND)
+
+    def test_nothing_found_fetches_nothing(self) -> None:
+        """No results means no second request."""
+        client = WikidataInterface()
+        with (
+            patch.object(client, "search_entities", return_value=[]),
+            patch.object(client, "get_entities") as get,
+        ):
+            self.assertEqual(client.search_full_entities("John Smith"), [])
+        get.assert_not_called()
 
 
 # ------------------------------------------------------------

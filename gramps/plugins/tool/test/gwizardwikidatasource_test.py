@@ -110,7 +110,7 @@ class TestWikidataSource(unittest.TestCase):
     def test_search_and_to_match(self) -> None:
         """Verify search with mock client."""
         client = Mock()
-        client.search_entities.return_value = [SAMPLE_ENTITY]
+        client.search_full_entities.return_value = [SAMPLE_ENTITY]
         client.get_entity.return_value = SAMPLE_ENTITY
 
         source = WikidataSource(client=client)
@@ -121,6 +121,17 @@ class TestWikidataSource(unittest.TestCase):
         self.assertEqual(matches[0].key, "Q23")
         self.assertIn("George Washington", matches[0].label)
         self.assertEqual(matches[0].url, "https://www.wikidata.org/wiki/Q23")
+        self.assertEqual(matches[0].candidate.birth_years, (1732, 1732))
+        self.assertEqual(matches[0].candidate.death_years, (1799, 1799))
+
+    def test_search_reports_errors(self) -> None:
+        """A failed request is raised, so the scan does not save it as no match."""
+        client = Mock()
+        client.search_full_entities.side_effect = OSError("offline")
+        query = RecordQuery("George", "", ["Washington"], 1732, 1799, "male")
+        with self.assertRaises(OSError):
+            WikidataSource(client=client).search(query)
+        self.assertTrue(client.search_full_entities.call_args.kwargs["raise_errors"])
 
 
 if __name__ == "__main__":
