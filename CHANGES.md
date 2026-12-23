@@ -299,6 +299,15 @@ User-visible features
     if the site blocks requests anyway, GWizard waits an hour before
     asking again, and the Multi-Archive scans skip it until then.
 
+* **GWizard Wikidata Merge tool.** Search Wikidata for a person by name, or
+  look one up by Wikidata ID (such as `Q23`) or entity address, with a match
+  score against the target person. The merge window brings in birth, death
+  and burial with place coordinates, parents, spouses, children, the
+  portrait image and IDs for other sites (WikiTree, FamilySearch, Find a
+  Grave, ...). Merged data is given a shared Wikidata source and a dated
+  citation. Wikidata mostly covers notable people.
+  * **Setup.** None: Wikidata needs no API key, account or sign-in.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -379,7 +388,8 @@ User-visible features
   Citation Fix, GWizard WikiTree Merge, GWizard NARA Merge, GWizard
   FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
-  Merge, Multi-Archive Record Scan, then Multi-Archive Citation Scan.
+  Merge, GWizard Wikidata Merge, Multi-Archive Record Scan, then
+  Multi-Archive Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
