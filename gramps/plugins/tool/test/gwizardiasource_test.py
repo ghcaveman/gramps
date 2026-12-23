@@ -27,7 +27,10 @@
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import unittest
+from typing import Any
 from unittest.mock import MagicMock
+
+import requests
 
 # -------------------------------------------------------------------------
 #
@@ -36,9 +39,9 @@ from unittest.mock import MagicMock
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
-    RecordSourceUnavailable,
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
 )
-from gramps.gen.gwizard.gwizardiamerge import IaTemporaryError
 from gramps.plugins.tool.gwizardiasource import IaSource, load_on_reg
 
 
@@ -178,68 +181,6 @@ class TestGwIaSource(unittest.TestCase):
         self.assertEqual([m.key for m in matches], ["memoirofjohnsm00smit"])
         client.search_records.assert_called()
 
-    @staticmethod
-    def _source_answering(answers: list) -> IaSource:
-        """Return a source whose full-text searches give these answers."""
-        client = MagicMock()
-        client.search_fulltext.side_effect = answers
-        source = IaSource(client=client)
-        source.retry_pause = 0.0
-        return source
-
-    def test_timeout_is_asked_again(self) -> None:
-        """One missing answer is asked for again, and the person is matched."""
-        hit = {
-            "identifier": "smithfamily00smit",
-            "title": "The Smith family",
-            "snippets": ["{{{John Smith}}}, b. Aug. 30, 1837, d. 1901"],
-        }
-        source = self._source_answering([IaTemporaryError("slow"), [hit]])
-        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1837)
-        self.assertEqual([m.key for m in source.search(query)], ["smithfamily00smit"])
-
-    def test_timeout_is_not_no_matches(self) -> None:
-        """No answer to one query raises, even if other queries would answer."""
-        slow = IaTemporaryError("slow")
-        source = self._source_answering([slow, slow, [], []])
-        query = RecordQuery(
-            given="John", middle="Henry", surnames=["Smith"], birth_year=1837
-        )
-        with self.assertRaises(IaTemporaryError):
-            source.search(query)
-        self.assertEqual(source.client().search_fulltext.call_count, 2)
-        source.client().search_records.assert_not_called()
-
-    def test_pause_is_not_asked_again(self) -> None:
-        """When Internet Archive asks for a pause, it is not asked again."""
-        source = self._source_answering([IaTemporaryError("wait", paused=True)])
-        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1837)
-        with self.assertRaises(IaTemporaryError):
-            source.search(query)
-
-    def test_stops_when_nobody_gets_an_answer(self) -> None:
-        """Three people in a row without an answer: the site is down."""
-        slow = IaTemporaryError("slow")
-        query = RecordQuery(given="John", surnames=["Smith"], birth_year=1837)
-        source = self._source_answering([slow] * 6)
-        for _person in range(2):
-            with self.assertRaises(IaTemporaryError):
-                source.search(query)
-        with self.assertRaises(RecordSourceUnavailable):
-            source.search(query)
-
-        # An answer in between starts the count again.
-        answers = [slow] * 4 + [[]] * 3 + [slow] * 2
-        source = self._source_answering(answers)
-        source.max_queries_per_person = 1
-        for _person in range(2):
-            with self.assertRaises(IaTemporaryError):
-                source.search(query)
-        for _person in range(3):
-            self.assertEqual(source.search(query), [])
-        with self.assertRaises(IaTemporaryError):
-            source.search(query)
-
     def test_fulltext_search_passes_spouses(self) -> None:
         """A wife's scan searches by her husband's name after her own."""
         client = MagicMock()
@@ -257,6 +198,52 @@ class TestGwIaSource(unittest.TestCase):
         sent = [call.args[0] for call in client.search_fulltext.call_args_list]
         self.assertEqual(len(sent), 3)
         self.assertIn('"Mrs John Brown"', sent[1])
+
+
+# ------------------------------------------------------------
+#
+# TestNoAnswer
+#
+# ------------------------------------------------------------
+class TestNoAnswer(unittest.TestCase):
+    """A query that fails is never reported as nothing found."""
+
+    def _error(self, answer: Any) -> Exception:
+        """Return what a search raises when every request gets ``answer``."""
+        from gramps.gen.gwizard.gwizardiamerge import IaCatalogInterface
+
+        usage = MagicMock()
+        usage.blocked.return_value = False
+        usage.blocked_until.return_value = None
+        api = IaCatalogInterface(usage=usage)
+        api.session = MagicMock()
+        api.session.get.side_effect = answer
+        query = RecordQuery(
+            given="Mary",
+            surnames=["Jones", "Brown"],
+            birth_year=1850,
+            death_year=1910,
+            gender="female",
+            places=["Genoa, Italy", "Erie, Pennsylvania, USA"],
+        )
+        with self.assertRaises(RuntimeError) as caught:
+            IaSource(client=api).search(query)
+        self.assertEqual(api.session.get.call_count, 1)
+        return caught.exception
+
+    def test_failures(self) -> None:
+        """No answer, a busy site and too many requests are told apart."""
+
+        def reply(status: int) -> Any:
+            """Return a function giving an HTTP status."""
+            return lambda *_args, **_kwargs: MagicMock(
+                status_code=status, headers={}, text=""
+            )
+
+        slow = requests.ReadTimeout("slow")
+        self.assertIsInstance(self._error(slow), RecordSourceNoAnswer)
+        self.assertIsInstance(self._error(reply(503)), RecordSourceNoAnswer)
+        self.assertIsInstance(self._error(reply(429)), RecordSourceThrottled)
 
 
 if __name__ == "__main__":
