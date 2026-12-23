@@ -119,6 +119,8 @@ PAGE_KEY = "gwizard_page"
 MAX_VOLUMES = 6
 # Asked of a page image: at least this many pixels wide (or the full size).
 PAGE_WIDTH = 2000
+# HTTP answers of a server that is overloaded or down for the moment.
+BUSY_STATUSES = (500, 502, 503, 504)
 
 IMAGE_NEW = "new"
 IMAGE_IN_TREE = "in_tree"
@@ -172,6 +174,26 @@ def parse_ia_date(date_str: str) -> Date | None:
         return dateparser.parse(date_str)
     except Exception:
         return None
+
+
+# ------------------------------------------------------------
+#
+# IaTemporaryError
+#
+# ------------------------------------------------------------
+class IaTemporaryError(RuntimeError):
+    """
+    A search got no answer this time but may well get one later.
+
+    ``paused`` is True when Internet Archive asked GWizard to slow down, so
+    asking again at once is no use; otherwise it was too slow to answer,
+    could not be reached or was overloaded.
+    """
+
+    def __init__(self, message: str, paused: bool = False) -> None:
+        """Remember whether Internet Archive asked for a pause."""
+        super().__init__(message)
+        self.paused = paused
 
 
 # ------------------------------------------------------------
@@ -452,7 +474,11 @@ class IaCatalogInterface:
             return None
 
     def search_fulltext(
-        self, query: str, rows: int = 25, page: int = 1
+        self,
+        query: str,
+        rows: int = 25,
+        page: int = 1,
+        raise_temporary: bool = False,
     ) -> list[dict[str, Any]] | None:
         """
         Search the text inside Internet Archive books.
@@ -466,6 +492,10 @@ class IaCatalogInterface:
             (collection:allen_county OR collection:americana)'.
         :param rows: Number of hits per page.
         :param page: Page number of results.
+        :param raise_temporary: Raise IaTemporaryError, instead of returning
+            None, for a failure that may well be gone later (no answer in
+            time, an overloaded server, or a pause Internet Archive asked
+            for).
         """
         endpoint = f"{self.base_url}{self.FULLTEXT_ENDPOINT}"
         params: dict[str, Any] = {
@@ -474,7 +504,10 @@ class IaCatalogInterface:
             "hits_per_page": rows,
             "page": page,
         }
+        slow_down = _("Internet Archive asked GWizard to slow down.")
         if self._paused():
+            if raise_temporary:
+                raise IaTemporaryError(slow_down, paused=True)
             return None
         try:
             resp = self.session.get(
@@ -491,10 +524,24 @@ class IaCatalogInterface:
                     resp.status_code,
                     resp.text[:200],
                 )
+                if raise_temporary and resp.status_code == 429:
+                    raise IaTemporaryError(slow_down, paused=True)
+                if raise_temporary and resp.status_code in BUSY_STATUSES:
+                    raise IaTemporaryError(
+                        _("Internet Archive is busy (HTTP %s).") % resp.status_code
+                    )
                 return None
             return self.extract_fulltext_hits(resp.json())
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error in Internet Archive full-text search: %s", err)
+            if raise_temporary and isinstance(
+                err, (requests.Timeout, requests.ConnectionError)
+            ):
+                raise IaTemporaryError(
+                    _("Internet Archive did not answer in time.")
+                    if isinstance(err, requests.Timeout)
+                    else _("Internet Archive could not be reached.")
+                ) from err
             return None
 
     @staticmethod
