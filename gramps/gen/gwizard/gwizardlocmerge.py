@@ -91,6 +91,7 @@ from gramps.gen.types import (
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardlocpages import page_number
 from .gwizardlocmatch import Candidate, candidates_from_record, extract_year_from_text
 from .gwizardgedcom import GedGWizard
@@ -200,6 +201,8 @@ class LocCatalogInterface:
             "User-Agent": "Gramps-GWizard-LOC/1.0 (https://gramps-project.org)",
         }
         self.session = requests.Session()
+        # Why the latest search returned None (see search_failure).
+        self.last_failure: RuntimeError | None = None
 
     def _pace(self) -> bool:
         """
@@ -223,7 +226,11 @@ class LocCatalogInterface:
         Send one paced GET to loc.gov and return its JSON, or None. A 429 or
         a CAPTCHA page in place of JSON is recorded as a rate-limit block.
         """
+        self.last_failure = None
         if not self._pace():
+            self.last_failure = search_failure(
+                "Library of Congress", 429, until=self.usage.blocked_until()
+            )
             return None
         resp = self.session.get(
             url,
@@ -239,6 +246,9 @@ class LocCatalogInterface:
         self.usage.record(kind, status, resp.headers)
         if status != 200:
             LOG.warning("LOC request failed (HTTP %s): %s", status, resp.text[:200])
+            self.last_failure = search_failure(
+                "Library of Congress", status, until=self.usage.blocked_until()
+            )
             return None
         return resp.json()
 
@@ -297,6 +307,7 @@ class LocCatalogInterface:
             return self._get_json(endpoint, params, KIND_SEARCH)
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error querying Chronicling America: %s", err)
+            self.last_failure = search_failure("Library of Congress", err=err)
             return None
 
     def fetch_page(self, url_or_id: str) -> dict[str, Any] | None:

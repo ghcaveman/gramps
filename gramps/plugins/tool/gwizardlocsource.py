@@ -80,6 +80,7 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
+    client_failure,
 )
 
 _ = glocale.translation.sgettext
@@ -150,6 +151,9 @@ class LocSource(RecordSource):
     skip_cited = False
     searches_other_names = True
     max_searches_per_scan = 50
+    # 1: a person with a query that got no answer is no longer saved as
+    # "nothing found".
+    results_version = 1
     first_record_year = 1770
     lifespan_years = 90
 
@@ -219,13 +223,6 @@ class LocSource(RecordSource):
             usage = shared_usage()
         return usage
 
-    def requests_left(self) -> int | None:
-        """
-        Return 0 while loc.gov's hour-long rate-limit block is on, else
-        None: loc.gov sets no monthly allowance.
-        """
-        return 0 if self._usage().blocked() else None
-
     def usage_text(self) -> str:
         """Return usage summary string."""
         return self._usage().summary_text()
@@ -257,7 +254,6 @@ class LocSource(RecordSource):
         client = self.client()
         seen_ids: set[str] = set()
         scored: list[tuple[float, SourceMatch]] = []
-        successful_search = False
 
         for q_params in queries:
             resp = client.search_pages(
@@ -269,8 +265,9 @@ class LocSource(RecordSource):
                 ops=q_params.get("ops", "PHRASE"),
             )
             if resp is None:
-                continue
-            successful_search = True
+                # Going on without this query's answer could report nothing
+                # found for a person who has matches.
+                raise client_failure(client, _("Chronicling America search failed."))
             for hit in client.extract_hits(resp):
                 parsed = LocCatalogInterface.parse_record(hit)
                 rec_id = str(parsed.get("id") or "")
@@ -305,9 +302,6 @@ class LocSource(RecordSource):
                 )
             if scored:
                 break
-
-        if not successful_search:
-            raise RuntimeError(_("Chronicling America search failed."))
 
         scored.sort(key=lambda pair: -pair[0])
         return [match for _score, match in scored]
