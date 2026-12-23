@@ -127,6 +127,7 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
+    client_failure,
 )
 
 from gramps.gen.gwizard import gwizard_filemerge_recordscan as _recordscan
@@ -345,7 +346,6 @@ class NaraSource(RecordSource):
         client = self.client()
         seen_naids: set[str] = set()
         matches: list[SourceMatch] = []
-        successful_search = False
 
         for q_params in queries:
             response = client.search_records(
@@ -355,8 +355,14 @@ class NaraSource(RecordSource):
                 end_year=end,
             )
             if response is None:
-                continue
-            successful_search = True
+                if getattr(client, "site_down", False):
+                    # Every later search would get the maintenance page too.
+                    raise RecordSourceUnavailable(
+                        _("The NARA catalog is down for maintenance; try again later.")
+                    )
+                # Going on without this query's answer could report nothing
+                # found for a person who has matches.
+                raise client_failure(client, _("The NARA catalog search failed."))
             for hit in client.extract_hits(response):
                 parsed = NaraCatalogInterface.parse_record(hit)
                 naid = str(parsed.get("naid") or "")
@@ -392,14 +398,6 @@ class NaraSource(RecordSource):
                 )
             if matches:
                 break
-
-        if not successful_search:
-            if getattr(client, "site_down", False):
-                # Every later search would get the maintenance page too.
-                raise RecordSourceUnavailable(
-                    _("The NARA catalog is down for maintenance; try again later.")
-                )
-            raise RuntimeError(_("The NARA catalog search failed."))
 
         return matches
 

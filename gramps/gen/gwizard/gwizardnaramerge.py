@@ -96,6 +96,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardnarapages import page_number
 from .gwizard_base import is_estimated_date, person_birth_date
 from .gwizardnaramatch import without_birth_years
@@ -192,6 +193,9 @@ class NaraCatalogInterface:
         # Set when the last request found the catalog down (a maintenance
         # page, or HTTP 502/503/504) rather than failing for one query.
         self.site_down = False
+        # Why the latest search returned None (see search_failure); not set
+        # for an answer NARA refused, which has the usual message.
+        self.last_failure: RuntimeError | None = None
 
     @staticmethod
     def is_site_down(response: Any) -> bool:
@@ -357,6 +361,7 @@ class NaraCatalogInterface:
         level_of_description: str = "",
     ) -> dict[str, Any] | None:
         """Search the NARA catalog and return the raw reply, or None on failure."""
+        self.last_failure = None
         params: dict[str, str | int] = {"q": query, "limit": rows}
         if material_type:
             params["generalRecordsTypes"] = material_type
@@ -381,8 +386,9 @@ class NaraCatalogInterface:
                 f"{self.base_url}/records/search", **request_options
             )
             self._count(KIND_SEARCH, response)
-        except requests.exceptions.RequestException:
-            LOG.exception("NARA catalog search request failed")
+        except requests.exceptions.RequestException as err:
+            LOG.warning("NARA catalog search request failed: %s", err)
+            self.last_failure = search_failure("NARA", err=err)
             return None
 
         if self.is_site_down(response):
