@@ -805,7 +805,6 @@ gramps/test/test/test_util_test.py
 gramps/gui/glade/gramps.glade
 gramps/plugins/tool/check.glade
 gramps/plugins/tool/removespaces.glade
-gramps/plugins/tool/gwizardwikidataprovenance.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py
 gramps/plugins/tool/test/gwizardmediafix_fixes_test.py
 gramps/plugins/tool/test/gw_citationattributesdialog_test.py

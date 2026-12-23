@@ -31,7 +31,7 @@ import unittest
 
 # -------------------------------------------------------------------------
 #
-# Local imports
+# Gramps modules
 #
 # -------------------------------------------------------------------------
 from ..gwizardwikidatamatch import (
@@ -101,13 +101,13 @@ class TestWikidataMatch(unittest.TestCase):
 
     def test_extract_years_from_description(self) -> None:
         """Test year range extraction from description."""
-        b, d = extract_years_from_description("American president (1732–1799)")
-        self.assertEqual(b, (1732, 1732))
-        self.assertEqual(d, (1799, 1799))
+        birth, death = extract_years_from_description("American president (1732–1799)")
+        self.assertEqual(birth, (1732, 1732))
+        self.assertEqual(death, (1799, 1799))
 
-        b, d = extract_years_from_description("born 1845, died 1910")
-        self.assertEqual(b, (1845, 1845))
-        self.assertEqual(d, (1910, 1910))
+        birth, death = extract_years_from_description("born 1845, died 1910")
+        self.assertEqual(birth, (1845, 1845))
+        self.assertEqual(death, (1910, 1910))
 
     def test_extract_years_from_time_claim(self) -> None:
         """Test year extraction from claim time datavalues."""

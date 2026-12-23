@@ -27,10 +27,9 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
-from dataclasses import dataclass, field
 import logging
 import re
-from typing import Any
+from dataclasses import dataclass, field
 
 # -------------------------------------------------------------------------
 #
@@ -70,9 +69,6 @@ _PARTICLE_RE = re.compile(
 def is_wikidata_qid(value: str) -> bool:
     """
     Check if a string matches the standard Wikidata QID pattern (e.g. 'Q23').
-
-    :param value: String to test.
-    :returns: True if value is a valid QID.
     """
     return bool(_QID_RE.match((value or "").strip()))
 
@@ -103,7 +99,6 @@ def wikidata_url(qid: str) -> str:
     Return the canonical Wikidata entity URL for a QID.
 
     :param qid: Wikidata Q-identifier (e.g. 'Q23').
-    :returns: Full entity URL.
     """
     clean_qid = extract_wikidata_qid(qid) or qid.strip().upper()
     return f"https://www.wikidata.org/wiki/{clean_qid}"
@@ -136,8 +131,6 @@ def clean_given_and_nicknames(
     """
     Split given names and extract nicknames written in quotes or parentheses.
 
-    :param raw_given: Given name string.
-    :param raw_nick: Optional nickname string.
     :returns: Tuple of (first_name, middle_names, list_of_nicknames).
     """
     text = (raw_given or "").strip()
@@ -168,9 +161,6 @@ def clean_given_and_nicknames(
 def expand_surname_variants(raw_surnames: list[str]) -> list[str]:
     """
     Remove placeholder markers and expand surname particle variants.
-
-    :param raw_surnames: List of raw surnames.
-    :returns: List of unique cleaned surnames and variants.
     """
     variants: list[str] = []
 
@@ -208,9 +198,6 @@ def expand_surname_variants(raw_surnames: list[str]) -> list[str]:
 def build_search_plan(query: RecordQuery) -> WikidataSearchPlan:
     """
     Build a thread-safe WikidataSearchPlan strictly from a RecordQuery.
-
-    :param query: RecordQuery to analyze.
-    :returns: Configured WikidataSearchPlan.
     """
     extracted_qid = ""
     for attr_val in getattr(query, "custom_ids", []) or []:

@@ -27,8 +27,6 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
-import os
-import re
 import unittest
 
 # -------------------------------------------------------------------------

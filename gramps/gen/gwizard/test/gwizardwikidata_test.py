@@ -37,7 +37,7 @@ from unittest.mock import Mock, patch
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
-from gramps.gen.lib import Attribute, AttributeType, Person, Url, UrlType, Date
+from gramps.gen.lib import Person
 from ..gwizard_filemerge_recordscan import (
     RecordSourceNoAnswer,
     RecordSourceThrottled,
@@ -278,7 +278,7 @@ class TestWikidataGWizard(unittest.TestCase):
         self.assertEqual(len(people), 2)
 
         gw_person = next((p for p in people if get_wikidata_id(p) == "Q23"), None)
-        self.assertIsNotNone(gw_person)
+        assert gw_person is not None
         self.assertEqual(gw_person.get_primary_name().get_first_name(), "George")
         self.assertEqual(gw_person.get_primary_name().get_surname(), "Washington")
         self.assertEqual(gw_person.get_gender(), Person.MALE)

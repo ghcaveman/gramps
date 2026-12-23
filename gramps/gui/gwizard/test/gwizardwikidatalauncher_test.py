@@ -27,11 +27,17 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import importlib
 import sys
 import unittest
 from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
@@ -48,7 +54,7 @@ from gramps.gen.lib import (
 
 # ------------------------------------------------------------
 #
-# DummyDialog for GTK Stand-in
+# FakeEntry
 #
 # ------------------------------------------------------------
 class FakeEntry(MagicMock):
@@ -65,6 +71,11 @@ class FakeEntry(MagicMock):
         return self._text
 
 
+# ------------------------------------------------------------
+#
+# FakeCheck
+#
+# ------------------------------------------------------------
 class FakeCheck(MagicMock):
     """Gtk.CheckButton that remembers whether it is checked."""
 
@@ -79,6 +90,11 @@ class FakeCheck(MagicMock):
         return self._active
 
 
+# ------------------------------------------------------------
+#
+# DummyDialog
+#
+# ------------------------------------------------------------
 class DummyDialog:
     """Mock Gtk.Dialog for headless testing."""
 
@@ -106,9 +122,8 @@ class DummyDialog:
         """Return action area mock."""
         return self._action_area
 
-    def set_default_size(self, w: int, h: int) -> None:
+    def set_default_size(self, width: int, height: int) -> None:
         """Set size mock."""
-        pass
 
     def add_button(self, text: str, response: int) -> Any:
         """Add mock button."""
@@ -119,11 +134,9 @@ class DummyDialog:
 
     def show_all(self) -> None:
         """Show dialog mock."""
-        pass
 
     def destroy(self) -> None:
         """Destroy mock."""
-        pass
 
 
 def _gtk_stub_modules() -> dict[str, Any]:
@@ -132,7 +145,7 @@ def _gtk_stub_modules() -> dict[str, Any]:
     gi_repo = MagicMock()
 
     glib = MagicMock()
-    glib.markup_escape_text = lambda s: str(s)
+    glib.markup_escape_text = str
 
     gtk = MagicMock()
     gtk.Dialog = DummyDialog
@@ -185,12 +198,13 @@ def _uses_gtk(name: str) -> bool:
 
 
 _SAVED_MODULES: dict[str, Any] = {}
+# The launcher module, imported by setUpModule with GTK stubbed out.
+LAUNCHER: Any = None
 
 
 def setUpModule() -> None:
     """Import launcher under GTK stub."""
-    global WikidataSearchDialog, merge_wikidata_entity, run_gwizard_wikidata_flow
-    global RESPONSE_MERGE, RESPONSE_PREVIEW, RESPONSE_SAVE_CSV, launcher_module
+    global LAUNCHER
 
     _SAVED_MODULES.clear()
     _SAVED_MODULES.update(sys.modules)
@@ -198,15 +212,7 @@ def setUpModule() -> None:
         del sys.modules[name]
     sys.modules.update(_gtk_stub_modules())
 
-    from gramps.gui.gwizard import gwizardwikidatalauncher as launcher
-
-    launcher_module = launcher
-    RESPONSE_MERGE = launcher.RESPONSE_MERGE
-    RESPONSE_PREVIEW = launcher.RESPONSE_PREVIEW
-    RESPONSE_SAVE_CSV = launcher.RESPONSE_SAVE_CSV
-    WikidataSearchDialog = launcher.WikidataSearchDialog
-    merge_wikidata_entity = launcher.merge_wikidata_entity
-    run_gwizard_wikidata_flow = launcher.run_gwizard_wikidata_flow
+    LAUNCHER = importlib.import_module("gramps.gui.gwizard.gwizardwikidatalauncher")
 
 
 def tearDownModule() -> None:
@@ -218,7 +224,7 @@ def tearDownModule() -> None:
 
 # ------------------------------------------------------------
 #
-# TestWikidataLauncher
+# Test data
 #
 # ------------------------------------------------------------
 def _year_claim(year: int) -> dict[str, Any]:
@@ -259,18 +265,23 @@ def _dialog_for_mary() -> Any:
         ref.set_reference_handle(birth.get_handle())
         person.set_birth_ref(ref)
         db.add_person(person, trans)
-    return WikidataSearchDialog(
+    return LAUNCHER.WikidataSearchDialog(
         dbstate=Mock(db=db), target_handle=person.get_handle(), client=Mock()
     )
 
 
+# ------------------------------------------------------------
+#
+# TestWikidataLauncher
+#
+# ------------------------------------------------------------
 class TestWikidataLauncher(unittest.TestCase):
     """Test Wikidata search dialog and launcher flow."""
 
     def test_search_dialog_init(self) -> None:
         """Verify search dialog initializes without crashing."""
         client = Mock()
-        dialog = WikidataSearchDialog(client=client)
+        dialog = LAUNCHER.WikidataSearchDialog(client=client)
         self.assertIsNotNone(dialog)
         self.assertIsNotNone(dialog.btn_search)
         self.assertIsNotNone(dialog.btn_merge)
@@ -328,7 +339,7 @@ class TestWikidataLauncher(unittest.TestCase):
         client = Mock()
         found = {"A X": [], "A": [{"id": "Q1"}], "B X": [{"id": "Q1"}, {"id": "Q2"}]}
         client.search_full_entities.side_effect = lambda name, **_kw: found[name]
-        dialog = WikidataSearchDialog(client=client)
+        dialog = LAUNCHER.WikidataSearchDialog(client=client)
         result = dialog._find_entities([["A X", "A"], ["B X", "B"]])
         self.assertEqual([entity["id"] for entity in result], ["Q1", "Q2"])
 
@@ -347,16 +358,18 @@ class TestWikidataLauncher(unittest.TestCase):
 
     def test_default_query(self) -> None:
         """Without a person, a default query fills the QID or the names."""
-        dialog = WikidataSearchDialog(client=Mock(), default_query="Q23")
+        dialog = LAUNCHER.WikidataSearchDialog(client=Mock(), default_query="Q23")
         self.assertEqual(dialog.term_entries["qid"].get_text(), "Q23")
-        dialog = WikidataSearchDialog(client=Mock(), default_query="John Smith")
+        dialog = LAUNCHER.WikidataSearchDialog(
+            client=Mock(), default_query="John Smith"
+        )
         self.assertEqual(dialog._search_names(), [["John Smith"]])
 
     def test_search_problems_are_shown(self) -> None:
         """A bad QID, no terms and a failed request each show a message."""
         client = Mock()
         client.search_full_entities.side_effect = OSError("offline")
-        dialog = WikidataSearchDialog(client=client)
+        dialog = LAUNCHER.WikidataSearchDialog(client=client)
         dialog.cb_search()
         self.assertIn("fill in", dialog.status_label.set_text.call_args.args[0])
         dialog.term_entries["qid"].set_text("George")
@@ -370,10 +383,10 @@ class TestWikidataLauncher(unittest.TestCase):
 
     def test_action_buttons_keep_window_open(self) -> None:
         """Merge, Preview and Save as CSV stop the response; Close does not."""
-        dialog = WikidataSearchDialog(client=Mock())
+        dialog = LAUNCHER.WikidataSearchDialog(client=Mock())
         for response, method in (
-            (RESPONSE_MERGE, "cb_merge"),
-            (RESPONSE_PREVIEW, "cb_preview"),
+            (LAUNCHER.RESPONSE_MERGE, "cb_merge"),
+            (LAUNCHER.RESPONSE_PREVIEW, "cb_preview"),
         ):
             dialog.stopped_signals.clear()
             with patch.object(dialog, method) as action:
@@ -382,8 +395,8 @@ class TestWikidataLauncher(unittest.TestCase):
             self.assertEqual(dialog.stopped_signals, ["response"])
 
         dialog.stopped_signals.clear()
-        with patch.object(launcher_module, "save_tree_as_csv", return_value=None):
-            dialog.cb_response(dialog, RESPONSE_SAVE_CSV)
+        with patch.object(LAUNCHER, "save_tree_as_csv", return_value=None):
+            dialog.cb_response(dialog, LAUNCHER.RESPONSE_SAVE_CSV)
         self.assertEqual(dialog.stopped_signals, ["response"])
 
         dialog.stopped_signals.clear()
@@ -401,7 +414,7 @@ class TestWikidataLauncher(unittest.TestCase):
                 "claims": {"P569": [_year_claim(1732)], "P570": [_year_claim(1799)]},
             }
         ]
-        dialog = WikidataSearchDialog(client=client)
+        dialog = LAUNCHER.WikidataSearchDialog(client=client)
         dialog.term_entries["first_name"].set_text("George")
         dialog.term_entries["last_name"].set_text("Washington")
 
@@ -414,7 +427,7 @@ class TestWikidataLauncher(unittest.TestCase):
     def test_merge_wikidata_entity_invalid_qid(self) -> None:
         """Verify error message for invalid QID."""
         dbstate = Mock()
-        success, msg = merge_wikidata_entity(dbstate, "InvalidID", None)
+        success, msg = LAUNCHER.merge_wikidata_entity(dbstate, "InvalidID", None)
         self.assertFalse(success)
         self.assertIn("Invalid", msg)
 

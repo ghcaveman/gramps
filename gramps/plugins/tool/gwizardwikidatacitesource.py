@@ -82,10 +82,6 @@ def entity_qids(db: Any, citation: Citation) -> list[str]:
     """
     Return the Wikidata QIDs a citation cites: its page when it cites
     the 'Wikidata' source, or any wikidata.org URL in text.
-
-    :param db: Gramps database.
-    :param citation: Gramps Citation.
-    :returns: List of unique bare QIDs.
     """
     found: list[str] = []
 

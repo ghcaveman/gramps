@@ -902,6 +902,7 @@ gramps/plugins/tool/finddupes.py
 gramps/plugins/tool/findloop.py
 gramps/plugins/tool/gwizardmerge.py
 gramps/plugins/tool/gwizardwikidatamerge.py
+gramps/plugins/tool/gwizardwikidataprovenance.py
 gramps/plugins/tool/gwizardwikidatasource.py
 gramps/plugins/tool/gwizardwikidatacitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
