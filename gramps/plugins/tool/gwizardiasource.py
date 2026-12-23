@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 from typing import TYPE_CHECKING, Any
 
 _ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +80,7 @@ from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
+    RecordSourceUnavailable,
     SourceMatch,
 )
 
@@ -155,10 +157,18 @@ class IaSource(RecordSource):
     max_searches_per_scan = 50
     first_record_year = 1600
     lifespan_years = 90
+    # 1: a search that timed out is no longer saved as "no matches".
+    results_version = 1
+    # Seconds to wait before asking again after getting no answer.
+    retry_pause = 5.0
+    # Stop searching Internet Archive for the rest of the scan after getting
+    # no answer for this many people in a row.
+    max_unanswered = 3
 
     def __init__(self, client: Any = None) -> None:
         """Initialize IaSource with optional client."""
         self._client = client
+        self._unanswered = 0
 
     def client(self) -> Any:
         """Return the IaCatalogInterface instance."""
@@ -239,7 +249,9 @@ class IaSource(RecordSource):
         """
         Search inside Internet Archive books for the person and return the
         scored mentions, best first. The catalog search (titles and
-        descriptions) is used only when the full-text service fails.
+        descriptions) is used only when the full-text service fails for good
+        (not when it is slow or busy: the error raised then makes the next
+        scan search the person again).
         """
         ind = _record_query_to_ind(query)
         client = self.client()
@@ -294,12 +306,43 @@ class IaSource(RecordSource):
             data={"hit": hit, **image_data(parsed)},
         )
 
+    def _ask_fulltext(self, search: Any, text: str) -> Any:
+        """
+        Run one full-text query, asking a second time when Internet Archive
+        does not answer.
+
+        :raises IaTemporaryError: When there is still no answer.
+        :raises RecordSourceUnavailable: When it has not answered for
+            max_unanswered people in a row.
+        """
+        from gramps.gen.gwizard.gwizardiamerge import IaTemporaryError
+
+        for attempt in (1, 2):
+            try:
+                hits = search(text, rows=self.search_limit, raise_temporary=True)
+            except IaTemporaryError as err:
+                if err.paused:
+                    raise
+                if attempt == 1:
+                    time.sleep(self.retry_pause)
+                    continue
+                self._unanswered += 1
+                if self._unanswered >= self.max_unanswered:
+                    self._unanswered = 0
+                    raise RecordSourceUnavailable(str(err)) from err
+                raise
+            self._unanswered = 0
+            return hits
+        return None
+
     def _search_fulltext(
         self, client: Any, query: RecordQuery, queries: list[str]
     ) -> tuple[list[tuple[float, SourceMatch]], bool]:
         """
         Run full-text queries until one finds a match. Return the matches
-        and whether any query got an answer from Internet Archive.
+        and whether any query got an answer from Internet Archive. A query
+        that gets no answer raises (see _ask_fulltext): going on without it
+        could report no matches for a person who has some.
         """
         from gramps.gen.gwizard.gwizardiamerge import IaCatalogInterface
 
@@ -310,7 +353,7 @@ class IaSource(RecordSource):
         seen: set[str] = set()
         searched = False
         for text in queries:
-            hits = search(text, rows=self.search_limit)
+            hits = self._ask_fulltext(search, text)
             if not isinstance(hits, list):
                 continue
             searched = True

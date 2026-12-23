@@ -32,6 +32,8 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import requests
+
 # -------------------------------------------------------------------------
 #
 # Gramps modules
@@ -48,6 +50,7 @@ from gramps.gen.gwizard.gwizardiamerge import (
     IaGWizard,
     IaPagesError,
     IaRecordAttacher,
+    IaTemporaryError,
     format_size,
     parse_ia_date,
 )
@@ -144,6 +147,30 @@ class TestGwIaMerge(unittest.TestCase):
         client = IaCatalogInterface(usage=MagicMock(**{"blocked.return_value": False}))
         client.session = MagicMock()
         client.session.get.return_value = MagicMock(status_code=503, text="busy")
+        self.assertIsNone(client.search_fulltext('"John Smith"'))
+
+    def test_search_fulltext_temporary_failure(self) -> None:
+        """With raise_temporary, failures worth asking again about are raised."""
+        client = IaCatalogInterface(usage=MagicMock(**{"blocked.return_value": False}))
+        client.session = MagicMock()
+        answers: list[tuple[Any, bool]] = [
+            (requests.ReadTimeout("slow"), False),
+            (requests.ConnectionError("offline"), False),
+            ([MagicMock(status_code=503, text="busy")], False),
+            ([MagicMock(status_code=429, text="slow down")], True),
+        ]
+        for answer, paused in answers:
+            client.session.get.side_effect = answer
+            with self.assertRaises(IaTemporaryError) as caught:
+                client.search_fulltext('"John Smith"', raise_temporary=True)
+            self.assertEqual(caught.exception.paused, paused)
+
+        # The service being gone or refusing the query is not temporary.
+        client.session.get.side_effect = [MagicMock(status_code=404, text="gone")]
+        self.assertIsNone(client.search_fulltext('"John Smith"', raise_temporary=True))
+
+        # Without raise_temporary a timeout still returns None.
+        client.session.get.side_effect = requests.ReadTimeout("slow")
         self.assertIsNone(client.search_fulltext('"John Smith"'))
 
     def test_ia_gwizard_load(self) -> None:
