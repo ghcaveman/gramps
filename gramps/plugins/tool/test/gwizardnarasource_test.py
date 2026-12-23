@@ -31,6 +31,8 @@ import unittest
 from typing import Any
 from unittest.mock import Mock, patch
 
+import requests
+
 # -------------------------------------------------------------------------
 #
 # Gramps modules
@@ -38,6 +40,7 @@ from unittest.mock import Mock, patch
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import TIER_GS, RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
     STATUS_ERROR,
     STATUS_OK,
     STOP_ALLOWANCE,
@@ -158,6 +161,15 @@ class NaraSourceTest(unittest.TestCase):
             self.query,
         )
         self.assertEqual(scan_item(self.source, item).status, STATUS_ERROR)
+
+    def test_timeout_is_no_answer(self) -> None:
+        """A timed-out search is raised as no answer, to be asked again."""
+        client = NaraCatalogInterface(api_key="key", usage=NaraUsage(None))
+        source = type(self.source)(client=client)
+        slow = requests.exceptions.ReadTimeout("slow")
+        with patch.object(requests, "get", side_effect=slow):
+            with self.assertRaises(RecordSourceNoAnswer):
+                source.search(self.query)
 
     def test_nothing_to_search(self) -> None:
         """A person without names is not searched."""
