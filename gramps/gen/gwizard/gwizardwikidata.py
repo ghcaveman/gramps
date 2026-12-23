@@ -83,6 +83,7 @@ from gramps.gen.utils.file import media_path
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
 from .gwizardwikidatanorm import (
     extract_wikidata_qid,
@@ -234,6 +235,20 @@ def commons_image_url(filename: str, width: int | None = None) -> str:
     if width and width > 0:
         url += f"?width={width}"
     return url
+
+
+def raise_error_reply(data: Any) -> None:
+    """
+    Raise when a Wikidata reply is an error message, which is sent with
+    HTTP 200 all the same.
+    """
+    error = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(error, dict):
+        return
+    code = str(error.get("code") or "")
+    if code in ("ratelimited", "maxlag"):
+        raise search_failure("Wikidata", 429)
+    raise search_failure("Wikidata", message=str(error.get("info") or code))
 
 
 def is_wikidata_url(url: str) -> bool:
@@ -405,9 +420,11 @@ class WikidataInterface:
             )
             if resp.status_code == 200:
                 data = resp.json()
+                if raise_errors:
+                    raise_error_reply(data)
                 return data.get("search", [])
             if raise_errors:
-                resp.raise_for_status()
+                raise search_failure("Wikidata", resp.status_code)
         except Exception as exc:
             LOG.warning("Wikidata search failed for %r: %s", search, exc)
             if raise_errors:
@@ -498,12 +515,14 @@ class WikidataInterface:
                 )
                 if resp.status_code == 200:
                     data = resp.json()
+                    if raise_errors:
+                        raise_error_reply(data)
                     entities = data.get("entities") or {}
                     for qid, edata in entities.items():
                         if isinstance(edata, dict) and "missing" not in edata:
                             results[qid.upper()] = edata
                 elif raise_errors:
-                    resp.raise_for_status()
+                    raise search_failure("Wikidata", resp.status_code)
             except Exception as exc:
                 LOG.warning("Wikidata get_entities failed: %s", exc)
                 if raise_errors:
