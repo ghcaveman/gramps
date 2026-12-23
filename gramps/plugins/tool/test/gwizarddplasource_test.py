@@ -30,12 +30,18 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock
 
+import requests
+
 # -------------------------------------------------------------------------
 #
 # Gramps modules
 #
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
+)
 from gramps.plugins.tool.gwizarddplasource import DplaSource, load_on_reg
 
 
@@ -188,6 +194,52 @@ class TestGwDplaSource(unittest.TestCase):
             src.wants_search(RecordQuery(birth_year=1850, places=["Genova"], **base))
         )
         self.assertTrue(src.wants_search(RecordQuery(birth_year=1850, **base)))
+
+
+# ------------------------------------------------------------
+#
+# TestNoAnswer
+#
+# ------------------------------------------------------------
+class TestNoAnswer(unittest.TestCase):
+    """A query that fails is never reported as nothing found."""
+
+    def _error(self, answer: Any) -> Exception:
+        """Return what a search raises when every request gets ``answer``."""
+        from gramps.gen.gwizard.gwizarddplamerge import DplaCatalogInterface
+
+        usage = MagicMock()
+        usage.blocked.return_value = False
+        usage.blocked_until.return_value = None
+        api = DplaCatalogInterface(usage=usage)
+        api.session = MagicMock()
+        api.session.get.side_effect = answer
+        query = RecordQuery(
+            given="Mary",
+            surnames=["Jones", "Brown"],
+            birth_year=1850,
+            death_year=1910,
+            gender="female",
+            places=["Genoa, Italy", "Erie, Pennsylvania, USA"],
+        )
+        with self.assertRaises(RuntimeError) as caught:
+            DplaSource(client=api).search(query)
+        self.assertEqual(api.session.get.call_count, 1)
+        return caught.exception
+
+    def test_failures(self) -> None:
+        """No answer, a busy site and too many requests are told apart."""
+
+        def reply(status: int) -> Any:
+            """Return a function giving an HTTP status."""
+            return lambda *_args, **_kwargs: MagicMock(
+                status_code=status, headers={}, text=""
+            )
+
+        slow = requests.ReadTimeout("slow")
+        self.assertIsInstance(self._error(slow), RecordSourceNoAnswer)
+        self.assertIsInstance(self._error(reply(503)), RecordSourceNoAnswer)
+        self.assertIsInstance(self._error(reply(429)), RecordSourceThrottled)
 
 
 if __name__ == "__main__":

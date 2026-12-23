@@ -93,6 +93,7 @@ from gramps.gen.types import (
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizarddplamatch import MAX_QUERY_CHARS, extract_us_states
 from .gwizarddplapages import page_number, classify_page
 from .gwizardgedcom import GedGWizard
@@ -271,6 +272,8 @@ class DplaCatalogInterface:
             "User-Agent": "Gramps-GWizard-DPLA/1.0 (https://gramps-project.org)",
         }
         self.session = requests.Session()
+        # Why the latest search returned None (see search_failure).
+        self.last_failure: RuntimeError | None = None
 
     def _paused(self) -> bool:
         """
@@ -335,7 +338,11 @@ class DplaCatalogInterface:
         params["page_size"] = rows
         params["page"] = page
 
+        self.last_failure = None
         if self._paused():
+            self.last_failure = search_failure(
+                "DPLA", 429, until=self.usage.blocked_until()
+            )
             return None
         try:
             resp = self.session.get(
@@ -351,9 +358,13 @@ class DplaCatalogInterface:
             LOG.warning(
                 "DPLA search failed (HTTP %s): %s", resp.status_code, resp.text[:200]
             )
+            self.last_failure = search_failure(
+                "DPLA", resp.status_code, until=self.usage.blocked_until()
+            )
             return None
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error querying DPLA API: %s", err)
+            self.last_failure = search_failure("DPLA", err=err)
             return None
 
     def fetch_item(self, item_id: str) -> dict[str, Any] | None:
