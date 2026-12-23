@@ -30,6 +30,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
+import re
 import webbrowser
 from typing import Any, Callable
 
@@ -48,7 +49,11 @@ from gi.repository import Pango
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizard_base import surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    is_surname,
+    other_given_names,
+    query_for_person,
+)
 from gramps.gen.gwizard.gwizardgedcom import format_link_summary
 from gramps.gen.gwizard.gwizardwikidata import (
     WikidataGWizard,
@@ -66,6 +71,7 @@ from gramps.gen.gwizard.gwizardwikidatanorm import (
     is_wikidata_qid,
     wikidata_url,
 )
+from gramps.gen.lib import Person
 from gramps.gen.types import PersonHandle
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     results_csv_name,
@@ -81,6 +87,49 @@ RESPONSE_SAVE_CSV = 2
 RESPONSE_PREVIEW = 10
 
 ID_MATCH_SORT_SCORE = 101.0
+
+# Search terms that start checked. The others are filled in from the target
+# person but left out until checked. A Wikidata ID, when known, is an exact
+# lookup, so it starts checked too.
+SEARCH_TERM_DEFAULTS: dict[str, bool] = {
+    "first_name": True,
+    "nickname": False,
+    "middle_name": False,
+    "last_name": True,
+    "married_name": False,
+    "birth_year": True,
+    "death_year": True,
+    "qid": True,
+}
+
+
+# ------------------------------------------------------------
+#
+# Helper functions
+#
+# ------------------------------------------------------------
+def person_search_defaults(db: Any, person: Any) -> dict[str, str]:
+    """
+    Return the starting text of each search term for a person.
+
+    :param db: Active Gramps database.
+    :param person: Gramps Person object.
+    :returns: Dictionary with the keys of SEARCH_TERM_DEFAULTS.
+    """
+    query = query_for_person(db, person)
+    names = [name for name in query.surnames if is_surname(name)]
+    # The person's own surname comes first, unless it is missing.
+    last_name = names.pop(0) if names and not query.surname_missing else ""
+    return {
+        "first_name": query.given,
+        "nickname": query.other_givens[0] if query.other_givens else "",
+        "middle_name": query.middle,
+        "last_name": last_name,
+        "married_name": names[0] if names else "",
+        "birth_year": str(query.birth_year or ""),
+        "death_year": str(query.death_year or ""),
+        "qid": get_wikidata_id(person),
+    }
 
 
 # ------------------------------------------------------------
@@ -115,51 +164,20 @@ class WikidataSearchDialog(Gtk.Dialog):
         self.client = client or WikidataInterface()
         self.results: list[dict[str, Any]] = []
 
-        # Target person details for match scoring
         self.target_person = None
-        self.target_query = MatchQuery()
+        self.default_query = default_query
+        self.gender = ""
         db = getattr(dbstate, "db", None)
         if db and target_handle:
             self.target_person = db.get_person_from_handle(target_handle)
-            if self.target_person:
-                pname = self.target_person.get_primary_name()
-                given = pname.get_first_name() or ""
-                surname = surname_text(self.target_person)
-                b_evt = None
-                b_ref = self.target_person.get_birth_ref()
-                if b_ref:
-                    b_evt = db.get_event_from_handle(b_ref.ref)
-                b_year = (
-                    b_evt.get_date_object().get_year()
-                    if b_evt and not b_evt.get_date_object().is_empty()
-                    else None
-                )
-                d_evt = None
-                d_ref = self.target_person.get_death_ref()
-                if d_ref:
-                    d_evt = db.get_event_from_handle(d_ref.ref)
-                d_year = (
-                    d_evt.get_date_object().get_year()
-                    if d_evt and not d_evt.get_date_object().is_empty()
-                    else None
-                )
-                gender_str = (
-                    "male"
-                    if self.target_person.get_gender() == 1
-                    else ("female" if self.target_person.get_gender() == 0 else "")
-                )
-                self.target_query = MatchQuery(
-                    given=given,
-                    middle="",
-                    surnames=[surname] if surname else [],
-                    birth_year=b_year,
-                    death_year=d_year,
-                    gender=gender_str,
-                )
+        if self.target_person:
+            self.gender = {Person.MALE: "male", Person.FEMALE: "female"}.get(
+                self.target_person.get_gender(), ""
+            )
 
-        self._build_ui(default_query)
+        self._build_ui()
 
-    def _build_ui(self, default_query: str) -> None:
+    def _build_ui(self) -> None:
         """Construct the search dialog widgets and layout."""
         content = self.get_content_area()
         content.set_spacing(8)
@@ -180,93 +198,18 @@ class WikidataSearchDialog(Gtk.Dialog):
             target_label.set_xalign(0.0)
             content.pack_start(target_label, False, False, 0)
 
-        # Search Controls Grid
-        grid = Gtk.Grid()
-        grid.set_column_spacing(10)
-        grid.set_row_spacing(6)
+        # Search terms, in two rows: names, then the rest
+        self.term_checks: dict[str, Any] = {}
+        self.term_entries: dict[str, Any] = {}
+        names = self._add_term_row(content)
+        filters = self._add_term_row(content)
+        for row, specs in ((names, self._name_terms()), (filters, self._other_terms())):
+            for column, (key, label, tooltip) in enumerate(specs):
+                self._add_term(row, column, key, label, tooltip)
+        self.term_entries["qid"].set_placeholder_text("Q23")
 
-        # Given Name
-        lbl_given = Gtk.Label(label=_("_First name:"), use_underline=True)
-        lbl_given.set_xalign(0.0)
-        self.entry_given = Gtk.Entry()
-        self.entry_given.set_text(self.target_query.given)
-        self.entry_given.connect("activate", self.cb_search)
-        lbl_given.set_mnemonic_widget(self.entry_given)
-        grid.attach(lbl_given, 0, 0, 1, 1)
-        grid.attach(self.entry_given, 1, 0, 1, 1)
-
-        # Surname
-        lbl_surname = Gtk.Label(label=_("_Last name:"), use_underline=True)
-        lbl_surname.set_xalign(0.0)
-        self.entry_surname = Gtk.Entry()
-        self.entry_surname.set_text(
-            self.target_query.surnames[0] if self.target_query.surnames else ""
-        )
-        self.entry_surname.connect("activate", self.cb_search)
-        lbl_surname.set_mnemonic_widget(self.entry_surname)
-        grid.attach(lbl_surname, 2, 0, 1, 1)
-        grid.attach(self.entry_surname, 3, 0, 1, 1)
-
-        # Birth Year
-        lbl_byear = Gtk.Label(label=_("_Birth year:"), use_underline=True)
-        lbl_byear.set_xalign(0.0)
-        self.entry_byear = Gtk.Entry()
-        if self.target_query.birth_year:
-            self.entry_byear.set_text(str(self.target_query.birth_year))
-        self.entry_byear.connect("activate", self.cb_search)
-        lbl_byear.set_mnemonic_widget(self.entry_byear)
-        grid.attach(lbl_byear, 0, 1, 1, 1)
-        grid.attach(self.entry_byear, 1, 1, 1, 1)
-
-        # Death Year
-        lbl_dyear = Gtk.Label(label=_("_Death year:"), use_underline=True)
-        lbl_dyear.set_xalign(0.0)
-        self.entry_dyear = Gtk.Entry()
-        if self.target_query.death_year:
-            self.entry_dyear.set_text(str(self.target_query.death_year))
-        self.entry_dyear.connect("activate", self.cb_search)
-        lbl_dyear.set_mnemonic_widget(self.entry_dyear)
-        grid.attach(lbl_dyear, 2, 1, 1, 1)
-        grid.attach(self.entry_dyear, 3, 1, 1, 1)
-
-        # Wikidata QID or Query Box
-        lbl_qid = Gtk.Label(label=_("Wikidata _QID:"), use_underline=True)
-        lbl_qid.set_xalign(0.0)
-        self.entry_qid = Gtk.Entry()
-        existing_qid = get_wikidata_id(self.target_person) if self.target_person else ""
-        if existing_qid:
-            self.entry_qid.set_text(existing_qid)
-        elif default_query:
-            self.entry_qid.set_text(default_query)
-        self.entry_qid.set_placeholder_text("Q23")
-        self.entry_qid.connect("activate", self.cb_search)
-        lbl_qid.set_mnemonic_widget(self.entry_qid)
-        grid.attach(lbl_qid, 0, 2, 1, 1)
-        grid.attach(self.entry_qid, 1, 2, 1, 1)
-
-        # Search and Reset Buttons
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.btn_search = Gtk.Button(label=_("_Search"), use_underline=True)
-        self.btn_search.get_style_context().add_class("suggested-action")
-        self.btn_search.connect("clicked", self.cb_search)
-
-        self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
-        self.btn_reset.connect("clicked", self.cb_reset)
-
-        btn_box.pack_start(self.btn_search, False, False, 0)
-        btn_box.pack_start(self.btn_reset, False, False, 0)
-        grid.attach(btn_box, 3, 2, 1, 1)
-
-        content.pack_start(grid, False, False, 0)
-
-        # Status Label
-        self.status_label = Gtk.Label()
-        self.status_label.set_selectable(True)
-        self.status_label.set_xalign(0.0)
-        self.status_label.set_text(
-            _("Enter search criteria or a Wikidata QID and click Search.")
-        )
-        content.pack_start(self.status_label, False, False, 0)
+        self._add_status_row(content)
+        self._fill_terms()
 
         # Results Table: Columns: [SortScore, ScoreStr, Name, Birth, Death, Description, QID, RawData]
         self.liststore = Gtk.ListStore(float, str, str, str, str, str, str, object)
@@ -354,59 +297,261 @@ class WikidataSearchDialog(Gtk.Dialog):
         self.connect("response", self.cb_response)
         self.show_all()
 
+    def _name_terms(self) -> list[tuple[str, str, str]]:
+        """Return the (key, check label, tooltip) of each name term."""
+        nickname = _(
+            "Another first name of the person: a nickname, call name or "
+            "alternate name from the Family Tree. Checked together with "
+            "First Name, entities under either name are found (this searches "
+            "twice); checked alone, only this name is searched."
+        )
+        others = other_given_names(self.target_person) if self.target_person else []
+        if len(others) > 1:
+            nickname += "\n\n" + _("Names in the Family Tree: %s.") % ", ".join(others)
+        return [
+            ("first_name", _("_First Name"), _("First given name.")),
+            ("nickname", _("Nic_kname"), nickname),
+            (
+                "middle_name",
+                _("M_iddle Name"),
+                _(
+                    "Other given names. When checked, they are searched together "
+                    "with the first name or nickname, then without them if "
+                    "nothing is found."
+                ),
+            ),
+            ("last_name", _("_Last Name"), _("Surname at birth.")),
+            (
+                "married_name",
+                _("Married _Name"),
+                _(
+                    "Married surname. Filled from a Married Name alternate name, "
+                    "or for a woman from her husband's surname. Checked together "
+                    "with Last Name, entities under either name are found (this "
+                    "searches twice)."
+                ),
+            ),
+        ]
+
+    def _other_terms(self) -> list[tuple[str, str, str]]:
+        """Return the (key, check label, tooltip) of each other term."""
+        year = _(
+            "Wikidata's search can't filter by year, so this only affects the "
+            "match score and the order of the results. Uncheck it to leave "
+            "the year out of the score."
+        )
+        return [
+            ("birth_year", _("_Birth Year"), year),
+            ("death_year", _("_Death Year"), year),
+            (
+                "qid",
+                _("Wikidata _QID"),
+                _(
+                    "Wikidata ID (such as Q23) or entity address, to look up one "
+                    "entity. While it is checked and filled in, the names are not "
+                    "searched."
+                ),
+            ),
+        ]
+
+    def _add_term_row(self, content: Any) -> Any:
+        """Add an empty row for search terms to the window and return it."""
+        row = Gtk.Grid()
+        row.set_column_spacing(8)
+        row.set_row_spacing(4)
+        content.pack_start(row, False, False, 0)
+        return row
+
+    def _add_term(
+        self, row: Any, column: int, key: str, label: str, tooltip: str
+    ) -> None:
+        """
+        Add a search term to a row: a check button above its text box, which
+        is greyed out while the term is unchecked.
+        """
+        check = Gtk.CheckButton(label=label, use_underline=True)
+        entry = Gtk.Entry()
+        entry.set_hexpand(True)
+        check.set_tooltip_text(tooltip)
+        entry.set_tooltip_text(tooltip)
+        check.connect("toggled", self.cb_term_toggled, key)
+        entry.connect("activate", self.cb_search)
+        row.attach(check, column, 0, 1, 1)
+        row.attach(entry, column, 1, 1, 1)
+        self.term_checks[key] = check
+        self.term_entries[key] = entry
+
+    def _add_status_row(self, content: Any) -> None:
+        """
+        Add the status line under the search terms, with Reset and Search at
+        its end.
+        """
+        self.status_label = Gtk.Label()
+        self.status_label.set_selectable(True)
+        self.status_label.set_line_wrap(True)
+        self.status_label.set_xalign(0.0)
+        self.status_label.set_text(
+            _("Check and fill in a name or a Wikidata QID, then click Search.")
+        )
+
+        self.btn_reset = Gtk.Button(label=_("_Reset"), use_underline=True)
+        self.btn_reset.set_tooltip_text(
+            _(
+                "Restore the search terms taken from the target person and "
+                "the default selection."
+            )
+        )
+        self.btn_reset.connect("clicked", self.cb_reset)
+
+        self.btn_search = Gtk.Button(label=_("_Search"), use_underline=True)
+        self.btn_search.get_style_context().add_class("suggested-action")
+        self.btn_search.set_tooltip_text(
+            _("Search Wikidata using the checked terms above.")
+        )
+        self.btn_search.connect("clicked", self.cb_search)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row.pack_start(self.status_label, True, True, 0)
+        for button in (self.btn_reset, self.btn_search):
+            button.set_valign(Gtk.Align.CENTER)
+            row.pack_start(button, False, False, 0)
+        content.pack_start(row, False, False, 0)
+
+    def _fill_terms(self) -> None:
+        """
+        Fill in the search terms from the target person (or the default query
+        when there is none), and check the ones searched by default.
+        """
+        defaults = dict.fromkeys(SEARCH_TERM_DEFAULTS, "")
+        if self.target_person:
+            defaults = person_search_defaults(self.dbstate.db, self.target_person)
+        elif extract_wikidata_qid(self.default_query):
+            defaults["qid"] = self.default_query.strip()
+        else:
+            words = self.default_query.split()
+            defaults["first_name"] = words[0] if words else ""
+            defaults["last_name"] = " ".join(words[1:])
+        for key, checked in SEARCH_TERM_DEFAULTS.items():
+            self.term_entries[key].set_text(defaults[key])
+            self.term_checks[key].set_active(checked)
+            self.cb_term_toggled(self.term_checks[key], key)
+
+    def _text(self, key: str) -> str:
+        """Return the text of a search term's box, checked or not."""
+        return str(self.term_entries[key].get_text()).strip()
+
+    def _term_value(self, key: str) -> str:
+        """Return the text of a search term, or '' while it is unchecked."""
+        return self._text(key) if self.term_checks[key].get_active() else ""
+
+    def _match_query(self) -> MatchQuery:
+        """
+        Return the details to score results against: the names in the search
+        boxes, checked or not, the checked years, and the target person's
+        gender.
+        """
+
+        def year(key: str) -> int | None:
+            """Return the year a checked term's box starts with, or None."""
+            match = re.match(r"\d{3,4}(?!\d)", self._term_value(key))
+            return int(match.group()) if match else None
+
+        surnames = [self._text("last_name"), self._text("married_name")]
+        nickname = self._text("nickname")
+        return MatchQuery(
+            given=self._text("first_name"),
+            other_givens=[nickname] if nickname else [],
+            middle=self._text("middle_name"),
+            surnames=[name for name in dict.fromkeys(surnames) if name],
+            birth_year=year("birth_year"),
+            death_year=year("death_year"),
+            gender=self.gender,
+        )
+
+    def _search_names(self) -> list[list[str]]:
+        """
+        Return the names to search. Each is a list to try in order until one
+        finds something: with the middle name, when checked, then without.
+        """
+        firsts = [self._term_value("first_name"), self._term_value("nickname")]
+        lasts = [self._term_value("last_name"), self._term_value("married_name")]
+        middle = self._term_value("middle_name")
+        names: list[list[str]] = []
+        for first in [name for name in dict.fromkeys(firsts) if name] or [""]:
+            for last in [name for name in dict.fromkeys(lasts) if name] or [""]:
+                forms = [
+                    " ".join(part for part in parts if part)
+                    for parts in ((first, middle, last), (first, last))
+                ]
+                forms = [form for form in dict.fromkeys(forms) if form]
+                if forms:
+                    names.append(forms)
+        return names
+
+    def _find_entities(self, names: list[list[str]]) -> list[dict[str, Any]]:
+        """Search each name and return the entities found, each once."""
+        found: dict[str, dict[str, Any]] = {}
+        for forms in names:
+            for form in forms:
+                entities = self.client.search_full_entities(
+                    form, limit=30, raise_errors=True
+                )
+                for entity in entities:
+                    found.setdefault(str(entity.get("id") or "").upper(), entity)
+                if entities:
+                    break
+        return list(found.values())
+
+    def cb_term_toggled(self, check: Any, key: str) -> None:
+        """Let a term's box be used only while its check button is checked."""
+        self.term_entries[key].set_sensitive(bool(check.get_active()))
+
     def cb_reset(self, *args: Any) -> None:
-        """Reset search fields to target person defaults."""
-        self.entry_given.set_text(self.target_query.given)
-        self.entry_surname.set_text(
-            self.target_query.surnames[0] if self.target_query.surnames else ""
-        )
-        self.entry_byear.set_text(
-            str(self.target_query.birth_year) if self.target_query.birth_year else ""
-        )
-        self.entry_dyear.set_text(
-            str(self.target_query.death_year) if self.target_query.death_year else ""
-        )
-        existing_qid = get_wikidata_id(self.target_person) if self.target_person else ""
-        self.entry_qid.set_text(existing_qid)
-        self.status_label.set_text(_("Fields reset to target person."))
+        """Restore the starting search terms and the default selection."""
+        self._fill_terms()
+        self.status_label.set_text(_("Search terms reset."))
 
     def cb_search(self, *args: Any) -> None:
-        """Execute Wikidata search based on input fields."""
-        qid_input = self.entry_qid.get_text().strip()
-        bare_qid = extract_wikidata_qid(qid_input)
-
+        """Search Wikidata using the checked terms."""
         self.liststore.clear()
         self.results.clear()
         self.btn_merge.set_sensitive(False)
         self.btn_preview.set_sensitive(False)
 
-        if bare_qid:
+        qid_text = self._term_value("qid")
+        bare_qid = extract_wikidata_qid(qid_text)
+        if qid_text and not bare_qid:
             self.status_label.set_text(
-                _("Retrieving Wikidata entity '%s'...") % bare_qid
+                _("'%s' is not a Wikidata QID such as Q23.") % qid_text
             )
-            entity = self.client.get_entity(bare_qid)
-            if entity:
-                self.results = [entity]
+            return
+        names = self._search_names()
+        if not bare_qid and not names:
+            self.status_label.set_text(
+                _("Please check and fill in a name or a Wikidata QID to search.")
+            )
+            return
+
+        try:
+            if bare_qid:
+                entity = self.client.get_entity(bare_qid, raise_errors=True)
+                self.results = [entity] if entity else []
             else:
-                self.status_label.set_text(
-                    _("Entity '%s' not found on Wikidata.") % bare_qid
-                )
-                return
-        else:
-            given = self.entry_given.get_text().strip()
-            surname = self.entry_surname.get_text().strip()
-            query_str = f"{given} {surname}".strip()
-            if not query_str:
-                self.status_label.set_text(
-                    _("Please enter a name or a Wikidata QID to search.")
-                )
-                return
-            self.status_label.set_text(_("Searching Wikidata for '%s'...") % query_str)
-            self.results = self.client.search_entities(query_str, limit=30)
+                self.results = self._find_entities(names)
+        except Exception as err:
+            LOG.warning("Wikidata search failed: %s", err)
+            self.status_label.set_text(_("The Wikidata search failed: %s") % err)
+            return
 
         if not self.results:
-            self.status_label.set_text(_("No matching Wikidata entities found."))
+            self.status_label.set_text(
+                _("Entity '%s' not found on Wikidata.") % bare_qid
+                if bare_qid
+                else _("No matching Wikidata entities found.")
+            )
             return
+
+        match_query = self._match_query()
 
         # Populate liststore with match scoring
         for item in self.results:
@@ -422,11 +567,14 @@ class WikidataSearchDialog(Gtk.Dialog):
                 or ""
             ).strip()
 
-            score_res = score_entity(self.target_query, item)
-            score_val = (
-                ID_MATCH_SORT_SCORE if qid == bare_qid else float(score_res.score)
-            )
-            score_display = _("ID Match") if qid == bare_qid else match_text(score_res)
+            if bare_qid:
+                # A merged entity's old ID finds the entity it became.
+                score_val, score_display = ID_MATCH_SORT_SCORE, _("ID Match")
+            elif match_query.has_name():
+                score_res = score_entity(match_query, item)
+                score_val, score_display = float(score_res.score), match_text(score_res)
+            else:
+                score_val, score_display = 0.0, ""
 
             cand = candidate_from_entity(item)
             b_str = str(cand.birth_years[0]) if cand.birth_years else ""
@@ -495,12 +643,18 @@ class WikidataSearchDialog(Gtk.Dialog):
             LOG.warning("Could not open URL %s: %s", url, exc)
 
     def cb_response(self, dialog: Any, response_id: int) -> None:
-        """Handle dialog response actions."""
+        """
+        Run Merge, Preview and Save as CSV without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self.cb_merge()
         elif response_id == RESPONSE_PREVIEW:
+            self.stop_emission_by_name("response")
             self.cb_preview()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             db = self.dbstate.db if self.dbstate else None
             msg = save_tree_as_csv(
                 self.treeview,

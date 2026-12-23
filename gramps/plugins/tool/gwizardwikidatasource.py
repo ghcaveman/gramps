@@ -86,6 +86,8 @@ class WikidataSource(RecordSource):
     date_spread = 2
     fallback_year_spread = 10
     tiers = SCAN_TIERS
+    # 1: matches are scored on the full record (birth and death years, sex).
+    results_version = 1
 
     def __init__(self, client: Any = None) -> None:
         """Use client or instantiate a WikidataInterface."""
@@ -130,15 +132,17 @@ class WikidataSource(RecordSource):
             f"{plan.given} {primary_surname}".strip() if primary_surname else plan.given
         )
 
-        found = self.client().search_entities(search_term, limit=self.search_limit)
+        found = self.client().search_full_entities(
+            search_term, limit=self.search_limit, raise_errors=True
+        )
         if found:
             results.extend(found)
 
         if not results:
             for alt_ln in plan.surnames[1:]:
                 alt_term = f"{plan.given} {alt_ln}".strip()
-                alt_found = self.client().search_entities(
-                    alt_term, limit=self.search_limit
+                alt_found = self.client().search_full_entities(
+                    alt_term, limit=self.search_limit, raise_errors=True
                 )
                 if alt_found:
                     results.extend(alt_found)

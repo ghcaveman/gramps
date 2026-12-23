@@ -414,6 +414,41 @@ class WikidataInterface:
                 raise
         return []
 
+    def search_full_entities(
+        self,
+        search: str,
+        limit: int = 20,
+        raise_errors: bool = False,
+    ) -> list[dict[str, Any]]:
+        """
+        Search Wikidata items by keyword and fetch each one's full record.
+
+        The search itself only returns a name and a description; the full
+        record adds what a match is scored on (birth and death dates, sex)
+        and the portrait image. A result whose full record could not be
+        fetched is returned as the search gave it.
+
+        :param search: Search query string.
+        :param limit: Maximum results to return.
+        :param raise_errors: Whether to re-raise network exceptions.
+        :returns: List of entities, in search order.
+        """
+        found = [
+            item
+            for item in self.search_entities(
+                search, limit=limit, raise_errors=raise_errors
+            )
+            if isinstance(item, dict) and item.get("id")
+        ]
+        if not found:
+            return []
+        full = self.get_entities(
+            [str(item["id"]) for item in found], raise_errors=raise_errors
+        )
+        # The search result's own label and description stay underneath, for
+        # entities with no English ones.
+        return [{**item, **full.get(str(item["id"]).upper(), {})} for item in found]
+
     def get_entities(
         self,
         ids: list[str] | str,
