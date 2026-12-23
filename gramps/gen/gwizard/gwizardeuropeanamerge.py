@@ -89,6 +89,7 @@ from gramps.gen.types import (
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardeuropeanapages import page_number, classify_page
 from .gwizardgedcom import GedGWizard
 from .gwizardeuropeanatranslate import (
@@ -216,6 +217,8 @@ class EuropeanaCatalogInterface:
             "User-Agent": "Gramps-GWizard-Europeana/1.0 (https://gramps-project.org)",
         }
         self.session = requests.Session()
+        # Why the latest search returned None (see search_failure).
+        self.last_failure: RuntimeError | None = None
 
     def _paused(self) -> bool:
         """
@@ -284,7 +287,11 @@ class EuropeanaCatalogInterface:
         # (edmIsShownBy) and the description.
         params["profile"] = "rich"
 
+        self.last_failure = None
         if self._paused():
+            self.last_failure = search_failure(
+                "Europeana", 429, until=self.usage.blocked_until()
+            )
             return None
         try:
             resp = self.session.get(
@@ -302,9 +309,13 @@ class EuropeanaCatalogInterface:
                 resp.status_code,
                 resp.text[:200],
             )
+            self.last_failure = search_failure(
+                "Europeana", resp.status_code, until=self.usage.blocked_until()
+            )
             return None
         except (requests.RequestException, ValueError) as err:
             LOG.warning("Error querying Europeana API: %s", err)
+            self.last_failure = search_failure("Europeana", err=err)
             return None
 
     def fetch_record(self, record_id: str) -> dict[str, Any] | None:
