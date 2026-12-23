@@ -29,11 +29,13 @@ GWizard Multi-Archive Record Scan engine (gwizard_filemerge_recordscan).
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import datetime
 import os
 import tempfile
 import threading
 import unittest
 from typing import Any
+from unittest.mock import Mock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -81,28 +83,33 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     STOP_SCAN_LIMIT,
     STOP_SIGNED_OUT,
     STOP_THROTTLED,
+    STOP_UNAVAILABLE,
     PersonScan,
     RateLimiter,
     RecordScanner,
     RecordSource,
     RecordSourceNoAccess,
+    RecordSourceNoAnswer,
     RecordSourceSignedOut,
     RecordSourceThrottled,
     ScanCache,
     ScanItem,
     SourceMatch,
     build_scan_items,
+    client_failure,
     discover_sources,
     missing_references,
     missing_summary,
     estimated_birth_year,
     matches_for_tier,
     has_surname,
+    is_no_answer,
     is_surname,
     needs_request,
     other_given_names,
     query_for_person,
     saved_results_version,
+    search_failure,
     split_given_names,
     spouse_names,
     scan_item,
@@ -1650,6 +1657,124 @@ class MergedLinksTest(unittest.TestCase):
         self.assertEqual(
             merged_links([merged, current, searched]), [(merged, survivor)]
         )
+
+
+# ------------------------------------------------------------
+#
+# TestNoAnswer
+#
+# ------------------------------------------------------------
+class TestNoAnswer(unittest.TestCase):
+    """A site that gives no answer is asked again, and never saved."""
+
+    def setUp(self) -> None:
+        """Six people, and no real waiting."""
+        self.items = [
+            ScanItem(
+                handle=PersonHandle(f"h{number}"),
+                gramps_id=PersonGrampsID(f"I{number}"),
+                surname="Smith",
+                given="John",
+                birth_year=1850,
+                death_year=None,
+                change=1,
+                query=RecordQuery(given="John", surnames=["Smith"], birth_year=1850),
+            )
+            for number in range(6)
+        ]
+        patcher = patch(
+            "gramps.gen.gwizard.gwizard_filemerge_recordscan.NO_ANSWER_PAUSE", 0.0
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run(self, answers: list[bool]) -> tuple[RecordScanner, Any, list[str]]:
+        """
+        Scan everyone on a source that answers, or not, as listed (then
+        always answers); return the scanner, source and statuses reported.
+        """
+        source = FakeSource()
+        source.min_interval = 0.0
+        asked: list[bool] = []
+
+        def search(_query: RecordQuery) -> list[SourceMatch]:
+            """Answer as listed."""
+            asked.append(True)
+            if len(asked) <= len(answers) and not answers[len(asked) - 1]:
+                raise RecordSourceNoAnswer("too slow")
+            return []
+
+        source.search = search  # type: ignore[method-assign, assignment]
+        source.asked = asked  # type: ignore[attr-defined]
+        scanner = RecordScanner()
+        statuses: list[str] = []
+        scanner.run([source], self.items, lambda _i, s, _c: statuses.append(s.status))
+        return scanner, source, statuses
+
+    def test_asked_once_more(self) -> None:
+        """One missing answer is asked for again and nobody notices."""
+        scanner, source, statuses = self._run([False])
+        self.assertEqual(statuses, [STATUS_OK] * 6)
+        self.assertEqual(len(source.asked), 7)
+        self.assertEqual(scanner.stopped, {})
+
+    def test_still_no_answer_is_not_saved(self) -> None:
+        """The person is an error, is not saved, and the scan goes on."""
+        scanner, source, statuses = self._run([False, False])
+        self.assertEqual(statuses, [STATUS_ERROR] + [STATUS_OK] * 5)
+        self.assertIsNone(scanner.cached(source, self.items[0]))
+        self.assertIsNotNone(scanner.cached(source, self.items[1]))
+
+    def test_stopped_after_three_in_a_row(self) -> None:
+        """A site that answers nobody is not asked for everybody."""
+        scanner, source, statuses = self._run([False] * 99)
+        self.assertEqual(statuses, [STATUS_ERROR] * 2)
+        self.assertEqual(len(source.asked), 6)
+        self.assertEqual(scanner.stopped, {"fake": STOP_UNAVAILABLE})
+        self.assertEqual(scanner.deferred, {"fake": 4})
+
+    def test_an_answer_starts_the_count_again(self) -> None:
+        """Only people in a row count toward stopping."""
+        scanner, _source, statuses = self._run([False] * 4 + [True] + [False] * 4)
+        self.assertEqual(
+            statuses, [STATUS_ERROR] * 2 + [STATUS_OK] + [STATUS_ERROR] * 2 + ["ok"]
+        )
+        self.assertEqual(scanner.stopped, {})
+
+    def test_search_failure(self) -> None:
+        """Each kind of failure gives the error the scan handles."""
+        until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+            seconds=90
+        )
+        paused = search_failure("Site", 429, until=until)
+        assert isinstance(paused, RecordSourceThrottled)
+        assert paused.retry_after is not None
+        self.assertAlmostEqual(paused.retry_after, 90, delta=5)
+        self.assertIsInstance(search_failure("Site", 429), RecordSourceThrottled)
+        self.assertIsInstance(search_failure("Site", 503), RecordSourceNoAnswer)
+        self.assertIsInstance(
+            search_failure("Site", err=TimeoutError("slow")), RecordSourceNoAnswer
+        )
+        self.assertIs(type(search_failure("Site", 400)), RuntimeError)
+        self.assertEqual(str(search_failure("Site", 400, message="bad")), "bad")
+        self.assertIs(search_failure("Site", err=paused), paused)
+
+    def test_is_no_answer_follows_causes(self) -> None:
+        """An error raised from a timeout counts as no answer."""
+        try:
+            try:
+                raise TimeoutError("slow")
+            except TimeoutError as err:
+                raise RuntimeError("search failed") from err
+        except RuntimeError as err:
+            self.assertTrue(is_no_answer(err))
+        self.assertFalse(is_no_answer(RuntimeError("bad key")))
+
+    def test_client_failure(self) -> None:
+        """A client's own failure is used, else the message given."""
+        failure = RecordSourceNoAnswer("slow")
+        self.assertIs(client_failure(Mock(last_failure=failure), "x"), failure)
+        self.assertEqual(str(client_failure(Mock(), "x")), "x")
 
 
 if __name__ == "__main__":
