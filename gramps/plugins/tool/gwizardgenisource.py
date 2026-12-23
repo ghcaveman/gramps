@@ -79,6 +79,7 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery, score_record
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
+    client_failure,
 )
 
 _ = glocale.translation.sgettext
@@ -140,6 +141,9 @@ class GeniSource(RecordSource):
     skip_cited = False
     searches_other_names = True
     max_searches_per_scan = 50
+    # 1: a person with a query that got no answer is no longer saved as
+    # "nothing found".
+    results_version = 1
     first_record_year = 1000
     lifespan_years = 90
 
@@ -224,7 +228,7 @@ class GeniSource(RecordSource):
         Return 0 while Geni has asked GWizard to slow down or refused this token,
         else None: Geni sets no monthly allowance.
         """
-        return 0 if self._blocked() or self._usage().blocked() else None
+        return 0 if self._blocked() else None
 
     def usage_text(self) -> str:
         """Return usage summary string, or why Geni refused the searches."""
@@ -233,7 +237,11 @@ class GeniSource(RecordSource):
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search Geni and return scored SourceMatch objects."""
         from gramps.gen.gwizard.gwizardgenimatch import best_match, record_candidate
-        from gramps.gen.gwizard.gwizardgenimerge import GeniCatalogInterface, image_data
+        from gramps.gen.gwizard.gwizardgenimerge import (
+            GeniCatalogInterface,
+            client_failure_text,
+            image_data,
+        )
 
         ind = _record_query_to_ind(query)
         queries = self.queries_for(ind)
@@ -246,7 +254,6 @@ class GeniSource(RecordSource):
             raise RuntimeError(blocked)
         seen_ids: set[str] = set()
         matches: list[SourceMatch] = []
-        successful_search = False
 
         for q_params in queries:
             resp = client.search_profiles(
@@ -257,10 +264,9 @@ class GeniSource(RecordSource):
                 rows=self.search_limit,
             )
             if resp is None:
-                if self._blocked():
-                    break
-                continue
-            successful_search = True
+                # Going on without this query's answer could report nothing
+                # found for a person who has matches.
+                raise client_failure(client, client_failure_text(client))
             for hit in client.extract_hits(resp):
                 parsed = GeniCatalogInterface.parse_record(hit)
                 rec_id = str(parsed.get("id") or "")
@@ -291,11 +297,6 @@ class GeniSource(RecordSource):
                 )
             if matches:
                 break
-
-        if not successful_search:
-            from gramps.gen.gwizard.gwizardgenimerge import client_failure_text
-
-            raise RuntimeError(client_failure_text(client))
 
         return matches
 

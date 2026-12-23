@@ -87,6 +87,7 @@ from gramps.gen.types import (
 # -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
+from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgenipages import classify_page
 from .gwizardgedcom import GedGWizard
 from .gwizardgeniusage import (
@@ -209,6 +210,8 @@ class GeniCatalogInterface:
         if self.api_key:
             self.headers["Authorization"] = f"Bearer {self.api_key}"
         self.session = requests.Session()
+        # Why the latest search returned None (see search_failure).
+        self.last_failure: RuntimeError | None = None
         # Why the latest request failed ("" after a success), and why Geni
         # refused this token ("" unless it answered 401) or refused profile
         # search (403, e.g. "Subscription required").
@@ -337,7 +340,11 @@ class GeniCatalogInterface:
         params["count"] = rows
         params["page"] = page
 
+        self.last_failure = None
         if self._paused():
+            self.last_failure = search_failure(
+                "Geni", 429, until=self.usage.blocked_until()
+            )
             return None
         try:
             resp = self.session.get(
@@ -358,10 +365,17 @@ class GeniCatalogInterface:
                 resp.status_code,
                 resp.text[:200],
             )
+            self.last_failure = search_failure(
+                "Geni",
+                resp.status_code,
+                until=self.usage.blocked_until(),
+                message=self.last_error,
+            )
             return None
         except (requests.RequestException, ValueError) as err:
             self.last_error = _("Could not reach Geni: %s") % err
             LOG.warning("Error querying Geni API: %s", err)
+            self.last_failure = search_failure("Geni", err=err, message=self.last_error)
             return None
 
     def fetch_profile(self, profile_id: str) -> dict[str, Any] | None:
