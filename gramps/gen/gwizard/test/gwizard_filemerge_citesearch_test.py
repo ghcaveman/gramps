@@ -684,6 +684,41 @@ class CacheAndScannerTest(unittest.TestCase):
         self.assertEqual(scanner.stopped, {"test": STOP_UNAVAILABLE})
         self.assertEqual(scanner.deferred, {"test": 2})
 
+    def test_no_answer_stops_source(self) -> None:
+        """No answer is asked for again; three in a row stop the source."""
+        from gramps.gen.gwizard import gwizard_filemerge_recordscan as recordscan
+
+        class _Silent(_Adapter):
+            """An adapter whose site never answers."""
+
+            def search_citation(self, source: RecordSource, query: Any) -> Any:
+                """Time out."""
+                self.searches += 1
+                raise recordscan.RecordSourceNoAnswer("too slow")
+
+        source = _Source()
+        source.min_interval = 0.0
+        adapter = _Silent()
+        jobs, _ = plan_citation_jobs(
+            [_item(f"c{number}", 80 - number) for number in range(5)],
+            [source],
+            {"test": adapter},
+            lambda i: CitationQuery(i.handle, page=i.handle),
+            CitationCache(None),
+            min_work=0,
+            max_new=0,
+        )
+        scanner = CitationScanner(CitationCache(None))
+        saved = recordscan.NO_ANSWER_PAUSE
+        recordscan.NO_ANSWER_PAUSE = 0.0
+        try:
+            self.assertEqual(scanner.run(jobs, lambda *a: None), 2)
+        finally:
+            recordscan.NO_ANSWER_PAUSE = saved
+        self.assertEqual(adapter.searches, 6)
+        self.assertEqual(scanner.stopped, {"test": recordscan.STOP_UNAVAILABLE})
+        self.assertEqual(scanner.deferred, {"test": 3})
+
     def test_cancel(self) -> None:
         """A cancelled run stops before the next job."""
         cancel = threading.Event()
