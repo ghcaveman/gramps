@@ -94,6 +94,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     route,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    MAX_UNANSWERED,
     STOP_SIGNED_OUT,
     STOP_UNAVAILABLE,
     STOP_THROTTLED,
@@ -106,6 +107,8 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     RecordSourceSignedOut,
     RecordSourceUnavailable,
+    is_no_answer,
+    pause_before_retry,
     RecordSourceThrottled,
     SourceMatch,
     has_surname,
@@ -847,6 +850,8 @@ class CitationSearch:
     signed_out: bool = False
     # The site is down (RecordSourceUnavailable; signed_out is set too).
     unavailable: bool = False
+    # The site gave no answer (see RecordSourceNoAnswer).
+    no_answer: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable form."""
@@ -1174,6 +1179,7 @@ def ask(job: CitationJob) -> CitationSearch:
     except Exception as err:
         LOG.warning("%s: citation %s failed: %s", job.source.title, job.kind, err)
         result.status = STATUS_ERROR
+        result.no_answer = is_no_answer(err)
         result.error = str(err)
     result.searched_at = time.time()
     return result
@@ -1187,8 +1193,8 @@ def ask(job: CitationJob) -> CitationSearch:
 class CitationScanner:
     """
     Run citation jobs, using and filling the cache, with each source's
-    request limits and the Record Scan's waiting out of "too many requests"
-    (see RecordScanner). After ``run``, ``deferred[source_id]`` counts jobs
+    request limits, and the Record Scan's waiting out of "too many requests"
+    and asking again after no answer (see RecordScanner). After ``run``, ``deferred[source_id]`` counts jobs
     left for the next scan and ``stopped[source_id]`` says why.
     """
 
@@ -1199,6 +1205,7 @@ class CitationScanner:
         self.deferred: dict[str, int] = {}
         self.stopped: dict[str, str] = {}
         self.waits: dict[str, int] = {}
+        self.unanswered: dict[str, int] = {}
         self._clock: Callable[[], float] = time.monotonic
 
     def _wait(
@@ -1251,6 +1258,7 @@ class CitationScanner:
         """
         limiters: dict[str, RateLimiter] = {}
         self.searched, self.deferred, self.stopped, self.waits = {}, {}, {}, {}
+        self.unanswered = {}
         done = 0
         for job in jobs:
             if cancel is not None and cancel.is_set():
@@ -1279,9 +1287,17 @@ class CitationScanner:
                     break
                 result = ask(job)
                 refusals = 0
-                while result.throttled:
-                    refusals += 1
-                    if not self._wait(source, result, refusals, cancel, on_wait):
+                asked_again = False
+                while True:
+                    if result.throttled:
+                        refusals += 1
+                        if not self._wait(source, result, refusals, cancel, on_wait):
+                            break
+                    elif result.no_answer and not asked_again:
+                        asked_again = True
+                        if not pause_before_retry(cancel):
+                            break
+                    else:
                         break
                     limiter.wait(cancel)
                     result = ask(job)
@@ -1296,6 +1312,14 @@ class CitationScanner:
                     )
                     self.deferred[sid] = self.deferred.get(sid, 0) + 1
                     continue
+                if result.no_answer:
+                    self.unanswered[sid] = self.unanswered.get(sid, 0) + 1
+                    if self.unanswered[sid] >= MAX_UNANSWERED:
+                        self.stopped[sid] = STOP_UNAVAILABLE
+                        self.deferred[sid] = self.deferred.get(sid, 0) + 1
+                        continue
+                elif result.status != STATUS_UNSUPPORTED:
+                    self.unanswered[sid] = 0
                 if result.status != STATUS_UNSUPPORTED:
                     self.searched[sid] = self.searched.get(sid, 0) + 1
                 self.cache.put(result)
