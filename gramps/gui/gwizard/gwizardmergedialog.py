@@ -47,7 +47,6 @@ from typing import Any
 from gi.repository import Gdk
 from gi.repository import Gtk
 from gi.repository import GLib
-from gi.repository import Pango
 
 # -------------------------------------------------------------------------
 #
@@ -214,7 +213,6 @@ def ensure_diff_styles_installed() -> bool:
 
     :returns: True when the ``diff-line`` style was successfully installed
         for the default screen, False when there is no screen.
-    :rtype: bool
     """
     global _DIFF_CSS_INSTALLED
     if _DIFF_CSS_INSTALLED:
@@ -253,8 +251,6 @@ def create_diff_cell(markup: str, differs: bool, xalign: float) -> Gtk.Label:
     :param differs: True when the two sides of the row differ.
     :param xalign: Horizontal alignment, 0.0 for the incoming side and
         1.0 for the current tree side.
-    :returns: The configured cell label.
-    :rtype: Gtk.Label
     """
     cell = Gtk.Label()
     cell.set_markup(markup)
@@ -277,8 +273,6 @@ def field_values_differ(left_val: Any, right_val: Any) -> bool:
 
     :param left_val: Value from the incoming GEDCOM (source) side.
     :param right_val: Value from the current family tree (target) side.
-    :returns: True if the two values are considered different.
-    :rtype: bool
     """
     left_str = "" if left_val is None else str(left_val)
     right_str = "" if right_val is None else str(right_val)
@@ -497,7 +491,6 @@ class GWizardAddNewDialog(Gtk.Dialog):
         """
         :param gwizard: A GedGWizard whose connect/load steps already ran.
         :param source_handle: Handle of the incoming person to add.
-        :param parent: Parent window (makes this a modal dialog).
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("Add as New Person"))
@@ -617,7 +610,6 @@ class GWizardMergeDialog(Gtk.Dialog):
         :param source_handle: Handle of the person in the GEDCOM (source) DB.
         :param target_handle: Handle of the person in the target DB, or None
             to add the source person as a new one.
-        :param parent: Parent window (translates to a modal dialog).
         :param hidden_sections: Sections to leave out, by key (see
             MERGE_SECTIONS), for callers whose incoming person has no
             family, such as a record attached to an existing person.
@@ -741,7 +733,6 @@ class GWizardMergeDialog(Gtk.Dialog):
         def _strip_trailing_punct(word: str) -> tuple[str, str]:
             """Split an unescaped word into (word_part, trailing_punct).
 
-            :param word: Unescaped word text.
             :returns: Tuple of (cleaned_word, trailing_punctuation).
             """
             idx = len(word)
