@@ -25,7 +25,7 @@ Unit tests for finding and scoring the people NARA records name
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 import unittest

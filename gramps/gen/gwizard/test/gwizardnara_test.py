@@ -103,12 +103,6 @@ from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, EventRef, EventType, Person, Name, Surname
 from gramps.gen.types import PersonHandle
 from gramps.gen.utils.file import media_path
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from ..gwizardnaramerge import (
     IMAGE_IN_TREE,
     IMAGE_LINKED,

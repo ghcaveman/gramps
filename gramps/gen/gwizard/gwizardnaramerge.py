@@ -56,6 +56,7 @@ from gramps.gen.db.utils import make_database
 from gramps.gen.types import (
     CitationHandle,
     MediaGrampsID,
+    MediaHandle,
     PersonHandle,
     RepositoryHandle,
 )
@@ -88,12 +89,6 @@ from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.utils.db import get_death_or_fallback
 from gramps.gen.utils.file import create_checksum, media_path, relative_path
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -172,7 +167,6 @@ class NaraCatalogInterface:
 
         :param api_key: NARA API key; defaults to the NARA_API_KEY environment
             variable.
-        :param base_url: Base URL for NARA Catalog API v2.
         :param verify_ssl: SSL certificate verification flag or path to CA bundle.
         :param usage: Where requests are counted (see gwizardnarausage); the
             counter every NARA window shares when None.
@@ -939,8 +933,6 @@ class NaraGWizard(GedGWizard):
         """
         Load one parsed record as an incoming copy of an existing person,
         for the GWizard merge window (see NaraRecordAttacher.build_incoming).
-
-        :returns: The incoming person's handle.
         """
         attacher = NaraRecordAttacher(self.db)
         source_db, handle = attacher.build_incoming(
@@ -1506,7 +1498,7 @@ class ImageStatus:
     url: str
     mime_type: str
     status: str = IMAGE_NEW
-    media_handle: str = ""
+    media_handle: MediaHandle = MediaHandle("")
     media_path: str = ""
 
 
@@ -1519,7 +1511,7 @@ class ImageStatus:
 class ExistingCitation:
     """A NARA citation the person already has."""
 
-    handle: str
+    handle: CitationHandle
     page: str
     source_title: str
     naid: str
@@ -1536,7 +1528,7 @@ class ExistingCitation:
 class RecordReview:
     """How a NARA record compares with what is already in the tree."""
 
-    citation_handle: str = ""
+    citation_handle: CitationHandle = CitationHandle("")
     citation_on_person: bool = False
     images: list[ImageStatus] = field(default_factory=list)
     person_citations: list[ExistingCitation] = field(default_factory=list)
@@ -1556,7 +1548,7 @@ class RecordReview:
 class AttachResult:
     """What attaching one NARA record to a person did."""
 
-    citation_handle: str = ""
+    citation_handle: CitationHandle = CitationHandle("")
     repository_created: bool = False
     source_created: bool = False
     citation_created: bool = False
@@ -1603,7 +1595,6 @@ class NaraRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: The open family tree.
         :param session: Object with a requests-style get() for downloads;
             defaults to the requests module.
         :param timeout: Seconds to wait for each image.
@@ -1678,16 +1669,16 @@ class NaraRecordAttacher:
 
         if person is not None:
             review.person_citations = self._person_nara_citations(
-                person, CitationHandle(review.citation_handle)
+                person, review.citation_handle
             )
         return review
 
-    def _media_index(self) -> dict[str, str]:
+    def _media_index(self) -> dict[str, MediaHandle]:
         """
         Return a lookup from 'id:<object id>' and 'path:<path or URL>' to the
         handle of the media object that has it.
         """
-        index: dict[str, str] = {}
+        index: dict[str, MediaHandle] = {}
         for media in self.db.iter_media():
             index.setdefault(f"path:{media.get_path()}", media.get_handle())
             for attribute in media.get_attribute_list():
@@ -1696,7 +1687,9 @@ class NaraRecordAttacher:
         return index
 
     @staticmethod
-    def _match_media(index: dict[str, str], image: ImageStatus, download: str) -> str:
+    def _match_media(
+        index: dict[str, MediaHandle], image: ImageStatus, download: str
+    ) -> MediaHandle:
         """Return the handle of the tree's copy of an image, or ''."""
         keys = []
         if image.object_id:
@@ -1705,7 +1698,7 @@ class NaraRecordAttacher:
         for key in keys:
             if key in index:
                 return index[key]
-        return ""
+        return MediaHandle("")
 
     def _find_citation(self, parsed: dict[str, Any]) -> Citation | None:
         """Return the tree's citation for this NAID, or None."""
@@ -1777,8 +1770,6 @@ class NaraRecordAttacher:
         """
         Attach a parsed NARA record (see NaraCatalogInterface.parse_record).
 
-        :param person_handle: Handle of the person to attach the record to.
-        :param parsed: The parsed record.
         :param download: Download the new images (otherwise link them by URL).
         :param max_images: Most images to add; 0 means all. Ignored when
             'selected' is given.
@@ -1791,7 +1782,6 @@ class NaraRecordAttacher:
             as "..., page 3: Claim brief"; others get "..., image N of M".
         :param page_texts: NARA's machine-read text by image index; each new
             media object gets it as a Transcript note.
-        :returns: What was done.
         """
         person = self.db.get_person_from_handle(person_handle)
         if person is None:
@@ -1958,8 +1948,6 @@ class NaraRecordAttacher:
         reuses them instead of adding duplicates. New images are linked by
         their web address; finish_merge downloads them afterwards.
 
-        :param person_handle: The tree person the record is attached to.
-        :param parsed: The parsed record.
         :param descriptions: Descriptions for new images by index.
         :param page_texts: NARA's machine-read text by image index; each new
             image gets it as a Transcript note.
@@ -2212,7 +2200,7 @@ class NaraRecordAttacher:
         page_text: str = "",
         citation: Citation | None = None,
         year: int = 0,
-    ) -> str:
+    ) -> MediaHandle:
         """
         Add a media object for an image and return its handle; a page text
         becomes a Transcript note on it and is cross-referenced on the citation.

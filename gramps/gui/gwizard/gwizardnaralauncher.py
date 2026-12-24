@@ -35,7 +35,7 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import GLib
@@ -129,8 +129,6 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """
     Extract default search values (names, dates, query) from a Person.
 
-    :param db: Active Gramps database.
-    :param person: Gramps Person object.
     The first word of the given name is 'first_name' and any further words
     'middle_name', leaving out nicknames written in quotes or brackets
     (Harold "Hal" Kensington gives Harold and Kensington). 'married_name' comes from a Married Name alternate name,
@@ -425,11 +423,6 @@ class NaraSearchDialog(Gtk.Dialog):
         """
         Initialize the NARA search and merge dialog.
 
-        :param uistate: Gramps UI state manager.
-        :param dbstate: Gramps database state manager.
-        :param target_handle: Handle of the target Gramps Person to merge into.
-        :param parent: Parent GTK window for transient placement.
-        :param default_query: Optional pre-filled search query.
         :param client: Optional NaraCatalogInterface client for testing.
         """
         super().__init__(
@@ -1673,9 +1666,6 @@ class NaraSearchDialog(Gtk.Dialog):
     def get_query_parameters(self) -> dict[str, Any]:
         """
         Retrieve user-entered parameters from the dialog fields.
-
-        :returns: Parameter dictionary for NaraGWizard.
-        :rtype: dict[str, Any]
         """
         query = next(iter(self._search_queries()), "")
         start_year, end_year = self._record_years()
@@ -1767,8 +1757,6 @@ def ask_nara_parameters(parent: Any, default_query: str = "") -> dict[str, Any] 
     """
     Prompt the user with the NARA search dialog.
 
-    :param parent: Parent window.
-    :param default_query: Default search query string.
     :returns: Parameter dictionary if accepted, None if canceled.
     """
     dialog = NaraSearchDialog(parent=parent, default_query=default_query)
@@ -1786,9 +1774,6 @@ def load_nara_gwizard(db: Any, params: dict[str, Any]) -> Any:
     """
     Initialize and run connect and load steps for NaraGWizard.
 
-    :param db: Active Gramps target database.
-    :param params: Dictionary of parameters from NaraSearchDialog.
-    :returns: Loaded NaraGWizard instance.
     :raises ValueError: If query is missing or connection fails.
     :raises RuntimeError: If loading/parsing records fails.
     """
@@ -1816,11 +1801,6 @@ def run_gwizard_nara_flow(uistate: Any, dbstate: Any, parent: Any = None) -> boo
     Run the full GWizard NARA merge flow:
     prompt for search terms, query NARA, display potential matches in table,
     and open field merge dialog for selected record.
-
-    :param uistate: Active Gramps UI state manager.
-    :param dbstate: Active Gramps database state manager.
-    :param parent: Optional parent GTK window.
-    :returns: True if the dialog completed.
     """
     if parent is None:
         try:

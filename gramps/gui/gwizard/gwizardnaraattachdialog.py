@@ -31,7 +31,7 @@ are downloaded and added.
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations
@@ -40,7 +40,7 @@ from typing import Any
 
 # ------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # ------------------------------------------------------------
 from gi.repository import GLib
@@ -186,9 +186,7 @@ class NaraAttachDialog(Gtk.Dialog):
     ) -> None:
         """
         :param parent: The search dialog this window belongs to.
-        :param dbstate: Gramps database state.
         :param uistate: Gramps UI state (for opening previews).
-        :param person_handle: The person to attach the record to.
         :param parsed: The record, from NaraCatalogInterface.parse_record.
         :param attacher: The attacher to use; one is made for the open tree
             when omitted.
@@ -431,7 +429,7 @@ class NaraAttachDialog(Gtk.Dialog):
         box.pack_start(text_scroll, False, True, 0)
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        for label, tooltip, handler in [
+        for label, tooltip, cb_clicked in [
             (
                 _("Select _New"),
                 _("Check only the images your tree does not have."),
@@ -450,7 +448,7 @@ class NaraAttachDialog(Gtk.Dialog):
         ]:
             button = Gtk.Button(label=label, use_underline=True)
             button.set_tooltip_text(tooltip)
-            button.connect("clicked", handler)
+            button.connect("clicked", cb_clicked)
             buttons.pack_start(button, False, False, 0)
         box.pack_start(buttons, False, False, 0)
 

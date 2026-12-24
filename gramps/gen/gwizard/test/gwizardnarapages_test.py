@@ -28,7 +28,7 @@ includeExtractedText=true and trimmed to 12 of its 75 pages.
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 import json

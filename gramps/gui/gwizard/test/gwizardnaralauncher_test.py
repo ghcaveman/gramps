@@ -49,6 +49,8 @@ from typing import TYPE_CHECKING, Any
 #
 # ------------------------------------------------------------
 class DummyDialog:
+    """Stands in for Gtk.Dialog."""
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Set up the fake dialog's widgets and records."""
         self._content_area = MagicMock()

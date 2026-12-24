@@ -62,6 +62,11 @@ def _hit() -> dict:
     )
 
 
+# ------------------------------------------------------------
+#
+# ImageDataTest
+#
+# ------------------------------------------------------------
 class ImageDataTest(unittest.TestCase):
     """image_data."""
 
@@ -81,6 +86,11 @@ class ImageDataTest(unittest.TestCase):
         self.assertEqual(image_data(hit), {})
 
 
+# ------------------------------------------------------------
+#
+# NaraCitationScanTest
+#
+# ------------------------------------------------------------
 class NaraCitationScanTest(unittest.TestCase):
     """NaraSource and NaraCitationSource for the citation scan."""
 
@@ -148,6 +158,11 @@ class NaraCitationScanTest(unittest.TestCase):
         self.assertEqual(image_state(match), IMAGE_UNKNOWN)
 
 
+# ------------------------------------------------------------
+#
+# SiteDownTest
+#
+# ------------------------------------------------------------
 class SiteDownTest(unittest.TestCase):
     """A maintenance page stops NARA for the rest of the scan."""
 

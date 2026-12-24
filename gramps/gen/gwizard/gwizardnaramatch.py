@@ -34,7 +34,7 @@ finds the people a record names and turns each into a RecordCandidate.
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations
