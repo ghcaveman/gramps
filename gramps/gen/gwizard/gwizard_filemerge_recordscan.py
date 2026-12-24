@@ -81,7 +81,13 @@ from typing import Any, Callable, Iterable
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.const import USER_DATA
 from gramps.gen.lib import NameType, Person
-from gramps.gen.types import PersonGrampsID, PersonHandle
+from gramps.gen.types import (
+    AnyHandle,
+    CitationHandle,
+    EventHandle,
+    PersonGrampsID,
+    PersonHandle,
+)
 from gramps.gen.gwizard.gwizard_base import (
     ALL_TIERS,
     RECORD_TIERS,
@@ -307,7 +313,6 @@ def search_failure(
     :param title: The site's name.
     :param status: The HTTP status it answered with, if it answered; 429
         also when the site asked for a pause that is still on.
-    :param err: The exception the request raised, if any.
     :param until: When the pause the site asked for ends, if known.
     :param message: Text for a failure that is not one of the known kinds.
     """
@@ -928,8 +933,8 @@ def missing_references(db: Any, person: Person) -> list[str]:
     once.
     """
     missing: list[str] = []
-    citation_handles: list[str] = list(person.get_citation_list())
-    event_handles: list[str] = [ref.ref for ref in person.get_event_ref_list()]
+    citation_handles: list[CitationHandle] = list(person.get_citation_list())
+    event_handles: list[EventHandle] = [ref.ref for ref in person.get_event_ref_list()]
     for family_handle in dict.fromkeys(person.get_family_handle_list()):
         if not db.has_family_handle(family_handle):
             missing.append(str(family_handle))
@@ -971,7 +976,7 @@ def missing_summary(items: Iterable[Any]) -> tuple[int, int]:
     they refer to.
     """
     people = 0
-    handles: set[str] = set()
+    handles: set[AnyHandle] = set()
     for item in items:
         if item.missing:
             people += 1

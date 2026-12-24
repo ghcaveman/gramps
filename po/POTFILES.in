@@ -385,6 +385,7 @@ gramps/gen/gwizard/gwizard_filemerge_media.py
 gramps/gen/gwizard/gwizard_filemerge_citeids.py
 gramps/gen/gwizard/gwizard_filemerge_citereport.py
 gramps/gen/gwizard/gwizard_filemerge_citesearch.py
+gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_imagefetch.py
 gramps/gen/lib/address.py
 gramps/gen/lib/attribute.py
