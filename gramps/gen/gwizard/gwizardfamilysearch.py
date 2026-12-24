@@ -36,6 +36,11 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import unquote, urlencode, urlparse
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -61,12 +66,6 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
 )
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizardfsprovenance import (
     ensure_provenance,
     normalize_fs_id,
@@ -103,6 +102,11 @@ class FamilySearchAuthenticationError(RecordSourceSignedOut):
     """
 
 
+# ------------------------------------------------------------
+#
+# FamilySearchRateLimitError
+#
+# ------------------------------------------------------------
 class FamilySearchRateLimitError(RecordSourceThrottled):
     """
     Raised when FamilySearch refuses a request for too many requests
@@ -111,6 +115,11 @@ class FamilySearchRateLimitError(RecordSourceThrottled):
     """
 
 
+# ------------------------------------------------------------
+#
+# FamilySearchNoAccessError
+#
+# ------------------------------------------------------------
 class FamilySearchNoAccessError(RecordSourceNoAccess):
     """
     Raised when FamilySearch will not show one person's profile to the
@@ -403,7 +412,6 @@ def is_familysearch_id(value: str | None) -> bool:
 
     :param value: String to test (e.g. 'ABRA-LNC' or 'KWCR-1234').
     :returns: True if value matches '<4 alphanumeric>-<3 to 4 alphanumeric>'.
-    :rtype: bool
     """
     if not value:
         return False
@@ -416,7 +424,6 @@ def extract_familysearch_id(text: str | None) -> str:
 
     :param text: Text, URL, or identifier string.
     :returns: Extracted FamilySearch ID or empty string if not found.
-    :rtype: str
     """
     val = (text or "").strip()
     if not val:
@@ -437,9 +444,7 @@ def get_familysearch_id(person: Any) -> str:
     """
     Return the FamilySearch person ID stored on a Gramps Person, if any.
 
-    :param person: Person object to inspect.
     :returns: FamilySearch ID or empty string.
-    :rtype: str
     """
     if person is None:
         return ""
@@ -469,8 +474,6 @@ class FamilySearchInterface:
     def __init__(self, session: Session | None = None) -> None:
         """
         Initialize the interface with an existing or active Session.
-
-        :param session: Optional FamilySearch Session instance.
         """
         self._session = session
 
@@ -503,7 +506,6 @@ class FamilySearchInterface:
         Check if the session is currently authenticated.
 
         :returns: True if session has valid token or active connection.
-        :rtype: bool
         """
         sess = self.session
         if sess is None:
@@ -621,17 +623,10 @@ class FamilySearchInterface:
         Search FamilySearch Tree for matching individuals.
 
         :param query: Free-form search string or FSID.
-        :param first_name: Given name constraint.
-        :param last_name: Surname constraint.
         :param birth_date: Birth year or date constraint.
         :param death_date: Death year or date constraint.
-        :param gender: Gender constraint.
-        :param birth_place: Birth place constraint.
-        :param death_place: Death place constraint.
-        :param limit: Maximum results to retrieve.
         :returns: List of result dictionaries containing ID, name, lifespan,
             gender, and birth/death dates and places.
-        :rtype: list[dict[str, Any]]
         """
         sess = self.session
         if sess is None:
@@ -731,15 +726,6 @@ class FamilySearchInterface:
     ) -> fs_tree_mod.Tree:
         """
         Fetch a Tree structure starting at a root FamilySearch ID.
-
-        :param fsid: Root person FamilySearch ID.
-        :param ancestors: Generations of ancestors to fetch.
-        :param descendants: Generations of descendants to fetch.
-        :param include_spouses: Whether to fetch spouses of individuals.
-        :param include_notes: Whether to fetch notes.
-        :param include_sources: Whether to fetch citations and source descriptions.
-        :returns: Populated Tree instance.
-        :rtype: Tree
         """
         tree_obj = fs_tree_mod.Tree()
         sess = self.session
@@ -788,8 +774,6 @@ class FamilySearchGWizard(GedGWizard):
     def __init__(self, db: DbWriteBase) -> None:
         """
         Initialize the FamilySearchGWizard.
-
-        :param db: The target Gramps database instance.
         """
         super().__init__(db)
 
@@ -797,9 +781,6 @@ class FamilySearchGWizard(GedGWizard):
     def is_familysearch_id(cls, value: str) -> bool:
         """
         Check if a string matches the standard FamilySearch ID pattern.
-
-        :param value: String to test.
-        :returns: True if valid FSID.
         """
         return is_familysearch_id(value)
 
@@ -807,7 +788,6 @@ class FamilySearchGWizard(GedGWizard):
         """
         Find potential matching persons in the target database.
 
-        :param source_person_handle: Handle of the person in the source database.
         :returns: List of target candidates with match details.
         """
         return self._match(source_person_handle=source_person_handle)
@@ -827,7 +807,6 @@ class FamilySearchGWizard(GedGWizard):
         :param client: Optional FamilySearchInterface instance.
         :param tree_data: Optional pre-loaded Tree or mock data for testing.
         :returns: True if valid query, fsid, or tree_data is supplied.
-        :rtype: bool
         """
         tree_data = kwargs.get("tree_data")
         query = str(kwargs.get("query") or kwargs.get("fsid") or "").strip()
@@ -858,9 +837,6 @@ class FamilySearchGWizard(GedGWizard):
     def _load(self, **kwargs: Any) -> list[Person]:
         """
         Load records from FamilySearch into an in-memory staging database.
-
-        :returns: A list of Person objects loaded from FamilySearch.
-        :rtype: list[Person]
         """
         fsid = self.context.get("fsid") or extract_familysearch_id(
             self.context.get("query", "")
@@ -973,10 +949,6 @@ class FamilySearchGWizard(GedGWizard):
         """
         Apply resolutions for FamilySearch merge, ensuring FamilySearch ID
         and provenance are preserved on the target person.
-
-        :param kwargs: Arguments passed to GedGWizard._apply.
-        :returns: True if apply was successful.
-        :rtype: bool
         """
         applied = super()._apply(**kwargs)
 

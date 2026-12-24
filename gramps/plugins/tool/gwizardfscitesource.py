@@ -170,6 +170,7 @@ def cemetery_memorials(db: Any, citation: Citation) -> list[tuple[str, str]]:
     seen: set[tuple[str, str]] = set()
 
     def add(provider: str, ident: str) -> None:
+        """Note a memorial, once."""
         key = (provider, ident)
         if key not in seen:
             seen.add(key)

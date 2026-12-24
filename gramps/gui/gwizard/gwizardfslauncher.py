@@ -70,12 +70,6 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     results_csv_name,
     save_tree_as_csv,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizardfsmergedialog import FamilySearchMergeDialog
 
 _ = glocale.translation.sgettext
@@ -108,10 +102,6 @@ SEARCH_TERM_DEFAULTS: dict[str, bool] = {
 def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """
     Extract default search values (names, dates, FSID) from a Person.
-
-    :param db: Active Gramps database.
-    :param person: Gramps Person object.
-    :returns: Dictionary with search keys.
     """
     defaults = {
         "first_name": "",
@@ -214,13 +204,7 @@ def merge_familysearch_person(
     """
     Load a FamilySearch profile and open the side-by-side merge dialog.
 
-    :param dbstate: Active Gramps database state.
-    :param fsid: FamilySearch person ID.
     :param target_handle: Handle of target person in tree (or None to add new).
-    :param parent: Parent window.
-    :param client: Optional FamilySearchInterface client.
-    :param session: Optional Session instance.
-    :param status: Callback for status updates.
     :returns: Tuple of (applied, message).
     """
 
@@ -262,7 +246,7 @@ def merge_familysearch_person(
     if not source_db or source_db.get_number_of_people() == 0:
         return False, _("No profile data found on FamilySearch for '%s'.") % clean_fsid
 
-    source_handle: str | None = None
+    source_handle: PersonHandle | None = None
     for h in source_db.iter_person_handles():
         p = source_db.get_person_from_handle(h)
         if get_familysearch_id(p) == clean_fsid:
@@ -978,12 +962,6 @@ def run_gwizard_familysearch_flow(
 ) -> bool:
     """
     Launch the GWizard FamilySearch search and merge flow.
-
-    :param uistate: UI state manager.
-    :param dbstate: Database state manager.
-    :param parent: Parent window.
-    :returns: True when completed.
-    :rtype: bool
     """
     active_handle = uistate.get_active("Person") if uistate else None
     # Get the active session to ensure auth state is preserved

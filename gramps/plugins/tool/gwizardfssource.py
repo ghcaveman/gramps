@@ -187,9 +187,6 @@ class FamilySearchSource(RecordSource):
         A search always finds somebody, so someone with another first name
         (a nickname or alternate name) is searched under the likeliest one
         as well, not only when the first search comes back empty.
-
-        :param query: RecordQuery from the Multi-Archive Record Scan.
-        :returns: List of SourceMatch candidates.
         """
         surname = query.surnames[0] if query.surnames else ""
         birth = str(query.birth_year) if query.birth_year else ""
