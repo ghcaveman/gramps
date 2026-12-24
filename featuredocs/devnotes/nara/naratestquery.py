@@ -18,51 +18,76 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
+"""
+Search NARA for well-known people, to check that the API key and the catalog
+work and to see how the form of a name changes what is found.
+
+Run from the root of the gwizard_nara_merge repo, with NARA_API_KEY set:
+
+    python featuredocs/devnotes/nara/naratestquery.py
+
+Each name in NAMES costs one request, counted with GWizard's own NARA requests.
+"""
+
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+from __future__ import annotations
 import os
 import sys
-import requests
 
-API_KEY = os.environ.get("NARA_API_KEY", "").strip()
-if not API_KEY:
-    print("ERROR: NARA_API_KEY is not set.")
-    sys.exit(1)
+_REPO = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+if os.path.isdir(os.path.join(_REPO, "build", "share")):
+    os.environ.setdefault("GRAMPS_RESOURCES", os.path.join(_REPO, "build", "share"))
 
-BASE_URL = "https://catalog.archives.gov/api/v2/records/search"
-HEADERS = {
-    "x-api-key": API_KEY,
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-}
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
 
-# Well-known people with records in the National Archives Catalog, each
-# under the name forms a family tree might hold for them.
-test_queries = {
-    "Alvin York": "Alvin York",
-    "Alvin C. York": "Alvin Cullum York",
-    "Ira Hayes": "Ira Hayes",
-    "Ira H. Hayes": "Ira Hamilton Hayes",
-    "Fiorello La Guardia": "Fiorello La Guardia",
-    "Fiorello LaGuardia": "Fiorello LaGuardia",
-    "John Basilone": "John Basilone",
-}
+# Well-known people with records in the National Archives Catalog, under the
+# name forms a family tree might hold for them.
+NAMES = (
+    "Alvin York",
+    "Alvin Cullum York",
+    "Ira Hayes",
+    "Ira Hamilton Hayes",
+    "Fiorello La Guardia",
+    "Fiorello LaGuardia",
+    "John Basilone",
+)
 
-for label, q in test_queries.items():
-    resp = requests.get(
-        BASE_URL,
-        params={"q": q, "limit": 10},
-        headers=HEADERS,
-        timeout=20,
-    )
-    print(f"\n=== {label} [HTTP {resp.status_code}] ===")
-    if not resp.text.strip().startswith("{"):
-        print(f"  Unexpected HTML response for q={q!r}")
-        continue
-    data = resp.json()
-    hits = data.get("body", {}).get("hits", {}).get("hits", [])
-    print(f"  Hits returned: {len(hits)}")
-    for h in hits:
-        rec = h.get("_source", {}).get("record", {})
-        naid = rec.get("naId")
-        level = rec.get("levelOfDescription")
-        title = rec.get("title")
-        print(f"  - NAID {naid} [{level}]: {title}")
+
+def main() -> int:
+    """Print the first records found for each name; return the exit code."""
+    client = NaraCatalogInterface()
+    if not client.api_key:
+        print("NARA_API_KEY is not set.")
+        return 1
+    for name in NAMES:
+        print(f"\n=== {name} ===")
+        response = client.search_records(name, rows=10)
+        if response is None:
+            print("  No usable answer; the message above says why.")
+            return 1
+        hits = client.extract_hits(response)
+        print(f"  Records returned: {len(hits)}")
+        for hit in hits:
+            record = hit.get("_source", {}).get("record", {})
+            print(
+                f"  - NAID {record.get('naId')} "
+                f"[{record.get('levelOfDescription')}]: {record.get('title')}"
+            )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

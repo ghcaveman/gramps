@@ -32,10 +32,22 @@ Run from an MSYS2 shell with NARA_API_KEY set:
     python featuredocs/devnotes/nara/nara_query_syntax_probe.py
 """
 
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+from __future__ import annotations
 import json
 import os
 import sys
+from typing import Any
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 URL = "https://catalog.archives.gov/api/v2/records/search"
@@ -64,6 +76,7 @@ PROBES = [
 
 
 def main() -> int:
+    """Send each search in PROBES and print what came back; return the exit code."""
     key = os.environ.get("NARA_API_KEY", "").strip()
     if not key:
         print("NARA_API_KEY is not set.")
@@ -74,7 +87,7 @@ def main() -> int:
         "x-api-key": key,
     }
     for label, query, years in PROBES:
-        params = {"q": query, "limit": 3}
+        params: dict[str, Any] = {"q": query, "limit": 3}
         if years:
             params["dateRange"] = years
         try:
@@ -89,7 +102,8 @@ def main() -> int:
         except ValueError:
             snippet = (response.text or "")[:200].replace("\n", " ")
             print(
-                f"{label:28} HTTP {response.status_code} {kind} {size} bytes, NOT JSON: {snippet!r}"
+                f"{label:28} HTTP {response.status_code} {kind} {size} bytes, "
+                f"NOT JSON: {snippet!r}"
             )
             continue
         hits = body.get("body", {}).get("hits", {})
