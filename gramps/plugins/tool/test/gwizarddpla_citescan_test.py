@@ -68,6 +68,11 @@ def _doc(thumb: bool = True) -> dict:
     return doc
 
 
+# ------------------------------------------------------------
+#
+# DplaCitationScanTest
+#
+# ------------------------------------------------------------
 class DplaCitationScanTest(unittest.TestCase):
     """DplaSource and DplaCitationSource for the citation scan."""
 

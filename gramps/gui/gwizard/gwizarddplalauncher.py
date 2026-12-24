@@ -37,7 +37,7 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import GLib
@@ -477,8 +477,6 @@ class DplaSearchDialog(Gtk.Dialog):
         Add a search term to a row: a check button above its box, which is
         greyed out while the term is unchecked. The box is a text box
         unless one is given.
-
-        :returns: The check button and the box.
         """
         check = Gtk.CheckButton(label=label)
         if box is None:

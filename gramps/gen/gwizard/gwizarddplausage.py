@@ -108,7 +108,6 @@ def retry_after_seconds(
     """
     Return the wait a Retry-After header asks for, in seconds, or None.
 
-    :param headers: Response headers.
     :param now: Current UTC time, for a Retry-After given as a date.
     """
     for name, value in dict(headers or {}).items():
@@ -136,10 +135,6 @@ def pause_seconds(
     Return how long to pause DPLA requests after this answer (0 for
     none): after an HTTP 429, as long as Retry-After asks, else
     DPLA_PAUSE_SECONDS.
-
-    :param status: HTTP status code of the answer.
-    :param headers: Response headers.
-    :param now: Current UTC time.
     """
     if status != 429:
         return 0.0
@@ -164,7 +159,6 @@ class DplaUsage:
     ) -> None:
         """
         :param path: Usage file path; None keeps count in memory only.
-        :param clock: Callable returning current UTC time.
         """
         self.path = path
         self._clock = clock
@@ -217,8 +211,6 @@ class DplaUsage:
         Record one answered API request and return this month's total.
 
         :param kind: KIND_SEARCH, KIND_ITEM, or KIND_DOWNLOAD.
-        :param status: HTTP response status code.
-        :param headers: Response headers.
         """
         now = self._clock()
         key = month_key(now)
