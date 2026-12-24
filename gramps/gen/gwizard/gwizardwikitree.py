@@ -81,12 +81,6 @@ from gramps.gen.lib import (
 from gramps.gen.lib.date import Today
 from gramps.gen.utils.file import create_checksum, media_path, relative_path
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -418,7 +412,6 @@ def is_wikitree_id(value: str | None) -> bool:
 
     :param value: String to test (e.g. 'Franklin-1').
     :returns: True if value matches '<Surname>-<Number>'.
-    :rtype: bool
     """
     if not value:
         return False
@@ -431,7 +424,6 @@ def extract_wikitree_id(text: str | None) -> str:
 
     :param text: Text, URL, or identifier string.
     :returns: Extracted WikiTree ID or empty string if not found.
-    :rtype: str
     """
     if not text:
         return ""
@@ -469,9 +461,7 @@ def get_wikitree_id(gr_obj: Any) -> str:
     Return the WikiTree ID of a Gramps object (e.g. Person), or empty string.
     Checks custom attributes and Internet URLs.
 
-    :param gr_obj: Gramps object (Person, etc.).
     :returns: WikiTree ID string or empty string.
-    :rtype: str
     """
     if not gr_obj:
         return ""
@@ -531,8 +521,6 @@ def store_wikitree_id(person: Any, wt_id: str) -> bool:
 
     :param person: Gramps Person to update (not committed here).
     :param wt_id: WikiTree ID, e.g. 'Franklin-1'.
-    :returns: True if the person was changed.
-    :rtype: bool
     """
     changed = False
     has_attr = False
@@ -716,7 +704,6 @@ class WikiTreeInterface:
         Initialize the WikiTree API client.
 
         :param app_id: Application identifier requested by WikiTree.
-        :param base_url: Base URL for WikiTree API endpoint.
         :param verify_ssl: SSL certificate verification flag or CA bundle path.
         """
         self.app_id = app_id.strip() or self.DEFAULT_APP_ID
@@ -813,7 +800,6 @@ class WikiTreeInterface:
         :param ancestors: Generations of ancestors to retrieve (0 to 10).
         :param descendants: Generations of descendants to retrieve (0 to 10).
         :param fields: Comma-separated list of fields.
-        :param timeout: HTTP request timeout.
         :returns: Dictionary mapping person ID/key to profile dictionary.
         """
         import requests
@@ -966,7 +952,6 @@ class WikiTreeInterface:
         file. The file is written beside path first and renamed when
         complete.
 
-        :param url: Address of the image.
         :param path: Absolute file path to save it to.
         :param timeout: HTTP request timeout in seconds.
         """
@@ -1013,10 +998,6 @@ class WikiTreeInterface:
     def get_bio(self, key: str, timeout: int = 30) -> str:
         """
         Retrieve biography markdown text for a person.
-
-        :param key: WikiTree ID.
-        :param timeout: HTTP request timeout.
-        :returns: Biography text string.
         """
         import requests
 
@@ -1060,8 +1041,6 @@ class WikiTreeGWizard(GedGWizard):
     def __init__(self, db: DbWriteBase) -> None:
         """
         Initialize the WikiTreeGWizard.
-
-        :param db: The target Gramps database instance.
         """
         super().__init__(db)
 
@@ -1115,7 +1094,6 @@ class WikiTreeGWizard(GedGWizard):
         Normalize WikiTree dates by removing unknown month/day zeros.
 
         :param raw_date: Date string (e.g. '1706-00-00' or '0000-00-00').
-        :returns: Normalized date string for Gramps date parser.
         """
         val = raw_date.strip()
         if not val or val == "0000-00-00":
@@ -1233,9 +1211,6 @@ class WikiTreeGWizard(GedGWizard):
     def clean_source_text(raw_text: str) -> str:
         """
         Strip wikitext markup and normalize external source citation text.
-
-        :param raw_text: Raw reference or source line from WikiTree.
-        :returns: Cleaned human-readable citation text.
         """
         text = (raw_text or "").strip()
         # Convert [http://url Description] -> Description
@@ -1263,9 +1238,6 @@ class WikiTreeGWizard(GedGWizard):
     def extract_source_title(cleaned_text: str) -> str:
         """
         Extract a concise, descriptive title for a Source record from citation text.
-
-        :param cleaned_text: Cleaned citation text string.
-        :returns: Abbreviated or full title string.
         """
         cleaned = (cleaned_text or "").strip()
         if not cleaned:
@@ -1277,7 +1249,6 @@ class WikiTreeGWizard(GedGWizard):
         """
         Extract inline <ref> citations and bibliography sources from a biography.
 
-        :param bio_text: Raw WikiTree biography markup.
         :returns: List of dicts with keys 'name', 'text', and 'context'.
         """
         bio = (bio_text or "").strip()
@@ -1342,9 +1313,6 @@ class WikiTreeGWizard(GedGWizard):
     def clean_bio_text(bio_text: str) -> str:
         """
         Clean wikitext markup and remove inline references to produce narrative text.
-
-        :param bio_text: Raw WikiTree biography markup.
-        :returns: Cleaned narrative text suitable for a Gramps Note.
         """
         bio = (bio_text or "").strip()
         if not bio:
@@ -1405,7 +1373,6 @@ class WikiTreeGWizard(GedGWizard):
         """
         Parse WikiTree templates/stickers {{Name|param1|param2=val}} from bio text.
 
-        :param bio_text: Raw biography wikitext markup.
         :returns: List of dicts with 'name' and 'params'.
         """
         templates: list[dict[str, Any]] = []
@@ -1439,11 +1406,6 @@ class WikiTreeGWizard(GedGWizard):
     ) -> None:
         """
         Process WikiTree templates/stickers into Gramps Attributes, URLs, and Events.
-
-        :param person: Target Person object being populated.
-        :param templates: List of template dictionaries.
-        :param source_db: In-memory source database.
-        :param trans: Active database transaction.
         """
         existing_attrs = {
             (str(a.get_type()), str(a.get_value())) for a in person.get_attribute_list()
@@ -1642,10 +1604,8 @@ class WikiTreeGWizard(GedGWizard):
         """
         Infer a PlaceType based on locality name and hierarchical level.
 
-        :param name: Specific name of the place part.
         :param level_from_top: Distance from top enclosing level (0 = country/state).
         :param total_levels: Total number of comma-separated components.
-        :returns: PlaceType object.
         """
         nl = name.lower()
         if any(
@@ -1734,7 +1694,6 @@ class WikiTreeGWizard(GedGWizard):
         """
         Format a WikiTree timestamp string (YYYYMMDDHHMMSS) to ISO format.
 
-        :param ts: WikiTree timestamp string.
         :returns: Formatted timestamp string (YYYY-MM-DD HH:MM:SS) or original text.
         """
         val = (ts or "").strip()
@@ -1761,8 +1720,6 @@ class WikiTreeGWizard(GedGWizard):
         person merged before those were kept there, a "WikiTree Touched"
         attribute.
 
-        :param target_person: Person in local Gramps database.
-        :param remote_touched: Touched timestamp from WikiTree profile.
         :param db: The database holding the person (for the citation notes).
         :returns: Dictionary with 'has_drift', 'local_touched', 'remote_touched',
             and 'message'.
@@ -1874,7 +1831,6 @@ class WikiTreeGWizard(GedGWizard):
         """
         Split a human name query into first name and last name.
 
-        :param query: Search query string.
         :returns: Tuple of (first_name, last_name).
         """
         text = query.strip()
@@ -1891,9 +1847,6 @@ class WikiTreeGWizard(GedGWizard):
     def _load(self, **kwargs: Any) -> list[Person]:
         """
         Load records from WikiTree into an in-memory database.
-
-        :returns: A list of Person objects loaded from WikiTree.
-        :rtype: list[Person]
         """
         query = self.context.get("query", "")
         people_data = self.context.get("people_data")
@@ -3066,7 +3019,6 @@ class WikiTreeGWizard(GedGWizard):
         would then put the files in the user's Pictures folder); the photos
         stay linked by web address and are counted in no_base_path.
 
-        :param person_handle: The person in the family tree.
         :returns: Counts: downloaded, failed (addresses), no_base_path.
         """
         found: dict[str, Any] = {"downloaded": 0, "failed": [], "no_base_path": 0}
@@ -3139,10 +3091,6 @@ class WikiTreeGWizard(GedGWizard):
         """
         Apply resolutions for WikiTree merge, ensuring WikiTree ID is stored
         on the target person unless explicitly rejected.
-
-        :param kwargs: Arguments passed to GedGWizard._apply.
-        :returns: True if apply was successful.
-        :rtype: bool
         """
         resolutions = kwargs.get("resolutions")
         target_person_handle = kwargs.get("target_person_handle")

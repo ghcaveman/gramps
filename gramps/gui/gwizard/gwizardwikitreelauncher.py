@@ -33,7 +33,7 @@ from typing import Any, Callable
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import GLib
@@ -135,8 +135,6 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     any further words as 'middle_name', so the dialog can search on the
     first given name alone.
 
-    :param db: Active Gramps database.
-    :param person: Gramps Person object.
     'married_name' comes from a Married Name alternate name, or failing that
     (for women only) from the husband's surname in the most recent family.
 
@@ -333,12 +331,7 @@ class WikiTreeSearchDialog(Gtk.Dialog):
         """
         Initialize the WikiTree search and merge dialog.
 
-        :param uistate: Gramps UI state manager.
-        :param dbstate: Gramps database state manager.
-        :param target_handle: Handle of the target Gramps Person to merge into.
-        :param parent: Parent GTK window for transient placement.
         :param default_query: Optional pre-filled search query or WikiTree ID.
-        :param default_ancestors: Default ancestor generations count.
         :param default_app_id: App ID passed to WikiTree API.
         :param client: Optional WikiTreeInterface client for testing.
         """
@@ -1318,9 +1311,6 @@ class WikiTreeSearchDialog(Gtk.Dialog):
     def get_query_parameters(self) -> dict[str, Any]:
         """
         Retrieve the checked search terms from the dialog fields.
-
-        :returns: Parameter dictionary for WikiTreeGWizard.
-        :rtype: dict[str, Any]
         """
         first_name = self._with_middle_name((self._first_names() or [""])[0])
         last_name = self._term_value("last_name")
@@ -1396,7 +1386,7 @@ def merge_wikitree_profile(
         return False, _("No profile data found on WikiTree for '%s'.") % wt_id
 
     # Find source person handle
-    source_handle: str | None = None
+    source_handle: PersonHandle | None = None
     for h in source_db.iter_person_handles():
         p = source_db.get_person_from_handle(h)
         if get_wikitree_id(p) == wt_id:
@@ -1520,8 +1510,6 @@ def ask_wikitree_parameters(
     """
     Prompt the user with the WikiTree search dialog.
 
-    :param parent: Parent window.
-    :param default_query: Default search query string.
     :returns: Parameter dictionary if accepted, None if canceled.
     """
     dialog = WikiTreeSearchDialog(parent=parent, default_query=default_query)
@@ -1539,9 +1527,6 @@ def load_wikitree_gwizard(db: Any, params: dict[str, Any]) -> Any:
     """
     Initialize and run connect and load steps for WikiTreeGWizard.
 
-    :param db: Active Gramps target database.
-    :param params: Dictionary of parameters from WikiTreeSearchDialog.
-    :returns: Loaded WikiTreeGWizard instance.
     :raises ValueError: If query is missing or connection fails.
     :raises RuntimeError: If loading/parsing records fails.
     """
@@ -1569,11 +1554,6 @@ def run_gwizard_wikitree_flow(uistate: Any, dbstate: Any, parent: Any = None) ->
     Run the full GWizard WikiTree merge flow:
     prompt for search terms, query WikiTree, display potential matches in table,
     and open field merge dialog for selected record.
-
-    :param uistate: Active Gramps UI state manager.
-    :param dbstate: Active Gramps database state manager.
-    :param parent: Optional parent GTK window.
-    :returns: True if the dialog completed.
     """
     if parent is None:
         try:

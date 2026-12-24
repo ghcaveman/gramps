@@ -51,12 +51,6 @@ from gramps.gen.lib import (
     Source,
     Surname,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from ..gwizardwikitree import (
     _BIRTH_WORDS_RE,
     _DEATH_WORDS_RE,

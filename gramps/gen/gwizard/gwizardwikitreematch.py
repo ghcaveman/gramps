@@ -32,7 +32,7 @@ or married). A profile whose dates are private shows only a decade
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations

@@ -59,6 +59,11 @@ PROFILE = {
 }
 
 
+# ------------------------------------------------------------
+#
+# WikiTreeCitationScanTest
+#
+# ------------------------------------------------------------
 class WikiTreeCitationScanTest(unittest.TestCase):
     """Profile photos for the citation scan."""
 
