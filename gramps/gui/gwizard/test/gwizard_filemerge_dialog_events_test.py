@@ -32,6 +32,8 @@ import os
 import shutil
 import tempfile
 import unittest
+from typing import Any, cast
+from unittest.mock import Mock
 
 # -------------------------------------------------------------------------
 #
@@ -77,29 +79,27 @@ os.environ["HOME"] = os.environ.get("HOME") or tempfile.mkdtemp(prefix="gramps-h
 # GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
-from typing import Any, cast
-from unittest.mock import Mock
-
-from gramps.gen.constfunc import has_display
-
 try:
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    HAS_GTK = has_display()
+    _HAS_GTK = True
 except (ImportError, ValueError):
-    HAS_GTK = False
+    _HAS_GTK = False
 
 # -------------------------------------------------------------------------
 #
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.constfunc import has_display
 from gramps.gen.db.utils import import_as_dict
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.user import User
+
+HAS_GTK = _HAS_GTK and has_display()
 
 TREE_GED = """0 HEAD
 1 CHAR UTF-8

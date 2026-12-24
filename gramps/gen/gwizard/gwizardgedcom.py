@@ -60,8 +60,6 @@ from gramps.gen.lib import (
     Person,
     Event,
     EventRef,
-    Place,
-    Name,
     NameType,
     Family,
     FamilyRelType,
@@ -70,7 +68,6 @@ from gramps.gen.lib import (
     EventRoleType,
     EventType,
 )
-from gramps.gen.soundex import soundex
 from gramps.gen.display.place import displayer as place_displayer
 from gramps.gen.utils.id import create_id
 from gramps.gen.display.name import displayer as name_displayer
@@ -570,8 +567,6 @@ class GedGWizard(GWizardBase):
     def __init__(self, db: DbWriteBase) -> None:
         """
         Initialize the GedGWizard.
-
-        :param db: The target database to merge data into.
         """
         super().__init__(db)
 
@@ -653,10 +648,7 @@ class GedGWizard(GWizardBase):
         """
         Configure connection details by supplying a path to a GEDCOM file.
 
-        :param gedcom_path: Path to the GEDCOM file.
-        :type gedcom_path: str
         :returns: True if path is valid and file exists.
-        :rtype: bool
         """
         gedcom_path = kwargs.get("gedcom_path", "")
         if not gedcom_path or not os.path.isfile(gedcom_path):
@@ -673,9 +665,6 @@ class GedGWizard(GWizardBase):
         Supports GEDCOM (``.ged``) and Gramps XML (``.gramps``, plus a
         bare ``.xml`` holding Gramps XML, routed to the ``gramps``
         importer without any temp copy).
-
-        :returns: A list of Person objects loaded from the file.
-        :rtype: list[Person]
         """
         gedcom_path = self.context.get("gedcom_path")
         if not gedcom_path:
@@ -715,11 +704,7 @@ class GedGWizard(GWizardBase):
         Find potential matching persons in the target database.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: PersonHandle
-        :param threshold: Minimum matching score required to include a candidate.
-        :type threshold: float
         :returns: List of target candidates with details.
-        :rtype: list[dict[str, Any]]
         """
         source_person_handle = kwargs.get("source_person_handle")
         if not source_person_handle:
@@ -778,11 +763,7 @@ class GedGWizard(GWizardBase):
         Generate comparative side-by-side rows between a source person and target person.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: PersonHandle
         :param target_person_handle: Handle of the person in the target database.
-        :type target_person_handle: PersonHandle
-        :returns: List of comparison rows.
-        :rtype: list[GWizardCompareRow]
         """
         source_person_handle = kwargs.get("source_person_handle")
         target_person_handle = kwargs.get("target_person_handle")
@@ -1631,13 +1612,9 @@ class GedGWizard(GWizardBase):
         Apply resolutions by updating an existing person or adding as a new person in target db.
 
         :param source_person_handle: Handle of the person in the source database.
-        :type source_person_handle: PersonHandle
         :param target_person_handle: Handle of the person in target db, or None to add new.
-        :type target_person_handle: PersonHandle | None
         :param resolutions: Dictionary of field resolutions (e.g. {'birth_event': 'source'}).
-        :type resolutions: dict[str, str]
         :returns: True if successfully applied and committed.
-        :rtype: bool
         """
         source_person_handle = kwargs.get("source_person_handle")
         target_person_handle = kwargs.get("target_person_handle")
@@ -3014,8 +2991,6 @@ class GedGWizard(GWizardBase):
             Add a copy of the incoming person ``s_obj`` to the tree: its
             events, names, attributes and the objects they refer to, but no
             family links (linking its families makes those).
-
-            :returns: The new person's handle.
             """
             new_person = copy.deepcopy(s_obj)
             if new_person.handle and self.db.has_person_handle(new_person.handle):
