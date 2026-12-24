@@ -43,6 +43,11 @@ from gramps.plugins.tool.gwizardiacitesource import IaCitationSource
 from gramps.plugins.tool.gwizardiasource import IaSource
 
 
+# ------------------------------------------------------------
+#
+# IaCitationScanTest
+#
+# ------------------------------------------------------------
 class IaCitationScanTest(unittest.TestCase):
     """IaCitationSource and image data."""
 
