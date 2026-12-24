@@ -30,7 +30,6 @@ gramps/gen/errors.py
 gramps/gen/git_revision.py
 gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
-gramps/gen/gwizard/gwizard_filemerge_recordscan.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
 gramps/gen/gwizard/gwizard_filemerge_events.py
 gramps/gen/sort.py
@@ -752,6 +751,7 @@ gramps/plugins/test/tools_test.py
 # plugins/tool/test directory
 #
 gramps/plugins/tool/test/__init__.py
+gramps/plugins/tool/test/gwizard_filemerge_citescan_test.py
 gramps/plugins/tool/test/gwizard_filemerge_scan_test.py
 gramps/plugins/tool/test/gwizard_filemerge_toolutil_test.py
 gramps/plugins/tool/test/gwizardmerge_test.py
