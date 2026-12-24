@@ -52,6 +52,7 @@ from gramps.gen.lib import (
     StyledText,
     StyledTextTag,
 )
+from gramps.gen.types import CitationHandle, RepositoryHandle, SourceHandle
 from gramps.plugins.tool.gw_goldstandardrepos import GoldStandardRepositories
 from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
@@ -245,7 +246,13 @@ def _unpack_fix(page: str, date: str = "", note: str = "") -> FixFunction:
     def fix(db: DbWriteBase, trans: Any, handle: str) -> None:
         """Write the page, date and note."""
         apply_unpack_citation(
-            db, trans, handle, page=page, date=date, notes=note, clear_page=not page
+            db,
+            trans,
+            CitationHandle(handle),
+            page=page,
+            date=date,
+            notes=note,
+            clear_page=not page,
         )
 
     return fix
@@ -476,7 +483,7 @@ def _repository_for_title(
     rows = collect_source_rows(db)
     return suggest_repository(
         title,
-        str(source.get_handle() or ""),
+        SourceHandle(str(source.get_handle() or "")),
         "",
         build_title_repo_index([row for row in rows if row["repo_handle"]]),
         GoldStandardRepositories.get_names(),
@@ -622,7 +629,7 @@ def _fix_address(db: DbWriteBase, trans: Any, handle: str) -> None:
     # Imported here: the tool's dialogs import the editors.
     from gramps.plugins.tool.gw_repoconsolidatedialog import _tidy_keeper_address
 
-    _tidy_keeper_address(db, handle, trans)
+    _tidy_keeper_address(db, RepositoryHandle(handle), trans)
 
 
 def find_same_repository(
