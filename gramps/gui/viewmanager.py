@@ -183,6 +183,7 @@ _GWIZARD_TOOL_ORDER = (
     "gwizarddpla",  # GWizard DPLA Merge
     "gwizardeuropeana",  # GWizard Europeana Merge
     "gwizardgeni",  # GWizard Geni Merge
+    "gwizardwikidata",  # GWizard Wikidata Merge
     "gwizardrecordscan",  # Multi-Archive Record Scan
     "gwizardcitescan",  # Multi-Archive Citation Scan
 )

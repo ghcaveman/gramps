@@ -36,7 +36,7 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import Gtk
@@ -56,6 +56,7 @@ from gramps.plugins.tool.gwizard_mediafix_common import (
 )
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
+from gramps.gen.types import CitationHandle
 from gramps.plugins.tool.gwizardcitationshared import (
     add_note_once,
     dedupe_citation_references,
@@ -178,7 +179,7 @@ def plan_unpack_conflated_citations(db: DbReadBase) -> list[dict[str, Any]]:
 
     plan: list[dict[str, Any]] = []
     for cit in citations:
-        c_handle = str(cit.get_handle() or "")
+        c_handle = CitationHandle(str(cit.get_handle() or ""))
         c_gid = str(cit.get_gramps_id() or "")
         raw_page = str(cit.get_page() or "").strip()
         s_handle = str(cit.get_reference_handle() or "")
@@ -676,7 +677,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
                 if apply_unpack_citation(
                     self.dbstate.db,
                     trans,
-                    str(item.get("citation_handle")),
+                    CitationHandle(str(item.get("citation_handle"))),
                     page=new_page,
                     date=new_date,
                     notes=new_notes,
@@ -734,7 +735,7 @@ class UnpackCitationsDialog(Gtk.Dialog):
 def apply_unpack_citation(
     db: DbWriteBase,
     trans: Any,
-    citation_handle: str,
+    citation_handle: CitationHandle,
     page: str = "",
     date: str = "",
     notes: str = "",
