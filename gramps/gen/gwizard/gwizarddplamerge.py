@@ -38,6 +38,11 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -85,12 +90,6 @@ from gramps.gen.types import (
     PersonHandle,
     RepositoryHandle,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -257,9 +256,7 @@ class DplaCatalogInterface:
         Initialize DPLA API client.
 
         :param api_key: DPLA API key (from DPLA_API_KEY environment variable or argument).
-        :param base_url: Base URL of DPLA API.
         :param verify_ssl: SSL certificate verification flag or CA bundle.
-        :param usage: Usage counter instance.
         :param timeout: Network timeout in seconds.
         """
         self.api_key = api_key.strip() or os.environ.get("DPLA_API_KEY", "").strip()
@@ -301,17 +298,9 @@ class DplaCatalogInterface:
         """
         Search DPLA aggregated items.
 
-        :param query: General search query string.
-        :param title: Specific title search.
-        :param creator: Creator / author search.
         :param start_year: Filter after year.
         :param end_year: Filter before year.
-        :param state: U.S. State filter.
-        :param city: City filter.
         :param item_type: Resource type ('text', 'image', etc.).
-        :param rows: Number of results per page.
-        :param page: Page number.
-        :returns: Parsed JSON response dictionary or None.
         """
         endpoint = f"{self.base_url}{self.ITEMS_ENDPOINT}"
         params: dict[str, Any] = {}
@@ -745,7 +734,7 @@ class DplaGWizard(GedGWizard):
 
 # ------------------------------------------------------------
 #
-# Status dataclasses for Attacher
+# ImageStatus
 #
 # ------------------------------------------------------------
 @dataclass
@@ -838,8 +827,6 @@ class DplaRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: Active Gramps database.
-        :param session: Requests session for downloading.
         :param timeout: Network timeout in seconds.
         """
         self.db = db
