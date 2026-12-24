@@ -32,11 +32,11 @@ from __future__ import annotations
 import logging
 import re
 import webbrowser
-from typing import Any, Callable
+from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import GLib
@@ -112,8 +112,6 @@ def person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """
     Return the starting text of each search term for a person.
 
-    :param db: Active Gramps database.
-    :param person: Gramps Person object.
     :returns: Dictionary with the keys of SEARCH_TERM_DEFAULTS.
     """
     query = query_for_person(db, person)
@@ -211,7 +209,8 @@ class WikidataSearchDialog(Gtk.Dialog):
         self._add_status_row(content)
         self._fill_terms()
 
-        # Results Table: Columns: [SortScore, ScoreStr, Name, Birth, Death, Description, QID, RawData]
+        # Results columns: sort score, score text, name, birth, death,
+        # description, QID and the entity itself.
         self.liststore = Gtk.ListStore(float, str, str, str, str, str, str, object)
         self.treeview = Gtk.TreeView(model=self.liststore)
         self.treeview.connect("row-activated", self.cb_row_activated)
@@ -605,7 +604,7 @@ class WikidataSearchDialog(Gtk.Dialog):
 
     def cb_selection_changed(self, selection: Any) -> None:
         """Update sensitivity of buttons when row selection changes."""
-        model, treeiter = selection.get_selected()
+        _model, treeiter = selection.get_selected()
         has_sel = treeiter is not None
         self.btn_merge.set_sensitive(has_sel)
         self.btn_preview.set_sensitive(has_sel)
@@ -620,7 +619,7 @@ class WikidataSearchDialog(Gtk.Dialog):
         if not treeiter:
             return
         qid = model[treeiter][6]
-        success, msg = merge_wikidata_entity(
+        _merged, msg = merge_wikidata_entity(
             self.dbstate,
             qid,
             self.target_handle,
@@ -679,17 +678,11 @@ def merge_wikidata_entity(
     target_handle: PersonHandle | None,
     parent: Any = None,
     client: Any = None,
-    status: Callable[[str], None] | None = None,
 ) -> tuple[bool, str]:
     """
     Load a Wikidata entity and open the GWizard merge comparison dialog.
 
-    :param dbstate: Active database state.
-    :param qid: Wikidata Q-identifier.
     :param target_handle: Handle of open target person, or None.
-    :param parent: Optional parent window.
-    :param client: Optional WikidataInterface.
-    :param status: Progress message callback.
     :returns: Tuple of (merged_bool, status_message).
     """
     clean_qid = extract_wikidata_qid(qid)
@@ -719,17 +712,15 @@ def merge_wikidata_entity(
     if not source_db or source_db.get_number_of_people() == 0:
         return False, _("No entity data found on Wikidata for '%s'.") % clean_qid
 
-    source_handle: str | None = None
-    for h in source_db.iter_person_handles():
-        p = source_db.get_person_from_handle(h)
-        if get_wikidata_id(p) == clean_qid:
-            source_handle = h
+    source_handle: PersonHandle | None = None
+    for handle in source_db.iter_person_handles():
+        person = source_db.get_person_from_handle(handle)
+        if get_wikidata_id(person) == clean_qid:
+            source_handle = handle
             break
 
     if not source_handle:
-        for h in source_db.iter_person_handles():
-            source_handle = h
-            break
+        source_handle = next(iter(source_db.iter_person_handles()), None)
 
     if not source_handle:
         return (
@@ -744,7 +735,7 @@ def merge_wikidata_entity(
     merge_dialog = WikidataMergeDialog(
         dbstate,
         gwizard,
-        PersonHandle(source_handle),
+        source_handle,
         target_handle,
         parent=parent,
     )
@@ -780,9 +771,6 @@ def run_gwizard_wikidata_flow(uistate: Any, dbstate: Any, parent: Any = None) ->
     """
     Run the full GWizard Wikidata merge flow.
 
-    :param uistate: Active UI state.
-    :param dbstate: Active DB state.
-    :param parent: Optional parent window.
     :returns: True on completion.
     """
     if parent is None:

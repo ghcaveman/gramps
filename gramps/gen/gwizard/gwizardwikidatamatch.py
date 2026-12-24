@@ -101,10 +101,10 @@ def extract_years_from_time_claim(
             time_str = str(val.get("time") or "")
             precision = val.get("precision", 11)
             # time_str is typically '+1732-02-22T00:00:00Z'
-            m = re.match(r"^[+-]?(\d+)", time_str)
-            if not m:
+            match = re.match(r"^[+-]?(\d+)", time_str)
+            if not match:
                 continue
-            year = int(m.group(1))
+            year = int(match.group(1))
             if precision == 8:
                 # Decade precision (e.g. 1730s)
                 start = (year // 10) * 10
@@ -123,7 +123,6 @@ def extract_years_from_description(
     """
     Parse birth and death years from an entity description string (e.g. '(1732–1799)').
 
-    :param desc: Text description.
     :returns: Tuple of (birth_years, death_years).
     """
     text = (desc or "").strip()
@@ -160,9 +159,6 @@ def extract_years_from_description(
 def candidate_from_entity(entity: dict[str, Any]) -> RecordCandidate:
     """
     Build a RecordCandidate from a Wikidata search result or full entity dict.
-
-    :param entity: Wikidata entity dictionary.
-    :returns: RecordCandidate suitable for score_record.
     """
     label = ""
     label_obj = entity.get("labels")
@@ -284,10 +280,6 @@ def candidate_from_entity(entity: dict[str, Any]) -> RecordCandidate:
 def score_entity(query: RecordQuery, entity: dict[str, Any]) -> RecordScore:
     """
     Score how well a Wikidata entity matches the target query, from 0 to 100.
-
-    :param query: RecordQuery describing the target person.
-    :param entity: Wikidata entity dictionary.
-    :returns: RecordScore representing match confidence.
     """
     return score_record(query, candidate_from_entity(entity))
 
@@ -295,8 +287,5 @@ def score_entity(query: RecordQuery, entity: dict[str, Any]) -> RecordScore:
 def match_text(result: RecordScore) -> str:
     """
     Format match score text for the dialog and scan views (e.g. '95%').
-
-    :param result: RecordScore.
-    :returns: String representation.
     """
     return record_match_text(result)

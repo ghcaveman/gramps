@@ -953,6 +953,7 @@ gramps/plugins/tool/gwizardfssource.py
 gramps/plugins/tool/gwizardfscitesource.py
 gramps/plugins/tool/gwizardmerge.py
 gramps/plugins/tool/gwizardwikidatamerge.py
+gramps/plugins/tool/gwizardwikidataprovenance.py
 gramps/plugins/tool/gwizardwikidatasource.py
 gramps/plugins/tool/gwizardwikidatacitesource.py
 gramps/plugins/tool/gwizardloc.py

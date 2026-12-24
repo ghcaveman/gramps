@@ -108,6 +108,22 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(len(list(self.db.iter_sources())), 1)
         self.assertEqual(len(list(self.db.iter_citations())), 1)
 
+    def test_other_id_is_kept(self) -> None:
+        """A person's different Wikidata ID stays, and is reported."""
+        person = Person()
+        with DbTxn("Test", self.db) as trans:
+            self.db.add_person(person, trans)
+            prov.ensure_provenance(self.db, trans, person, "Q23")
+            result = prov.ensure_provenance(self.db, trans, person, "Q42")
+        self.assertEqual(len(result.conflicts), 1)
+        self.assertIn("Q23", result.conflicts[0])
+        self.assertIn("Q42", result.conflicts[0])
+
+    def test_invalid_id(self) -> None:
+        """Text that holds no QID is refused."""
+        with self.assertRaises(ValueError):
+            prov.normalize_entity_id("George Washington")
+
 
 if __name__ == "__main__":
     unittest.main()

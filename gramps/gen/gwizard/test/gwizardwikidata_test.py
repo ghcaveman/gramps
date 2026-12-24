@@ -37,7 +37,15 @@ from unittest.mock import Mock, patch
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
-from gramps.gen.lib import Attribute, AttributeType, Person, Url, UrlType, Date
+from gramps.gen.lib import (
+    Attribute,
+    AttributeType,
+    Date,
+    EventType,
+    Person,
+    Url,
+    UrlType,
+)
 from ..gwizard_filemerge_recordscan import (
     RecordSourceNoAnswer,
     RecordSourceThrottled,
@@ -92,12 +100,34 @@ SAMPLE_WIKIDATA_PERSON = {
             {"mainsnak": {"datavalue": {"type": "string", "value": "Washington-11"}}}
         ],
         "P2889": [{"mainsnak": {"datavalue": {"type": "string", "value": "KNDX-MKG"}}}],
+        "P535": [{"mainsnak": {"datavalue": {"type": "string", "value": "1075"}}}],
+        "P10887": [{"mainsnak": {"datavalue": {"type": "string", "value": "998877"}}}],
+        "P119": [
+            {
+                "mainsnak": {
+                    "datavalue": {
+                        "type": "wikibase-entityid",
+                        "value": {"id": "Q782782"},
+                    }
+                }
+            }
+        ],
         "P18": [
             {
                 "mainsnak": {
                     "datavalue": {
                         "type": "string",
                         "value": "Gilbert Stuart Portrait.jpg",
+                    }
+                }
+            }
+        ],
+        "P1442": [
+            {
+                "mainsnak": {
+                    "datavalue": {
+                        "type": "string",
+                        "value": "Washington Tomb.jpg",
                     }
                 }
             }
@@ -258,6 +288,25 @@ class TestWikidataGWizard(unittest.TestCase):
         self.assertTrue(img_data.get("image"))
         self.assertIn("Special:FilePath", img_data.get("image_url", ""))
 
+        grave_only_entity = {
+            "id": "Q12345",
+            "claims": {
+                "P1442": [
+                    {
+                        "mainsnak": {
+                            "datavalue": {
+                                "type": "string",
+                                "value": "Headstone.jpg",
+                            }
+                        }
+                    }
+                ]
+            },
+        }
+        g_img_data = entity_image_data(grave_only_entity)
+        self.assertTrue(g_img_data.get("image"))
+        self.assertIn("Headstone.jpg", g_img_data.get("image_url", ""))
+
     def test_gwizard_open_and_load(self) -> None:
         """Test loading Wikidata entities into in-memory source_db."""
         gwizard = WikidataGWizard(self.db)
@@ -272,6 +321,7 @@ class TestWikidataGWizard(unittest.TestCase):
 
         source_db = gwizard.source_db
         self.assertIsNotNone(source_db)
+        assert source_db is not None
 
         # Check Person was added
         people = list(source_db.iter_people())
@@ -279,6 +329,7 @@ class TestWikidataGWizard(unittest.TestCase):
 
         gw_person = next((p for p in people if get_wikidata_id(p) == "Q23"), None)
         self.assertIsNotNone(gw_person)
+        assert gw_person is not None
         self.assertEqual(gw_person.get_primary_name().get_first_name(), "George")
         self.assertEqual(gw_person.get_primary_name().get_surname(), "Washington")
         self.assertEqual(gw_person.get_gender(), Person.MALE)
@@ -294,12 +345,37 @@ class TestWikidataGWizard(unittest.TestCase):
         d_evt = source_db.get_event_from_handle(d_ref.ref)
         self.assertEqual(d_evt.get_date_object().get_year(), 1799)
 
-        # Check external ID attributes (WikiTree and FamilySearch)
+        # Check external ID attributes (WikiTree, FamilySearch, Find a Grave, BillionGraves)
         attrs = {
             str(a.get_type()): a.get_value() for a in gw_person.get_attribute_list()
         }
         self.assertEqual(attrs.get("WikiTree ID"), "Washington-11")
         self.assertEqual(attrs.get("FamilySearch ID"), "KNDX-MKG")
+        self.assertEqual(attrs.get("Find a Grave ID"), "1075")
+        self.assertEqual(attrs.get("BillionGraves ID"), "998877")
+
+        urls = [u.get_path() for u in gw_person.get_url_list()]
+        self.assertIn("https://www.findagrave.com/memorial/1075", urls)
+        self.assertIn("https://billiongraves.com/grave/998877", urls)
+
+        # Check Burial event and Grave media
+        bur_events = [
+            source_db.get_event_from_handle(r.ref)
+            for r in gw_person.get_event_ref_list()
+            if source_db.get_event_from_handle(r.ref).get_type() == EventType.BURIAL
+        ]
+        self.assertEqual(len(bur_events), 1)
+        bur_evt = bur_events[0]
+        self.assertEqual(len(bur_evt.get_media_list()), 1)
+
+        # Person should have portrait (P18) and grave photo (P1442) in media list
+        person_media = [
+            source_db.get_media_from_handle(r.ref).get_path()
+            for r in gw_person.get_media_list()
+        ]
+        self.assertEqual(len(person_media), 2)
+        self.assertTrue(any("Gilbert_Stuart_Portrait.jpg" in m for m in person_media))
+        self.assertTrue(any("Washington_Tomb.jpg" in m for m in person_media))
 
         # Check family relationship was linked
         families = list(source_db.iter_families())

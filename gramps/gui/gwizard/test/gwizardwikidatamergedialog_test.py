@@ -27,15 +27,25 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import logging
 import unittest
 
 try:
+    # -----------------------------------------------------------------
+    # GTK/Gnome modules
+    # -----------------------------------------------------------------
     from gi.repository import Gtk
+
+    # -----------------------------------------------------------------
+    # Gramps modules
+    # -----------------------------------------------------------------
     from gramps.gui.gwizard.gwizardwikidatamergedialog import WikidataMergeDialog
 
     _HAS_GTK = True
 except (ImportError, ModuleNotFoundError):
     _HAS_GTK = False
+
+LOG = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------

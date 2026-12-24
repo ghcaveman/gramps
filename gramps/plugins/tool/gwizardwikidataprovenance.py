@@ -35,9 +35,9 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
-from dataclasses import dataclass, field
 import logging
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -48,7 +48,6 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizardwikidatanorm import (
     extract_wikidata_qid,
-    is_wikidata_qid,
     wikidata_url,
 )
 from gramps.gen.lib import (
@@ -91,16 +90,13 @@ def normalize_entity_id(value: str) -> str:
     """
     qid = extract_wikidata_qid(value)
     if not qid:
-        raise ValueError(f"Not a valid Wikidata Q-identifier: {value!r}")
+        raise ValueError(_("Not a valid Wikidata QID: %s") % value)
     return qid
 
 
 def entity_url(qid: str) -> str:
     """
     Return the canonical Wikidata entity URL for a QID.
-
-    :param qid: Wikidata Q-identifier.
-    :returns: URL string.
     """
     return wikidata_url(qid)
 
@@ -144,10 +140,7 @@ def find_or_create_repository(
     """
     Return the single Wikidata repository, creating it if needed.
 
-    :param db: Gramps database.
-    :param trans: Active transaction.
     :param result: Optional ProvenanceResult tracking object.
-    :returns: Repository instance.
     """
     for repo in db.iter_repositories():
         if repo.get_name() == REPO_NAME:
@@ -172,11 +165,7 @@ def find_or_create_source(
     """
     Return the single shared Wikidata source, creating it if needed.
 
-    :param db: Gramps database.
-    :param trans: Active transaction.
-    :param repo: Wikidata repository.
     :param result: Optional ProvenanceResult tracking object.
-    :returns: Source instance.
     """
     for source in db.iter_sources():
         if source.get_title() == SOURCE_TITLE and any(
@@ -208,12 +197,7 @@ def find_or_create_citation(
     """
     Return the citation for this QID, creating or refreshing it if needed.
 
-    :param db: Gramps database.
-    :param trans: Active transaction.
-    :param source: Wikidata source.
-    :param qid: Bare QID.
     :param result: Optional ProvenanceResult tracking object.
-    :returns: Citation instance.
     """
     for citation in db.iter_citations():
         if (
@@ -242,7 +226,6 @@ def cite(obj: Any, citation: Citation) -> bool:
     Attach citation to a Gramps object if not already present.
 
     :param obj: Gramps object (Person, Event, Name, etc.).
-    :param citation: Citation to link.
     :returns: True if citation was newly added.
     """
     if citation.handle in obj.get_citation_list():
@@ -257,8 +240,11 @@ def _ensure_id_attribute(person: Any, qid: str, result: ProvenanceResult) -> boo
         if str(attr.get_type()) == ID_ATTRIBUTE:
             if attr.get_value().strip() != qid:
                 result.conflicts.append(
-                    f"Person already has Wikidata ID {attr.get_value()!r}, "
-                    f"incoming is {qid!r}; left unchanged"
+                    _(
+                        "The person already has Wikidata ID %(current)s, so the "
+                        "incoming ID %(incoming)s was not stored."
+                    )
+                    % {"current": attr.get_value(), "incoming": qid}
                 )
             return False
     attr = Attribute()
@@ -290,11 +276,7 @@ def ensure_provenance(
     """
     Attach Wikidata identity and provenance to person idempotently.
 
-    :param db: Gramps database.
-    :param trans: Active transaction.
-    :param person: Gramps Person object.
     :param qid_or_url: QID or Wikidata entity URL.
-    :returns: ProvenanceResult summary.
     """
     qid = normalize_entity_id(qid_or_url)
     result = ProvenanceResult()

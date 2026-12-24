@@ -42,7 +42,6 @@ from urllib.parse import quote, urlparse
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
@@ -62,7 +61,6 @@ from gramps.gen.lib import (
     Person,
     Place,
     PlaceName,
-    PlaceRef,
     RepoRef,
     Repository,
     RepositoryType,
@@ -73,16 +71,9 @@ from gramps.gen.lib import (
     UrlType,
 )
 from gramps.gen.lib.date import Today
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import FamilyHandle, PersonHandle, PlaceHandle
 from gramps.gen.utils.file import media_path
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
-from .gwizard_filemerge_medianaming import place_file
 from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
 from .gwizardwikidatanorm import (
@@ -108,6 +99,7 @@ EXTERNAL_ID_PROPERTIES: dict[str, tuple[str, str]] = {
         "https://www.familysearch.org/tree/person/details/%s",
     ),
     "P535": ("Find a Grave ID", "https://www.findagrave.com/memorial/%s"),
+    "P10887": ("BillionGraves ID", "https://billiongraves.com/grave/%s"),
     "P214": ("VIAF ID", "https://viaf.org/viaf/%s"),
     "P244": ("LOC ID", "https://id.loc.gov/authorities/names/%s"),
     "P227": ("GND ID", "https://d-nb.info/gnd/%s"),
@@ -179,7 +171,6 @@ def store_wikidata_id(person: Any, qid: str) -> bool:
     """
     Record a Wikidata QID on a person as an attribute and canonical URL.
 
-    :param person: Gramps Person object.
     :param qid: Wikidata QID (e.g. 'Q23').
     :returns: True if person was modified.
     """
@@ -222,10 +213,6 @@ def store_wikidata_id(person: Any, qid: str) -> bool:
 def commons_image_url(filename: str, width: int | None = None) -> str:
     """
     Return the Wikimedia Commons URL for a filename.
-
-    :param filename: Media filename on Wikimedia Commons.
-    :param width: Optional thumbnail width.
-    :returns: URL string.
     """
     clean_name = (filename or "").strip().replace(" ", "_")
     if not clean_name:
@@ -255,7 +242,6 @@ def is_wikidata_url(url: str) -> bool:
     """
     Return True if url is a Wikidata entity or Wikimedia Commons address.
 
-    :param url: URL string.
     :returns: True if URL belongs to Wikidata or Wikimedia Commons.
     """
     text = (url or "").strip().lower()
@@ -266,18 +252,17 @@ def entity_image_data(entity: dict[str, Any]) -> dict[str, Any]:
     """
     Return image data dictionary for Multi-Archive Citation Scan.
 
-    :param entity: Wikidata entity dictionary.
     :returns: Dict with image presence and URL.
     """
     if not isinstance(entity, dict):
         return {}
     claims = entity.get("claims") or {}
-    p18 = claims.get("P18") or []
-    for claim in p18:
-        val = (claim.get("mainsnak") or {}).get("datavalue", {}).get("value")
-        if isinstance(val, str) and val.strip():
-            url = commons_image_url(val.strip())
-            return {"image": True, "image_url": url, "download": "file"}
+    for prop in ("P18", "P1442"):
+        for claim in claims.get(prop) or []:
+            val = (claim.get("mainsnak") or {}).get("datavalue", {}).get("value")
+            if isinstance(val, str) and val.strip():
+                url = commons_image_url(val.strip())
+                return {"image": True, "image_url": url, "download": "file"}
     return {"image": False}
 
 
@@ -291,7 +276,6 @@ def wikidata_date_to_gramps(time_val: Any) -> Date:
     Convert a Wikidata time datavalue or ISO string to a Gramps Date object.
 
     :param time_val: Dict from datavalue['value'] or time string.
-    :returns: Gramps Date.
     """
     date = Date()
     time_str = ""
@@ -389,12 +373,8 @@ class WikidataInterface:
         """
         Search Wikidata items by keyword using action=wbsearchentities.
 
-        :param search: Search query string.
-        :param language: Language code.
-        :param limit: Maximum results to return.
         :param timeout: Request timeout in seconds.
         :param raise_errors: Whether to re-raise network exceptions.
-        :returns: List of entity search results.
         """
         import requests
 
@@ -445,8 +425,6 @@ class WikidataInterface:
         and the portrait image. A result whose full record could not be
         fetched is returned as the search gave it.
 
-        :param search: Search query string.
-        :param limit: Maximum results to return.
         :param raise_errors: Whether to re-raise network exceptions.
         :returns: List of entities, in search order.
         """
@@ -539,10 +517,8 @@ class WikidataInterface:
         """
         Retrieve a single entity by QID.
 
-        :param qid: Wikidata Q-identifier.
         :param timeout: Request timeout in seconds.
         :param raise_errors: Whether to raise exceptions on error.
-        :returns: Entity dict or None.
         """
         clean_qid = extract_wikidata_qid(qid) or qid.strip().upper()
         if not is_wikidata_qid(clean_qid):
@@ -560,7 +536,6 @@ class WikidataInterface:
         Download a media image into a destination file path.
 
         :param url_or_filename: Direct image URL or Wikimedia Commons filename.
-        :param dest_path: Target filesystem path.
         :param timeout: Timeout in seconds.
         :returns: True if download succeeded.
         """
@@ -606,14 +581,6 @@ class WikidataGWizard(GedGWizard):
     entities into an active Gramps database.
     """
 
-    def __init__(self, db: DbWriteBase) -> None:
-        """
-        Initialize the WikidataGWizard.
-
-        :param db: The target Gramps database instance.
-        """
-        super().__init__(db)
-
     def _connect(self, **kwargs: Any) -> bool:
         """
         Configure connection details for the Wikidata query.
@@ -647,8 +614,6 @@ class WikidataGWizard(GedGWizard):
     def _load(self, **kwargs: Any) -> list[Person]:
         """
         Load records from Wikidata into an in-memory database.
-
-        :returns: List of Person objects loaded from Wikidata.
         """
         client: WikidataInterface = self.context.get("client") or WikidataInterface()
         raw_entities: list[dict[str, Any]] = []
@@ -751,14 +716,16 @@ class WikidataGWizard(GedGWizard):
         except (AttributeError, TypeError):
             LOG.debug("ID prefixes not set: this Gramps version differs")
 
-        place_cache: dict[str, str] = {}
-        person_handle_map: dict[str, str] = {}
+        place_cache: dict[str, PlaceHandle] = {}
+        person_handle_map: dict[str, PersonHandle] = {}
 
-        def get_or_create_place_entity(qid_or_name: str, trans: DbTxn) -> str:
+        def get_or_create_place_entity(
+            qid_or_name: str, trans: DbTxn
+        ) -> PlaceHandle | None:
             """Create a Place from a resolved Wikidata entity QID or name."""
             clean = qid_or_name.strip()
             if not clean:
-                return ""
+                return None
             if clean in place_cache:
                 return place_cache[clean]
 
@@ -771,11 +738,11 @@ class WikidataGWizard(GedGWizard):
             if not name_val:
                 name_val = clean
 
-            p = Place()
+            place = Place()
             pname = PlaceName()
             pname.set_value(name_val)
-            p.set_name(pname)
-            p.set_title(name_val)
+            place.set_name(pname)
+            place.set_title(name_val)
 
             p_claims = p_data.get("claims") or {}
             coord_claims = p_claims.get("P625") or []
@@ -786,10 +753,10 @@ class WikidataGWizard(GedGWizard):
                 lat = cval.get("latitude")
                 lon = cval.get("longitude")
                 if lat is not None and lon is not None:
-                    p.set_latitude(str(lat))
-                    p.set_longitude(str(lon))
+                    place.set_latitude(str(lat))
+                    place.set_longitude(str(lon))
 
-            phandle = source_db.add_place(p, trans)
+            phandle = source_db.add_place(place, trans)
             place_cache[clean] = phandle
             return phandle
 
@@ -869,9 +836,9 @@ class WikidataGWizard(GedGWizard):
                         n_tokens = text_val.split()
                         alt_n.set_first_name(n_tokens[0])
                         if len(n_tokens) > 1:
-                            s = Surname()
-                            s.set_surname(" ".join(n_tokens[1:]))
-                            alt_n.add_surname(s)
+                            alt_surname = Surname()
+                            alt_surname.set_surname(" ".join(n_tokens[1:]))
+                            alt_n.add_surname(alt_surname)
                         person.add_alternate_name(alt_n)
 
                 aliases = edata.get("aliases") or {}
@@ -892,9 +859,9 @@ class WikidataGWizard(GedGWizard):
                         a_toks = alias.split()
                         alt_n.set_first_name(a_toks[0])
                         if len(a_toks) > 1:
-                            s = Surname()
-                            s.set_surname(" ".join(a_toks[1:]))
-                            alt_n.add_surname(s)
+                            alt_surname = Surname()
+                            alt_surname.set_surname(" ".join(a_toks[1:]))
+                            alt_n.add_surname(alt_surname)
                         person.add_alternate_name(alt_n)
 
                 # Gender (P21)
@@ -981,6 +948,7 @@ class WikidataGWizard(GedGWizard):
                     person.set_death_ref(d_ref)
 
                 # Burial Event (P119)
+                bur_evt: Event | None = None
                 p119 = claims.get("P119") or []
                 if p119:
                     bur_val = (
@@ -1046,12 +1014,37 @@ class WikidataGWizard(GedGWizard):
                         m_ref.ref = m_h
                         person.add_media_reference(m_ref)
 
+                # Grave / Monument image (P1442)
+                p1442 = claims.get("P1442") or []
+                if p1442:
+                    grave_img = str(
+                        (p1442[0].get("mainsnak") or {})
+                        .get("datavalue", {})
+                        .get("value")
+                        or ""
+                    ).strip()
+                    if grave_img:
+                        media = Media()
+                        media.set_path(commons_image_url(grave_img))
+                        media.set_description(f"{en_label} - Grave / Monument")
+                        m_h = source_db.add_media(media, trans)
+                        m_ref = MediaRef()
+                        m_ref.ref = m_h
+                        person.add_media_reference(m_ref)
+                        if bur_evt:
+                            bur_m_ref = MediaRef()
+                            bur_m_ref.ref = m_h
+                            bur_evt.add_media_reference(bur_m_ref)
+                            source_db.commit_event(bur_evt, trans)
+
                 p_handle = source_db.add_person(person, trans)
                 person.handle = p_handle
                 person_handle_map[qid] = p_handle
 
             # 3. Link Families & Relationships
-            def get_or_create_family(fat_h: str | None, mot_h: str | None) -> Family:
+            def get_or_create_family(
+                fat_h: PersonHandle | None, mot_h: PersonHandle | None
+            ) -> Family:
                 """Return existing Family or create a new one."""
                 for fam_h in source_db.iter_family_handles():
                     fam = source_db.get_family_from_handle(fam_h)
@@ -1069,7 +1062,7 @@ class WikidataGWizard(GedGWizard):
                     fam.set_father_handle(fat_h)
                 if mot_h:
                     fam.set_mother_handle(mot_h)
-                f_handle = source_db.add_family(fam, trans)
+                f_handle: FamilyHandle = source_db.add_family(fam, trans)
                 fam.handle = f_handle
 
                 if fat_h:
@@ -1186,9 +1179,9 @@ class WikidataGWizard(GedGWizard):
 
         people: list[Person] = []
         for handle in source_db.iter_person_handles():
-            p = source_db.get_person_from_handle(handle)
-            if p:
-                people.append(p)
+            loaded = source_db.get_person_from_handle(handle)
+            if loaded:
+                people.append(loaded)
 
         return people
 
@@ -1246,7 +1239,6 @@ class WikidataGWizard(GedGWizard):
         """
         Download Wikidata/Wikimedia Commons portrait photos for person.
 
-        :param person_handle: Gramps person handle.
         :returns: Dict of download results.
         """
         found: dict[str, Any] = {

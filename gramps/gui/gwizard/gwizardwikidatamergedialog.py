@@ -29,6 +29,13 @@ from __future__ import annotations
 
 # -------------------------------------------------------------------------
 #
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+import logging
+
+# -------------------------------------------------------------------------
+#
 # GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
@@ -48,6 +55,7 @@ from gramps.gui.gwizard.gwizardmergedialog import (
 )
 
 _ = glocale.translation.sgettext
+LOG = logging.getLogger(__name__)
 
 WIKIDATA_KEY = "wikidata_id"
 
