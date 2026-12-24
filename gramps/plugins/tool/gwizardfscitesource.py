@@ -105,6 +105,27 @@ _RECORD_ARK_RE = re.compile(
     r"familysearch\.org/ark:/61903/1:1:([A-Z0-9]{4}-[A-Z0-9]{3,5})\b",
     re.IGNORECASE,
 )
+# Cemetery memorials (Find a Grave, BillionGraves)
+_FINDAGRAVE_RE = (
+    re.compile(
+        r"findagrave\.com/(?:memorial/|cgi-bin/fg\.cgi\?[^\s]*id=)(\d{2,12})",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"Find\s*a\s*Grave[^\n]{0,60}?(?:memorial|ID)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
+        re.IGNORECASE,
+    ),
+)
+_BILLIONGRAVES_RE = (
+    re.compile(
+        r"billiongraves\.com/(?:grave/(?:[^/\s]+/)?|record/(?:[^/\s]+/)?|cemetery-record/)(\d+)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"Billion\s*Graves[^\n]{0,60}?(?:record|grave|memorial|ID)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
+        re.IGNORECASE,
+    ),
+)
 # Checks meant for record citations, not for a citation of a tree person.
 WAIVED = frozenset({NO_MEDIA, PAGE_FRAGMENT, PAGE_SOURCE_TEXT})
 
@@ -139,6 +160,29 @@ def record_arks(db: Any, citation: Citation) -> list[str]:
         ark = match.group(1).upper()
         if ark not in found:
             found.append(ark)
+    return found
+
+
+def cemetery_memorials(db: Any, citation: Citation) -> list[tuple[str, str]]:
+    """Return [(provider, memorial_id), ...] for Find a Grave and BillionGraves in citation."""
+    text = citation_text(db, citation)
+    found: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(provider: str, ident: str) -> None:
+        key = (provider, ident)
+        if key not in seen:
+            seen.add(key)
+            found.append(key)
+
+    for regex in _FINDAGRAVE_RE:
+        for match in regex.finditer(text):
+            add("Find a Grave", match.group(1))
+
+    for regex in _BILLIONGRAVES_RE:
+        for match in regex.finditer(text):
+            add("BillionGraves", match.group(1))
+
     return found
 
 
@@ -187,16 +231,30 @@ class FamilySearchCitationSource(CitationSource):
                     % ", ".join(arks),
                 )
             )
+        mems = cemetery_memorials(db, citation)
+        if mems and not citation.get_media_list():
+            labels = [f"{provider} {mid}" for provider, mid in mems]
+            issues.append(
+                make_issue(
+                    RECORD_NO_MEDIA,
+                    PART_RECORD,
+                    _(
+                        "No gravestone photo is attached; FamilySearch index for %s may have an image or inscription."
+                    )
+                    % ", ".join(labels),
+                )
+            )
         return issues
 
     def waived_issues(self, db: Any, citation: Citation, keys: list[str]) -> set[str]:
         """
         A tree-person citation needs no image, and its page is an ID; a
-        citation that also names a historical record keeps the image check.
+        citation that also names a historical record or cemetery memorial
+        keeps the image check.
         """
         if not keys:
             return set()
-        if record_arks(db, citation):
+        if record_arks(db, citation) or cemetery_memorials(db, citation):
             return set(WAIVED - {NO_MEDIA})
         return set(WAIVED)
 

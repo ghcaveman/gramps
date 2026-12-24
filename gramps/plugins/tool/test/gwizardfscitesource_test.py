@@ -88,6 +88,18 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
                 ("record", census, "Sheet 4A, line 13", RECORD_URL),
                 ("years", fstree, "1900-1910", ""),
                 ("plain", census, "Sheet 4A, line 14", ""),
+                (
+                    "findagrave",
+                    census,
+                    "Memorial 12345678",
+                    "https://www.findagrave.com/memorial/12345678/john-smith",
+                ),
+                (
+                    "billiongraves",
+                    census,
+                    "Grave 87654321",
+                    "https://billiongraves.com/grave/87654321",
+                ),
             ):
                 citation = Citation()
                 citation.set_reference_handle(source.get_handle())
@@ -150,6 +162,20 @@ class FamilySearchCitationSourceTest(unittest.TestCase):
         self.assertNotIn(NO_MEDIA, codes)
         self.assertIn("MXYZ-123", self._item("record").issue_summary())
         self.assertIn(NO_MEDIA, self._codes("plain"))
+
+    def test_cemetery_memorial_without_image(self) -> None:
+        """Find a Grave and BillionGraves citations without an image are flagged."""
+        fg_codes = self._codes("findagrave")
+        self.assertIn(RECORD_NO_MEDIA, fg_codes)
+        self.assertNotIn(NO_MEDIA, fg_codes)
+        self.assertIn("Find a Grave 12345678", self._item("findagrave").issue_summary())
+
+        bg_codes = self._codes("billiongraves")
+        self.assertIn(RECORD_NO_MEDIA, bg_codes)
+        self.assertNotIn(NO_MEDIA, bg_codes)
+        self.assertIn(
+            "BillionGraves 87654321", self._item("billiongraves").issue_summary()
+        )
 
     def test_open_record(self) -> None:
         """A cited tree person opens in the FamilySearch merge."""
