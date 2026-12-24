@@ -42,6 +42,7 @@ from urllib.parse import quote, urlparse
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
@@ -71,7 +72,12 @@ from gramps.gen.lib import (
     UrlType,
 )
 from gramps.gen.lib.date import Today
-from gramps.gen.types import FamilyHandle, PersonHandle, PlaceHandle
+from gramps.gen.types import (
+    CitationHandle,
+    PersonHandle,
+    PlaceHandle,
+    SourceHandle,
+)
 from gramps.gen.utils.file import media_path
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_recordscan import search_failure
@@ -91,6 +97,9 @@ WIKIDATA_SOURCE_AUTHOR = "Wikidata contributors"
 WIKIDATA_SITE_URL = "https://www.wikidata.org"
 WIKIDATA_ID_ATTRIBUTE = "Wikidata ID"
 WIKIDATA_MEDIA_FOLDER = "Wikidata"
+
+# The values of "sex or gender" (P21) that Gramps has a gender for.
+GENDER_ITEMS: dict[str, int] = {"Q6581097": Person.MALE, "Q6581072": Person.FEMALE}
 
 EXTERNAL_ID_PROPERTIES: dict[str, tuple[str, str]] = {
     "P2949": ("WikiTree ID", "https://www.wikitree.com/wiki/%s"),
@@ -316,6 +325,67 @@ def wikidata_date_to_gramps(time_val: Any) -> Date:
         value=(day, month, year, False),
     )
     return date
+
+
+def claim_values(entity: dict[str, Any], prop: str) -> list[Any]:
+    """
+    Return the value of each claim an entity makes for a property, in order.
+
+    A claim without a value (Wikidata's "unknown value" and "no value")
+    gives None.
+    """
+    claims = entity.get("claims") or {}
+    return [
+        ((claim.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        for claim in claims.get(prop) or []
+    ]
+
+
+def first_value(entity: dict[str, Any], prop: str) -> Any:
+    """Return the value of an entity's first claim for a property, or None."""
+    return next(iter(claim_values(entity, prop)), None)
+
+
+def item_id(value: Any) -> str:
+    """Return the QID in a claim value that names another item, or ''."""
+    return str(value.get("id") or "").upper() if isinstance(value, dict) else ""
+
+
+def entity_qid(entity: dict[str, Any]) -> str:
+    """Return an entity's own QID, or ''."""
+    return str(entity.get("id") or "").upper()
+
+
+def name_from_text(text: str, name_type: int) -> Name:
+    """Return a Name whose first word is the given name and the rest the surname."""
+    name = Name()
+    name.set_type(NameType(name_type))
+    words = text.split()
+    if words:
+        name.set_first_name(words[0])
+    if len(words) > 1:
+        surname = Surname()
+        surname.set_surname(" ".join(words[1:]))
+        name.add_surname(surname)
+    return name
+
+
+def other_names(entity: dict[str, Any]) -> list[str]:
+    """Return an entity's names in its own language, then its English aliases."""
+    names = [
+        str((value.get("text") if isinstance(value, dict) else value) or "")
+        for value in claim_values(entity, "P1559")
+    ]
+    aliases = entity.get("aliases") or {}
+    if isinstance(aliases, dict):
+        names.extend(
+            str(alias.get("value") or "")
+            for alias in aliases.get("en", [])
+            if isinstance(alias, dict)
+        )
+    elif isinstance(aliases, list):
+        names.extend(str(alias or "") for alias in aliases)
+    return [name for name in names if name.strip()]
 
 
 # ------------------------------------------------------------
@@ -560,6 +630,292 @@ class WikidataInterface:
 
 # ------------------------------------------------------------
 #
+# WikidataImporter
+#
+# ------------------------------------------------------------
+class WikidataImporter:
+    """Adds Wikidata entities to a database as people, events and families."""
+
+    def __init__(
+        self, db: DbWriteBase, trans: DbTxn, places: dict[str, dict[str, Any]]
+    ) -> None:
+        """
+        Prepare to add entities to a database.
+
+        :param places: The entities of the places the people's claims name, by
+            QID. A place that is not among them is named by its QID.
+        """
+        self.db = db
+        self.trans = trans
+        self.places = places
+        self.place_handles: dict[str, PlaceHandle] = {}
+        self.person_handles: dict[str, PersonHandle] = {}
+
+    def add_entities(self, entities: list[dict[str, Any]]) -> None:
+        """Add every entity as a person, then the families that link them."""
+        source_handle = self._add_source()
+        for entity in entities:
+            if entity_qid(entity):
+                self._add_person(entity, source_handle)
+        for entity in entities:
+            self._link_spouses(entity)
+        for entity in entities:
+            self._link_parents(entity)
+
+    def _add_source(self) -> SourceHandle:
+        """Add the Wikidata repository and source; return the source's handle."""
+        repository = Repository()
+        repository.set_name(WIKIDATA_REPOSITORY_NAME)
+        repository.set_type(RepositoryType.WEBSITE)
+        url = Url()
+        url.set_path(WIKIDATA_SITE_URL)
+        url.set_type(UrlType.WEB_HOME)
+        url.set_description(WIKIDATA_REPOSITORY_NAME)
+        repository.add_url(url)
+        repository_ref = RepoRef()
+        repository_ref.set_reference_handle(
+            self.db.add_repository(repository, self.trans)
+        )
+        repository_ref.set_media_type(SourceMediaType.ELECTRONIC)
+
+        source = Source()
+        source.set_title(WIKIDATA_SOURCE_TITLE)
+        source.set_author(WIKIDATA_SOURCE_AUTHOR)
+        source.set_publication_info(WIKIDATA_SITE_URL)
+        source.add_repo_reference(repository_ref)
+        return self.db.add_source(source, self.trans)
+
+    def _add_person(self, entity: dict[str, Any], source_handle: SourceHandle) -> None:
+        """Add an entity as a person, with its citation, events and images."""
+        qid = entity_qid(entity)
+        labels = entity.get("labels") or {}
+        label = str(
+            labels.get("en", {}).get("value") or entity.get("label") or qid
+        ).strip()
+
+        citation = Citation()
+        citation.set_reference_handle(source_handle)
+        citation.set_page(qid)
+        citation.set_date_object(Today())
+        citation_handle = self.db.add_citation(citation, self.trans)
+
+        person = Person()
+        person.add_citation(citation_handle)
+        person.set_primary_name(name_from_text(label, NameType.BIRTH))
+        for text in other_names(entity):
+            if text != label:
+                person.add_alternate_name(name_from_text(text, NameType.AKA))
+        self._set_gender(person, entity)
+        burial = self._add_life_events(person, entity, citation_handle)
+        store_wikidata_id(person, qid)
+        self._add_external_ids(person, entity)
+        self._add_images(person, entity, label, burial)
+        self.person_handles[qid] = self.db.add_person(person, self.trans)
+
+    @staticmethod
+    def _set_gender(person: Person, entity: dict[str, Any]) -> None:
+        """Set the gender from the first claim that is male or female."""
+        for value in claim_values(entity, "P21"):
+            gender = GENDER_ITEMS.get(item_id(value))
+            if gender is not None:
+                person.set_gender(gender)
+                return
+
+    def _add_life_events(
+        self, person: Person, entity: dict[str, Any], citation_handle: CitationHandle
+    ) -> Event | None:
+        """Add the birth, death and burial; return the burial, if there is one."""
+        birth = self._add_event(
+            EventType.BIRTH,
+            wikidata_date_to_gramps(first_value(entity, "P569")),
+            item_id(first_value(entity, "P19")),
+            citation_handle,
+        )
+        if birth:
+            person.set_birth_ref(self._event_ref(birth))
+        death = self._add_event(
+            EventType.DEATH,
+            wikidata_date_to_gramps(first_value(entity, "P570")),
+            item_id(first_value(entity, "P20")),
+            citation_handle,
+        )
+        if death:
+            person.set_death_ref(self._event_ref(death))
+        burial = self._add_event(
+            EventType.BURIAL,
+            Date(),
+            item_id(first_value(entity, "P119")),
+            citation_handle,
+        )
+        if burial:
+            person.add_event_ref(self._event_ref(burial))
+        return burial
+
+    def _add_event(
+        self,
+        event_type: int,
+        date: Date,
+        place_qid: str = "",
+        citation_handle: CitationHandle | None = None,
+    ) -> Event | None:
+        """Add an event, or return None when it has neither a date nor a place."""
+        if date.is_empty() and not place_qid:
+            return None
+        event = Event()
+        event.set_type(EventType(event_type))
+        if not date.is_empty():
+            event.set_date_object(date)
+        if place_qid:
+            event.set_place_handle(self._place_handle(place_qid))
+        if citation_handle:
+            event.add_citation(citation_handle)
+        self.db.add_event(event, self.trans)
+        return event
+
+    @staticmethod
+    def _event_ref(event: Event) -> EventRef:
+        """Return a reference to an event."""
+        event_ref = EventRef()
+        event_ref.ref = event.get_handle()
+        return event_ref
+
+    def _place_handle(self, qid: str) -> PlaceHandle:
+        """Return the handle of a place, adding the place when it is new."""
+        if qid in self.place_handles:
+            return self.place_handles[qid]
+        entity = self.places.get(qid) or {}
+        labels = entity.get("labels") or {}
+        title = str(labels.get("en", {}).get("value") or qid)
+        name = PlaceName()
+        name.set_value(title)
+        place = Place()
+        place.set_name(name)
+        place.set_title(title)
+        coordinates = first_value(entity, "P625") or {}
+        latitude = coordinates.get("latitude")
+        longitude = coordinates.get("longitude")
+        if latitude is not None and longitude is not None:
+            place.set_latitude(str(latitude))
+            place.set_longitude(str(longitude))
+        self.place_handles[qid] = self.db.add_place(place, self.trans)
+        return self.place_handles[qid]
+
+    @staticmethod
+    def _add_external_ids(person: Person, entity: dict[str, Any]) -> None:
+        """Add the person's IDs on other sites, each with its web address."""
+        for prop, (title, address) in EXTERNAL_ID_PROPERTIES.items():
+            for value in claim_values(entity, prop):
+                text = str(value or "").strip()
+                if not text:
+                    continue
+                attribute = Attribute()
+                attribute.set_type(AttributeType((AttributeType.CUSTOM, title)))
+                attribute.set_value(text)
+                person.add_attribute(attribute)
+                url = Url()
+                url.set_path(address % text)
+                url.set_type(UrlType.WEB_HOME)
+                url.set_description(title)
+                person.add_url(url)
+
+    def _add_images(
+        self, person: Person, entity: dict[str, Any], label: str, burial: Event | None
+    ) -> None:
+        """Add the portrait, and the grave's image to the person and the burial."""
+        portrait = str(first_value(entity, "P18") or "").strip()
+        if portrait:
+            person.add_media_reference(
+                self._add_media(portrait, f"{label} - Wikimedia Commons")
+            )
+        grave = str(first_value(entity, "P1442") or "").strip()
+        if grave:
+            media_ref = self._add_media(grave, f"{label} - Grave / Monument")
+            person.add_media_reference(media_ref)
+            if burial:
+                burial.add_media_reference(MediaRef(media_ref))
+                self.db.commit_event(burial, self.trans)
+
+    def _add_media(self, filename: str, description: str) -> MediaRef:
+        """Add a Wikimedia Commons image; return a reference to it."""
+        media = Media()
+        media.set_path(commons_image_url(filename))
+        media.set_description(description)
+        media_ref = MediaRef()
+        media_ref.ref = self.db.add_media(media, self.trans)
+        return media_ref
+
+    def _family(
+        self, father_handle: PersonHandle | None, mother_handle: PersonHandle | None
+    ) -> Family:
+        """Return the family with exactly these parents, adding it when it is new."""
+        for family in self.db.iter_families():
+            if (family.get_father_handle() or None) == father_handle and (
+                family.get_mother_handle() or None
+            ) == mother_handle:
+                return family
+
+        family = Family()
+        if father_handle:
+            family.set_father_handle(father_handle)
+        if mother_handle:
+            family.set_mother_handle(mother_handle)
+        family_handle = self.db.add_family(family, self.trans)
+        for handle in (father_handle, mother_handle):
+            if handle:
+                parent = self.db.get_person_from_handle(handle)
+                parent.add_family_handle(family_handle)
+                self.db.commit_person(parent, self.trans)
+        return family
+
+    def _link_spouses(self, entity: dict[str, Any]) -> None:
+        """Add a family for each spouse who was added too."""
+        person_handle = self.person_handles.get(entity_qid(entity))
+        if not person_handle:
+            return
+        person = self.db.get_person_from_handle(person_handle)
+        claims = (entity.get("claims") or {}).get("P26") or []
+        for claim, value in zip(claims, claim_values(entity, "P26")):
+            spouse_handle = self.person_handles.get(item_id(value))
+            if not spouse_handle or spouse_handle == person_handle:
+                continue
+            if person.get_gender() == Person.MALE:
+                family = self._family(person_handle, spouse_handle)
+            else:
+                family = self._family(spouse_handle, person_handle)
+            self._add_marriage(family, claim)
+
+    def _add_marriage(self, family: Family, claim: dict[str, Any]) -> None:
+        """Add the marriage when a spouse claim says when it began (P580)."""
+        starts = (claim.get("qualifiers") or {}).get("P580") or []
+        if not starts or family.get_event_ref_list():
+            return
+        date = wikidata_date_to_gramps((starts[0].get("datavalue") or {}).get("value"))
+        marriage = self._add_event(EventType.MARRIAGE, date)
+        if marriage:
+            family.add_event_ref(self._event_ref(marriage))
+            self.db.commit_family(family, self.trans)
+
+    def _link_parents(self, entity: dict[str, Any]) -> None:
+        """Add the person as a child of those parents who were added too."""
+        child_handle = self.person_handles.get(entity_qid(entity))
+        father_handle = self.person_handles.get(item_id(first_value(entity, "P22")))
+        mother_handle = self.person_handles.get(item_id(first_value(entity, "P25")))
+        if not child_handle or not (father_handle or mother_handle):
+            return
+        family = self._family(father_handle, mother_handle)
+        if any(ref.ref == child_handle for ref in family.get_child_ref_list()):
+            return
+        child_ref = ChildRef()
+        child_ref.ref = child_handle
+        family.add_child_ref(child_ref)
+        self.db.commit_family(family, self.trans)
+        child = self.db.get_person_from_handle(child_handle)
+        child.add_parent_family_handle(family.get_handle())
+        self.db.commit_person(child, self.trans)
+
+
+# ------------------------------------------------------------
+#
 # WikidataGWizard
 #
 # ------------------------------------------------------------
@@ -604,87 +960,83 @@ class WikidataGWizard(GedGWizard):
         Load records from Wikidata into an in-memory database.
         """
         client: WikidataInterface = self.context.get("client") or WikidataInterface()
-        raw_entities: list[dict[str, Any]] = []
+        entities = self._fetch_entities(client)
+        if not entities:
+            LOG.warning("No Wikidata entities found for merge.")
+            return []
+        if self.context.get("include_relatives", False):
+            entities.extend(self._fetch_relatives(client, entities))
+        # Entities given to _connect are used as they are, without a request.
+        places: dict[str, dict[str, Any]] = {}
+        if self.context.get("entity_data") is None:
+            places = self._fetch_places(client, entities)
 
+        source_db = self._new_source_db()
+        with DbTxn(_("Import Wikidata Entities"), source_db) as trans:
+            WikidataImporter(source_db, trans, places).add_entities(entities)
+
+        self.source_db = source_db
+        self.context["source_db"] = source_db
+        primary_qid = entity_qid(entities[0])
+        display_name = f"Wikidata: {primary_qid}" if primary_qid else _("Wikidata")
+        self.context["source_title"] = display_name
+        self.context["gedcom_path"] = display_name
+        return list(source_db.iter_people())
+
+    def _fetch_entities(self, client: WikidataInterface) -> list[dict[str, Any]]:
+        """Return the entities given to _connect, or the one its query finds."""
         entity_data = self.context.get("entity_data")
         if entity_data is not None:
             if isinstance(entity_data, list):
-                raw_entities = list(entity_data)
-            elif isinstance(entity_data, dict):
-                raw_entities = [entity_data]
-        else:
-            query = str(self.context.get("query") or "").strip()
-            qid = extract_wikidata_qid(query)
-            if not qid:
-                # Text search
-                search_results = client.search_entities(query, limit=1)
-                if search_results:
-                    qid = str(search_results[0].get("id") or "").upper()
+                return list(entity_data)
+            return [entity_data] if isinstance(entity_data, dict) else []
 
-            if qid:
-                primary_entity = client.get_entity(qid)
-                if primary_entity:
-                    raw_entities.append(primary_entity)
+        query = str(self.context.get("query") or "").strip()
+        qid = extract_wikidata_qid(query)
+        if not qid:
+            results = client.search_entities(query, limit=1)
+            qid = entity_qid(results[0]) if results else ""
+        entity = client.get_entity(qid) if qid else None
+        return [entity] if entity else []
 
-        if not raw_entities:
-            LOG.warning("No Wikidata entities found for merge.")
+    @staticmethod
+    def _fetch_relatives(
+        client: WikidataInterface, entities: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Return the parents, spouses and children not among the entities."""
+        known = {entity_qid(entity) for entity in entities}
+        # A dict, as it keeps the order the relatives are named in.
+        wanted = dict.fromkeys(
+            qid
+            for entity in entities
+            for prop in ("P22", "P25", "P26", "P40")
+            for qid in map(item_id, claim_values(entity, prop))
+            if qid.startswith("Q") and qid not in known
+        )
+        if not wanted:
             return []
+        fetched = client.get_entities(list(wanted))
+        return [entity for qid, entity in fetched.items() if qid not in known]
 
-        # Gather relative QIDs if include_relatives is enabled
-        include_relatives = self.context.get("include_relatives", False)
-        if include_relatives and client:
-            known_qids = {
-                str(e.get("id") or "").upper() for e in raw_entities if e.get("id")
-            }
-            relative_qids: list[str] = []
+    @staticmethod
+    def _fetch_places(
+        client: WikidataInterface, entities: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        """Return the entities of the birth, death and burial places, by QID."""
+        wanted = {
+            qid
+            for entity in entities
+            for prop in ("P19", "P20", "P119")
+            for qid in map(item_id, claim_values(entity, prop))
+            if qid.startswith("Q")
+        }
+        if not wanted:
+            return {}
+        return client.get_entities(list(wanted), props="labels|claims")
 
-            for ent in raw_entities:
-                claims = ent.get("claims") or {}
-                for prop in ("P22", "P25", "P26", "P40"):
-                    for claim in claims.get(prop, []):
-                        val = (
-                            (claim.get("mainsnak") or {})
-                            .get("datavalue", {})
-                            .get("value")
-                        )
-                        if isinstance(val, dict):
-                            rid = str(val.get("id") or "").upper()
-                            if (
-                                rid
-                                and rid.startswith("Q")
-                                and rid not in known_qids
-                                and rid not in relative_qids
-                            ):
-                                relative_qids.append(rid)
-
-            if relative_qids:
-                fetched_relatives = client.get_entities(relative_qids)
-                for rid, rdata in fetched_relatives.items():
-                    if rid not in known_qids:
-                        raw_entities.append(rdata)
-                        known_qids.add(rid)
-
-        # Batch resolve place items to names and coordinates
-        place_qids_to_resolve: set[str] = set()
-        for ent in raw_entities:
-            claims = ent.get("claims") or {}
-            for prop in ("P19", "P20", "P119"):
-                for claim in claims.get(prop, []):
-                    val = (
-                        (claim.get("mainsnak") or {}).get("datavalue", {}).get("value")
-                    )
-                    if isinstance(val, dict):
-                        pid = str(val.get("id") or "").upper()
-                        if pid.startswith("Q"):
-                            place_qids_to_resolve.add(pid)
-
-        resolved_places: dict[str, dict[str, Any]] = {}
-        if place_qids_to_resolve and client and entity_data is None:
-            resolved_places = client.get_entities(
-                list(place_qids_to_resolve), props="labels|claims"
-            )
-
-        # Build in-memory source database
+    @staticmethod
+    def _new_source_db() -> Any:
+        """Return an empty in-memory database with the user's ID formats."""
         source_db = make_database("sqlite")
         source_db.load(":memory:")
         try:
@@ -703,475 +1055,7 @@ class WikidataGWizard(GedGWizard):
             )
         except (AttributeError, TypeError):
             LOG.debug("ID prefixes not set: this Gramps version differs")
-
-        place_cache: dict[str, PlaceHandle] = {}
-        person_handle_map: dict[str, PersonHandle] = {}
-
-        def get_or_create_place_entity(
-            qid_or_name: str, trans: DbTxn
-        ) -> PlaceHandle | None:
-            """Create a Place from a resolved Wikidata entity QID or name."""
-            clean = qid_or_name.strip()
-            if not clean:
-                return None
-            if clean in place_cache:
-                return place_cache[clean]
-
-            p_data = resolved_places.get(clean) or {}
-            labels = p_data.get("labels") or {}
-            name_val = str(
-                labels.get("en", {}).get("value")
-                or (clean if not clean.startswith("Q") else "")
-            )
-            if not name_val:
-                name_val = clean
-
-            place = Place()
-            pname = PlaceName()
-            pname.set_value(name_val)
-            place.set_name(pname)
-            place.set_title(name_val)
-
-            p_claims = p_data.get("claims") or {}
-            coord_claims = p_claims.get("P625") or []
-            if coord_claims:
-                cval = (coord_claims[0].get("mainsnak") or {}).get("datavalue", {}).get(
-                    "value"
-                ) or {}
-                lat = cval.get("latitude")
-                lon = cval.get("longitude")
-                if lat is not None and lon is not None:
-                    place.set_latitude(str(lat))
-                    place.set_longitude(str(lon))
-
-            phandle = source_db.add_place(place, trans)
-            place_cache[clean] = phandle
-            return phandle
-
-        with DbTxn(_("Import Wikidata Entities"), source_db) as trans:
-            # 1. Create shared Repository and Source
-            repo = Repository()
-            repo.set_name(WIKIDATA_REPOSITORY_NAME)
-            repo.set_type(RepositoryType.WEBSITE)
-            r_url = Url()
-            r_url.set_path(WIKIDATA_SITE_URL)
-            r_url.set_type(UrlType.WEB_HOME)
-            r_url.set_description(WIKIDATA_REPOSITORY_NAME)
-            repo.add_url(r_url)
-            repo_handle = source_db.add_repository(repo, trans)
-
-            source = Source()
-            source.set_title(WIKIDATA_SOURCE_TITLE)
-            source.set_author(WIKIDATA_SOURCE_AUTHOR)
-            source.set_publication_info(WIKIDATA_SITE_URL)
-            reporef = RepoRef()
-            reporef.set_reference_handle(repo_handle)
-            reporef.set_media_type(SourceMediaType.ELECTRONIC)
-            source.add_repo_reference(reporef)
-            source_handle = source_db.add_source(source, trans)
-
-            # 2. Add each entity as a Person
-            for edata in raw_entities:
-                qid = str(edata.get("id") or "").upper()
-                if not qid:
-                    continue
-
-                person = Person()
-
-                # Citations
-                cit = Citation()
-                cit.set_reference_handle(source_handle)
-                cit.set_page(qid)
-                cit.set_date_object(Today())
-                cit_handle = source_db.add_citation(cit, trans)
-                person.add_citation(cit_handle)
-
-                # Name parsing
-                labels = edata.get("labels") or {}
-                en_label = str(
-                    labels.get("en", {}).get("value") or edata.get("label") or qid
-                ).strip()
-
-                primary_name = Name()
-                primary_name.set_type(NameType(NameType.BIRTH))
-
-                tokens = [t for t in en_label.split() if t]
-                if len(tokens) == 1:
-                    primary_name.set_first_name(tokens[0])
-                elif len(tokens) >= 2:
-                    primary_name.set_first_name(tokens[0])
-                    surn = Surname()
-                    surn.set_surname(" ".join(tokens[1:]))
-                    primary_name.add_surname(surn)
-
-                person.set_primary_name(primary_name)
-
-                # Native label (P1559) or aliases as alternate names
-                claims = edata.get("claims") or {}
-                p1559 = claims.get("P1559") or []
-                for nat_claim in p1559:
-                    val = (
-                        (nat_claim.get("mainsnak") or {})
-                        .get("datavalue", {})
-                        .get("value")
-                    )
-                    text_val = (
-                        val.get("text") if isinstance(val, dict) else str(val or "")
-                    )
-                    if text_val and text_val != en_label:
-                        alt_n = Name()
-                        alt_n.set_type(NameType(NameType.AKA))
-                        n_tokens = text_val.split()
-                        alt_n.set_first_name(n_tokens[0])
-                        if len(n_tokens) > 1:
-                            alt_surname = Surname()
-                            alt_surname.set_surname(" ".join(n_tokens[1:]))
-                            alt_n.add_surname(alt_surname)
-                        person.add_alternate_name(alt_n)
-
-                aliases = edata.get("aliases") or {}
-                alias_list: list[str] = []
-                if isinstance(aliases, dict):
-                    alias_list = [
-                        str(item.get("value") or "")
-                        for item in aliases.get("en", [])
-                        if isinstance(item, dict) and item.get("value")
-                    ]
-                elif isinstance(aliases, list):
-                    alias_list = [str(a) for a in aliases if a]
-
-                for alias in alias_list:
-                    if alias != en_label:
-                        alt_n = Name()
-                        alt_n.set_type(NameType(NameType.AKA))
-                        a_toks = alias.split()
-                        alt_n.set_first_name(a_toks[0])
-                        if len(a_toks) > 1:
-                            alt_surname = Surname()
-                            alt_surname.set_surname(" ".join(a_toks[1:]))
-                            alt_n.add_surname(alt_surname)
-                        person.add_alternate_name(alt_n)
-
-                # Gender (P21)
-                p21 = claims.get("P21") or []
-                for g_claim in p21:
-                    gid = (
-                        ((g_claim.get("mainsnak") or {}).get("datavalue") or {})
-                        .get("value", {})
-                        .get("id")
-                    )
-                    if gid == "Q6581097":
-                        person.set_gender(Person.MALE)
-                        break
-                    if gid == "Q6581072":
-                        person.set_gender(Person.FEMALE)
-                        break
-
-                # Birth Event (P569, P19)
-                p569 = claims.get("P569") or []
-                p19 = claims.get("P19") or []
-                b_date_obj = Date()
-                if p569:
-                    val = (
-                        (p569[0].get("mainsnak") or {})
-                        .get("datavalue", {})
-                        .get("value")
-                    )
-                    b_date_obj = wikidata_date_to_gramps(val)
-
-                b_place_qid = ""
-                if p19:
-                    pval = (
-                        (p19[0].get("mainsnak") or {}).get("datavalue", {}).get("value")
-                    )
-                    if isinstance(pval, dict):
-                        b_place_qid = str(pval.get("id") or "")
-
-                if not b_date_obj.is_empty() or b_place_qid:
-                    b_evt = Event()
-                    b_evt.set_type(EventType(EventType.BIRTH))
-                    if not b_date_obj.is_empty():
-                        b_evt.set_date_object(b_date_obj)
-                    if b_place_qid:
-                        p_h = get_or_create_place_entity(b_place_qid, trans)
-                        b_evt.set_place_handle(p_h)
-                    b_evt.add_citation(cit_handle)
-                    b_h = source_db.add_event(b_evt, trans)
-                    b_ref = EventRef()
-                    b_ref.ref = b_h
-                    person.set_birth_ref(b_ref)
-
-                # Death Event (P570, P20)
-                p570 = claims.get("P570") or []
-                p20 = claims.get("P20") or []
-                d_date_obj = Date()
-                if p570:
-                    val = (
-                        (p570[0].get("mainsnak") or {})
-                        .get("datavalue", {})
-                        .get("value")
-                    )
-                    d_date_obj = wikidata_date_to_gramps(val)
-
-                d_place_qid = ""
-                if p20:
-                    pval = (
-                        (p20[0].get("mainsnak") or {}).get("datavalue", {}).get("value")
-                    )
-                    if isinstance(pval, dict):
-                        d_place_qid = str(pval.get("id") or "")
-
-                if not d_date_obj.is_empty() or d_place_qid:
-                    d_evt = Event()
-                    d_evt.set_type(EventType(EventType.DEATH))
-                    if not d_date_obj.is_empty():
-                        d_evt.set_date_object(d_date_obj)
-                    if d_place_qid:
-                        p_h = get_or_create_place_entity(d_place_qid, trans)
-                        d_evt.set_place_handle(p_h)
-                    d_evt.add_citation(cit_handle)
-                    d_h = source_db.add_event(d_evt, trans)
-                    d_ref = EventRef()
-                    d_ref.ref = d_h
-                    person.set_death_ref(d_ref)
-
-                # Burial Event (P119)
-                bur_evt: Event | None = None
-                p119 = claims.get("P119") or []
-                if p119:
-                    bur_val = (
-                        (p119[0].get("mainsnak") or {})
-                        .get("datavalue", {})
-                        .get("value")
-                    )
-                    if isinstance(bur_val, dict):
-                        bur_qid = str(bur_val.get("id") or "")
-                        if bur_qid:
-                            bur_evt = Event()
-                            bur_evt.set_type(EventType(EventType.BURIAL))
-                            p_h = get_or_create_place_entity(bur_qid, trans)
-                            bur_evt.set_place_handle(p_h)
-                            bur_evt.add_citation(cit_handle)
-                            bur_h = source_db.add_event(bur_evt, trans)
-                            bur_ref = EventRef()
-                            bur_ref.ref = bur_h
-                            person.add_event_ref(bur_ref)
-
-                # External ID Attributes & URLs
-                store_wikidata_id(person, qid)
-
-                for prop_id, (
-                    attr_name,
-                    url_tmpl,
-                ) in EXTERNAL_ID_PROPERTIES.items():
-                    for clm in claims.get(prop_id, []):
-                        val_str = str(
-                            (clm.get("mainsnak") or {})
-                            .get("datavalue", {})
-                            .get("value")
-                            or ""
-                        ).strip()
-                        if val_str:
-                            ext_attr = Attribute()
-                            ext_attr.set_type(
-                                AttributeType((AttributeType.CUSTOM, attr_name))
-                            )
-                            ext_attr.set_value(val_str)
-                            person.add_attribute(ext_attr)
-
-                            if url_tmpl:
-                                ext_url = Url()
-                                ext_url.set_path(url_tmpl % val_str)
-                                ext_url.set_type(UrlType.WEB_HOME)
-                                ext_url.set_description(attr_name)
-                                person.add_url(ext_url)
-
-                # Portrait image (P18)
-                p18 = claims.get("P18") or []
-                if p18:
-                    img_name = str(
-                        (p18[0].get("mainsnak") or {}).get("datavalue", {}).get("value")
-                        or ""
-                    ).strip()
-                    if img_name:
-                        media = Media()
-                        media.set_path(commons_image_url(img_name))
-                        media.set_description(f"{en_label} - Wikimedia Commons")
-                        m_h = source_db.add_media(media, trans)
-                        m_ref = MediaRef()
-                        m_ref.ref = m_h
-                        person.add_media_reference(m_ref)
-
-                # Grave / Monument image (P1442)
-                p1442 = claims.get("P1442") or []
-                if p1442:
-                    grave_img = str(
-                        (p1442[0].get("mainsnak") or {})
-                        .get("datavalue", {})
-                        .get("value")
-                        or ""
-                    ).strip()
-                    if grave_img:
-                        media = Media()
-                        media.set_path(commons_image_url(grave_img))
-                        media.set_description(f"{en_label} - Grave / Monument")
-                        m_h = source_db.add_media(media, trans)
-                        m_ref = MediaRef()
-                        m_ref.ref = m_h
-                        person.add_media_reference(m_ref)
-                        if bur_evt:
-                            bur_m_ref = MediaRef()
-                            bur_m_ref.ref = m_h
-                            bur_evt.add_media_reference(bur_m_ref)
-                            source_db.commit_event(bur_evt, trans)
-
-                p_handle = source_db.add_person(person, trans)
-                person.handle = p_handle
-                person_handle_map[qid] = p_handle
-
-            # 3. Link Families & Relationships
-            def get_or_create_family(
-                fat_h: PersonHandle | None, mot_h: PersonHandle | None
-            ) -> Family:
-                """Return existing Family or create a new one."""
-                for fam_h in source_db.iter_family_handles():
-                    fam = source_db.get_family_from_handle(fam_h)
-                    cur_f = fam.get_father_handle()
-                    cur_m = fam.get_mother_handle()
-                    if fat_h and mot_h and cur_f == fat_h and cur_m == mot_h:
-                        return fam
-                    if fat_h and not mot_h and cur_f == fat_h and not cur_m:
-                        return fam
-                    if mot_h and not fat_h and cur_m == mot_h and not cur_f:
-                        return fam
-
-                fam = Family()
-                if fat_h:
-                    fam.set_father_handle(fat_h)
-                if mot_h:
-                    fam.set_mother_handle(mot_h)
-                f_handle: FamilyHandle = source_db.add_family(fam, trans)
-                fam.handle = f_handle
-
-                if fat_h:
-                    f_person = source_db.get_person_from_handle(fat_h)
-                    if f_person and f_handle not in f_person.get_family_handle_list():
-                        f_person.add_family_handle(f_handle)
-                        source_db.commit_person(f_person, trans)
-
-                if mot_h:
-                    m_person = source_db.get_person_from_handle(mot_h)
-                    if m_person and f_handle not in m_person.get_family_handle_list():
-                        m_person.add_family_handle(f_handle)
-                        source_db.commit_person(m_person, trans)
-
-                return fam
-
-            # 3a. Link Spouses (P26)
-            for edata in raw_entities:
-                qid = str(edata.get("id") or "").upper()
-                p_handle = person_handle_map.get(qid)
-                if not p_handle:
-                    continue
-                claims = edata.get("claims") or {}
-                for sp_claim in claims.get("P26", []):
-                    s_qid = str(
-                        (
-                            (sp_claim.get("mainsnak") or {})
-                            .get("datavalue", {})
-                            .get("value")
-                            or {}
-                        ).get("id")
-                        or ""
-                    ).upper()
-                    s_handle = person_handle_map.get(s_qid)
-                    if not s_handle or s_handle == p_handle:
-                        continue
-
-                    cur_p = source_db.get_person_from_handle(p_handle)
-                    is_male = cur_p.get_gender() == Person.MALE
-                    fat_h = p_handle if is_male else s_handle
-                    mot_h = s_handle if is_male else p_handle
-
-                    fam = get_or_create_family(fat_h, mot_h)
-
-                    # Check marriage start date qualifier (P580)
-                    quals = sp_claim.get("qualifiers") or {}
-                    p580 = quals.get("P580") or []
-                    if p580 and not fam.get_event_ref_list():
-                        m_date = wikidata_date_to_gramps(
-                            (p580[0].get("datavalue") or {}).get("value")
-                        )
-                        if not m_date.is_empty():
-                            m_evt = Event()
-                            m_evt.set_type(EventType(EventType.MARRIAGE))
-                            m_evt.set_date_object(m_date)
-                            m_h = source_db.add_event(m_evt, trans)
-                            m_evt_ref = EventRef()
-                            m_evt_ref.ref = m_h
-                            fam.add_event_ref(m_evt_ref)
-                            source_db.commit_family(fam, trans)
-
-            # 3b. Link Parents (P22 father, P25 mother) & Children (P40)
-            for edata in raw_entities:
-                child_qid = str(edata.get("id") or "").upper()
-                child_handle = person_handle_map.get(child_qid)
-                if not child_handle:
-                    continue
-                child_p = source_db.get_person_from_handle(child_handle)
-                if not child_p:
-                    continue
-
-                claims = edata.get("claims") or {}
-                f_qid = ""
-                m_qid = ""
-                p22 = claims.get("P22") or []
-                if p22:
-                    f_val = (
-                        (p22[0].get("mainsnak") or {}).get("datavalue", {}).get("value")
-                    )
-                    if isinstance(f_val, dict):
-                        f_qid = str(f_val.get("id") or "").upper()
-
-                p25 = claims.get("P25") or []
-                if p25:
-                    m_val = (
-                        (p25[0].get("mainsnak") or {}).get("datavalue", {}).get("value")
-                    )
-                    if isinstance(m_val, dict):
-                        m_qid = str(m_val.get("id") or "").upper()
-
-                fat_handle = person_handle_map.get(f_qid)
-                mot_handle = person_handle_map.get(m_qid)
-
-                if fat_handle or mot_handle:
-                    fam = get_or_create_family(fat_handle, mot_handle)
-                    if not any(
-                        cr.ref == child_handle for cr in fam.get_child_ref_list()
-                    ):
-                        cr = ChildRef()
-                        cr.ref = child_handle
-                        fam.add_child_ref(cr)
-                        source_db.commit_family(fam, trans)
-
-                        if fam.handle not in child_p.get_parent_family_handle_list():
-                            child_p.add_parent_family_handle(fam.handle)
-                            source_db.commit_person(child_p, trans)
-
-        self.source_db = source_db
-        self.context["source_db"] = source_db
-        primary_qid = str(raw_entities[0].get("id") or "").upper()
-        display_name = f"Wikidata: {primary_qid}" if primary_qid else _("Wikidata")
-        self.context["source_title"] = display_name
-        self.context["gedcom_path"] = display_name
-
-        people: list[Person] = []
-        for handle in source_db.iter_person_handles():
-            loaded = source_db.get_person_from_handle(handle)
-            if loaded:
-                people.append(loaded)
-
-        return people
+        return source_db
 
     def open(self, **kwargs: Any) -> bool:
         """
