@@ -52,10 +52,6 @@ from gramps.gui.gwizard.gwizardmergedialog import (
 def _person(first: str, surname: str) -> Person:
     """
     Build a person with one primary name.
-
-    :param first: The given name (may be empty).
-    :param surname: The surname.
-    :returns: The constructed person.
     """
     name = Name()
     name.first_name = first
