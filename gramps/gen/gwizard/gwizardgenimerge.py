@@ -37,6 +37,11 @@ import tempfile
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -79,12 +84,6 @@ from gramps.gen.types import (
     PersonHandle,
     RepositoryHandle,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -193,9 +192,7 @@ class GeniCatalogInterface:
 
         :param api_key: Geni API key or OAuth access token; defaults to the GENI_API_KEY
             environment variable. Sent only in the Authorization header.
-        :param base_url: Base URL of Geni API.
         :param verify_ssl: SSL certificate verification flag or CA bundle.
-        :param usage: Usage counter instance.
         :param timeout: Network timeout in seconds.
         """
         self.api_key = api_key.strip() or os.environ.get("GENI_API_KEY", "").strip()
@@ -310,16 +307,6 @@ class GeniCatalogInterface:
     ) -> dict[str, Any] | None:
         """
         Search profiles in Geni World Family Tree.
-
-        :param query: Combined name search string.
-        :param first_name: Given name.
-        :param last_name: Surname.
-        :param birth_year: Birth year.
-        :param death_year: Death year.
-        :param location: Location / place string.
-        :param rows: Results per page.
-        :param page: Page number.
-        :returns: Parsed JSON response dictionary or None.
         """
         endpoint = f"{self.base_url}{self.SEARCH_ENDPOINT}"
         params: dict[str, Any] = {}
@@ -621,7 +608,7 @@ class GeniGWizard(GedGWizard):
         """Load selected Geni profiles into an in-memory database."""
         client = self.context.get("client")
         if client is None:
-            raise RuntimeError("Geni connection has not been configured.")
+            raise RuntimeError(_("Geni connection has not been configured."))
 
         hits = self.context.get("hits")
         if hits is None:
@@ -750,7 +737,7 @@ class GeniGWizard(GedGWizard):
 
 # ------------------------------------------------------------
 #
-# Status dataclasses for Attacher
+# ImageStatus
 #
 # ------------------------------------------------------------
 @dataclass
@@ -843,8 +830,6 @@ class GeniRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: Active Gramps database.
-        :param session: Requests session for downloading.
         :param timeout: Network timeout in seconds.
         """
         self.db = db

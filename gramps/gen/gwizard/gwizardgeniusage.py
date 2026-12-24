@@ -118,7 +118,6 @@ def retry_after_seconds(
     """
     Return the wait a Retry-After header asks for, in seconds, or None.
 
-    :param headers: Response headers.
     :param now: Current UTC time, for a Retry-After given as a date.
     """
     for name, value in dict(headers or {}).items():
@@ -159,10 +158,6 @@ def pause_seconds(
     Geni is paused after an HTTP 429, or when X-API-Rate-Remaining says no
     requests are left in the window: for as long as Retry-After asks, else
     until the window (X-API-Rate-Window) ends.
-
-    :param status: HTTP status code of the answer.
-    :param headers: Response headers.
-    :param now: Current UTC time.
     """
     remaining = _header_int(headers, "x-api-rate-remaining")
     if status != 429 and remaining != 0:
@@ -190,7 +185,6 @@ class GeniUsage:
     ) -> None:
         """
         :param path: Usage file path; None keeps count in memory only.
-        :param clock: Callable returning current UTC time.
         """
         self.path = path
         self._clock = clock
@@ -243,8 +237,6 @@ class GeniUsage:
         Record one answered API request and return this month's total.
 
         :param kind: KIND_SEARCH, KIND_PROFILE, or KIND_FAMILY.
-        :param status: HTTP response status code.
-        :param headers: Response headers.
         """
         now = self._clock()
         key = month_key(now)
