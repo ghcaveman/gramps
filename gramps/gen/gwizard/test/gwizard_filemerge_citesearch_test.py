@@ -122,10 +122,10 @@ def _match(key: str, label: str, given: str = "John", data: Any = None) -> Sourc
     )
 
 
-def _item(handle: str = "c1", work: int = 50, **kwargs: Any) -> CitationItem:
-    """Return a citation item about John Smith."""
+def _item(citation: str = "c1", work: int = 50, **kwargs: Any) -> CitationItem:
+    """Return an item about John Smith for the citation with this handle."""
     item = CitationItem(
-        CitationHandle(handle), CitationGrampsID(handle.upper()), **kwargs
+        CitationHandle(citation), CitationGrampsID(citation.upper()), **kwargs
     )
     item.people = [(PersonHandle("p1"), "Smith, John")]
     from gramps.gen.gwizard.gwizard_filemerge_citationscan import Issue
@@ -482,6 +482,11 @@ class RoutingTest(unittest.TestCase):
     def test_routed_people(self) -> None:
         """A newspaper citation is not searched on WikiTree."""
 
+        # ------------------------------------------------------------
+        #
+        # _Wiki
+        #
+        # ------------------------------------------------------------
         class _Wiki(GenericCitationSource):
             """A generic WikiTree adapter."""
 
@@ -659,6 +664,11 @@ class CacheAndScannerTest(unittest.TestCase):
             RecordSourceUnavailable,
         )
 
+        # ------------------------------------------------------------
+        #
+        # _Down
+        #
+        # ------------------------------------------------------------
         class _Down(_Adapter):
             """An adapter whose site is down."""
 
@@ -688,6 +698,11 @@ class CacheAndScannerTest(unittest.TestCase):
         """No answer is asked for again; three in a row stop the source."""
         from gramps.gen.gwizard import gwizard_filemerge_recordscan as recordscan
 
+        # ------------------------------------------------------------
+        #
+        # _Silent
+        #
+        # ------------------------------------------------------------
         class _Silent(_Adapter):
             """An adapter whose site never answers."""
 
