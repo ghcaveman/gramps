@@ -18,28 +18,103 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
+"""
+Fetch NARA records by NAID and print a summary of each; with --out, also save
+the raw records as JSON.
+
+Run from the root of the gwizard_nara_merge repo, with NARA_API_KEY set:
+
+    python featuredocs/devnotes/nara/create_naid_raw_fixtures.py NAID [NAID ...]
+        [--out FILE]
+
+The saved file has the layout of naid_raw_fixtures.json, the test data of
+gwizard_nara_query_and_match_test.py. That file holds invented records:
+replace the names, titles and NAIDs in a saved one before using it as test
+data. Each NAID costs one request, counted with GWizard's own NARA requests.
+"""
+
+# -------------------------------------------------------------------------
+#
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+from __future__ import annotations
+import argparse
 import json
 import os
-import requests
+import sys
+from typing import Any
 
-API_KEY = os.environ.get("NARA_API_KEY", "").strip()
-URL = "https://" + "catalog.archives.gov" + "/api/v2/records/search"
-HEADERS = {
-    "x-api-key": API_KEY,
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-}
+_REPO = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+)
+if _REPO not in sys.path:
+    sys.path.insert(0, _REPO)
+if os.path.isdir(os.path.join(_REPO, "build", "share")):
+    os.environ.setdefault("GRAMPS_RESOURCES", os.path.join(_REPO, "build", "share"))
 
-fixtures = {}
-# naid_raw_fixtures.json has invented NAIDs, names and titles, so these
-# NAIDs return nothing; list real NAIDs here to fetch fresh records.
-for naid in ["900000101", "900000102", "900000103"]:
-    resp = requests.get(URL, params={"naId": naid}, headers=HEADERS, timeout=20)
-    hits = resp.json().get("body", {}).get("hits", {}).get("hits", [])
-    if hits:
-        fixtures[naid] = hits[0].get("_source", {}).get("record", {})
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.gwizard.gwizardnaramerge import NaraCatalogInterface
 
-with open("naid_raw_fixtures.json", "w", encoding="utf-8") as f:
-    json.dump(fixtures, f, indent=2)
+# Record fields printed as they are.
+SUMMARY_FIELDS = (
+    "naId",
+    "title",
+    "levelOfDescription",
+    "inclusiveStartDate",
+    "inclusiveEndDate",
+    "scopeAndContentNote",
+    "generalRecordsTypes",
+)
 
-print("Saved naid_raw_fixtures.json with NAIDs:", list(fixtures.keys()))
+
+def summary(record: dict[str, Any]) -> dict[str, Any]:
+    """Return the main details of a raw record."""
+    ancestors = record.get("ancestors") or []
+    details = {field: record.get(field) for field in SUMMARY_FIELDS}
+    details["recordGroupNumber"] = next(
+        (a["recordGroupNumber"] for a in ancestors if a.get("recordGroupNumber")), None
+    )
+    details["seriesTitle"] = next(
+        (a.get("title") for a in ancestors if a.get("levelOfDescription") == "series"),
+        None,
+    )
+    details["digitalObjectCount"] = len(record.get("digitalObjects") or [])
+    return details
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Fetch, print and save the records asked for; return the exit code."""
+    parser = argparse.ArgumentParser(description="Fetch NARA records by NAID.")
+    parser.add_argument("naids", nargs="+", metavar="NAID")
+    parser.add_argument("--out", help="JSON file to save the raw records in")
+    args = parser.parse_args(argv)
+
+    client = NaraCatalogInterface()
+    if not client.api_key:
+        print("NARA_API_KEY is not set.")
+        return 1
+    records: dict[str, Any] = {}
+    for naid in args.naids:
+        print(f"\n=== NAID {naid} ===")
+        hit = client.fetch_record(naid)
+        if hit is None:
+            print("  Not found, or NARA gave no usable answer.")
+            continue
+        records[naid] = hit.get("_source", {}).get("record", {})
+        print(json.dumps(summary(records[naid]), indent=2))
+    if not records:
+        return 1
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as handle:
+            json.dump(records, handle, indent=2)
+        print(f"\nSaved {len(records)} records in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
