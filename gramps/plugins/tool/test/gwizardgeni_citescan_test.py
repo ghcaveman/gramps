@@ -66,6 +66,11 @@ def _profile(photo: bool = True) -> dict:
     return profile
 
 
+# ------------------------------------------------------------
+#
+# GeniCitationScanTest
+#
+# ------------------------------------------------------------
 class GeniCitationScanTest(unittest.TestCase):
     """GeniSource and GeniCitationSource for the citation scan."""
 
