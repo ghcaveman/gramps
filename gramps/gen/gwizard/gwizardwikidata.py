@@ -116,7 +116,6 @@ def get_wikidata_id(gr_obj: Any) -> str:
     """
     Return the Wikidata QID stored on a Gramps object, or empty string.
 
-    :param gr_obj: Gramps object (Person, Event, etc.).
     :returns: Bare QID (e.g. 'Q23') or empty string.
     """
     if not gr_obj:
@@ -172,7 +171,6 @@ def store_wikidata_id(person: Any, qid: str) -> bool:
     Record a Wikidata QID on a person as an attribute and canonical URL.
 
     :param qid: Wikidata QID (e.g. 'Q23').
-    :returns: True if person was modified.
     """
     clean_qid = extract_wikidata_qid(qid)
     if not clean_qid:
@@ -241,8 +239,6 @@ def raise_error_reply(data: Any) -> None:
 def is_wikidata_url(url: str) -> bool:
     """
     Return True if url is a Wikidata entity or Wikimedia Commons address.
-
-    :returns: True if URL belongs to Wikidata or Wikimedia Commons.
     """
     text = (url or "").strip().lower()
     return "wikidata.org" in text or "wikimedia.org" in text
@@ -343,7 +339,6 @@ class WikidataInterface:
         """
         Initialize the Wikidata API client.
 
-        :param base_url: Base URL for MediaWiki action API.
         :param verify_ssl: SSL certificate verification flag or bundle path.
         """
         self.base_url = base_url.rstrip("/")
@@ -374,7 +369,6 @@ class WikidataInterface:
         Search Wikidata items by keyword using action=wbsearchentities.
 
         :param timeout: Request timeout in seconds.
-        :param raise_errors: Whether to re-raise network exceptions.
         """
         import requests
 
@@ -425,7 +419,6 @@ class WikidataInterface:
         and the portrait image. A result whose full record could not be
         fetched is returned as the search gave it.
 
-        :param raise_errors: Whether to re-raise network exceptions.
         :returns: List of entities, in search order.
         """
         found = [
@@ -456,10 +449,7 @@ class WikidataInterface:
         Retrieve full entity data for one or more Q-identifiers.
 
         :param ids: List of QIDs or pipe-separated string.
-        :param props: Properties to retrieve.
-        :param languages: Languages for labels and descriptions.
         :param timeout: Timeout in seconds.
-        :param raise_errors: Whether to raise exceptions on error.
         :returns: Dict mapping QID to entity data dictionary.
         """
         import requests
@@ -518,7 +508,6 @@ class WikidataInterface:
         Retrieve a single entity by QID.
 
         :param timeout: Request timeout in seconds.
-        :param raise_errors: Whether to raise exceptions on error.
         """
         clean_qid = extract_wikidata_qid(qid) or qid.strip().upper()
         if not is_wikidata_qid(clean_qid):
@@ -537,7 +526,6 @@ class WikidataInterface:
 
         :param url_or_filename: Direct image URL or Wikimedia Commons filename.
         :param timeout: Timeout in seconds.
-        :returns: True if download succeeded.
         """
         import requests
 
@@ -1188,9 +1176,6 @@ class WikidataGWizard(GedGWizard):
     def open(self, **kwargs: Any) -> bool:
         """
         Configure and load Wikidata records into the source database.
-
-        :param kwargs: Arguments passed to _connect.
-        :returns: True if records were loaded.
         """
         if kwargs and not self._connect(**kwargs):
             return False
@@ -1200,9 +1185,6 @@ class WikidataGWizard(GedGWizard):
     def _apply(self, **kwargs: Any) -> bool:
         """
         Apply resolutions for Wikidata merge, ensuring Wikidata ID is stored.
-
-        :param kwargs: Arguments passed to super()._apply.
-        :returns: True if apply was successful.
         """
         resolutions = kwargs.get("resolutions")
         target_person_handle = kwargs.get("target_person_handle")
@@ -1238,8 +1220,6 @@ class WikidataGWizard(GedGWizard):
     def download_person_photos(self, person_handle: PersonHandle) -> dict[str, Any]:
         """
         Download Wikidata/Wikimedia Commons portrait photos for person.
-
-        :returns: Dict of download results.
         """
         found: dict[str, Any] = {
             "downloaded": 0,

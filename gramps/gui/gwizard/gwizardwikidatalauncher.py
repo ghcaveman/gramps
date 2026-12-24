@@ -682,7 +682,6 @@ def merge_wikidata_entity(
     """
     Load a Wikidata entity and open the GWizard merge comparison dialog.
 
-    :param target_handle: Handle of open target person, or None.
     :returns: Tuple of (merged_bool, status_message).
     """
     clean_qid = extract_wikidata_qid(qid)
@@ -770,8 +769,6 @@ def merge_wikidata_entity(
 def run_gwizard_wikidata_flow(uistate: Any, dbstate: Any, parent: Any = None) -> bool:
     """
     Run the full GWizard Wikidata merge flow.
-
-    :returns: True on completion.
     """
     if parent is None:
         try:
