@@ -68,6 +68,11 @@ def _hit(rights: str = FREE) -> dict:
     }
 
 
+# ------------------------------------------------------------
+#
+# ImageDataTest
+#
+# ------------------------------------------------------------
 class ImageDataTest(unittest.TestCase):
     """image_data and record_hit."""
 
@@ -101,6 +106,11 @@ class ImageDataTest(unittest.TestCase):
         self.assertEqual(image_data(hit)["download"], "file")
 
 
+# ------------------------------------------------------------
+#
+# EuropeanaCitationScanTest
+#
+# ------------------------------------------------------------
 class EuropeanaCitationScanTest(unittest.TestCase):
     """EuropeanaSource and EuropeanaCitationSource for the citation scan."""
 

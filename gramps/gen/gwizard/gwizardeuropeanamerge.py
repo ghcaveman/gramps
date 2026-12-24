@@ -39,6 +39,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -81,12 +86,6 @@ from gramps.gen.types import (
     PersonHandle,
     RepositoryHandle,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -200,9 +199,7 @@ class EuropeanaCatalogInterface:
         Initialize Europeana API client.
 
         :param api_key: Europeana API key / wskey (from EUROPEANA_API_KEY env var or argument).
-        :param base_url: Base URL of Europeana API.
         :param verify_ssl: SSL certificate verification flag or CA bundle.
-        :param usage: Usage counter instance.
         :param timeout: Network timeout in seconds.
         """
         self.api_key = (
@@ -244,15 +241,7 @@ class EuropeanaCatalogInterface:
         """
         Search historical records in Europeana.
 
-        :param query: Free-text search terms or query string.
-        :param creator: Creator / who filter.
         :param item_type: Media type filter (TEXT, IMAGE, etc.).
-        :param country: Country filter.
-        :param start_year: Optional start year.
-        :param end_year: Optional end year.
-        :param rows: Results per page.
-        :param page: Page number.
-        :returns: Parsed JSON response dictionary or None.
         """
         endpoint = f"{self.base_url}{self.SEARCH_ENDPOINT}"
         params: dict[str, Any] = {}
@@ -481,7 +470,7 @@ class EuropeanaGWizard(GedGWizard):
         """Load selected Europeana records into an in-memory database."""
         client = self.context.get("client")
         if client is None:
-            raise RuntimeError("Europeana connection has not been configured.")
+            raise RuntimeError(_("Europeana connection has not been configured."))
 
         hits = self.context.get("hits")
         if hits is None:
@@ -649,7 +638,7 @@ class EuropeanaGWizard(GedGWizard):
 
 # ------------------------------------------------------------
 #
-# Status dataclasses for Attacher
+# ImageStatus
 #
 # ------------------------------------------------------------
 @dataclass
@@ -747,8 +736,6 @@ class EuropeanaRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: Active Gramps database.
-        :param session: Requests session for downloading.
         :param timeout: Network timeout in seconds.
         """
         self.db = db
