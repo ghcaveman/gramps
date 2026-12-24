@@ -37,7 +37,7 @@ from typing import Any
 
 # -------------------------------------------------------------------------
 #
-# GTK modules
+# GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
 from gi.repository import GLib
@@ -486,8 +486,6 @@ class LocSearchDialog(Gtk.Dialog):
         Add a search term to a row: a check button above its box, which is
         greyed out while the term is unchecked. The box is a text box
         unless one is given.
-
-        :returns: The check button and the box.
         """
         check = Gtk.CheckButton(label=label)
         if box is None:
@@ -986,12 +984,6 @@ def run_gwizard_loc_flow(
 ) -> bool:
     """
     Launch the GWizard Library of Congress Chronicling America merge flow.
-
-    :param uistate: Active Gramps UI state manager.
-    :param dbstate: Active Gramps database state manager.
-    :param parent: Parent window.
-    :param client: Optional client instance.
-    :returns: True on completion.
     """
     if parent is None:
         try:

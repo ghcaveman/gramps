@@ -176,8 +176,6 @@ class LocUsage:
         Record one answered API request and return this month's total.
 
         :param kind: KIND_SEARCH, KIND_PAGE, or KIND_IMAGE.
-        :param status: HTTP status code of the response.
-        :param headers: Response headers.
         """
         now = self._clock()
         key = month_key(now)
