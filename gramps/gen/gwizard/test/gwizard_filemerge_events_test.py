@@ -34,6 +34,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from typing import Any
 
 # -------------------------------------------------------------------------
 #
@@ -79,8 +80,6 @@ os.environ["HOME"] = os.environ.get("HOME") or tempfile.mkdtemp(prefix="gramps-h
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from typing import Any
-
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import (
@@ -108,6 +107,7 @@ from gramps.gen.lib import (
     Source,
     Surname,
 )
+from gramps.gen.types import EventHandle
 
 PATH = ("Springfield", "Springfield", "Ohio", "United States")
 
@@ -172,7 +172,7 @@ class EventPairingTest(unittest.TestCase):
         date: tuple[int, int, int],
         *levels: str,
         source: str = "",
-    ) -> str:
+    ) -> EventHandle:
         """Give the database's John an event; return its handle."""
         person = self.tree_person if db is self.tree else self.s_person
         event = Event()
@@ -211,7 +211,7 @@ class EventPairingTest(unittest.TestCase):
             person_event_handles(self.tree, self.tree_person),
         )
 
-    def _known(self, s_handle: str, t_handle: str) -> bool:
+    def _known(self, s_handle: EventHandle, t_handle: EventHandle) -> bool:
         """Return whether the tree's event has all of the incoming one."""
         return adds_nothing(
             self.tree,

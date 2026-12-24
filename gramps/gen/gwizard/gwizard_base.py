@@ -324,7 +324,6 @@ def compare_date_specificity(date_a: Any, date_b: Any) -> int:
     :returns: 1 if date_a is more specific than date_b,
              -1 if date_b is more specific than date_a,
               0 if both have equivalent specificity.
-    :rtype: int
     """
     score_a = date_specificity_score(date_a)
     score_b = date_specificity_score(date_b)
@@ -451,7 +450,6 @@ def compare_place_specificity(
     :returns: 1 if place_a is more specific than place_b,
              -1 if place_b is more specific than place_a,
               0 if both have equivalent specificity.
-    :rtype: int
     """
     if db_a is not None and db_b is not None and place_a and place_b:
         # When one names all the levels of the other the answer is certain,

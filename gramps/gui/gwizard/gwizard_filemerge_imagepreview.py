@@ -354,7 +354,6 @@ class ImagePreviewDialog(Gtk.Dialog):
         :param surnames: Surnames to find (birth and married).
         :param texts_tooltip: More to say on the Find Name button, such as
             what it costs.
-        :param parent: The window this one belongs to.
         :param uistate: Gramps' UI state (lets a viewer report errors).
         :param cache: Where downloads are kept; the shared cache by default.
         :param texts: Every image's text ('' for none), when known already.
@@ -566,11 +565,11 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.show_page_text()
         self._say(_("Downloading..."))
         if delay and not self.cache.get(self.images[self.index].url):
-            self._timer = GLib.timeout_add(delay, self._start_download)
+            self._timer = GLib.timeout_add(delay, self.cb_start_download)
         else:
-            self._start_download()
+            self.cb_start_download()
 
-    def _start_download(self) -> bool:
+    def cb_start_download(self) -> bool:
         """Get the current image in a worker thread."""
         self._timer = 0
         threading.Thread(
@@ -589,7 +588,7 @@ class ImagePreviewDialog(Gtk.Dialog):
             """Show the progress of a download, once per megabyte."""
             if done - shown[0] >= 1024 * 1024:
                 shown[0] = done
-                GLib.idle_add(self._show_progress, cancel, done, total or image.size)
+                GLib.idle_add(self.cb_show_progress, cancel, done, total or image.size)
 
         path, pixbuf, error = "", None, ""
         try:
@@ -601,9 +600,9 @@ class ImagePreviewDialog(Gtk.Dialog):
         except Exception as err:
             LOG.warning("Preview of %s failed: %s", image.url, err)
             error = str(err)
-        GLib.idle_add(self._show_result, cancel, path, pixbuf, error)
+        GLib.idle_add(self.cb_show_result, cancel, path, pixbuf, error)
 
-    def _show_progress(self, cancel: threading.Event, done: int, total: int) -> bool:
+    def cb_show_progress(self, cancel: threading.Event, done: int, total: int) -> bool:
         """Show how much of the current image has arrived."""
         if not cancel.is_set() and not self.closed:
             if total:
@@ -615,7 +614,7 @@ class ImagePreviewDialog(Gtk.Dialog):
                 self._say(_("Downloading... %s") % megabytes(done))
         return False
 
-    def _show_result(
+    def cb_show_result(
         self, cancel: threading.Event, path: str, pixbuf: Any, error: str
     ) -> bool:
         """Show a downloaded image, unless the user has moved on."""
@@ -714,7 +713,7 @@ class ImagePreviewDialog(Gtk.Dialog):
         self.draw()
         ratio = self.zoom / old
 
-        def recentre() -> bool:
+        def cb_recentre() -> bool:
             """Scroll once the larger picture has been laid out."""
             if not self.closed:
                 for adjustment, middle in middles:
@@ -723,7 +722,7 @@ class ImagePreviewDialog(Gtk.Dialog):
                     )
             return False
 
-        GLib.idle_add(recentre, priority=GLib.PRIORITY_LOW)
+        GLib.idle_add(cb_recentre, priority=GLib.PRIORITY_LOW)
 
     def cb_zoom_in(self, _widget: Any = None) -> None:
         """Show the picture larger."""
@@ -743,9 +742,9 @@ class ImagePreviewDialog(Gtk.Dialog):
         if self.fit and self.pixbuf is not None:
             if self._drawn != (room.width, room.height):
                 self._drawn = (room.width, room.height)
-                GLib.idle_add(self._refit)
+                GLib.idle_add(self.cb_refit)
 
-    def _refit(self) -> bool:
+    def cb_refit(self) -> bool:
         """Redraw after a resize."""
         if self.fit and not self.closed:
             self.draw()
@@ -784,11 +783,11 @@ class ImagePreviewDialog(Gtk.Dialog):
             except Exception as err:
                 LOG.warning("Could not get the text of the pages: %s", err)
                 texts = None
-            GLib.idle_add(self._show_found, texts)
+            GLib.idle_add(self.cb_show_found, texts)
 
         threading.Thread(target=work, name="gwizard-preview-text", daemon=True).start()
 
-    def _show_found(self, texts: list[str] | None) -> bool:
+    def cb_show_found(self, texts: list[str] | None) -> bool:
         """Go to the first page with the name."""
         if self.closed:
             return False
