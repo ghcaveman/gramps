@@ -199,7 +199,6 @@ def classify_page(text: str, page_num: int = 1, previous: str = "") -> str:
     """
     Return the probable category of a newspaper page based on its OCR text.
 
-    :param text: The extracted OCR text of the page.
     :param page_num: Sequence number of the page (page 1 defaults to Front page if matched).
     :param previous: Classification of the previous page in the issue.
     """
@@ -250,8 +249,6 @@ def classify_pages(
 
     :param filenames: Filenames or page identifiers in sequence.
     :param texts: Extracted OCR text for each page.
-    :param names: Names to highlight in mentions.
-    :returns: List of PageInfo objects.
     """
     pages: list[PageInfo] = []
     previous = ""

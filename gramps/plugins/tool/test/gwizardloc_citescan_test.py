@@ -89,6 +89,11 @@ def _person() -> RecordQuery:
     )
 
 
+# ------------------------------------------------------------
+#
+# AddressTest
+#
+# ------------------------------------------------------------
 class AddressTest(unittest.TestCase):
     """loc_resource_url, full_size_image and resource_hit."""
 
@@ -123,6 +128,11 @@ class AddressTest(unittest.TestCase):
         self.assertTrue(hit["url"].endswith("?sp=4"))
 
 
+# ------------------------------------------------------------
+#
+# SearchTest
+#
+# ------------------------------------------------------------
 class SearchTest(unittest.TestCase):
     """LocSource image data and LocCitationSource.search_citation."""
 
@@ -183,6 +193,11 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
 
 
+# ------------------------------------------------------------
+#
+# FetchTest
+#
+# ------------------------------------------------------------
 class FetchTest(unittest.TestCase):
     """LocCitationSource.fetch_record."""
 

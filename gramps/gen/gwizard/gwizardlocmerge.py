@@ -40,6 +40,11 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -83,12 +88,6 @@ from gramps.gen.types import (
     PersonHandle,
     RepositoryHandle,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -187,7 +186,6 @@ class LocCatalogInterface:
         """
         Initialize the Library of Congress API client.
 
-        :param base_url: Base URL of loc.gov.
         :param verify_ssl: SSL certificate verification flag or CA bundle path.
         :param usage: Usage counter instance (shared_usage() by default).
         :param timeout: Network request timeout in seconds.
@@ -267,14 +265,8 @@ class LocCatalogInterface:
         """
         Search digitized newspaper pages in Chronicling America.
 
-        :param query: Search query words or phrase.
         :param start_year: Starting publication year (e.g. '1860' or '1860-01-01').
         :param end_year: Ending publication year (e.g. '1865' or '1865-12-31').
-        :param state: U.S. State filter.
-        :param city: City filter.
-        :param newspaper_title: Newspaper publication title filter.
-        :param rows: Number of results to return per page.
-        :param page: Page number of results.
         :param ops: Query operator ('PHRASE', 'AND', 'OR', '~5', '~10').
         :returns: Parsed JSON response dictionary or None on failure.
         """
@@ -315,7 +307,6 @@ class LocCatalogInterface:
         Retrieve resource metadata for a specific newspaper page.
 
         :param url_or_id: Full resource URL or item path.
-        :returns: Parsed JSON dictionary or None.
         """
         url = url_or_id.strip()
         if not url.startswith("http"):
@@ -611,7 +602,9 @@ class LocGWizard(GedGWizard):
         """Load selected Chronicling America records into an in-memory database."""
         client = self.context.get("client")
         if client is None:
-            raise RuntimeError("LOC connection has not been configured.")
+            raise RuntimeError(
+                _("Library of Congress connection has not been configured.")
+            )
 
         hits = self.context.get("hits")
         if hits is None:
@@ -803,7 +796,7 @@ class LocGWizard(GedGWizard):
 
 # ------------------------------------------------------------
 #
-# Status dataclasses for Attacher
+# ImageStatus
 #
 # ------------------------------------------------------------
 @dataclass
@@ -899,7 +892,6 @@ class LocRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: The active Gramps database.
         :param session: Requests session or module for downloading.
         :param timeout: Network timeout in seconds for downloads.
         """
@@ -1188,12 +1180,7 @@ class LocRecordAttacher:
         """
         Execute the full attachment of a Chronicling America record to a person.
 
-        :param person_handle: Gramps handle of target Person.
-        :param parsed: Normalized record dictionary.
         :param event_type: Desired genealogical event to attach or create.
-        :param images_to_attach: Images to download and link.
-        :param progress_callback: Optional callable for status updates.
-        :returns: AttachResult tracking changes.
         """
         result = AttachResult()
         person = self.db.get_person_from_handle(person_handle)
