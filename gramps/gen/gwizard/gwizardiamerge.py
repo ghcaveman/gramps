@@ -41,6 +41,11 @@ from xml.etree import ElementTree
 from typing import Any, Callable
 from urllib.parse import quote
 
+# -------------------------------------------------------------------------
+#
+# Third-party modules
+#
+# -------------------------------------------------------------------------
 import requests
 
 # -------------------------------------------------------------------------
@@ -83,12 +88,6 @@ from gramps.gen.types import (
     PersonHandle,
     RepositoryHandle,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .gwizard_filemerge_media import base_path_configured
 from .gwizard_filemerge_medianaming import person_media_filename, place_file
 from .gwizard_filemerge_recordscan import search_failure
@@ -177,13 +176,18 @@ def parse_ia_date(date_str: str) -> Date | None:
 
 # ------------------------------------------------------------
 #
-# Pages of a book
+# IaPagesError
 #
 # ------------------------------------------------------------
 class IaPagesError(RuntimeError):
     """The pages of a book cannot be shown; the message says why."""
 
 
+# ------------------------------------------------------------
+#
+# BookPages
+#
+# ------------------------------------------------------------
 @dataclass
 class BookPages:
     """
@@ -343,9 +347,7 @@ class IaCatalogInterface:
         """
         Initialize the Internet Archive API client.
 
-        :param base_url: Base URL of Internet Archive.
         :param verify_ssl: SSL verification flag or CA bundle.
-        :param usage: Usage counter instance.
         :param timeout: Network timeout in seconds.
         """
         self.base_url = base_url.rstrip("/")
@@ -387,12 +389,7 @@ class IaCatalogInterface:
         :param query: Free-text search terms or query fragment.
         :param collection: Primary collection name, default 'genealogy'.
         :param mediatype: Media type, default 'texts'.
-        :param start_year: Optional start year.
-        :param end_year: Optional end year.
-        :param rows: Number of results per page.
-        :param page: Page number of results.
         :param sort: Sort field and direction.
-        :returns: Parsed JSON dictionary or None.
         """
         endpoint = f"{self.base_url}{self.SEARCH_ENDPOINT}"
 
@@ -475,8 +472,6 @@ class IaCatalogInterface:
 
         :param query: Lucene-style query, e.g. '"John Smith" AND
             (collection:allen_county OR collection:americana)'.
-        :param rows: Number of hits per page.
-        :param page: Page number of results.
         """
         endpoint = f"{self.base_url}{self.FULLTEXT_ENDPOINT}"
         params: dict[str, Any] = {
@@ -612,7 +607,6 @@ class IaCatalogInterface:
         have it. About five requests; more for an item of several volumes,
         whose volumes are searched until one has the name.
 
-        :param identifier: The item's identifier.
         :param phrases: The name as it may be written: "John Smith",
             "Smith John" (punctuation does not matter).
         :raises IaPagesError: When the pages cannot be shown.
@@ -827,7 +821,9 @@ class IaGWizard(GedGWizard):
         """Load selected Internet Archive records into an in-memory database."""
         client = self.context.get("client")
         if client is None:
-            raise RuntimeError("IA connection has not been configured.")
+            raise RuntimeError(
+                _("Internet Archive connection has not been configured.")
+            )
 
         hits = self.context.get("hits")
         if hits is None:
@@ -1019,7 +1015,7 @@ class IaGWizard(GedGWizard):
 
 # ------------------------------------------------------------
 #
-# Status dataclasses for Attacher
+# ImageStatus
 #
 # ------------------------------------------------------------
 @dataclass
@@ -1112,8 +1108,6 @@ class IaRecordAttacher:
 
     def __init__(self, db: DbWriteBase, session: Any = None, timeout: int = 60) -> None:
         """
-        :param db: The active Gramps database.
-        :param session: Requests session for downloading.
         :param timeout: Network timeout in seconds.
         """
         self.db = db

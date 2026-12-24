@@ -199,10 +199,6 @@ def snippet(text: str, lines: int = 3, width: int = 120) -> str:
 def classify_page(text: str, page_num: int = 1, previous: str = "") -> str:
     """
     Return the probable classification of an Internet Archive text excerpt.
-
-    :param text: Text content, title, or description snippet.
-    :param page_num: Page sequence number.
-    :param previous: Classification of the previous page.
     """
     flat = _flatten(text)
     if not flat:
