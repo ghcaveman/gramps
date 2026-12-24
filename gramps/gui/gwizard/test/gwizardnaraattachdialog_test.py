@@ -28,7 +28,7 @@ record is the real naturalization response in the engine's test data.
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations
@@ -249,6 +249,7 @@ from gramps.gen.gwizard.gwizardnaramerge import (
     RecordReview,
 )
 from gramps.gen.lib import Name, Person, Surname
+from gramps.gen.types import CitationHandle
 
 # Imported by setUpModule, under this module's GTK stand-ins.
 if TYPE_CHECKING:
@@ -353,11 +354,16 @@ class TestReviewText(unittest.TestCase):
         """Verify the citation line follows the record's state."""
         self.assertIn("new", citation_text(RecordReview()))
         self.assertIn(
-            "already in your tree", citation_text(RecordReview(citation_handle="c1"))
+            "already in your tree",
+            citation_text(RecordReview(citation_handle=CitationHandle("c1"))),
         )
         self.assertIn(
             "already attached",
-            citation_text(RecordReview(citation_handle="c1", citation_on_person=True)),
+            citation_text(
+                RecordReview(
+                    citation_handle=CitationHandle("c1"), citation_on_person=True
+                )
+            ),
         )
 
     def test_selection_summary(self) -> None:

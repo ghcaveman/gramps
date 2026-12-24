@@ -148,6 +148,8 @@ class FetchRecordTest(unittest.TestCase):
         #
         # ------------------------------------------------------------
         class Response:
+            """A search answer with two hits."""
+
             status_code = 200
             headers: dict[str, str] = {}
 

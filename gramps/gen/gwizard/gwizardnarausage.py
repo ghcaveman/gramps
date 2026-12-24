@@ -194,7 +194,6 @@ class NaraUsage:
         Count one request that NARA answered, and return this month's total.
 
         :param kind: KIND_SEARCH, KIND_RECORD or KIND_VALIDATE.
-        :param status: The HTTP status of the answer.
         :param headers: The answer's headers; rate-limit headers are kept.
         """
         now = self._clock()

@@ -139,7 +139,7 @@ RecordSourceUnavailable: type[Exception] = getattr(
     "RecordSourceUnavailable",
     _recordscan.RecordSourceSignedOut,
 )
-from gramps.gen.types import PersonHandle
+from gramps.gen.types import AnyHandle, CitationHandle, PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -232,14 +232,15 @@ class NaraSource(RecordSource):
         """
         from gramps.gen.gwizard.gwizardnaramerge import NAID_ATTRIBUTE
 
-        def lookup(getter: Any, handle: str) -> Any:
+        def lookup(getter: Any, handle: AnyHandle) -> Any:
+            """Return the record, or None when it is not in the tree."""
             try:
                 return getter(handle)
             except HandleError:
                 LOG.debug("skipping missing handle %s", handle)
                 return None
 
-        citation_handles: list[str] = list(person.get_citation_list())
+        citation_handles: list[CitationHandle] = list(person.get_citation_list())
         event_handles = [ref.ref for ref in person.get_event_ref_list()]
         for family_handle in person.get_family_handle_list():
             family = lookup(db.get_family_from_handle, family_handle)

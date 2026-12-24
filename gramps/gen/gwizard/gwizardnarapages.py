@@ -31,7 +31,7 @@ pension file; every label is a guess, shown as "probably".
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations
