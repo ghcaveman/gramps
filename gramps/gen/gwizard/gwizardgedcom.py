@@ -648,6 +648,7 @@ class GedGWizard(GWizardBase):
         """
         Configure connection details by supplying a path to a GEDCOM file.
 
+        :param gedcom_path: Path to the GEDCOM file.
         :returns: True if path is valid and file exists.
         """
         gedcom_path = kwargs.get("gedcom_path", "")
@@ -704,6 +705,7 @@ class GedGWizard(GWizardBase):
         Find potential matching persons in the target database.
 
         :param source_person_handle: Handle of the person in the source database.
+        :param threshold: Minimum matching score required to include a candidate.
         :returns: List of target candidates with details.
         """
         source_person_handle = kwargs.get("source_person_handle")
