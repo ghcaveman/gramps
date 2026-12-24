@@ -606,14 +606,21 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         """With a real session, the lookup asks not to follow redirects."""
         import requests
 
+        # ------------------------------------------------------------
+        #
+        # FakeSession
+        #
+        # ------------------------------------------------------------
         class FakeSession(requests.Session):
             """Answers every GET with an empty profile."""
 
             def __init__(self) -> None:
+                """Start with no calls recorded."""
                 super().__init__()
                 self.calls: list[dict[str, Any]] = []
 
             def get(self, url: Any, **kwargs: Any) -> Any:  # type: ignore[override]
+                """Record the call and answer it."""
                 self.calls.append(dict(kwargs, url=url))
                 return {"persons": [{"id": "KWQS-AAA", "display": {"name": "J S"}}]}
 

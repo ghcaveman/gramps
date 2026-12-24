@@ -87,7 +87,6 @@ def normalize_fs_id(value: str | None) -> str:
     """
     Return a bare FamilySearch person ID from an ID, a profile URL, or text.
 
-    :param value: String to extract ID from.
     :returns: Extracted uppercase FamilySearch ID.
     :raises ValueError: If value does not contain a valid FamilySearch ID.
     """
@@ -104,9 +103,6 @@ def normalize_fs_id(value: str | None) -> str:
 def profile_url(fs_id: str) -> str:
     """
     Return the canonical profile URL for a FamilySearch person ID.
-
-    :param fs_id: FamilySearch person ID.
-    :returns: Web URL string.
     """
     return f"{SITE_URL}/tree/person/details/{normalize_fs_id(fs_id)}"
 

@@ -30,7 +30,7 @@ looked up by FamilySearch ID is a 100% match whatever its details say.
 
 # ------------------------------------------------------------
 #
-# Python modules
+# Standard Python modules
 #
 # ------------------------------------------------------------
 from __future__ import annotations
