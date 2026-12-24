@@ -46,6 +46,7 @@ from gi.repository import Gtk
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbWriteBase
+from gramps.gen.types import AnyHandle
 from ..buttonorder import apply_on_realize
 from .citationentrycheck import EntryIssue, FixFunction, new_issues
 
@@ -73,7 +74,7 @@ class EntryDecision:
     fixes: list[FixFunction] = field(default_factory=list)
     existing: Any = None
 
-    def apply(self, db: DbWriteBase, trans: Any, handle: str) -> None:
+    def apply(self, db: DbWriteBase, trans: Any, handle: AnyHandle) -> None:
         """Make the chosen fixes to the record, in the save's transaction."""
         for fix in self.fixes:
             fix(db, trans, handle)

@@ -84,8 +84,8 @@ from gramps.plugins.tool.gwizardcitationshared import (
 _ = glocale.translation.sgettext
 
 # Makes one fix to a record that has just been saved: (database, transaction,
-# handle of the record).
-FixFunction = Callable[[DbWriteBase, Any, str], Any]
+# handle of the record, which may be a citation, a source or a repository).
+FixFunction = Callable[[DbWriteBase, Any, Any], Any]
 
 # The attribute names that Citation Fix gives a citation (Genealogical Proof
 # Standard). Like the tool's, these are stored untranslated.
@@ -243,12 +243,12 @@ def _unpack_fix(page: str, date: str = "", note: str = "") -> FixFunction:
     # Imported here: the tool's dialogs import the editors.
     from gramps.plugins.tool.gw_unpackcitationsdialog import apply_unpack_citation
 
-    def fix(db: DbWriteBase, trans: Any, handle: str) -> None:
+    def fix(db: DbWriteBase, trans: Any, handle: CitationHandle) -> None:
         """Write the page, date and note."""
         apply_unpack_citation(
             db,
             trans,
-            CitationHandle(handle),
+            handle,
             page=page,
             date=date,
             notes=note,
@@ -278,7 +278,7 @@ def _confidence_issue(title: str, page: str, notes: str, level: int) -> list[Any
         Citation.CONF_HIGH: _("High"),
     }
 
-    def fix(db: DbWriteBase, trans: Any, handle: str) -> None:
+    def fix(db: DbWriteBase, trans: Any, handle: CitationHandle) -> None:
         """Lower the confidence."""
         citation = db.get_citation_from_handle(handle)
         citation.set_confidence_level(target)
@@ -432,7 +432,7 @@ def _title_split(source: Source) -> dict[str, Any] | None:
 def _unpack_source_fix(entry: dict[str, Any]) -> FixFunction:
     """Return the fix that applies an unpack entry to a saved source."""
 
-    def fix(db: DbWriteBase, trans: Any, handle: str) -> None:
+    def fix(db: DbWriteBase, trans: Any, handle: SourceHandle) -> None:
         """Set the title, publication information and repository."""
         GWizardCitationRepairEngine().apply_unpack_entries(
             db, [dict(entry, handle=handle)], trans
@@ -609,7 +609,7 @@ def _fill_known_details(
 def _rename_fix(name: str) -> FixFunction:
     """Return the fix that gives a repository its standard name and details."""
 
-    def fix(db: DbWriteBase, trans: Any, handle: str) -> None:
+    def fix(db: DbWriteBase, trans: Any, handle: RepositoryHandle) -> None:
         """Rename the repository and fill in its details."""
         repository = db.get_repository_from_handle(handle)
         repository.set_name(name)
@@ -619,17 +619,17 @@ def _rename_fix(name: str) -> FixFunction:
     return fix
 
 
-def _fix_known_details(db: DbWriteBase, trans: Any, handle: str) -> None:
+def _fix_known_details(db: DbWriteBase, trans: Any, handle: RepositoryHandle) -> None:
     """Fill in a saved repository's type and web address."""
     _fill_known_details(db.get_repository_from_handle(handle), db, trans)
 
 
-def _fix_address(db: DbWriteBase, trans: Any, handle: str) -> None:
+def _fix_address(db: DbWriteBase, trans: Any, handle: RepositoryHandle) -> None:
     """Take the repository's own name out of its address."""
     # Imported here: the tool's dialogs import the editors.
     from gramps.plugins.tool.gw_repoconsolidatedialog import _tidy_keeper_address
 
-    _tidy_keeper_address(db, RepositoryHandle(handle), trans)
+    _tidy_keeper_address(db, handle, trans)
 
 
 def find_same_repository(
