@@ -182,6 +182,7 @@ def tearDownModule() -> None:
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import make_database
 from gramps.gen.db.txn import DbTxn
+from gramps.gen.types import PersonHandle
 from gramps.gen.lib import (
     Person,
     Name,
@@ -281,7 +282,7 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
 
         self.assertEqual(_married_surname(self.db, person), "Bach")
 
-    def _dialog(self, handle: str | None = None) -> Any:
+    def _dialog(self, handle: PersonHandle | None = None) -> Any:
         """Return a search dialog, for the person with this handle if given."""
         client = MagicMock()
         client.usage.summary_text.return_value = "Usage"
@@ -294,7 +295,7 @@ class TestGwEuropeanaLauncher(unittest.TestCase):
                 client=client,
             )
 
-    def _italian_person(self) -> str:
+    def _italian_person(self) -> PersonHandle:
         """Add an invented man born 1880 in Camogli (GE); return his handle."""
         person = Person()
         person.set_gender(Person.MALE)
