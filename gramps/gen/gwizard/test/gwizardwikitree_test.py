@@ -114,12 +114,6 @@ from gramps.gen.lib import (
     NameType,
     PlaceType,
 )
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from ..gwizardwikitree import (
     extract_wikitree_id,
     get_wikitree_id,

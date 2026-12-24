@@ -43,12 +43,6 @@ from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
 from gramps.gen.types import PersonHandle
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from .. import gwizardwikitree
 from ..gwizardwikitree import WikiTreeGWizard, relative_items
 

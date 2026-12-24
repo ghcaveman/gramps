@@ -46,12 +46,6 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
-
-# -------------------------------------------------------------------------
-#
-# Local imports
-#
-# -------------------------------------------------------------------------
 from ..gwizardwikitree import (
     WIKITREE_MEDIA_FOLDER,
     WIKITREE_URL_ATTRIBUTE,
