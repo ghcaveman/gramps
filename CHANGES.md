@@ -303,9 +303,10 @@ User-visible features
   look one up by Wikidata ID (such as `Q23`) or entity address, with a match
   score against the target person. The merge window brings in birth, death
   and burial with place coordinates, parents, spouses, children, the
-  portrait image and IDs for other sites (WikiTree, FamilySearch, Find a
-  Grave, ...). Merged data is given a shared Wikidata source and a dated
-  citation. Wikidata mostly covers notable people.
+  portrait and grave marker images, and IDs for other sites (WikiTree,
+  FamilySearch, Find a Grave, BillionGraves, ...). Merged data is given a
+  shared Wikidata source and a dated citation. Wikidata mostly covers
+  notable people.
   * **Setup.** None: Wikidata needs no API key, account or sign-in.
 
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
