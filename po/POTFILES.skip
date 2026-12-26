@@ -326,6 +326,7 @@ gramps/gen/proxy/referencedbyselection.py
 # gen.proxy.test
 #
 gramps/gen/proxy/test/__init__.py
+gramps/gen/proxy/test/dna_proxies_test.py
 gramps/gen/proxy/test/proxies_test.py
 #
 # gen.simple
@@ -775,6 +776,11 @@ gramps/plugins/tool/test/gwizard_mediafix_common_test.py
 gramps/plugins/tool/test/gwizardmediafix_test.py
 gramps/plugins/tool/test/gwizardmediafix_ex_test.py
 gramps/plugins/tool/gwizardnaraquerybuilder.py
+#
+# plugins/tool/test directory
+#
+gramps/plugins/tool/test/__init__.py
+gramps/plugins/tool/test/check_test.py
 #
 # plugins/view directory
 #
