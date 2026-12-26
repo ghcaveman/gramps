@@ -726,6 +726,13 @@ def install() -> Any:
     one of them cannot block on a modal window when the real Gtk is loaded.
     """
     module = gtk()
+    # Load the real widgets module before the fakes go on Gtk.  Imported after
+    # them, its SelectableLabel would stay a fake label for the whole test run,
+    # and later tests that open real windows could not pack it.
+    try:
+        importlib.import_module(_WIDGETS_MODULE)
+    except ImportError:
+        pass
     for name, fake in _FAKES.items():
         current = getattr(module, name, None)
         if current is not fake:
