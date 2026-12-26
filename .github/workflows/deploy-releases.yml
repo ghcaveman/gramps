@@ -24,23 +24,47 @@ on:
       - 'gg-*'
 
 jobs:
+  # gg-6.1.0-7 is a release and gg-6.1.0-7-rc1 a release candidate for it.
+  # Stop on anything else (such as gg-6.1.0-7rc1) before building.
+  check-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+    - name: Check the tag name
+      id: check
+      run: |
+        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*(-rc[1-9][0-9]*)?$ ]]; then
+          if [ -n "${BASH_REMATCH[1]}" ]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+        else
+          echo "::error::Tag $GITHUB_REF_NAME is not like gg-6.1.0-7 or gg-6.1.0-7-rc1"
+          exit 1
+        fi
+
   build-windows:
+    needs: check-tag
     uses: ./.github/workflows/windows-aio.yml
     with:
       cleanup: false
 
   build-macos:
+    needs: check-tag
     uses: ./.github/workflows/build_mac.yml
     with:
       build-number: '1'
 
   build-linux:
+    needs: check-tag
     uses: ./.github/workflows/build_deb.yml
     with:
       build-number: '1'
 
   create-release:
-    needs: [build-windows, build-macos, build-linux]
+    needs: [check-tag, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -163,6 +187,22 @@ jobs:
         To confirm an installer was built by this repository's GitHub Actions workflow, run (needs the [GitHub CLI](https://cli.github.com/)): \`gh attestation verify <installer file> --repo ${{ github.repository }}\`"
         fi
         TAG="${{ github.ref_name }}"
+        RELEASE_ARGS=()
+        if [ "${{ needs.check-tag.outputs.prerelease }}" = true ]; then
+          # Marked "Pre-release" on GitHub and never offered as "Latest".
+          RELEASE_ARGS+=(--prerelease)
+          NOTES="**This is a release candidate, for testing before the final release.**
+
+        $NOTES"
+        else
+          # List the changes since the last full release, not since the last
+          # release candidate.
+          PREVIOUS=$(gh release list --exclude-pre-releases --exclude-drafts \
+            --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ]; then
+            RELEASE_ARGS+=(--notes-start-tag "$PREVIOUS")
+          fi
+        fi
         # A tag that is moved and pushed again, or a re-run of this job,
         # finds its release already there; `gh release create` refuses
         # that. Replace the release's files with this build's instead,
@@ -175,5 +215,6 @@ jobs:
             ./artifacts/* \
             --title "GoatGramps $TAG" \
             --notes "$NOTES" \
-            --generate-notes
+            --generate-notes \
+            "${RELEASE_ARGS[@]}"
         fi

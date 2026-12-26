@@ -26,6 +26,9 @@ prev_tag=""
 found=0
 while IFS= read -r t; do
     if [[ $found -eq 1 ]]; then
+        # Compare a full release with the last full release, not with its
+        # own release candidates.
+        [[ ! $TAG =~ -rc[0-9]+$ && $t =~ -rc[0-9]+$ ]] && continue
         prev_tag=$t
         break
     fi

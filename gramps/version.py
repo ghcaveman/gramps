@@ -22,9 +22,12 @@ VERSION_TUPLE = (6, 1, 0)
 VERSION_QUALIFIER = ""
 # GoatGramps release on top of this Gramps version; matches tag gg-6.1.0-<n>.
 GOATGRAMPS_RELEASE = 1
+# Release candidate number, matching tag gg-6.1.0-<n>-rc<rc>; 0 for a release.
+GOATGRAMPS_RC = 0
 VERSION = (
     ".".join(map(str, VERSION_TUPLE))
     + VERSION_QUALIFIER
     + "+gg.%d" % GOATGRAMPS_RELEASE
+    + ("rc%d" % GOATGRAMPS_RC if GOATGRAMPS_RC else "")
 )
 major_version = "%s.%s" % (VERSION_TUPLE[0], VERSION_TUPLE[1])

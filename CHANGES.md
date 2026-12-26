@@ -451,6 +451,12 @@ Build and packaging
   `6.1.0+gg.7`. The number in the file itself only matters for local builds.
   Files: `.github/workflows/windows-aio.yml`, `build_mac.yml`, `build_deb.yml`.
 
+* **Release candidates.** A tag such as `gg-6.1.0-7-rc1` builds the same
+  installers as a release, reporting `6.1.0+gg.7rc1`, and publishes them as a
+  GitHub pre-release. The release job stops on any other `gg-` tag spelling.
+  Files: the three build workflows, `deploy-releases.yml`,
+  `gramps/version.py`, `aio/build.sh`, `aio/grampsaio64.nsi.template`.
+
 * **SignPath code signing policy.** `CODE_SIGNING_POLICY.md`, a GoatGramps
   section at the top of `README.md`, and release notes from
   `deploy-releases.yml` that describe GoatGramps and link to the policy.

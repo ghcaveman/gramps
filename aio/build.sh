@@ -202,6 +202,8 @@ appversion=$(grep "^VERSION_TUPLE" gramps/version.py | sed 's/.*(//;s/, */\./g;s
 # GoatGramps release number, the 4th part of the Windows file version
 ggrelease=$(sed -nr 's/^GOATGRAMPS_RELEASE = ([0-9]+).*/\1/p' gramps/version.py)
 ggrelease=${ggrelease:-0}
+# "rc<n>" for a release candidate, otherwise empty
+ggrc=$(sed -nr 's/^GOATGRAMPS_RC = ([1-9][0-9]*).*/rc\1/p' gramps/version.py)
 unzip -q -d aio/dist dist/*.whl
 cd aio
 
@@ -209,7 +211,7 @@ cd aio
 escapedappversion=$(echo $appversion | sed 's/\\/\\\\/g; s/[\/&]/\\&/g')
 escapedappbuild=$(echo $appbuild | sed 's/\\/\\\\/g; s/[\/&]/\\&/g')
 # create nsis script
-cat grampsaio64.nsi.template | sed "s/yourVersion/$escapedappversion/;s/yourBuild/$escapedappbuild/;s/yourGgRelease/$ggrelease/" >grampsaio64.nsi
+cat grampsaio64.nsi.template | sed "s/yourVersion/$escapedappversion/;s/yourBuild/$escapedappbuild/;s/yourGgRelease/$ggrelease/;s/yourGgRc/$ggrc/" >grampsaio64.nsi
 # build cx_freeze executables
 python setup.py build_exe
 

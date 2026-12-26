@@ -28,6 +28,9 @@
 !define APPVERSION "yourVersion"
 !define APPBUILD "yourBuild"
 !define GGRELEASE "yourGgRelease"
+; "rc1" for a release candidate, otherwise empty. Not part of PRODUCTVERSION,
+; because Windows file versions can only hold numbers.
+!define GGRC "yourGgRc"
 !define PRODUCTVERSION "${APPVERSION}.${GGRELEASE}"
 !define APPNAMEANDVERSION "${APPNAME} ${APPVERSION}"
 !define APP_PUBLISHER "GoatGramps"
@@ -206,8 +209,8 @@ Section "Gramps" Section1
 	FileOpen $4 "$INSTDIR\gramps\version.py" a
 	FileSeek $4 0 END
 	FileWrite $4 "$\r$\n" ; we write a new line
-	; Keep the GoatGramps version (6.1.0+gg.N) in the About box
-	FileWrite $4 "VERSION = 'AIO64-${APPVERSION}+gg.${GGRELEASE}'"
+	; Keep the GoatGramps version (6.1.0+gg.N or 6.1.0+gg.NrcM) in the About box
+	FileWrite $4 "VERSION = 'AIO64-${APPVERSION}+gg.${GGRELEASE}${GGRC}'"
 	FileWrite $4 "$\r$\n" ; we write an extra line
 	FileClose $4 ; and close the file
 

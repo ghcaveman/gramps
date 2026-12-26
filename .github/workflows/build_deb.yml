@@ -82,13 +82,17 @@ jobs:
 
     - name: Set GoatGramps release number from the tag
       run: |
-        # gg-6.1.0-7 makes this build report itself as 6.1.0+gg.7. Builds
-        # not made from a gg- tag keep the number in gramps/version.py.
-        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)$ ]]; then
+        # gg-6.1.0-7 makes this build report itself as 6.1.0+gg.7, and the
+        # release candidate gg-6.1.0-7-rc1 as 6.1.0+gg.7rc1. Builds not made
+        # from a gg- tag keep the numbers in gramps/version.py.
+        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)(-rc([0-9]+))?$ ]]; then
           release="${BASH_REMATCH[1]}"
-          sed -E "s/^(GOATGRAMPS_RELEASE = )[0-9]+/\1$release/" gramps/version.py > version.tmp
+          rc="${BASH_REMATCH[3]:-0}"
+          sed -E -e "s/^(GOATGRAMPS_RELEASE = )[0-9]+/\1$release/" \
+            -e "s/^(GOATGRAMPS_RC = )[0-9]+/\1$rc/" gramps/version.py > version.tmp
           mv version.tmp gramps/version.py
           grep -E "^GOATGRAMPS_RELEASE = $release([^0-9]|$)" gramps/version.py
+          grep -E "^GOATGRAMPS_RC = $rc([^0-9]|$)" gramps/version.py
         fi
 
     - name: Build deb package
@@ -102,6 +106,9 @@ jobs:
         # 3. Extract version safely directly from the generated filename
         VERSION=$(ls dist/gramps-*.tar.gz | sed 's/dist\/gramps-//;s/\.tar\.gz//')
         echo "Detected Gramps version: $VERSION"
+        # Debian sorts "7rc1" after "7" but "7~rc1" before it, so the "~" lets
+        # the final release install as an upgrade over its release candidates.
+        DEB_VERSION=$(echo "$VERSION" | sed -E 's/(\+gg\.[0-9]+)rc/\1~rc/')
 
         if grep -q '^DEV_VERSION\s*=\s*True' gramps/version.py; then
           appbuild=$(git rev-parse --short $GITHUB_SHA)
@@ -110,10 +117,10 @@ jobs:
         fi
 
         # 4. Append your custom entry directly to the top of the existing changelog
-        DEBFULLNAME="Gramps Project" DEBEMAIL="noreply@gramps-project.org" debchange -b -v "$VERSION"-"$appbuild" "Custom fork compilation package build."
+        DEBFULLNAME="Gramps Project" DEBEMAIL="noreply@gramps-project.org" debchange -b -v "$DEB_VERSION"-"$appbuild" "Custom fork compilation package build."
 
         # 5. Correctly structure the original source package in the parent folder
-        cp dist/gramps-"$VERSION".tar.gz dist/gramps_"$VERSION".orig.tar.gz
+        cp dist/gramps-"$VERSION".tar.gz dist/gramps_"$DEB_VERSION".orig.tar.gz
 
         cd dist
         tar zxf gramps-"$VERSION".tar.gz

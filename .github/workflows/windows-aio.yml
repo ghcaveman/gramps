@@ -57,13 +57,17 @@ jobs:
         update: true
     - name: Set GoatGramps release number from the tag
       run: |
-        # gg-6.1.0-7 makes this build report itself as 6.1.0+gg.7. Builds
-        # not made from a gg- tag keep the number in gramps/version.py.
-        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)$ ]]; then
+        # gg-6.1.0-7 makes this build report itself as 6.1.0+gg.7, and the
+        # release candidate gg-6.1.0-7-rc1 as 6.1.0+gg.7rc1. Builds not made
+        # from a gg- tag keep the numbers in gramps/version.py.
+        if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)(-rc([0-9]+))?$ ]]; then
           release="${BASH_REMATCH[1]}"
-          sed -E "s/^(GOATGRAMPS_RELEASE = )[0-9]+/\1$release/" gramps/version.py > version.tmp
+          rc="${BASH_REMATCH[3]:-0}"
+          sed -E -e "s/^(GOATGRAMPS_RELEASE = )[0-9]+/\1$release/" \
+            -e "s/^(GOATGRAMPS_RC = )[0-9]+/\1$rc/" gramps/version.py > version.tmp
           mv version.tmp gramps/version.py
           grep -E "^GOATGRAMPS_RELEASE = $release([^0-9]|$)" gramps/version.py
+          grep -E "^GOATGRAMPS_RC = $rc([^0-9]|$)" gramps/version.py
         fi
     - name: Build
       env:
@@ -72,7 +76,8 @@ jobs:
         cd aio
         build_number="$BUILD_NUMBER"
         if [[ -z "$build_number" ]]; then
-          if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)$ ]]; then
+          if [[ "$GITHUB_REF_NAME" =~ ^gg-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+(-rc[0-9]+)?)$ ]]; then
+            # "7", or "7-rc1" for a release candidate
             build_number="${BASH_REMATCH[1]}"
           else
             build_number=1
