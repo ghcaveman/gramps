@@ -439,7 +439,11 @@ class StoreTest(EntryTestCase):
         taken = self.write("Media", "a.jpg", text="other")
         source = self.write("Downloads", "x.jpg")
         first = entry.store_file(self.db, source, "a.jpg")
-        self.assertEqual(first, os.path.join(self.base, "a_2.jpg"))
+        # Gramps' media_path() is in lower case on Windows.
+        self.assertEqual(
+            os.path.normcase(first),
+            os.path.normcase(os.path.join(self.base, "a_2.jpg")),
+        )
         self.assertEqual(entry.store_file(self.db, source, "a.jpg"), first)
         self.assertTrue(os.path.exists(source))
         with open(taken, encoding="utf-8") as handle:
