@@ -100,6 +100,7 @@ from .gwizard_base import (
     relative_match_problem,
     tidy_source_title,
 )
+from .gwizard_filemerge_blankcites import blank_citations
 from .gwizard_filemerge_events import (
     event_covers,
     has_new_pictures,
@@ -1284,6 +1285,23 @@ class GedGWizard(GWizardBase):
                     )
                 )
 
+        # Tree citations with no page that an incoming one may complete.
+        for blank in blank_citations(self.db, t_person, source_db, s_person):
+            s_citation = source_db.get_citation_from_handle(blank.incoming_handle)
+            rows.append(
+                GWizardCompareRow(
+                    status="differ",
+                    field=_("Citation without a page"),
+                    source_val=s_citation.get_page(),
+                    target_val="",
+                    field_type="blank_citation",
+                    extra_data={
+                        "source_handle": blank.incoming_handle,
+                        "target_handle": blank.tree_handle,
+                    },
+                )
+            )
+
         # 8. Alternate names, attributes, addresses and notes. Items found
         # on both sides match and are not listed; the rest are source_only or
         # target_only rows so the Diff list flags the person.
@@ -2282,6 +2300,37 @@ class GedGWizard(GWizardBase):
             finally:
                 copies_in_progress.discard(("citation", s_citation_handle))
             return None
+
+        def complete_citation(
+            t_citation_handle: CitationHandle,
+            s_citation_handle: CitationHandle,
+            trans: Any,
+        ) -> None:
+            """
+            Fill in a tree citation that has no page from an incoming one:
+            its page, the date if the tree's has none, and its notes,
+            attributes and pictures. What the tree's holds is kept.
+            """
+            s_citation = source_db.get_citation_from_handle(s_citation_handle)
+            t_citation = self.db.get_citation_from_handle(t_citation_handle)
+            t_citation.set_page(s_citation.get_page())
+            t_date = t_citation.get_date_object()
+            if t_date is None or t_date.is_empty():
+                t_citation.set_date_object(copy.deepcopy(s_citation.get_date_object()))
+            for s_note_handle in s_citation.get_note_list():
+                t_note_handle = copy_note(s_note_handle, trans)
+                if t_note_handle and t_note_handle not in t_citation.get_note_list():
+                    t_citation.add_note(t_note_handle)
+            known = {
+                (str(attribute.get_type()), attribute.get_value())
+                for attribute in t_citation.get_attribute_list()
+            }
+            for attribute in s_citation.get_attribute_list():
+                if (str(attribute.get_type()), attribute.get_value()) not in known:
+                    t_citation.add_attribute(copy.deepcopy(attribute))
+            self.db.commit_citation(t_citation, trans)
+            add_new_media(t_citation_handle, s_citation, trans)
+            remember("citation", s_citation_handle, t_citation_handle)
 
         # Helper to resolve references on an Event
         def resolve_references_for_event(new_event: Any, trans: Any) -> None:
@@ -3566,6 +3615,15 @@ class GedGWizard(GWizardBase):
                     s_title = s_person.get_primary_name().get_title().strip()
                     if s_title:
                         t_person.get_primary_name().set_title(s_title)
+
+                # Tree citations with no page the user chose to complete.
+                # This comes before anything else that brings citations, so
+                # the completed ones are recognised and not added again.
+                for blank in blank_citations(self.db, t_person, source_db, s_person):
+                    if resolutions.get(blank.key) == "source":
+                        complete_citation(
+                            blank.tree_handle, blank.incoming_handle, trans
+                        )
 
                 # 2d. Citations on the primary name and on the person
                 if resolutions.get("name_sources") == "source":
