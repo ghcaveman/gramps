@@ -387,6 +387,7 @@ gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizardwikidata.py
 gramps/gen/gwizard/gwizardwikitree.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
+gramps/gen/gwizard/gwizardnaracensus.py
 gramps/gen/gwizard/gwizardlocmatch.py
 gramps/gen/gwizard/gwizardlocmerge.py
 gramps/gen/gwizard/gwizardlocpages.py
@@ -977,6 +978,7 @@ gramps/plugins/tool/gwizardwikitreemerge.py
 gramps/plugins/tool/gwizardwikitreesource.py
 gramps/plugins/tool/gwizardnara.py
 gramps/plugins/tool/gwizardnarasource.py
+gramps/plugins/tool/gwizardnaracensussource.py
 gramps/plugins/tool/gwizardwikitreecitesource.py
 gramps/plugins/tool/gwizardnaracitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py

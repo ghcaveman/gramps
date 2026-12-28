@@ -125,6 +125,8 @@ class GWizardNaraToolTest(unittest.TestCase):
                 "gwizardnarasource",
                 "gwizardcitescan",
                 "gwizardnaracitesource",
+                "gwizardnaracensusrecordsource",
+                "gwizardnaracensuscitesource",
             ],
         )
 
