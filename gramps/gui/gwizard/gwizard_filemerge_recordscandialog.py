@@ -635,7 +635,11 @@ class RecordScanDialog(Gtk.Dialog):
         self.dbstate = dbstate
         self.uistate = uistate
         self.db = dbstate.db
-        self.sources = list(sources) if sources is not None else discover_sources()
+        self.sources = (
+            list(sources)
+            if sources is not None
+            else [s for s in discover_sources() if not s.citations_only]
+        )
         self.cache = (
             cache if cache is not None else ScanCache(default_cache_path(self.db))
         )
