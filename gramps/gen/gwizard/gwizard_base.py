@@ -57,7 +57,7 @@ from gramps.gen.types import (
     RepositoryHandle,
     SourceHandle,
 )
-from gramps.gen.lib import Person, Event, Name
+from gramps.gen.lib import Person, Event, Name, SrcAttribute
 from gramps.gen.soundex import soundex
 from gramps.gen.utils.db import get_birth_or_fallback
 from gramps.gen.const import GRAMPS_LOCALE as glocale
@@ -547,6 +547,29 @@ def source_signature(source: Any) -> tuple[str, str, str] | None:
         normalize_source_text(source.get_author()),
         normalize_source_text(source.get_publication_info()),
     )
+
+
+def tidy_source_title(source: Any) -> bool:
+    """
+    Give a source its short name as title when its title is a full reference.
+
+    RootsMagic writes a whole footnote as the title ("Ancestry.com, <i>1910
+    Census</i> (N.p.: ..., n.d.).") and the name of the source, which other
+    programs use as the title, as the abbreviation. The reference is kept as
+    an attribute of the source. Returns True when the title was changed.
+    """
+    title = source.get_title() or ""
+    name = (source.get_abbreviation() or "").strip()
+    if not name or "<i>%s</i>" % name.casefold() not in title.casefold():
+        return False
+    if normalize_source_text(title) == normalize_source_text(name):
+        return False
+    attribute = SrcAttribute()
+    attribute.set_type(_("Full Reference"))
+    attribute.set_value(title)
+    source.add_attribute(attribute)
+    source.set_title(name)
+    return True
 
 
 # ------------------------------------------------------------
