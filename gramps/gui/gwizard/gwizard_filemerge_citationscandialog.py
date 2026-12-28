@@ -29,6 +29,15 @@ gramps/gen/gwizard/gwizard_filemerge_citationscan.py;
 the record searches are the Multi-Archive Record Scan's
 (gwizard_filemerge_recordscan), sharing its saved results.
 
+Facts with no citation
+----------------------
+Events (and families, people, other names, ...) that nothing cites are listed
+too, as rows of their own (gwizard_filemerge_uncited), and searched for the
+same way. Cite adds a citation to the selected one: one its people already
+have elsewhere, another from the tree, or a new one. When a record source's
+merge window adds citations for the person, the scan offers to put one on the
+fact as well.
+
 Looking for images
 ------------------
 Each citation shows its gap (missing file, no image, thin), the kind of
@@ -180,6 +189,17 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     stranded_images,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import RateLimiter
+from gramps.gen.gwizard.gwizard_filemerge_uncited import (
+    KIND_EVENT,
+    KIND_FAMILY,
+    Suggestion,
+    UncitedItem,
+    UncitedReader,
+    add_citation,
+    is_uncited_key,
+    item_key,
+)
+from gramps.gen.db.txn import DbTxn
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -204,7 +224,9 @@ COL_PERSON_HANDLE = 13
 COL_GAP = 14
 COL_TYPE = 15
 COL_IDS = 16
-FIXED_COLUMNS = 17
+COL_IN_TREE = 17
+COL_IN_TREE_SORT = 18
+FIXED_COLUMNS = 19
 
 # Work score backgrounds, by work_band().
 WORK_COLORS = {
@@ -235,6 +257,7 @@ GAP_WIDTH = 85
 TYPE_WIDTH = 85
 IDS_WIDTH = 160
 IMAGE_WIDTH = 55
+IN_TREE_WIDTH = 100
 MAX_SCREEN_FRACTION = 0.92
 
 # Response ids of the action buttons that keep the window open.
@@ -243,9 +266,17 @@ RESPONSE_EDIT = 2
 RESPONSE_SEARCH = 3
 RESPONSE_MERGE = 4
 RESPONSE_HELP = 5
+RESPONSE_CITE = 6
 
 SCOPE_ALL = "all"
 SCOPE_ACTIVE = "active"
+
+# What the list holds.
+LIST_ALL = "all"
+LIST_CITATIONS = "citations"
+LIST_UNCITED = "uncited"
+LIST_UNCITED_EVENTS = "uncited_events"
+LIST_IN_TREE = "in_tree"
 
 # Gap filter choices ("" shows every citation).
 GAP_ANY = ""
@@ -350,6 +381,33 @@ def help_lines() -> list[str]:
             "Names record: record numbers found in the citation's text or image "
             "names: a NARA NAID, a FamilySearch ARK, an Ancestry record, a "
             "Find a Grave memorial, a Chronicling America page, ..."
+        ),
+        "",
+        _("FACTS WITH NO CITATION"),
+        _(
+            'A row whose Source is "(no citation)" is an event nothing cites, '
+            "or another name, attribute, address or association with no "
+            "citation. Families and people are listed only when they have no "
+            "citation and no event either. Set List to show only these. "
+            "Markers left by an import (_FSLINK, _UID, ...) are not listed."
+        ),
+        _(
+            "A scan searches for them like citations, by the event's date, "
+            "place and people. Facts about someone who may be living have "
+            "little Work, so they are not searched unless Work at least is "
+            "lowered."
+        ),
+        _(
+            "In your tree: the citation its people already have elsewhere that "
+            "fits best, judged by its source title, page and year only: check "
+            "that the record does say so. 90% is a record of that kind of "
+            "event; 60% one that often mentions it."
+        ),
+        _(
+            "Cite adds a citation to the fact: one of those, another from the "
+            "tree, or a new one. After Open Record adds citations for the "
+            "person, the scan offers to cite the fact with one of them. A "
+            "cited fact leaves the list; Edit > Undo takes it back."
         ),
         "",
         _("EACH ARCHIVE'S COLUMNS"),
@@ -647,7 +705,25 @@ class CitationScanDialog(Gtk.Dialog):
     def _build_filter_bar(self) -> Gtk.Widget:
         """Gap and record type filters."""
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        box.pack_start(Gtk.Label(label=_("Gap:")), False, False, 0)
+        box.pack_start(Gtk.Label(label=_("List:")), False, False, 0)
+        self.list_combo = Gtk.ComboBoxText()
+        self.list_combo.append(LIST_ALL, _("Citations and uncited facts"))
+        self.list_combo.append(LIST_CITATIONS, _("Citations"))
+        self.list_combo.append(LIST_UNCITED, _("Uncited facts"))
+        self.list_combo.append(LIST_UNCITED_EVENTS, _("Uncited events"))
+        self.list_combo.append(LIST_IN_TREE, _("Uncited, with a likely citation"))
+        self.list_combo.set_active_id(LIST_ALL)
+        self.list_combo.set_tooltip_text(
+            _(
+                "An uncited fact is an event, name, ... that no citation "
+                "supports. A scan works only on what is chosen here. The last "
+                "choice shows those whose people already have a citation that "
+                "may support them."
+            )
+        )
+        self.list_combo.connect("changed", self.cb_filter_changed)
+        box.pack_start(self.list_combo, False, False, 0)
+        box.pack_start(Gtk.Label(label=_("Gap:")), False, False, 12)
         self.gap_combo = Gtk.ComboBoxText()
         self.gap_combo.append(GAP_ANY, _("Any"))
         self.gap_combo.append(GAP_IMAGES, _("Missing file or no image"))
@@ -962,6 +1038,8 @@ class CitationScanDialog(Gtk.Dialog):
             str,
             str,
             str,
+            str,
+            float,
         ]
         for source in self.sources:
             base = len(types)
@@ -1015,6 +1093,7 @@ class CitationScanDialog(Gtk.Dialog):
             (_("Gap"), COL_GAP, COL_GAP, GAP_WIDTH),
             (_("Needs"), COL_ISSUES, COL_ISSUES, ISSUES_WIDTH),
             (_("Names record"), COL_IDS, COL_IDS, IDS_WIDTH),
+            (_("In your tree"), COL_IN_TREE, COL_IN_TREE_SORT, IN_TREE_WIDTH),
         ):
             renderer = Gtk.CellRendererText()
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
@@ -1022,6 +1101,8 @@ class CitationScanDialog(Gtk.Dialog):
             column.set_sort_column_id(sort_col)
             self._fix_width(column, width)
             self.tree_view.append_column(column)
+            if col == COL_IN_TREE:
+                self.in_tree_column = column
 
         for group in self.columns:
             renderer = Gtk.CellRendererText()
@@ -1138,9 +1219,16 @@ class CitationScanDialog(Gtk.Dialog):
         )
         self.btn_export = self.add_button(_("_Export CSV..."), RESPONSE_EXPORT)
         self.btn_export.set_tooltip_text(_("Save the list as a CSV file."))
-        self.btn_edit = self.add_button(_("_Edit Citation..."), RESPONSE_EDIT)
+        self.btn_edit = self.add_button(_("_Edit..."), RESPONSE_EDIT)
         self.btn_edit.set_tooltip_text(
-            _("Open the selected citation in the citation editor.")
+            _("Open the selected citation, or uncited event, in its editor.")
+        )
+        self.btn_cite = self.add_button(_("C_ite..."), RESPONSE_CITE)
+        self.btn_cite.set_tooltip_text(
+            _(
+                "Add a citation to the selected uncited fact: one its people "
+                "already have, another from the Family Tree, or a new one."
+            )
         )
         self.btn_search = self.add_button(_("Open _Search..."), RESPONSE_SEARCH)
         self.btn_search.set_tooltip_text(
@@ -1253,7 +1341,7 @@ class CitationScanDialog(Gtk.Dialog):
         and "names a record" filters: the citations a scan or a fetch works
         on.
         """
-        if not self._in_scope(item):
+        if not self._in_scope(item) or not self._in_list(item):
             return False
         gap = self.gap_combo.get_active_id() or GAP_ANY
         if gap == GAP_IMAGES and item.gap not in (GAP_DANGLING, GAP_BARE):
@@ -1266,6 +1354,27 @@ class CitationScanDialog(Gtk.Dialog):
         if self.ids_only_check.get_active() and not item.ids:
             return False
         return True
+
+    def _in_list(self, item: CitationItem) -> bool:
+        """Whether an item is of the kind chosen under List."""
+        chosen = self.list_combo.get_active_id() or LIST_ALL
+        if chosen == LIST_ALL:
+            return True
+        if not isinstance(item, UncitedItem):
+            return chosen == LIST_CITATIONS
+        if chosen == LIST_UNCITED_EVENTS:
+            return item.kind == KIND_EVENT
+        if chosen == LIST_IN_TREE:
+            return item.best_suggestion() is not None
+        return chosen == LIST_UNCITED
+
+    def citation_items(self) -> list[CitationItem]:
+        """Return the listed citations, without the uncited facts."""
+        return [item for item in self.items.values() if not item.uncited]
+
+    def uncited_items(self) -> list[UncitedItem]:
+        """Return the listed facts with no citation."""
+        return [i for i in self.items.values() if isinstance(i, UncitedItem)]
 
     def _selected(self) -> tuple[CitationHandle | None, Gtk.TreeViewColumn | None]:
         """Return the selected citation's handle and the focused column."""
@@ -1326,6 +1435,7 @@ class CitationScanDialog(Gtk.Dialog):
         item = self.items.get(handle) if handle else None
         busy = self.scanning
         self.btn_edit.set_sensitive(item is not None and self.uistate is not None)
+        self.btn_cite.set_sensitive(isinstance(item, UncitedItem) and not busy)
         self.btn_merge.set_sensitive(
             item is not None and not busy and bool(self._openable(item))
         )
@@ -1367,6 +1477,8 @@ class CitationScanDialog(Gtk.Dialog):
         self.store.clear()
         self.rows.clear()
         items = build_citation_items(self.db, adapters=self.adapters)
+        citations = len(items)
+        items.extend(UncitedReader(self.db).build())
         self.items = {item.handle: item for item in items}
         self.by_person = {}
         for item in items:
@@ -1396,11 +1508,12 @@ class CitationScanDialog(Gtk.Dialog):
         self._refresh_missing()
         self.status_label.set_text(
             _(
-                "%d citations, worst first. Click a Scan button to look for "
-                "records for the people of the worst ones; double-click a "
-                "citation to edit it, or a confidence to open the record."
+                "%(citations)d citations and %(uncited)d facts with no citation, "
+                "worst first. Click a Scan button to look for records for the "
+                "people of the worst ones; double-click a row to edit it, or a "
+                "confidence to open the record."
             )
-            % len(items)
+            % {"citations": citations, "uncited": len(items) - citations}
         )
 
     def _fill_type_combo(self) -> None:
@@ -1419,24 +1532,28 @@ class CitationScanDialog(Gtk.Dialog):
 
     def _row_values(self, item: CitationItem) -> list[Any]:
         """Return the fixed and (empty) source cells of a row."""
+        uncited = item if isinstance(item, UncitedItem) else None
+        best = uncited.best_suggestion() if uncited is not None else None
         row: list[Any] = [
             item.handle,
             item.work,
             WORK_COLORS[work_band(item.work)],
             item.gramps_id,
             item.person_text(),
-            item.source_title,
-            item.page,
+            _("(no citation)") if uncited is not None else item.source_title,
+            uncited.fact_text() if uncited is not None else item.page,
             item.date_text,
             item.year or 0,
-            confidence_text(item.confidence),
-            item.confidence,
+            "" if uncited is not None else confidence_text(item.confidence),
+            -1 if uncited is not None else item.confidence,
             item.media_count,
             item.issue_summary(),
             item.person_handle,
             gap_text(item.gap),
             type_text(item.record_type),
             ", ".join(rid.label() for rid in item.ids),
+            f"{best.gramps_id} · {best.score:.0f}%" if best is not None else "",
+            best.score if best is not None else 0.0,
         ]
         for _group in self.columns:
             row.extend(["", "", -4.0, None, ""])
@@ -1520,12 +1637,13 @@ class CitationScanDialog(Gtk.Dialog):
     def _refresh_summary(self) -> None:
         """Count citations by work band, and per source what was found."""
         bands = {"high": 0, "medium": 0, "low": 0, "none": 0}
-        for item in self.items.values():
+        citations = self.citation_items()
+        for item in citations:
             bands[work_band(item.work)] += 1
         gaps = {gap: 0 for gap in (GAP_DANGLING, GAP_BARE, GAP_THIN, GAP_NONE)}
-        for item in self.items.values():
+        for item in citations:
             gaps[item.gap] = gaps.get(item.gap, 0) + 1
-        named = sum(1 for item in self.items.values() if item.ids)
+        named = sum(1 for item in citations if item.ids)
         lines = [
             _(
                 "Work needed: %(high)d high (60+), %(medium)d medium (35-59), "
@@ -1543,6 +1661,21 @@ class CitationScanDialog(Gtk.Dialog):
                 "named": named,
             },
         ]
+        uncited = self.uncited_items()
+        if uncited:
+            lines.append(
+                _(
+                    "No citation: %(events)d events and %(other)d other facts · "
+                    "%(living)d about people who may be living (not searched by "
+                    "default) · %(likely)d have a likely citation in your tree"
+                )
+                % {
+                    "events": sum(1 for i in uncited if i.kind == KIND_EVENT),
+                    "other": sum(1 for i in uncited if i.kind != KIND_EVENT),
+                    "living": sum(1 for i in uncited if i.living),
+                    "likely": sum(1 for i in uncited if i.best_suggestion()),
+                }
+            )
         threshold = self.threshold()
         for group in self.shown_groups():
             sid = group.source.source_id
@@ -1557,7 +1690,7 @@ class CitationScanDialog(Gtk.Dialog):
             lines.append(
                 _(
                     "%(source)s: %(searched)d of %(people)d people searched · "
-                    "%(likely)d citations with a likely record (≥%(t)d%%) · "
+                    "%(likely)d rows with a likely record (≥%(t)d%%) · "
                     "%(cited)d citations already cite a record"
                 )
                 % {
@@ -1568,11 +1701,7 @@ class CitationScanDialog(Gtk.Dialog):
                     "t": int(threshold),
                     "cited": cited,
                 }
-                + (
-                    " · " + _("%d citations searched or fetched") % asked
-                    if asked
-                    else ""
-                )
+                + (" · " + _("%d rows searched or fetched") % asked if asked else "")
             )
         self.summary_label.set_text("\n".join(lines))
 
@@ -1589,8 +1718,17 @@ class CitationScanDialog(Gtk.Dialog):
         )
 
     def refresh_citation(self, handle: CitationHandle) -> None:
-        """Read one citation again (after an edit) and redraw its row."""
-        item = read_citation(self.db, handle, self.adapters)
+        """
+        Read one citation (or uncited fact) again, after an edit, and redraw
+        its row; a fact that is cited by now leaves the list.
+        """
+        item: CitationItem | None
+        if is_uncited_key(handle):
+            item = UncitedReader(self.db).read(handle)
+        elif self.db.has_citation_handle(handle):
+            item = read_citation(self.db, handle, self.adapters)
+        else:
+            item = None
         tree_iter = self.rows.get(handle)
         if item is None:
             if tree_iter is not None:
@@ -1652,9 +1790,17 @@ class CitationScanDialog(Gtk.Dialog):
         connect = getattr(self.db, "connect", None)
         if connect is None:
             return
-        for signal in ("citation-update", "citation-add"):
+        watched: dict[str, Callable[..., None]] = {
+            "citation-update": self.cb_citations_changed,
+            "citation-add": self.cb_citations_changed,
+        }
+        for change in ("update", "add", "delete"):
+            watched[f"event-{change}"] = self.cb_events_changed
+            watched[f"family-{change}"] = self.cb_families_changed
+            watched[f"person-{change}"] = self.cb_people_changed
+        for signal, callback in watched.items():
             try:
-                self._signal_keys.append(connect(signal, self.cb_citations_changed))
+                self._signal_keys.append(connect(signal, callback))
             except Exception:
                 LOG.debug("Could not watch %s", signal, exc_info=True)
         try:
@@ -1666,6 +1812,46 @@ class CitationScanDialog(Gtk.Dialog):
         """Redraw citations the database says changed."""
         for handle in handles:
             self.refresh_citation(handle)
+
+    def _refresh_uncited(self, keys: list[CitationHandle]) -> None:
+        """
+        Read facts again that may have become cited, or uncited, and redraw
+        those listed or to be listed.
+        """
+        reader = UncitedReader(self.db)
+        for key in dict.fromkeys(keys):
+            if key in self.items or reader.read(key) is not None:
+                self.refresh_citation(key)
+
+    def cb_events_changed(self, handles: list[str]) -> None:
+        """Redraw events that were changed, added or deleted."""
+        self._refresh_uncited([item_key(KIND_EVENT, handle) for handle in handles])
+
+    def cb_families_changed(self, handles: list[str]) -> None:
+        """Redraw families that were changed, added or deleted."""
+        self._refresh_uncited([item_key(KIND_FAMILY, handle) for handle in handles])
+
+    def cb_people_changed(self, handles: list[str]) -> None:
+        """Redraw the facts of people who were changed, added or deleted."""
+        reader = UncitedReader(self.db)
+        changed = set(handles)
+        keys = [
+            item.handle
+            for item in self.uncited_items()
+            if item.target in changed or any(h in changed for h, _name in item.people)
+        ]
+        for handle in handles:
+            keys.extend(reader.person_keys(handle))
+            person = (
+                self.db.get_person_from_handle(handle)
+                if self.db.has_person_handle(handle)
+                else None
+            )
+            if person is not None:
+                keys.extend(
+                    item_key(KIND_EVENT, ref.ref) for ref in person.get_event_ref_list()
+                )
+        self._refresh_uncited(keys)
 
     def cb_citations_gone(self, handles: list[CitationHandle]) -> None:
         """Drop deleted citations from the list."""
@@ -1797,7 +1983,7 @@ class CitationScanDialog(Gtk.Dialog):
         if not chosen or (not people and not jobs):
             self.status_label.set_text(
                 _(
-                    "No citation needs that much work, or none is routed to "
+                    "Nothing listed needs that much work, or none is routed to "
                     "these archives (see 'Only likely archives')."
                 )
             )
@@ -2010,9 +2196,27 @@ class CitationScanDialog(Gtk.Dialog):
     # -----------------------------------------------------------------
     # Opening records and citations
     # -----------------------------------------------------------------
+    def edit_fact(self, item: UncitedItem) -> None:
+        """Open an uncited fact's event, family or person in its editor."""
+        from gramps.gen.errors import WindowActiveError
+        from gramps.gui.editors import EditEvent, EditFamily, EditPerson
+
+        editor, obj = {
+            KIND_EVENT: (EditEvent, self.db.get_event_from_handle),
+            KIND_FAMILY: (EditFamily, self.db.get_family_from_handle),
+        }.get(item.kind, (EditPerson, self.db.get_person_from_handle))
+        try:
+            editor(self.dbstate, self.uistate, [], obj(item.target))
+        except WindowActiveError:
+            pass
+
     def edit_citation(self, handle: CitationHandle) -> None:
-        """Open a citation in the Gramps citation editor."""
+        """Open a citation in the Gramps citation editor, or a fact in its own."""
         if self.uistate is None:
+            return
+        item = self.items.get(handle)
+        if isinstance(item, UncitedItem):
+            self.edit_fact(item)
             return
         citation = self.db.get_citation_from_handle(handle)
         if citation is None:
@@ -2030,6 +2234,158 @@ class CitationScanDialog(Gtk.Dialog):
             )
         except WindowActiveError:
             pass
+
+    # -----------------------------------------------------------------
+    # Citing an uncited fact
+    # -----------------------------------------------------------------
+    def cite(self, handle: CitationHandle, citation_handle: CitationHandle) -> bool:
+        """Add a citation to an uncited fact; whether it was added."""
+        item = self.items.get(handle)
+        if not isinstance(item, UncitedItem) or not citation_handle:
+            return False
+        with DbTxn(_("Cite %s") % item.what, self.db) as trans:
+            added = add_citation(self.db, item, citation_handle, trans)
+        if added:
+            citation = self.db.get_citation_from_handle(citation_handle)
+            message = _("%(fact)s of %(person)s now cites %(citation)s.") % {
+                "fact": item.what,
+                "person": item.person_text() or item.gramps_id,
+                "citation": citation.get_gramps_id(),
+            }
+        else:
+            message = _("Not cited: it was changed, or cited, meanwhile.")
+        self.refresh_citation(handle)
+        self.status_label.set_text(message)
+        return added
+
+    def cite_from_tree(self, handle: CitationHandle) -> None:
+        """Choose a citation (or a source, for a new citation) for a fact."""
+        from gramps.gen.lib import Source
+        from gramps.gui.selectors import SelectorFactory
+
+        chosen = SelectorFactory("Citation")(self.dbstate, self.uistate, []).run()
+        if chosen is None:
+            return
+        if isinstance(chosen, Source):
+            self.cite_new(handle, chosen)
+        else:
+            self.cite(handle, chosen.get_handle())
+
+    def cite_new(self, handle: CitationHandle, source: Any = None) -> None:
+        """Write a new citation for a fact, in the Gramps citation editor."""
+        from gramps.gen.errors import WindowActiveError
+        from gramps.gen.lib import Citation, Source
+        from gramps.gui.editors import EditCitation
+
+        item = self.items.get(handle)
+        try:
+            EditCitation(
+                self.dbstate,
+                self.uistate,
+                [],
+                Citation(),
+                source or Source(),
+                callback=lambda new: self.cite(handle, new),
+                callertitle=item.what if isinstance(item, UncitedItem) else None,
+            )
+        except WindowActiveError:
+            pass
+
+    def cite_entries(self, item: UncitedItem) -> list[tuple[str, Callable[[], Any]]]:
+        """Return (menu label, action) for each way to cite a fact."""
+        entries: list[tuple[str, Callable[[], Any]]] = [
+            (
+                _("Cite with %s") % suggestion.label(),
+                functools.partial(self.cite, item.handle, suggestion.handle),
+            )
+            for suggestion in item.suggestions
+        ]
+        if self.uistate is not None:
+            entries.append(
+                (
+                    _("Choose a citation from the Family Tree..."),
+                    functools.partial(self.cite_from_tree, item.handle),
+                )
+            )
+            entries.append(
+                (
+                    _("New citation..."),
+                    functools.partial(self.cite_new, item.handle),
+                )
+            )
+        return entries
+
+    def offer_citations(
+        self,
+        handle: CitationHandle,
+        event: Any = None,
+        widget: Gtk.Widget | None = None,
+    ) -> None:
+        """Offer a menu of ways to cite an uncited fact."""
+        item = self.items.get(handle)
+        entries = self.cite_entries(item) if isinstance(item, UncitedItem) else []
+        if not entries:
+            self.status_label.set_text(_("There is no citation to offer."))
+            return
+        menu = Gtk.Menu()
+        for label, action in entries:
+            entry = Gtk.MenuItem(label=label)
+            entry.connect("activate", lambda _w, act=action: act())
+            menu.append(entry)
+        menu.show_all()
+        self._popup(menu, event, widget)
+
+    def _ask_cite(self, item: UncitedItem, suggestion: Suggestion) -> bool:
+        """Ask whether to cite a fact with a citation a merge just added."""
+        from gramps.gui.dialog import QuestionDialog2
+
+        return bool(
+            QuestionDialog2(
+                _("Cite this too?"),
+                _(
+                    "The merge added this citation for %(person)s:\n\n"
+                    "%(citation)s\n\n"
+                    "%(fact)s still has no citation. Cite it with this one, if "
+                    "the record supports it?"
+                )
+                % {
+                    "person": item.person_text(),
+                    "citation": suggestion.label(),
+                    "fact": item.fact_text(),
+                },
+                _("_Cite"),
+                _("_Leave Uncited"),
+                parent=self,
+            ).run()
+        )
+
+    def _citations_before(self, item: CitationItem) -> set[CitationHandle]:
+        """Return the citations an uncited fact's person has now."""
+        if not item.uncited:
+            return set()
+        return set(UncitedReader(self.db).person_citations(item.person_handle))
+
+    def _offer_new_citation(
+        self, handle: CitationHandle, before: set[CitationHandle]
+    ) -> None:
+        """
+        After a record source's window closed: when it gave the person of an
+        uncited fact a citation but not the fact, offer to cite the fact
+        with it (the best one, if several).
+        """
+        if not is_uncited_key(handle):
+            return
+        self.refresh_citation(handle)
+        item = self.items.get(handle)
+        if not isinstance(item, UncitedItem):
+            return
+        reader = UncitedReader(self.db)
+        new = [
+            h for h in reader.person_citations(item.person_handle) if h not in before
+        ]
+        best = next(iter(reader.suggest(item, new)), None)
+        if best is not None and self._ask_cite(item, best):
+            self.cite(handle, best.handle)
 
     def offer_records(
         self,
@@ -2117,6 +2473,7 @@ class CitationScanDialog(Gtk.Dialog):
         )
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
+        before = self._citations_before(item)
         try:
             changed = source.open_merge(
                 self.dbstate, self.uistate, item.person_handle, match.match, parent=self
@@ -2134,6 +2491,7 @@ class CitationScanDialog(Gtk.Dialog):
             )
             return
         self._after_open(item.person_handle, changed, source.title)
+        self._offer_new_citation(handle, before)
 
     def open_cited(
         self, handle: CitationHandle, group: SourceColumns, key: str
@@ -2175,6 +2533,7 @@ class CitationScanDialog(Gtk.Dialog):
         item = self.items.get(handle)
         if item is None or not item.person_handle:
             return
+        before = self._citations_before(item)
         try:
             changed = source.open_search(
                 self.dbstate, self.uistate, item.person_handle, parent=self
@@ -2189,6 +2548,7 @@ class CitationScanDialog(Gtk.Dialog):
             self.status_label.set_text(str(err))
             return
         self._after_open(item.person_handle, changed, source.title)
+        self._offer_new_citation(handle, before)
 
     # -----------------------------------------------------------------
     # Callbacks
@@ -2215,6 +2575,8 @@ class CitationScanDialog(Gtk.Dialog):
         group = self.column_map.get(column)
         if group is not None:
             self.offer_records(handle, group)
+        elif column is self.in_tree_column and is_uncited_key(handle):
+            self.offer_citations(handle)
         else:
             self.edit_citation(handle)
 
@@ -2236,9 +2598,17 @@ class CitationScanDialog(Gtk.Dialog):
             return True
         menu = Gtk.Menu()
         if self.uistate is not None:
-            entry = Gtk.MenuItem(label=_("Edit citation %s") % item.gramps_id)
+            entry = Gtk.MenuItem(
+                label=(_("Edit %s") if item.uncited else _("Edit citation %s"))
+                % item.gramps_id
+            )
             entry.connect("activate", lambda _w: self.edit_citation(handle))
             menu.append(entry)
+        if isinstance(item, UncitedItem):
+            for label, action in self.cite_entries(item):
+                entry = Gtk.MenuItem(label=label)
+                entry.connect("activate", lambda _w, act=action: act())
+                menu.append(entry)
         group = self.column_map.get(column)
         groups = [group] if group is not None else self.shown_groups()
         for label, action in self._record_entries(item, groups)[:15]:
@@ -2264,10 +2634,16 @@ class CitationScanDialog(Gtk.Dialog):
         return True
 
     def cb_edit(self, _button: Gtk.Button) -> None:
-        """Edit Citation: the selected citation."""
+        """Edit: the selected citation, or an uncited fact's event, ..."""
         handle, _column = self._selected()
         if handle:
             self.edit_citation(handle)
+
+    def cb_cite(self, button: Gtk.Button) -> None:
+        """Cite: the ways to cite the selected uncited fact."""
+        handle, _column = self._selected()
+        if handle:
+            self.offer_citations(handle, widget=button)
 
     def cb_open_merge(self, button: Gtk.Button) -> None:
         """Open Record: the focused source column, or every source."""
@@ -2305,6 +2681,16 @@ class CitationScanDialog(Gtk.Dialog):
         item = self.items.get(handle)
         if item is None:
             return ""
+        if group is None and isinstance(item, UncitedItem):
+            lines = [item.fact_text(), *(issue.text for issue in item.issues)]
+            if len(item.people) > 1:
+                lines.append(
+                    _("People: %s") % ", ".join(name for _h, name in item.people[:8])
+                )
+            if item.suggestions:
+                lines.append(_("Cited elsewhere for them (check the record says so):"))
+                lines.extend(f"  {s.label()}" for s in item.suggestions[:6])
+            return "\n".join(lines)
         if group is None:
             lines = [
                 _("Work %(work)d (quality %(quality)d of 100):")
@@ -2354,7 +2740,11 @@ class CitationScanDialog(Gtk.Dialog):
             what = (
                 _("Fetched %s") % result.key
                 if result.kind == KIND_FETCH
-                else _("Searched for this citation")
+                else (
+                    _("Searched for this fact")
+                    if item.uncited
+                    else _("Searched for this citation")
+                )
             )
             lines.append(
                 "%s %s: %s"
@@ -2430,9 +2820,15 @@ class CitationScanDialog(Gtk.Dialog):
     def filter_lines(self, shown: int) -> list[str]:
         """Return which citations an export holds: how many, and the filters."""
         lines = [
-            _("Shown: %(shown)d of %(total)d citations.")
+            (
+                _("Shown: %(shown)d of %(total)d citations and uncited facts.")
+                if self.uncited_items()
+                else _("Shown: %(shown)d of %(total)d citations.")
+            )
             % {"shown": shown, "total": len(self.items)}
         ]
+        if (self.list_combo.get_active_id() or LIST_ALL) != LIST_ALL:
+            lines.append(_("List: %s") % self.list_combo.get_active_text())
         gap = self.gap_combo.get_active_id() or GAP_ANY
         lines.append(
             _("Gap: %s") % (self.gap_combo.get_active_text() or "")
@@ -2468,7 +2864,7 @@ class CitationScanDialog(Gtk.Dialog):
             )
             return
         self.status_label.set_text(
-            _("Saved %(count)d of %(total)d citations to %(path)s.")
+            _("Saved %(count)d of %(total)d rows to %(path)s.")
             % {"count": count, "total": len(self.items), "path": path}
         )
 
@@ -2491,6 +2887,7 @@ class CitationScanDialog(Gtk.Dialog):
             _("Gap"),
             _("Record type"),
             _("Names record"),
+            _("In your tree"),
         ]
         groups = self.listed_groups()
         for group in groups:
@@ -2513,19 +2910,22 @@ class CitationScanDialog(Gtk.Dialog):
                 key=CitationItem.sort_key,
             )
             for item in ordered:
+                fact = item if isinstance(item, UncitedItem) else None
+                best_cite = fact.best_suggestion() if fact is not None else None
                 row: list[Any] = [
                     item.work,
                     item.gramps_id,
                     item.person_text(),
-                    item.source_title,
-                    item.page,
+                    _("(no citation)") if fact is not None else item.source_title,
+                    fact.fact_text() if fact is not None else item.page,
                     item.date_text,
-                    confidence_text(item.confidence),
+                    "" if fact is not None else confidence_text(item.confidence),
                     item.media_count,
                     item.issue_summary(),
                     gap_text(item.gap),
                     type_text(item.record_type),
                     "; ".join(rid.label() for rid in item.ids),
+                    best_cite.label() if best_cite is not None else "",
                 ]
                 for group in groups:
                     sid = group.source.source_id
@@ -2894,6 +3294,7 @@ class CitationScanDialog(Gtk.Dialog):
         actions = {
             RESPONSE_EXPORT: (self.cb_export, self.btn_export),
             RESPONSE_EDIT: (self.cb_edit, self.btn_edit),
+            RESPONSE_CITE: (self.cb_cite, self.btn_cite),
             RESPONSE_SEARCH: (self.cb_open_search, self.btn_search),
             RESPONSE_MERGE: (self.cb_open_merge, self.btn_merge),
             RESPONSE_HELP: (self.cb_help, self.btn_help),
