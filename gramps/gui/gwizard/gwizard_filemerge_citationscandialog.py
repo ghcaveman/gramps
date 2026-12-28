@@ -1900,6 +1900,10 @@ class CitationScanDialog(Gtk.Dialog):
         skipped = 0
         for source in sources:
             sid = source.source_id
+            if source.citations_only:
+                # It fetches what citations name; there is nobody to search.
+                plan[sid] = []
+                continue
 
             def is_cached(handle: PersonHandle, source: RecordSource = source) -> bool:
                 """
@@ -2501,8 +2505,8 @@ class CitationScanDialog(Gtk.Dialog):
         if item is None:
             return
         try:
-            changed = group.adapter.open_record(
-                self.dbstate, self.uistate, item.person_handle, key, parent=self
+            changed = group.adapter.open_for_citation(
+                self.dbstate, self.uistate, item, key, parent=self
             )
         except NotImplementedError:
             self.status_label.set_text(
@@ -2515,6 +2519,8 @@ class CitationScanDialog(Gtk.Dialog):
             return
         self._refresh_usage()
         self._after_open(item.person_handle, changed, group.source.title)
+        if changed and not item.person_handle:
+            self.refresh_citation(handle)
 
     def _after_open(
         self, person_handle: PersonHandle, changed: bool, title: str

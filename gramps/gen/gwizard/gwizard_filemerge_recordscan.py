@@ -415,6 +415,10 @@ class RecordSource(abc.ABC):
     # Set True by a source whose searches use RecordQuery.other_givens, so a
     # person's results saved before those names were known are not used.
     searches_other_names: bool = False
+    # True for a source that only fetches the records citations name (a
+    # census page, say) and cannot search for a person: the Multi-Archive
+    # Citation Scan offers it, the Multi-Archive Record Scan does not.
+    citations_only: bool = False
 
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
