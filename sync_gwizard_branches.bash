@@ -17,6 +17,9 @@
 # of gwizard_mediafix and gwizard_citationfix.
 #
 # In each clone it:
+#   -  stops if tools.gpr.py registers a plugin file git is not tracking (a
+#      new file that still needs "git add"), before committing and again
+#      before pushing,
 #   0. with --black, runs "black ." so the reformatting is committed below,
 #   1. commits changes to tracked files (untracked files are listed, never
 #      added),
@@ -308,6 +311,40 @@ PY
 }
 
 # ------------------------------------------------------------
+# Stop if tools.gpr.py registers a plugin file (fname="...") git is not
+# tracking. The commit below takes only tracked files, so tools.gpr.py would
+# be pushed without the new file, and Gramps then prints "Python file ...
+# does not exist" for every plugin load, which fails the build.
+# ------------------------------------------------------------
+check_registered_files() {
+    local dir="gramps/plugins/tool"
+    [[ -f "$dir/tools.gpr.py" ]] || return 0
+    local tracked name untracked
+    local -a missing=()
+    tracked=$'\n'$(git ls-files -- "$dir")$'\n'
+    while IFS= read -r name; do
+        [[ "$tracked" == *$'\n'"$dir/$name"$'\n'* ]] || missing+=("$dir/$name")
+    done < <(sed -nE "s/^[[:space:]]*fname[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\1/p" \
+        "$dir/tools.gpr.py" | sort -u)
+    [[ ${#missing[@]} -gt 0 ]] || return 0
+
+    echo "-- registered in $dir/tools.gpr.py but not in git:" >&2
+    for name in "${missing[@]}"; do
+        if [[ -f "$name" ]]; then
+            echo "     $name" >&2
+        else
+            echo "     $name (not on disk either)" >&2
+        fi
+    done
+    untracked=$(git ls-files --others --exclude-standard -- gramps)
+    if [[ -n "$untracked" ]]; then
+        echo "-- all untracked files under gramps/ (helpers and tests may be needed too):" >&2
+        echo "$untracked" | sed 's/^/     /' >&2
+    fi
+    fail "'git add' the new files (or remove their register() blocks)"
+}
+
+# ------------------------------------------------------------
 # One repo
 # ------------------------------------------------------------
 sync_repo() {
@@ -341,6 +378,9 @@ sync_repo() {
         echo "-- black ."
         "${BLACK[@]}" . || fail "black failed"
     fi
+
+    # Before committing, so tools.gpr.py never goes in without its files.
+    check_registered_files
 
     # 1. Commit changes to tracked files.
     if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
@@ -389,6 +429,9 @@ sync_repo() {
             fi
         done
     fi
+
+    # Again before pushing, in case a merge brought in the same gap.
+    check_registered_files
 
     # 5. Push if there is anything GitHub does not have.
     if ! git rev-parse -q --verify "origin/$branch" > /dev/null ||
