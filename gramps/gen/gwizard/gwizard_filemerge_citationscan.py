@@ -993,6 +993,21 @@ class CitationSource(abc.ABC):
         """
         raise NotImplementedError
 
+    def open_for_citation(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        item: CitationItem,
+        key: str,
+        parent: Any = None,
+    ) -> bool:
+        """
+        Open a record ``item`` cites, for an adapter that adds what the user
+        chooses to that citation. The default opens it for the citation's
+        person (see open_record).
+        """
+        return self.open_record(dbstate, uistate, item.person_handle, key, parent)
+
 
 # ------------------------------------------------------------
 #
