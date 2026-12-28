@@ -98,9 +98,11 @@ from .gwizard_base import (
     person_birth_year,
     place_covers,
     relative_match_problem,
+    tidy_source_title,
 )
 from .gwizard_filemerge_events import (
     event_covers,
+    has_new_pictures,
     pair_events,
     person_event_handles,
 )
@@ -659,6 +661,16 @@ class GedGWizard(GWizardBase):
         self.context["gedcom_path"] = gedcom_path
         return True
 
+    def _tidy_source_titles(self, source_db: DbWriteBase) -> None:
+        """
+        Title the incoming sources by name, so the tree's are recognised.
+        """
+        sources = list(source_db.iter_sources())
+        with DbTxn(_("GWizard Data Merge"), source_db) as trans:
+            for source in sources:
+                if tidy_source_title(source):
+                    source_db.commit_source(source, trans)
+
     def _load(self, **kwargs: Any) -> list[Person]:
         """
         Load source data into an in-memory dictionary database for analysis.
@@ -682,6 +694,7 @@ class GedGWizard(GWizardBase):
             source_db = import_as_dict(gedcom_path, user)
         if not source_db:
             raise RuntimeError(_("Failed to import GEDCOM file."))
+        self._tidy_source_titles(source_db)
 
         # Media paths in the incoming file are read from where it came from.
         mark_incoming(source_db, gedcom_path)
@@ -922,6 +935,12 @@ class GedGWizard(GWizardBase):
                     continue
             return "", "", None
 
+        def picture_status(s_obj: Any, t_obj: Any) -> str:
+            """Return "differ" for a matching pair with a picture to add."""
+            if has_new_pictures(self.db, t_obj, source_db, s_obj):
+                return "differ"
+            return "match"
+
         def vital_status(
             s_handle: EventHandle | None,
             t_handle: EventHandle | None,
@@ -937,8 +956,9 @@ class GedGWizard(GWizardBase):
                 and t_event is not None
                 and event_covers(self.db, t_event, source_db, s_event)
             ):
-                return "match"
-            return get_status(s_val, t_val)
+                return picture_status(s_event, t_event)
+            status = get_status(s_val, t_val)
+            return picture_status(s_event, t_event) if status == "match" else status
 
         # 4. Compare Birth Event
         s_birth_dt, s_birth_pl, s_birth_h = get_event_details(
@@ -1204,7 +1224,7 @@ class GedGWizard(GWizardBase):
                 t_ref, t_ev = t_generic[found]
                 rows.append(
                     GWizardCompareRow(
-                        status="match",
+                        status=picture_status(s_ev, t_ev),
                         field=_("Event"),
                         source_val=s_label,
                         target_val=generic_event_label(self.db, t_ev),
@@ -1240,6 +1260,29 @@ class GedGWizard(GWizardBase):
                     extra_data={"source_handle": s_ref, "target_handle": t_ref},
                 )
             )
+
+        # The citations of the name and of the person are only listed when
+        # they bring a picture the tree's do not have.
+        for field_type, label, s_obj, t_obj in (
+            (
+                "name_sources",
+                _("Name Sources"),
+                s_person.get_primary_name(),
+                t_person.get_primary_name(),
+            ),
+            ("person_sources", _("Person Sources"), s_person, t_person),
+        ):
+            # The person's own media has rows of its own below.
+            if has_new_pictures(self.db, t_obj, source_db, s_obj, cited_only=True):
+                rows.append(
+                    GWizardCompareRow(
+                        status="differ",
+                        field=label,
+                        source_val=_("new image"),
+                        target_val="",
+                        field_type=field_type,
+                    )
+                )
 
         # 8. Alternate names, attributes, addresses and notes. Items found
         # on both sides match and are not listed; the rest are source_only or
@@ -2100,6 +2143,28 @@ class GedGWizard(GWizardBase):
                 )
             return None
 
+        def add_new_media(
+            t_citation_handle: CitationHandle, s_citation: Any, trans: Any
+        ) -> None:
+            """
+            Add the pictures of an incoming citation to the tree citation
+            used in its place, skipping any it already has.
+            """
+            if not s_citation.get_media_list():
+                return
+            incoming = copy.deepcopy(s_citation)
+            copy_media_refs(incoming, trans)
+            t_citation = self.db.get_citation_from_handle(t_citation_handle)
+            have = {mref.ref for mref in t_citation.get_media_list()}
+            new_refs = []
+            for mref in incoming.get_media_list():
+                if mref.ref not in have:
+                    new_refs.append(mref)
+                    have.add(mref.ref)
+            if new_refs:
+                t_citation.set_media_list(t_citation.get_media_list() + new_refs)
+                self.db.commit_citation(t_citation, trans)
+
         def note_texts(db: Any, obj: Any) -> list[tuple[str, str]]:
             """Return the (type, text) of an object's notes, sorted."""
             texts = []
@@ -2117,10 +2182,15 @@ class GedGWizard(GWizardBase):
         ) -> CitationHandle | None:
             """
             Return the tree citation the incoming ``s_citation`` repeats, if
-            any: one of the same tree source with the same page and the
-            same notes (type and text). A merge from the same record again
+            any: one of the same tree source with the same page that has
+            every note (type and text) of the incoming one, preferring one
+            with no other notes. A merge from the same record again
             (a WikiTree profile merged twice, say) then reuses the citation
             and its notes instead of adding copies.
+
+            Without a page nothing says that two citations of a source are
+            of the same record, so then the notes must be the same and the
+            tree's must have the incoming one's pictures already.
 
             The citation's date is not compared: for a web record it is the
             date the record was read, which changes with every merge.
@@ -2133,18 +2203,27 @@ class GedGWizard(GWizardBase):
                 )
             except Exception:
                 return None
+            fuller: CitationHandle | None = None
             for _class, handle in sorted(backlinks, key=lambda item: item[1]):
                 try:
                     t_citation = self.db.get_citation_from_handle(handle)
                 except Exception:
                     continue
                 if (
-                    t_citation is not None
-                    and normalize_source_text(t_citation.get_page()) == page
-                    and note_texts(self.db, t_citation) == wanted
+                    t_citation is None
+                    or normalize_source_text(t_citation.get_page()) != page
                 ):
+                    continue
+                if not page and has_new_pictures(
+                    self.db, t_citation, source_db, s_citation, own_only=True
+                ):
+                    continue
+                texts = note_texts(self.db, t_citation)
+                if texts == wanted:
                     return handle
-            return None
+                if page and fuller is None and set(wanted) <= set(texts):
+                    fuller = handle
+            return fuller
 
         # Helper to copy citation
         def copy_citation(
@@ -2170,6 +2249,7 @@ class GedGWizard(GWizardBase):
                     if s_sig is not None and s_sig == citation_signature(
                         self.db, s_citation_handle
                     ):
+                        add_new_media(s_citation_handle, s_citation, trans)
                         return remember(
                             "citation", s_citation_handle, s_citation_handle
                         )
@@ -2183,6 +2263,7 @@ class GedGWizard(GWizardBase):
                     return None
                 same = same_citation_in_tree(s_citation, new_sh)
                 if same:
+                    add_new_media(same, s_citation, trans)
                     return remember("citation", s_citation_handle, same)
                 unused_handle(new_citation, self.db.has_citation_handle)
                 drop_tags(new_citation)
@@ -2302,14 +2383,21 @@ class GedGWizard(GWizardBase):
             """
             Add the incoming object's citations to ``owner``, skipping any
             that ``owner`` already has (same source title, author and page).
+            Pictures of a skipped citation go to the one ``owner`` has.
             """
-            existing = {
-                citation_signature(self.db, h) for h in owner.get_citation_list()
-            }
-            existing.discard(None)
+            existing: dict[tuple[str, ...], CitationHandle] = {}
+            for t_handle in owner.get_citation_list():
+                known = citation_signature(self.db, t_handle)
+                if known is not None:
+                    existing.setdefault(known, t_handle)
             for s_handle in s_owner.get_citation_list():
                 signature = citation_signature(source_db, s_handle)
                 if signature is not None and signature in existing:
+                    add_new_media(
+                        existing[signature],
+                        source_db.get_citation_from_handle(s_handle),
+                        trans,
+                    )
                     continue
                 new_handle = copy_citation(s_handle, trans)
                 if not new_handle:
@@ -2317,7 +2405,7 @@ class GedGWizard(GWizardBase):
                     continue
                 owner.add_citation(new_handle)
                 if signature is not None:
-                    existing.add(signature)
+                    existing[signature] = new_handle
 
         def upgrade_tree_event(t_evt: Any, s_evt: Any, trans: Any) -> None:
             """

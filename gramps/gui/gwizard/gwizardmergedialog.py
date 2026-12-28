@@ -83,6 +83,7 @@ from gramps.gen.gwizard.gwizardgedcom import (
 )
 from gramps.gen.gwizard.gwizard_filemerge_events import (
     adds_nothing,
+    has_new_pictures,
     event_kind,
     pair_events,
 )
@@ -913,6 +914,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             right_obj: Any = None,
             in_tree_as: Any = None,
             right_note: str = "",
+            new_picture: bool = False,
         ) -> None:
             """
             Add a row comparing one field of the two people.
@@ -920,6 +922,8 @@ class GWizardMergeDialog(Gtk.Dialog):
             ``in_tree_as`` is the tree event that already holds all of the
             incoming one: the row then says so and gets no arrow.
             ``right_note`` is a remark shown under the tree's value.
+            ``new_picture`` says the incoming side has a picture to add, so
+            the row gets an arrow even when it reads the same on both sides.
             """
             if hiding[0]:
                 return
@@ -960,6 +964,12 @@ class GWizardMergeDialog(Gtk.Dialog):
             if right_note:
                 right_text += "\n<small><b>%s</b></small>" % (
                     GLib.markup_escape_text(right_note)
+                )
+
+            new_picture = new_picture and key is not None
+            if new_picture:
+                left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
+                    _("new image ▶")
                 )
 
             supports_alt = (
@@ -1013,7 +1023,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                     if ls and not rs:
                         btn = _create_btn()
                         self._mergeable_count += 1
-                elif not same and ls:
+                elif ls and (new_picture or not same):
                     btn = _create_btn()
                     self._mergeable_count += 1
             gap = btn if btn is not None else Gtk.Label(label="")
@@ -1136,6 +1146,9 @@ class GWizardMergeDialog(Gtk.Dialog):
             _("Name Sources"),
             sources_value(sd, left_name),
             sources_value(td, right_name),
+            new_picture=has_new_pictures(
+                td, right_name, sd, left_name, cited_only=True
+            ),
         )
         add_row(
             "gender",
@@ -1176,6 +1189,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj=s_birth,
             right_obj=t_birth,
             in_tree_as=known_vital(s_birth, t_birth),
+            new_picture=has_new_pictures(td, t_birth, sd, s_birth),
         )
         l_d = self._event_for(sd, left, "death")
         r_d = self._event_for(td, right, "death")
@@ -1189,6 +1203,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj=s_death,
             right_obj=t_death,
             in_tree_as=known_vital(s_death, t_death),
+            new_picture=has_new_pictures(td, t_death, sd, s_death),
         )
         add_row(
             "fsid",
@@ -1203,6 +1218,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             _("Person Sources"),
             sources_value(sd, left),
             sources_value(td, right),
+            new_picture=has_new_pictures(td, right, sd, left, cited_only=True),
         )
 
         def note_missing_relative(key: str, s_rel: Person, text: str) -> None:
@@ -1306,6 +1322,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 left_obj=s_event,
                 right_obj=t_event,
                 in_tree_as=known_event(s_event, t_event),
+                new_picture=has_new_pictures(td, t_event, sd, s_event),
             )
 
         # ---------- Other Details ----------
