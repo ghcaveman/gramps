@@ -33,6 +33,9 @@ The page and title checks follow the GWizard Citation Fix report
 from this one, so the checks are repeated here rather than imported; keep
 the two in step.
 
+Facts with no citation at all (an uncited birth, say) are listed too, as
+items made by gwizard_filemerge_uncited.
+
 Like the Multi-Archive Record Scan, the code lives in gwizard_filemerge and
 the menu entry is registered by the record-source branches (WikiTree, NARA,
 FamilySearch), which bundle the thin tool module gwizard_filemerge_citescan.py.
@@ -112,6 +115,7 @@ from gramps.gen.lib import Citation
 from gramps.gen.types import (
     CitationGrampsID,
     CitationHandle,
+    EventHandle,
     FamilyHandle,
     MediaGrampsID,
     MediaHandle,
@@ -397,6 +401,24 @@ class CitationItem:
     # handles the citation refers to (its source, images, notes) that are
     # no longer in the Family Tree; Check and Repair removes them
     missing: list[str] = field(default_factory=list)
+
+    @property
+    def uncited(self) -> bool:
+        """
+        Whether this is a fact with no citation instead (an UncitedItem,
+        gwizard_filemerge_uncited), so ``handle`` is not a citation's.
+        """
+        return False
+
+    @property
+    def event_handles(self) -> list[EventHandle]:
+        """The events an uncited item is about (a citation's are looked up)."""
+        return []
+
+    @property
+    def extra_sources(self) -> frozenset[str]:
+        """Record sources worth a look whatever the record type says."""
+        return frozenset()
 
     @property
     def work(self) -> int:
