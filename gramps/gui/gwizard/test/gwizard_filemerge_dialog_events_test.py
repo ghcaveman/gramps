@@ -125,6 +125,29 @@ TREE_GED = """0 HEAD
 0 TRLR
 """
 
+PICTURE_GED = """0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Mary /Smith/
+2 SOUR @S1@
+3 PAGE Page 6B%(picture)s
+1 SEX F
+1 BIRT
+2 DATE 1890
+2 SOUR @S1@
+3 PAGE Page 6B%(picture)s
+1 RESI
+2 DATE 1920
+2 SOUR @S1@
+3 PAGE Page 6B%(picture)s
+1 RESI
+2 DATE 1930
+0 @S1@ SOUR
+1 TITL Example Census
+0 TRLR
+"""
+PICTURE_LINES = "\n3 OBJE\n4 FILE census.jpg\n4 FORM jpg"
+
 SOURCE_GED = """0 HEAD
 1 CHAR UTF-8
 0 @I1@ INDI
@@ -151,21 +174,20 @@ SOURCE_GED = """0 HEAD
 
 # ------------------------------------------------------------
 #
-# MergeDialogEventsTest
+# MergeDialogTestCase
 #
 # ------------------------------------------------------------
-@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
-class MergeDialogEventsTest(unittest.TestCase):
-    """Arrows are offered only for what the tree lacks."""
+class MergeDialogTestCase(unittest.TestCase):
+    """Opens the merge dialog for a tree and an incoming file."""
 
-    def setUp(self) -> None:
-        """Open the merge dialog for the two Marys."""
+    def _open(self, tree_ged: str, source_ged: str) -> None:
+        """Open the merge dialog for the only person of each file."""
         from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
-        self.tree = cast(Any, import_as_dict(self._write(TREE_GED), User()))
+        self.tree = cast(Any, import_as_dict(self._write(tree_ged), User()))
         self.addCleanup(self.tree.close)
         self.gwizard = GedGWizard(self.tree)
-        self.gwizard.run_step("connect", gedcom_path=self._write(SOURCE_GED))
+        self.gwizard.run_step("connect", gedcom_path=self._write(source_ged))
         self.gwizard.run_step("load")
         self.incoming = self.gwizard.context["source_db"]
         self.addCleanup(self.incoming.close)
@@ -201,9 +223,27 @@ class MergeDialogEventsTest(unittest.TestCase):
                 )
         return rows
 
+    def _arrows(self) -> list[str]:
+        """Return the left text of the rows with an arrow."""
+        return [left for left, arrow, _right in self._rows() if arrow]
+
+
+# ------------------------------------------------------------
+#
+# MergeDialogEventsTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogEventsTest(MergeDialogTestCase):
+    """Arrows are offered only for what the tree lacks."""
+
+    def setUp(self) -> None:
+        """Open the merge dialog for the two Marys."""
+        self._open(TREE_GED, SOURCE_GED)
+
     def test_only_the_new_residence_has_an_arrow(self) -> None:
         """Of all the incoming events only the 1950 residence is new."""
-        arrows = [left for left, arrow, _right in self._rows() if arrow]
+        arrows = self._arrows()
         self.assertEqual(len(arrows), 1, arrows)
         self.assertIn("1950", arrows[0])
 
@@ -225,6 +265,37 @@ class MergeDialogEventsTest(unittest.TestCase):
         self.assertEqual(len(births), 2)
         for right in births:
             self.assertIn("already in tree as Alt. Birth", right)
+
+
+# ------------------------------------------------------------
+#
+# MergeDialogPictureTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogPictureTest(MergeDialogTestCase):
+    """Rows that read the same get an arrow for a picture the tree lacks."""
+
+    def test_new_pictures_have_arrows(self) -> None:
+        """The name, birth and cited residence have a picture to add."""
+        self._open(
+            PICTURE_GED % {"picture": ""}, PICTURE_GED % {"picture": PICTURE_LINES}
+        )
+        arrows = self._arrows()
+        self.assertTrue(all("new image" in left for left in arrows), arrows)
+        self.assertFalse(any("1930" in left for left in arrows), arrows)
+        for text in ("Name Sources", "1890", "1920"):
+            with self.subTest(text=text):
+                self.assertTrue(any(text in left for left in arrows), arrows)
+        for left, _arrow, right in self._rows():
+            if "new image" in left:
+                self.assertNotIn("already in tree", right)
+
+    def test_known_pictures_have_none(self) -> None:
+        """Nothing is offered when the tree has the pictures."""
+        ged = PICTURE_GED % {"picture": PICTURE_LINES}
+        self._open(ged, ged)
+        self.assertEqual(self._arrows(), [])
 
 
 if __name__ == "__main__":
