@@ -37,6 +37,7 @@ import sys
 import tempfile
 import unittest
 from typing import Any
+from unittest import mock
 
 # -------------------------------------------------------------------------
 #
@@ -56,7 +57,17 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     ScanCache,
     SourceMatch,
 )
-from gramps.gen.lib import Attribute, Citation, Name, Person, Source, Surname
+from gramps.gen.lib import (
+    Attribute,
+    Citation,
+    Date,
+    Event,
+    EventRef,
+    Name,
+    Person,
+    Source,
+    Surname,
+)
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationItem,
     CitationMatch,
@@ -272,6 +283,7 @@ class CitationScanDialogTest(unittest.TestCase):
         self.db.load(":memory:")
         self.people: dict[str, str] = {}
         self.cites: dict[str, CitationHandle] = {}
+        self.births: dict[str, Any] = {}
         with DbTxn("tree", self.db) as trans:
             source = Source()
             source.set_title("Census")
@@ -548,6 +560,129 @@ class CitationScanDialogTest(unittest.TestCase):
 
         dialog.show_checks["other"].set_active(True)
         self.assertIn("Other:", dialog.summary_label.get_text())
+
+    # -- facts with no citation -------------------------------------------
+    def _add_births(self) -> None:
+        """Give Smith and Jones an uncited birth."""
+        with DbTxn("births", self.db) as trans:
+            for surname in ("Smith", "Jones"):
+                event = Event()
+                event.set_type("Birth")
+                date = Date()
+                date.set_yr_mon_day(1850, 5, 2)
+                event.set_date_object(date)
+                self.db.add_event(event, trans)
+                ref = EventRef()
+                ref.set_reference_handle(event.get_handle())
+                person = self.db.get_person_from_handle(self.people[surname])
+                person.set_birth_ref(ref)
+                self.db.commit_person(person, trans)
+                self.births[surname] = event.get_handle()
+
+    def _key(self, surname: str) -> CitationHandle:
+        """Return the row key of a person's birth."""
+        return CitationHandle(f"uncited:event:{self.births[surname]}:0")
+
+    def _cited(self, surname: str) -> list[str]:
+        """Return the citations of a person's birth."""
+        return self.db.get_event_from_handle(self.births[surname]).get_citation_list()
+
+    def test_listed_filtered_and_scanned(self) -> None:
+        """Uncited births have rows, a filter of their own, and are searched."""
+        from gramps.gui.gwizard.gwizard_filemerge_citationscandialog import (
+            COL_PAGE,
+            COL_SOURCE,
+        )
+
+        self._add_births()
+        dialog = self._dialog()
+        self.assertEqual(len(dialog.store), 5)
+        row = dialog.rows[self._key("Smith")]
+        self.assertEqual(dialog.store.get_value(row, COL_SOURCE), "(no citation)")
+        self.assertEqual(dialog.store.get_value(row, COL_PAGE), "Birth")
+        self.assertIn("2 events", dialog.summary_label.get_text())
+        dialog.list_combo.set_active_id("citations")
+        self.assertEqual(len(dialog.filter_model), 3)
+        dialog.list_combo.set_active_id("uncited_events")
+        self.assertEqual(len(dialog.filter_model), 2)
+        people, _skipped = dialog.scan_plan([self.source])
+        self.assertEqual({p.surname for p in people}, {"Smith", "Jones"})
+        dialog.run_scan([self.source], people, True, FakeMeter)
+        group = dialog.columns[0]
+        self.assertRegex(dialog.store.get_value(row, group.text), r"^\d · \d+%$")
+        self.assertIn(
+            "No citation supports this", dialog.tooltip_text(self._key("Smith"), None)
+        )
+        self.assertTrue(dialog.tooltip_text(self._key("Smith"), group))
+        path = os.path.join(self.tmp.name, "uncited.csv")
+        self.assertEqual(dialog.export_csv(path), 2)
+
+    def test_cite_and_undo(self) -> None:
+        """Citing a birth takes its row away; undoing that brings it back."""
+        self._add_births()
+        dialog = self._dialog()
+        item = dialog.items[self._key("Smith")]
+        self.assertTrue(dialog.cite_entries(item))
+        dialog.cite_entries(item)[0][1]()
+        self.assertEqual(self._cited("Smith"), [self.cites["Smith"]])
+        self.assertNotIn(self._key("Smith"), dialog.rows)
+        self.assertIn("now cites", dialog.status_label.get_text())
+        self.db.undo()
+        self.assertEqual(self._cited("Smith"), [])
+        self.assertIn(self._key("Smith"), dialog.rows)
+
+    def test_new_and_deleted_events(self) -> None:
+        """Events added or deleted while the window is open are followed."""
+        dialog = self._dialog()
+        self._add_births()
+        self.assertIn(self._key("Jones"), dialog.rows)
+        self.assertEqual(dialog.items[self._key("Jones")].person_text(), "Jones, Mary")
+        person = self.db.get_person_from_handle(self.people["Jones"])
+        person.set_event_ref_list([])
+        with DbTxn("delete", self.db) as trans:
+            self.db.commit_person(person, trans)
+            self.db.remove_event(self.births["Jones"], trans)
+        self.assertNotIn(self._key("Jones"), dialog.rows)
+
+    def test_merge_offers_its_citation(self) -> None:
+        """
+        A merge that gives the person a citation, not the birth, is followed
+        by an offer to cite the birth with it; a merge that adds none is not.
+        """
+        self._add_births()
+        dialog = self._dialog()
+        people, _skipped = dialog.scan_plan([self.source])
+        dialog.run_scan([self.source], people, True, FakeMeter)
+        group = dialog.columns[0]
+        match = dialog.judged[("fake", self._key("Smith"))][0]
+        asked: list[Any] = []
+
+        def ask(_item: Any, suggestion: Any) -> bool:
+            """Say yes, remembering what was offered."""
+            asked.append(suggestion.handle)
+            return True
+
+        dialog._ask_cite = ask
+        dialog.open_merge(self._key("Smith"), group, match)
+        self.assertEqual(asked, [])
+
+        def merge(_db: Any, _ui: Any, person_handle: Any, *_a: Any, **_k: Any) -> bool:
+            """Add a citation to the person, as an archive's merge does."""
+            citation = Citation()
+            old = self.db.get_citation_from_handle(self.cites["Smith"])
+            citation.set_reference_handle(old.get_reference_handle())
+            with DbTxn("merge", self.db) as trans:
+                self.db.add_citation(citation, trans)
+                person = self.db.get_person_from_handle(person_handle)
+                person.add_citation(citation.get_handle())
+                self.db.commit_person(person, trans)
+            return True
+
+        with mock.patch.object(self.source, "open_merge", merge):
+            dialog.open_merge(self._key("Smith"), group, match)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(self._cited("Smith"), asked)
+        self.assertNotIn(self._key("Smith"), dialog.rows)
 
 
 if __name__ == "__main__":

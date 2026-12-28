@@ -262,9 +262,10 @@ def snapshot(
     Return the state of the citations: how many, by gap and by work band,
     their average quality, how many have an image, how many images are
     missing, how many name a record, and the images (and links) the scan
-    attached by source.
+    attached by source. Facts with no citation are only counted.
     """
-    items = list(items)
+    everything = list(items)
+    items = [item for item in everything if not item.uncited]
     gaps = {gap: 0 for gap in (GAP_DANGLING, GAP_BARE, GAP_THIN, GAP_NONE)}
     bands = {"high": 0, "medium": 0, "low": 0, "none": 0}
     for item in items:
@@ -274,6 +275,7 @@ def snapshot(
     return {
         "taken_at": time.time(),
         "citations": count,
+        "uncited": len(everything) - count,
         "gaps": gaps,
         "bands": bands,
         "quality": round(sum(i.quality for i in items) / count, 1) if count else 0.0,
@@ -360,6 +362,11 @@ def progress_lines(before: dict[str, Any] | None, now: dict[str, Any]) -> list[s
     lines.append(
         _("Citations: %s") % _change(get(before, "citations"), get(now, "citations"))
     )
+    if "uncited" in before:
+        lines.append(
+            _("Facts with no citation: %s")
+            % _change(get(before, "uncited"), get(now, "uncited"), True)
+        )
     lines.append(
         _("Average quality: %s")
         % _change(float(get(before, "quality")), float(get(now, "quality")))
