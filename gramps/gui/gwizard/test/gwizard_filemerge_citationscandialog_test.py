@@ -442,6 +442,32 @@ class CitationScanDialogTest(unittest.TestCase):
         dialog.open_search(self.cites["Jones"], self.source)
         self.assertEqual(self.source.searches_opened, [self.people["Jones"]])
 
+    def test_open_for_citation(self) -> None:
+        """An adapter can open a cited record for the citation itself."""
+        dialog = self._dialog()
+        handle = self.cites["Smith"]
+        group = dialog.columns[0]
+        with mock.patch.object(
+            group.adapter, "open_for_citation", return_value=False
+        ) as opened:
+            dialog.open_cited(handle, group, "S1")
+        self.assertIs(opened.call_args.args[2], dialog.items[handle])
+        self.assertEqual(opened.call_args.args[3], "S1")
+        # Without a way of its own it is opened for the person.
+        with mock.patch.object(
+            group.adapter, "open_record", return_value=False
+        ) as opened:
+            dialog.open_cited(handle, group, "S1")
+        self.assertEqual(opened.call_args.args[2], self.people["Smith"])
+
+    def test_citations_only_source_searches_nobody(self) -> None:
+        """A source that only fetches cited records gets no people."""
+        dialog = self._dialog()
+        dialog.work_spin.set_value(0)
+        self.assertTrue(dialog.scan_plan([self.source])[0])
+        self.source.citations_only = True
+        self.assertEqual(dialog.scan_plan([self.source]), ([], 0))
+
     def test_refresh_after_edit(self) -> None:
         """Editing a citation (here, adding a page) lowers its work."""
         dialog = self._dialog()
