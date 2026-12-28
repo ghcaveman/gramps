@@ -102,6 +102,7 @@ gramps/gen/gwizard/test/gwizard_filemerge_media_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_medianaming_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_places_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_recordscan_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_uncited_test.py
 gramps/gen/gwizard/test/gwizard_fixes_test.py
 gramps/gen/gwizard/test/gwizard_handle_map_test.py
 gramps/gen/gwizard/test/gwizard_link_families_test.py
