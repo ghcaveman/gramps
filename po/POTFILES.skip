@@ -36,6 +36,7 @@ gramps/gen/gwizard/gwizard_filemerge_medianaming.py
 gramps/gen/gwizard/gwizard_mediafix_entry.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
 gramps/gen/gwizard/gwizard_filemerge_events.py
+gramps/gen/gwizard/gwizard_filemerge_blankcites.py
 gramps/gen/gwizard/gwizardwikidatamatch.py
 gramps/gen/gwizard/gwizardwikidatanorm.py
 gramps/gen/gwizard/gwizardwikitreematch.py
@@ -106,6 +107,8 @@ gramps/gen/gwizard/test/gwizard_filemerge_citationscan_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_citeids_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_citesearch_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_events_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_blankcites_test.py
+gramps/gen/gwizard/test/gwizard_citation_media_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_imagefetch_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_media_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_medianaming_test.py
