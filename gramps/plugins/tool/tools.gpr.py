@@ -725,6 +725,46 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard US Census source (1940 and 1950, for the Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardnaracensusrecordsource",
+    name=_("GWizard US Census record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan fetch 1940 and 1950 US census pages."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardnaracensussource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+register(
+    GENERAL,
+    id="gwizardnaracensuscitesource",
+    name=_("GWizard US Census citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan fetch 1940 and 1950 US census pages."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardnaracensussource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # Find database Loop
 #
 # ------------------------------------------------------------------------

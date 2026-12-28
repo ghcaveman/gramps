@@ -382,6 +382,7 @@ gramps/gen/gwizard/gwizard_filemerge_citationscan.py
 gramps/gen/gwizard/gwizard_base.py
 gramps/gen/gwizard/gwizardgedcom.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
+gramps/gen/gwizard/gwizardnaracensus.py
 gramps/gen/gwizard/gwizardnaramerge.py
 gramps/gen/gwizard/gwizardnarapages.py
 gramps/gen/gwizard/gwizardnarausage.py
@@ -907,6 +908,7 @@ gramps/plugins/tool/findloop.py
 gramps/plugins/tool/gwizardmerge.py
 gramps/plugins/tool/gwizardnara.py
 gramps/plugins/tool/gwizardnarasource.py
+gramps/plugins/tool/gwizardnaracensussource.py
 gramps/plugins/tool/gwizardnaracitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
 gramps/plugins/tool/gwizard_filemerge_citescan.py
