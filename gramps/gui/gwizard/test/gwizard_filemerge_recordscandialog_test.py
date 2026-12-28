@@ -35,6 +35,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from typing import Any
 from unittest.mock import patch
 
@@ -459,6 +460,20 @@ class RecordScanDialogTest(unittest.TestCase):
         return dialog.store.get_value(
             dialog.rows[self.handles[surname]], group.tiers[tier][0]
         )
+
+    def test_citations_only_source_is_not_offered(self) -> None:
+        """A source that cannot search for people has no place here."""
+        from gramps.gui.gwizard import gwizard_filemerge_recordscandialog as module
+
+        fetcher = FakeSource()
+        fetcher.source_id = "fetcher"
+        fetcher.citations_only = True
+        with mock.patch.object(
+            module, "discover_sources", return_value=[self.source, fetcher]
+        ):
+            dialog = module.RecordScanDialog(self.dbstate, cache=ScanCache(None))
+        self.addCleanup(dialog.destroy)
+        self.assertEqual(dialog.sources, [self.source])
 
     def test_scan_fills_cells_and_summary(self) -> None:
         """A scan fills the cells; the summary counts people per tier."""
