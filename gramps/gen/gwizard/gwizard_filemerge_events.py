@@ -251,10 +251,55 @@ def event_has_new_records(
         return True
 
 
+def _pictures(db: Any, obj: Any, cited_only: bool, own_only: bool) -> list[Any]:
+    """Return the media of an object and of its citations."""
+    owners = [] if cited_only else [obj]
+    if not own_only:
+        owners += [db.get_citation_from_handle(h) for h in obj.get_citation_list()]
+    return [
+        db.get_media_from_handle(ref.ref)
+        for owner in owners
+        for ref in owner.get_media_list()
+    ]
+
+
+def has_new_pictures(
+    tree_db: Any,
+    tree_obj: Any,
+    s_db: Any,
+    s_obj: Any,
+    cited_only: bool = False,
+    own_only: bool = False,
+) -> bool:
+    """
+    Return True when the incoming object or one of its citations has a
+    picture that the tree's object and its citations lack.
+
+    :param cited_only: Leave out the objects' own pictures (names have none,
+                       and a person's are compared on their own).
+    :param own_only: Leave out their citations' (a citation has none).
+    """
+    if tree_obj is None or s_obj is None:
+        return False
+    try:
+        pictures = _pictures(s_db, s_obj, cited_only, own_only)
+        if not pictures:
+            return False
+        tree_pictures = _pictures(tree_db, tree_obj, cited_only, own_only)
+        return any(
+            not any(same_media(new, s_db, old, tree_db) for old in tree_pictures)
+            for new in pictures
+        )
+    except Exception:
+        LOG.debug("Could not compare the pictures of two objects", exc_info=True)
+        return False
+
+
 def adds_nothing(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
     """Return True when merging the incoming event would change nothing."""
     return event_covers(tree_db, tree_event, s_db, s_event) and not (
         event_has_new_records(tree_db, tree_event, s_db, s_event)
+        or has_new_pictures(tree_db, tree_event, s_db, s_event)
     )
 
 
