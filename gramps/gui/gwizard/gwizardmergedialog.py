@@ -53,7 +53,7 @@ from gi.repository import GLib
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.lib import EventType, Person
+from gramps.gen.lib import Citation, EventType, Person
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
@@ -80,6 +80,10 @@ from gramps.gen.gwizard.gwizardgedcom import (
     format_link_preview,
     format_link_summary,
     pair_extra_items,
+)
+from gramps.gen.gwizard.gwizard_filemerge_blankcites import (
+    BLANK_CITATION_KIND,
+    blank_citations,
 )
 from gramps.gen.gwizard.gwizard_filemerge_events import (
     adds_nothing,
@@ -161,6 +165,7 @@ MERGE_SECTIONS = (
     "family_relations",
     "children",
     "events",
+    "blank_citations",
     "other",
     "families",
 )
@@ -1325,6 +1330,29 @@ class GWizardMergeDialog(Gtk.Dialog):
                 new_picture=has_new_pictures(td, t_event, sd, s_event),
             )
 
+        # ---------- Citations Without a Page ----------
+        # A tree citation that names only a source, beside the page of it
+        # the incoming person cites for the same event. Whether the tree's
+        # means that page is for the user to say, one by one.
+        blanks = blank_citations(td, right, sd, left)
+        if blanks:
+            section(_("Citations Without a Page"), "blank_citations")
+        for blank in blanks:
+            s_citation = sd.get_citation_from_handle(blank.incoming_handle)
+            t_citation = td.get_citation_from_handle(blank.tree_handle)
+            source = safe_get_source(td, t_citation.get_reference_handle())
+            add_row(
+                blank.key,
+                source.get_title() if source is not None else _("Citation"),
+                self._blank_citation_text(
+                    sd, blank.incoming_event, _plain_text(s_citation.get_page())
+                ),
+                self._blank_citation_text(td, blank.tree_event, _("no page")),
+                new_picture=has_new_pictures(
+                    td, t_citation, sd, s_citation, own_only=True
+                ),
+            )
+
         # ---------- Other Details ----------
         # Alternate names, attributes, addresses and notes are added to the
         # person, never replaced, so each incoming item the tree person
@@ -1431,6 +1459,15 @@ class GWizardMergeDialog(Gtk.Dialog):
         """Format a birth/death event tuple for display."""
         date_str, place, _handle = event
         return ", ".join(p for p in (date_str, place or "") if p)
+
+    def _blank_citation_text(self, db: Any, handle: EventHandle, page: str) -> str:
+        """Return a citation's page and the event it is cited for."""
+        event = safe_get_event(db, handle)
+        return _("%(page)s (for %(event)s: %(details)s)") % {
+            "page": page,
+            "event": str(event.get_type()) if event is not None else "",
+            "details": self._event_line_from(db, event),
+        }
 
     def _event_line_from(self, db: Any, event: Any) -> str:
         """
@@ -1719,6 +1756,23 @@ class GWizardMergeDialog(Gtk.Dialog):
                 )
             if self._resolutions.get("person_sources") == "source":
                 extra_citations.extend(self.source_person.get_citation_list())
+            if self.target_person is not None and any(
+                key.startswith(BLANK_CITATION_KIND + ":") for key in self._resolutions
+            ):
+                # A completed citation gets the incoming one's notes and
+                # pictures; the citation and its source are in the tree.
+                for blank in blank_citations(
+                    self.target_db,
+                    self.target_person,
+                    self.source_db,
+                    self.source_person,
+                ):
+                    if blank.key in self._resolutions:
+                        scan_later.append(
+                            self.source_db.get_citation_from_handle(
+                                blank.incoming_handle
+                            )
+                        )
 
         # Helper to check target DB existence
         def target_has_note(h: NoteHandle) -> bool:
@@ -1865,6 +1919,9 @@ class GWizardMergeDialog(Gtk.Dialog):
 
         for obj in scan_later:
             scan_notes(obj.get_note_list())
+            if isinstance(obj, Citation):
+                scan_media(obj.get_media_list())
+                continue
             for ch in obj.get_citation_list():
                 scan_citation(ch)
             if hasattr(obj, "get_reference_handle"):
