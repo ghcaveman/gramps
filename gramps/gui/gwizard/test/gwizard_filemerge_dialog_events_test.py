@@ -297,6 +297,25 @@ class MergeDialogPictureTest(MergeDialogTestCase):
         self._open(ged, ged)
         self.assertEqual(self._arrows(), [])
 
+    def test_citation_without_a_page_is_offered(self) -> None:
+        """The tree's blank citations are shown beside the incoming page."""
+        blank = (PICTURE_GED % {"picture": ""}).replace("3 PAGE Page 6B\n", "")
+        self._open(blank, PICTURE_GED % {"picture": PICTURE_LINES})
+        rows = [row for row in self._rows() if "no page" in row[2]]
+        self.assertEqual(len(rows), 2, rows)
+        for left, arrow, right in rows:
+            self.assertTrue(arrow)
+            self.assertIn("Page 6B", left)
+            self.assertIn("new image", left)
+        self.assertIn("1890", rows[0][2])
+        key, *_others = [
+            key for key in self.dialog._key_buttons if key.startswith("blankcite:")
+        ]
+        self.dialog._resolutions[key] = "source"
+        missing = self.dialog._find_dangling_references()
+        self.assertEqual(len(missing["media"]), 1)
+        self.assertEqual(missing["citation"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
