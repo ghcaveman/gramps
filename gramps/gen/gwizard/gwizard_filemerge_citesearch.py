@@ -88,6 +88,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     record_type,
     type_text,
     years_in,
+    ROUTE_MAYBE,
     ROUTE_NO,
     RecordId,
     name_date,
@@ -236,19 +237,26 @@ def build_citation_query(
     # A family tree citation's date is when the tree was looked at (or the
     # tree exported), not when anything happened: search by the events.
     tree = item.record_type == TYPE_TREE
-    citation = db.get_citation_from_handle(item.handle)
-    if citation is not None and not tree:
-        date = _iso_date(citation.get_date_object())
+    # An uncited fact has no citation: its own event gives date and place.
+    if not item.uncited and not tree:
+        citation = db.get_citation_from_handle(item.handle)
+        if citation is not None:
+            date = _iso_date(citation.get_date_object())
     if not date and len(item.text_date) == 10:
         # A full date in the page ("Publication Date: 26 Apr 1898").
         date = item.text_date
-    try:
-        backlinks = list(
-            db.find_backlink_handles(item.handle, include_classes=["Event"])
-        )
-    except Exception:
-        backlinks = []
-    for _cls, event_handle in backlinks:
+    event_handles = list(item.event_handles)
+    if not item.uncited:
+        try:
+            event_handles = [
+                handle
+                for _cls, handle in db.find_backlink_handles(
+                    item.handle, include_classes=["Event"]
+                )
+            ]
+        except Exception:
+            event_handles = []
+    for event_handle in event_handles:
         event = db.get_event_from_handle(event_handle)
         if event is None:
             continue
@@ -299,7 +307,12 @@ def citation_route(item: CitationItem, source_id: str, adapter: CitationSource) 
     except Exception:
         LOG.warning("%s: route failed", source_id, exc_info=True)
         level = None
-    return level or route(item.record_type, source_id, item.ids)
+    if level:
+        return level
+    level = route(item.record_type, source_id, item.ids)
+    if level == ROUTE_NO and source_id in item.extra_sources:
+        return ROUTE_MAYBE
+    return level
 
 
 def routed_people(
@@ -681,7 +694,11 @@ def citation_fit(
     ):
         factor *= TYPE_FACTOR
         notes.append(
-            _("%(record)s record, the citation %(citation)s")
+            (
+                _("%(record)s record, not %(citation)s")
+                if item.uncited
+                else _("%(record)s record, the citation %(citation)s")
+            )
             % {
                 "record": type_text(kind),
                 "citation": type_text(cite_kind).lower(),
@@ -695,7 +712,11 @@ def citation_fit(
         if not low <= item.year <= high:
             factor *= YEAR_FACTOR
             notes.append(
-                _("dated %(record)s, the citation %(citation)d")
+                (
+                    _("dated %(record)s, the event %(citation)d")
+                    if item.uncited
+                    else _("dated %(record)s, the citation %(citation)d")
+                )
                 % {
                     "record": "–".join(
                         str(y) for y in sorted({min(years), max(years)})
@@ -733,7 +754,11 @@ def citation_fit(
     if record_states and cite_states and not record_states & cite_states:
         factor *= PLACE_FACTOR
         notes.append(
-            _("in %(record)s, the citation in %(citation)s")
+            (
+                _("in %(record)s, the event in %(citation)s")
+                if item.uncited
+                else _("in %(record)s, the citation in %(citation)s")
+            )
             % {
                 "record": ", ".join(sorted(record_states)),
                 "citation": ", ".join(sorted(cite_states)),
