@@ -101,9 +101,11 @@ from .gwizard_base import (
     tidy_source_title,
 )
 from .gwizard_filemerge_blankcites import blank_citations
+from .gwizard_filemerge_sources import find_same_record
 from .gwizard_filemerge_events import (
     event_covers,
     has_new_pictures,
+    event_type_key,
     pair_events,
     person_event_handles,
 )
@@ -1185,6 +1187,15 @@ class GedGWizard(GWizardBase):
                 parts.append(place_text(place))
             return ", ".join(part for part in parts if part)
 
+        def event_label_key(event: Event) -> tuple[str, str]:
+            """Return what two events shown alike share: text and date."""
+            text = _norm(event.get_description() or "") or event_type_key(event)
+            try:
+                date = glocale.date_displayer.display(event.get_date_object())
+            except Exception:
+                date = ""
+            return text, _norm(date)
+
         s_generic = collect_generic_events(source_db, s_person)
         t_generic = collect_generic_events(self.db, t_person)
 
@@ -1205,7 +1216,7 @@ class GedGWizard(GWizardBase):
             for idx, (t_ref, t_ev) in enumerate(t_generic):
                 if idx in matched_target_idx:
                     continue
-                if _norm(generic_event_label(self.db, t_ev)) != _norm(s_label):
+                if event_label_key(t_ev) != event_label_key(s_ev):
                     continue
                 t_place = event_place(self.db, t_ev)
                 if s_place == t_place:
@@ -2431,7 +2442,8 @@ class GedGWizard(GWizardBase):
         def copy_new_citations(owner: Any, s_owner: Any, trans: Any) -> None:
             """
             Add the incoming object's citations to ``owner``, skipping any
-            that ``owner`` already has (same source title, author and page).
+            that ``owner`` already has (same source title, author and page, or
+            the same record under a slightly different source name).
             Pictures of a skipped citation go to the one ``owner`` has.
             """
             existing: dict[tuple[str, ...], CitationHandle] = {}
@@ -2441,12 +2453,14 @@ class GedGWizard(GWizardBase):
                     existing.setdefault(known, t_handle)
             for s_handle in s_owner.get_citation_list():
                 signature = citation_signature(source_db, s_handle)
-                if signature is not None and signature in existing:
-                    add_new_media(
-                        existing[signature],
-                        source_db.get_citation_from_handle(s_handle),
-                        trans,
+                s_citation = source_db.get_citation_from_handle(s_handle)
+                have = existing.get(signature) if signature is not None else None
+                if have is None and s_citation is not None:
+                    have = find_same_record(
+                        self.db, owner.get_citation_list(), source_db, s_citation
                     )
+                if have is not None:
+                    add_new_media(have, s_citation, trans)
                     continue
                 new_handle = copy_citation(s_handle, trans)
                 if not new_handle:
@@ -2498,10 +2512,17 @@ class GedGWizard(GWizardBase):
             s_desc = (s_evt.get_description() or "").strip()
             if s_desc and not (t_evt.get_description() or "").strip():
                 t_evt.set_description(s_desc)
-            # A citation the tree already has (same source, page and notes)
-            # is reused, and so already on the event; one with new notes or
-            # a new page is added.
+            # A citation the event already has (the same record and notes)
+            # gets the incoming one's pictures; one the tree has elsewhere is
+            # reused; one with new notes or a new page is added.
             for s_cit_h in s_evt.get_citation_list():
+                s_citation = source_db.get_citation_from_handle(s_cit_h)
+                have = s_citation and find_same_record(
+                    self.db, t_evt.get_citation_list(), source_db, s_citation
+                )
+                if have:
+                    add_new_media(have, s_citation, trans)
+                    continue
                 t_cit_h = copy_citation(s_cit_h, trans)
                 if t_cit_h and t_cit_h not in t_evt.get_citation_list():
                     t_evt.add_citation(t_cit_h)
