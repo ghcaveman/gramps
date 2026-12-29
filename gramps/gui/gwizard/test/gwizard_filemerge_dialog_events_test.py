@@ -266,6 +266,112 @@ class MergeDialogEventsTest(MergeDialogTestCase):
         for right in births:
             self.assertIn("already in tree as Alt. Birth", right)
 
+    def test_same_type_by_another_name_shares_a_row(self) -> None:
+        """An incoming "Military" stands beside a "Military Service"."""
+        military = "1 EVEN\n2 TYPE %s\n2 DATE 2 MAR 1865\n2 PLAC Ohio\n0 TRLR"
+        roll = military.replace(
+            "0 TRLR", "2 SOUR @S1@\n0 @S1@ SOUR\n1 TITL Muster Rolls\n0 TRLR"
+        )
+        self._open(
+            TREE_GED.replace("0 TRLR", military % "Military Service"),
+            SOURCE_GED.replace("0 TRLR", roll % "Military"),
+        )
+        rows = [row for row in self._rows() if "Military" in row[0] + row[2]]
+        ((left, arrow, right),) = rows
+        self.assertIn("Muster Rolls", left)
+        self.assertIn("new source", left)
+        self.assertTrue(arrow)
+        self.assertIn("in tree as Military Service", right)
+
+
+def cited_ged(records: list[tuple[str, str]], author: str = "") -> str:
+    """Return a file whose Mary has a name and a birth citing the records."""
+    cites = "".join(
+        "\n2 SOUR @S%d@" % number + ("\n3 PAGE " + page if page else "")
+        for number, (_title, page) in enumerate(records)
+    )
+    sources = "".join(
+        "\n0 @S%d@ SOUR\n1 TITL %s" % (number, title)
+        + ("\n1 AUTH " + author if author else "")
+        for number, (title, _page) in enumerate(records)
+    )
+    return (
+        "0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Mary /Smith/%s\n1 SEX F"
+        "\n1 BIRT\n2 DATE 1890%s%s\n0 TRLR\n" % (cites, cites, sources)
+    )
+
+
+# ------------------------------------------------------------
+#
+# MergeDialogSourcesTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogSourcesTest(MergeDialogTestCase):
+    """Sources are offered when new, and long lists are kept short."""
+
+    RECORDS = [("%d Ohio Census" % year, "Page 4") for year in range(1850, 1950, 10)]
+
+    def _row(self, start: str) -> tuple[str, bool, str]:
+        """
+        Return the first row whose left text starts with ``start`` (a birth
+        is listed again among the events).
+        """
+        return next(row for row in self._rows() if row[0].startswith(start))
+
+    def _lists(self) -> list[Any]:
+        """Return the "All sources" lists of the window."""
+        return [
+            child
+            for child in self.dialog._grid.get_children()
+            if isinstance(child, Gtk.Expander)
+        ]
+
+    def test_known_sources_have_no_arrow(self) -> None:
+        """The same records from an author-less source bring nothing new."""
+        self._open(
+            cited_ged(self.RECORDS[:2], "Example.com"), cited_ged(self.RECORDS[:2])
+        )
+        self.assertEqual(self._arrows(), [])
+
+    def test_a_new_source_has_an_arrow(self) -> None:
+        """A record the tree lacks is offered though all else is the same."""
+        self._open(cited_ged(self.RECORDS[:1]), cited_ged(self.RECORDS[:2]))
+        for start in ("Name Sources", "Birth"):
+            with self.subTest(start=start):
+                left, arrow, _right = self._row(start)
+                self.assertTrue(arrow)
+                self.assertIn("new source", left)
+        self.assertEqual(self._lists(), [])
+
+    def test_long_lists_are_counted(self) -> None:
+        """A long list gives its size and the new titles; the rest opens."""
+        self._open(cited_ged(self.RECORDS[:8]), cited_ged(self.RECORDS))
+        for start in ("Name Sources: 10, 2 of them new", "Birth: 1890"):
+            with self.subTest(start=start):
+                left, arrow, right = self._row(start)
+                self.assertTrue(arrow)
+                self.assertIn("10, 2 of them new", left)
+                self.assertIn("1940 Ohio Census", left)
+                self.assertNotIn("1850 Ohio Census", left)
+                self.assertTrue(right.endswith("Sources: 8"), right)
+        self.assertEqual(len(self._lists()), 3)
+        for expander in self._lists():
+            self.assertFalse(expander.get_expanded())
+            incoming, tree = expander.get_child().get_children()
+            lines = incoming.get_text().splitlines()
+            self.assertEqual(len(lines), 10)
+            self.assertEqual(
+                [("new:" in line) for line in lines], [True] * 2 + [False] * 8
+            )
+            self.assertEqual(len(tree.get_text().splitlines()), 8)
+
+    def test_long_list_with_nothing_new(self) -> None:
+        """A long list the tree has says so and has no arrow."""
+        self._open(cited_ged(self.RECORDS, "Example.com"), cited_ged(self.RECORDS))
+        self.assertIn("10, all in your tree", self._row("Name Sources")[0])
+        self.assertEqual(self._arrows(), [])
+
 
 # ------------------------------------------------------------
 #
