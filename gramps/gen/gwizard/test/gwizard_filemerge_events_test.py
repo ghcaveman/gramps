@@ -343,6 +343,37 @@ class EventPairingTest(unittest.TestCase):
         self.assertCountEqual(self._pairs(), [(birth, alternate), (None, primary)])
         self.assertTrue(self._known(birth, alternate))
 
+    def test_military_names_are_one_type(self) -> None:
+        """Ancestry's "Military" pairs with the tree's "Military Service"."""
+        place = "Springfield, Ohio, USA"
+        undated = self._event(self.incoming, "Military", (0, 0, 0), "Ohio")
+        dated = self._event(self.incoming, "Military", (1865, 3, 2), place)
+        t_run_on = self._event(self.tree, "MilitaryService", (1865, 3, 2), *PATH)
+        t_undated = self._event(self.tree, EventType.MILITARY_SERV, (0, 0, 0), "Ohio")
+        t_dated = self._event(self.tree, EventType.MILITARY_SERV, (1865, 3, 2), place)
+        self.assertCountEqual(
+            self._pairs(),
+            [(undated, t_undated), (dated, t_dated), (None, t_run_on)],
+        )
+        self.assertTrue(self._known(undated, t_undated))
+        self.assertTrue(self._known(dated, t_dated))
+
+    def test_same_spelling_of_a_type_pairs_first(self) -> None:
+        """Of two like events, the one with the same type name is chosen."""
+        s_first = self._event(self.incoming, "Military", (1865, 3, 2), "Ohio")
+        s_second = self._event(
+            self.incoming, EventType.MILITARY_SERV, (1865, 3, 2), "Ohio"
+        )
+        t_second = self._event(self.tree, EventType.MILITARY_SERV, (1865, 3, 2), "Ohio")
+        t_first = self._event(self.tree, "Military", (1865, 3, 2), "Ohio")
+        self.assertCountEqual(self._pairs(), [(s_first, t_first), (s_second, t_second)])
+
+    def test_other_military_types_stay_apart(self) -> None:
+        """A draft registration is not military service."""
+        self._event(self.incoming, "Military", (1917, 6, 5), "Ohio")
+        self._event(self.tree, "Military Draft Registration", (1917, 6, 5), "Ohio")
+        self.assertTrue(all(None in pair for pair in self._pairs()))
+
     def test_new_source_still_has_something_to_add(self) -> None:
         """An incoming citation the tree's event lacks keeps the arrow."""
         incoming = self._event(
@@ -383,6 +414,20 @@ class EventPairingTest(unittest.TestCase):
         event = self.tree.get_event_from_handle(tree)
         place = self.tree.get_place_from_handle(event.get_place_handle())
         self.assertEqual(place.get_name().get_value(), "Ohio, United States")
+        self.assertEqual(len(event.get_citation_list()), 2)
+
+    def test_merge_keeps_the_tree_type_name(self) -> None:
+        """A "Military" event goes into the tree's, which keeps its type."""
+        incoming = self._event(
+            self.incoming, "Military", (1865, 3, 2), "Ohio", source="Muster Rolls"
+        )
+        tree = self._event(
+            self.tree, EventType.MILITARY_SERV, (1865, 3, 2), "Ohio", source="Index"
+        )
+        person = self._apply(**{"event_" + incoming: "source"})
+        self.assertEqual([r.ref for r in person.get_event_ref_list()], [tree])
+        event = self.tree.get_event_from_handle(tree)
+        self.assertEqual(event.get_type(), EventType.MILITARY_SERV)
         self.assertEqual(len(event.get_citation_list()), 2)
 
     def test_merge_takes_fuller_incoming_place(self) -> None:
@@ -436,6 +481,8 @@ class EventPairingTest(unittest.TestCase):
         self._event(
             self.tree, EventType.RESIDENCE, (1920, 0, 0), "Springfield, Ohio, USA"
         )
+        self._event(self.incoming, "Military", (1865, 3, 2), "Ohio")
+        self._event(self.tree, EventType.MILITARY_SERV, (1865, 3, 2), "Ohio")
         rows = self.gwizard.run_step(
             "compare",
             source_person_handle=self.s_person.handle,
