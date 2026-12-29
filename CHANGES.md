@@ -431,6 +431,15 @@ Build and packaging
   `aio/grampsaio64.nsi.template`. This is a candidate for an upstream
   contribution.
 
+* **Installed Windows builds find their spelling dictionaries.** The AIO
+  launchers now tell `enchant` where it is installed; without that, Gramps
+  said "You have no installed dictionaries." This is upstream's own fix from
+  `maintenance/gramps61`. The installer also deletes old `.a` files from
+  `lib/enchant-2` when upgrading, which `enchant` otherwise warns about at
+  startup; that part is a candidate for an upstream contribution. Files:
+  `aio/grampsaioc.py`, `aio/grampsaiocd.py`, `aio/grampsaiow.py`,
+  `aio/grampsaio64.nsi.template`.
+
 * **AIO build README typos fixed.** `aio/README.md`, which explains how to
   build and run Gramps on Windows with MSYS2, had typos in its instructions.
   Its sample VS Code settings set `MSYSTEM` to `URCT64`, a name MSYS2 doesn't

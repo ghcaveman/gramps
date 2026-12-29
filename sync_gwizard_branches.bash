@@ -5,7 +5,7 @@
 #
 #   standalone fixes (extracolumns, buttonswap, checkandrepair_checksumfix,
 #     gedcomexport_danglingcitationfix, familysearchloginfix, attributefix,
-#     aio_README_fix, and the awaiting_merge clones)
+#     aio_README_fix, gspell_fix, and the awaiting_merge clones)
 #   gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix
 #     -> the record-source branches (WikiTree, NARA, FamilySearch, DPLA, ...)
 #   gwizard_mediafix -> mediafix_dataentry
@@ -64,6 +64,7 @@ REPOS=(
     "$DEV/gramps_familysearchloginfix|familysearchloginfix|"
     "$DEV/gramps_attributefix|attributefix|"
     "$DEV/gramps_aio_README_fix|aio_README_fix|"
+    "$DEV/gramps_gspellfix|gspell_fix|"
     # Standalone branches awaiting upstream merge
     "$DEV/awaiting_merge/gramps_descendantview|descendantview|"
     "$DEV/awaiting_merge/gramps_display_age|display_age|"
@@ -87,7 +88,7 @@ REPOS=(
     "$DEV/gramps_gwizard_internetarchive_merge_plugin/gramps_gwizard_internetarchive_merge|gwizard_internetarchive_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_libraryofcongress_merge_plugin/gramps_gwizard_libraryofcongress_merge|gwizard_libraryofcongress_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_wikidata_merge_plugin/gramps_gwizard_wikidata_merge|gwizard_wikidata_merge|gwizard_citationfix"
-    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix aio_README_fix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge mediafix_dataentry citation_dataentry gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge gwizard_wikidata_merge"
+    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix aio_README_fix gspell_fix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge mediafix_dataentry citation_dataentry gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge gwizard_wikidata_merge"
 )
 
 # Files every GWizard branch adds its own entries to. When merging a parent
