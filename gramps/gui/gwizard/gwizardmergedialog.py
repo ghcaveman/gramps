@@ -37,7 +37,7 @@ import logging
 import os
 import re
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, NamedTuple
 
 # -------------------------------------------------------------------------
 #
@@ -71,6 +71,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     ask_copyable_question,
     show_copyable_error,
 )
+from gramps.gen.gwizard.gwizard_filemerge_sources import new_citations
 from gramps.gen.gwizard.gwizardgedcom import (
     EXTRA_KINDS,
     GedGWizard,
@@ -261,6 +262,8 @@ def create_diff_cell(markup: str, differs: bool, xalign: float) -> Gtk.Label:
     cell = Gtk.Label()
     cell.set_markup(markup)
     cell.set_xalign(xalign)
+    # At the top, so that a short side starts level with a long one.
+    cell.set_yalign(0.0)
     cell.set_halign(Gtk.Align.FILL)
     cell.set_hexpand(True)
     cell.set_line_wrap(True)
@@ -268,6 +271,46 @@ def create_diff_cell(markup: str, differs: bool, xalign: float) -> Gtk.Label:
     if differs:
         cell.get_style_context().add_class(DIFF_STYLE_CLASS)
     return cell
+
+
+def create_source_lists(
+    left: list[SourceEntry], right: list[SourceEntry], new: set[CitationHandle]
+) -> Gtk.Expander:
+    """
+    Build the closed "All sources" list under a row: the incoming sources
+    beside the tree's, one to a line, with the new ones first and in bold.
+    """
+
+    def column(entries: list[SourceEntry], marked: set[CitationHandle]) -> Gtk.Label:
+        """Return one side of the list."""
+        lines = []
+        for entry in sorted(entries, key=lambda entry: entry.handle not in marked):
+            text = "\u2022 " + GLib.markup_escape_text(entry.text)
+            if entry.handle in marked:
+                text = "\u2022 <b>%s</b> %s" % (
+                    GLib.markup_escape_text(_("new:")),
+                    GLib.markup_escape_text(entry.text),
+                )
+            lines.append(text)
+        side = Gtk.Label()
+        side.set_markup("<small>%s</small>" % "\n".join(lines))
+        side.set_xalign(0.0)
+        side.set_yalign(0.0)
+        side.set_line_wrap(True)
+        side.set_selectable(True)
+        return side
+
+    expander = Gtk.Expander(
+        label=_("All sources: %(incoming)d incoming, %(tree)d in your tree")
+        % {"incoming": len(left), "tree": len(right)}
+    )
+    columns = Gtk.Box(
+        orientation=Gtk.Orientation.HORIZONTAL, spacing=24, homogeneous=True
+    )
+    columns.pack_start(column(left, new), True, True, 0)
+    columns.pack_start(column(right, set()), True, True, 0)
+    expander.add(columns)
+    return expander
 
 
 def field_values_differ(left_val: Any, right_val: Any) -> bool:
@@ -288,26 +331,41 @@ def field_values_differ(left_val: Any, right_val: Any) -> bool:
 _TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
 _NOTE_MAX = 150
 
+# A row shows its sources in full up to this many, and this much text. Longer
+# lists are counted, with the titles of the new ones, and can be opened.
+_SOURCES_MAX = 3
+_SOURCES_TEXT_MAX = 400
+_TITLES_MAX = 6
+
 
 def _plain_text(text: str) -> str:
     """Return ``text`` without simple HTML tags and with collapsed whitespace."""
     return " ".join(_TAG_RE.sub("", text or "").split())
 
 
-def citation_sources_summary(db: Any, obj: Any) -> str:
+class SourceEntry(NamedTuple):
+    """One cited record of a person, name or event."""
+
+    handle: CitationHandle
+    title: str
+    text: str
+
+
+def source_entries(db: Any, obj: Any) -> list[SourceEntry]:
     """
-    Return a compact list of source titles, authors, pages, repositories and notes.
+    Return the cited records of an object, each with the title of its source
+    and a compact text: title, author, page, repositories and notes.
 
     :param db: Database that owns the citations.
     :param obj: One object providing ``get_citation_list()``, or a list or
         tuple of such objects (a family and its marriage event, say).
-    :returns: Compact citation summary entries joined with ``"; "``, or ''.
     """
     if obj is None:
-        return ""
+        return []
     objs = list(obj) if isinstance(obj, (list, tuple)) else [obj]
 
-    summaries: list[str] = []
+    entries: list[SourceEntry] = []
+    summaries: set[str] = set()
     for item in objs:
         if item is None or not hasattr(item, "get_citation_list"):
             continue
@@ -367,11 +425,61 @@ def citation_sources_summary(db: Any, obj: Any) -> str:
                     summary += " - " + " / ".join(notes)
 
                 if summary not in summaries:
-                    summaries.append(summary)
+                    summaries.add(summary)
+                    entries.append(SourceEntry(citation_handle, title, summary))
             except Exception:
                 continue
 
-    return "; ".join(summaries)
+    return entries
+
+
+def citation_sources_summary(db: Any, obj: Any) -> str:
+    """Return the texts of an object's source entries joined with "; ", or ''."""
+    return "; ".join(entry.text for entry in source_entries(db, obj))
+
+
+def too_long(entries: list[SourceEntry]) -> bool:
+    """Return whether a source list is too long to show whole in a row."""
+    return (
+        len(entries) > _SOURCES_MAX
+        or sum(len(entry.text) for entry in entries) > _SOURCES_TEXT_MAX
+    )
+
+
+def short_source_titles(entries: list[SourceEntry]) -> list[str]:
+    """
+    Return the titles of a few entries, one per line, a title cited more
+    than once with its count, and how many titles were left out.
+    """
+    counts: dict[str, int] = {}
+    for entry in entries:
+        counts[entry.title] = counts.get(entry.title, 0) + 1
+    lines = [
+        "\u2022 " + (title if count == 1 else "%s (\u00d7%d)" % (title, count))
+        for title, count in counts.items()
+    ]
+    if len(lines) > _TITLES_MAX:
+        left_out = len(lines) - _TITLES_MAX
+        lines = lines[:_TITLES_MAX] + ["\u2022 " + _("%d more") % left_out]
+    return lines
+
+
+def new_source_handles(
+    tree_db: Any, tree_obj: Any, s_db: Any, s_obj: Any
+) -> set[CitationHandle]:
+    """
+    Return the incoming object's citations the tree's lacks. Empty when
+    either side has no object: there is nothing to compare then.
+    """
+    if not hasattr(tree_obj, "get_citation_list") or not hasattr(
+        s_obj, "get_citation_list"
+    ):
+        return set()
+    try:
+        return set(new_citations(tree_db, tree_obj, s_db, s_obj))
+    except Exception:
+        LOG.debug("Could not compare the sources of two objects", exc_info=True)
+        return set()
 
 
 def sources_value(db: Any, obj: Any) -> str:
@@ -920,6 +1028,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             in_tree_as: Any = None,
             right_note: str = "",
             new_picture: bool = False,
+            is_sources: bool = False,
         ) -> None:
             """
             Add a row comparing one field of the two people.
@@ -928,7 +1037,10 @@ class GWizardMergeDialog(Gtk.Dialog):
             incoming one: the row then says so and gets no arrow.
             ``right_note`` is a remark shown under the tree's value.
             ``new_picture`` says the incoming side has a picture to add, so
-            the row gets an arrow even when it reads the same on both sides.
+            the row gets an arrow even when it reads the same on both sides,
+            and so it does for a source the tree's side lacks.
+            ``is_sources`` marks a row whose values are the sources of its two
+            objects, not something the sources stand under.
             """
             if hiding[0]:
                 return
@@ -938,13 +1050,43 @@ class GWizardMergeDialog(Gtk.Dialog):
             if is_nullable_identity:
                 same = bool(ls) == bool(rs)
 
+            # Long source lists are counted here, and listed below the row.
+            new_handles = new_source_handles(td, right_obj, sd, left_obj)
+            left_entries = source_entries(sd, left_obj)
+            right_entries = source_entries(td, right_obj)
+            paired = left_obj is not None and right_obj is not None
+            condensed = too_long(left_entries) or too_long(right_entries)
+            left_sources: str = sources_line(sd, left_obj)
+            right_sources: str = sources_line(td, right_obj)
+            titles: list[str] = []
+            if condensed:
+                new_entries = [e for e in left_entries if e.handle in new_handles]
+                titles = short_source_titles(new_entries)
+                left_count = str(len(left_entries))
+                if paired and left_entries:
+                    left_count = (
+                        _("%(count)d, %(new)d of them new")
+                        % {"count": len(left_entries), "new": len(new_entries)}
+                        if new_entries
+                        else _("%d, all in your tree") % len(left_entries)
+                    )
+                right_count = str(len(right_entries))
+                if is_sources:
+                    ls, rs = left_count, right_count
+                elif left_sources or right_sources:
+                    left_sources = left_sources and _("Sources: %s") % left_count
+                    right_sources = right_sources and _("Sources: %s") % right_count
+            if is_sources:
+                left_sources = right_sources = ""
+                same = not new_handles
+
             # Build Pango markup with italic for entire line and bold for diffs
             left_text = self._format_diff_line(label, ls, rs, show_label, is_left=True)
             right_text = self._format_diff_line(
                 label, rs, ls, show_label, is_left=False
             )
-            left_sources = sources_line(sd, left_obj)
-            right_sources = sources_line(td, right_obj)
+            if titles:
+                left_sources = "\n".join(filter(None, [left_sources, *titles]))
             if left_sources:
                 left_text += "\n<small><i>%s</i></small>" % GLib.markup_escape_text(
                     left_sources
@@ -975,6 +1117,11 @@ class GWizardMergeDialog(Gtk.Dialog):
             if new_picture:
                 left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
                     _("new image ▶")
+                )
+            new_source = bool(new_handles) and key is not None
+            if new_source and not condensed:
+                left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
+                    _("new source ▶")
                 )
 
             supports_alt = (
@@ -1028,7 +1175,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                     if ls and not rs:
                         btn = _create_btn()
                         self._mergeable_count += 1
-                elif ls and (new_picture or not same):
+                elif ls and (new_picture or new_source or not same):
                     btn = _create_btn()
                     self._mergeable_count += 1
             gap = btn if btn is not None else Gtk.Label(label="")
@@ -1036,6 +1183,15 @@ class GWizardMergeDialog(Gtk.Dialog):
             grid.attach(gap, 1, self._row_index, 1, 1)
             grid.attach(right_cell, 2, self._row_index, 1, 1)
             self._row_index += 1
+            if condensed:
+                grid.attach(
+                    create_source_lists(left_entries, right_entries, new_handles),
+                    0,
+                    self._row_index,
+                    3,
+                    1,
+                )
+                self._row_index += 1
 
         def rel_items(db: Any, person: Person, role: str) -> list[Person]:
             """Return a person's relatives in one role, sorted."""
@@ -1151,6 +1307,9 @@ class GWizardMergeDialog(Gtk.Dialog):
             _("Name Sources"),
             sources_value(sd, left_name),
             sources_value(td, right_name),
+            left_obj=left_name,
+            right_obj=right_name,
+            is_sources=True,
             new_picture=has_new_pictures(
                 td, right_name, sd, left_name, cited_only=True
             ),
@@ -1223,6 +1382,9 @@ class GWizardMergeDialog(Gtk.Dialog):
             _("Person Sources"),
             sources_value(sd, left),
             sources_value(td, right),
+            left_obj=left,
+            right_obj=right,
+            is_sources=True,
             new_picture=has_new_pictures(td, right, sd, left, cited_only=True),
         )
 
@@ -1319,6 +1481,13 @@ class GWizardMergeDialog(Gtk.Dialog):
                 if s_handle
                 else None
             )
+            known = known_event(s_event, t_event)
+            type_note = ""
+            if s_event is not None and t_event is not None and known is None:
+                tree_type = str(t_event.get_type())
+                if tree_type != str(s_event.get_type()):
+                    # The same type by another name, such as "Military".
+                    type_note = _("◀ in tree as %s") % tree_type
             add_row(
                 source_event_key,
                 str(shown.get_type()),
@@ -1326,7 +1495,8 @@ class GWizardMergeDialog(Gtk.Dialog):
                 self._event_line_from(td, t_event) if t_event else "",
                 left_obj=s_event,
                 right_obj=t_event,
-                in_tree_as=known_event(s_event, t_event),
+                in_tree_as=known,
+                right_note=type_note,
                 new_picture=has_new_pictures(td, t_event, sd, s_event),
             )
 
