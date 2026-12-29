@@ -50,14 +50,12 @@ from gramps.gen.lib import Date, EventType
 from gramps.gen.types import EventHandle
 from .gwizard_base import (
     is_empty_event,
-    normalize_source_text,
     place_covers,
     safe_get_event,
     safe_get_place,
-    safe_get_source,
-    source_signature,
 )
 from .gwizard_filemerge_media import same_media
+from .gwizard_filemerge_sources import new_citations
 
 # -------------------------------------------------------------------------
 #
@@ -75,6 +73,14 @@ LOG = logging.getLogger(__name__)
 # as "Alt. Birth". They are data from the file, so they are not translated.
 _ALTERNATE_RE = re.compile(r"^alt(?:\.|ernate|ernative)?\s+(birth|death)$")
 
+# Names other programs give an event type Gramps has, by its name with the
+# spaces and case dropped. Ancestry and RootsMagic write "Military" for what
+# Gramps calls "Military Service". Not translated, like the ones above.
+_SAME_TYPES = {
+    "military": "militaryservice",
+    "_milt": "militaryservice",
+}
+
 # Event types that mark something for the program and are never shown.
 _MARKER_TYPES = ("_PPEXCLUDE", "_FSLINK")
 
@@ -86,19 +92,30 @@ def _folded(text: Any) -> str:
     return " ".join(str(text or "").split()).casefold()
 
 
+def event_type_key(event: Any) -> str:
+    """
+    Return the name of an event's type in the form names of one type share:
+    "Military", "MilitaryService" and "Military Service" are the same.
+    """
+    # The untranslated name, so that both sides read alike in any language.
+    event_type = event.get_type()
+    text = event_type.xml_str() if hasattr(event_type, "xml_str") else str(event_type)
+    name = "".join(text.split()).casefold()
+    return _SAME_TYPES.get(name, name)
+
+
 def event_kind(event: Any) -> str:
     """
     Return what an event is about: "birth" or "death", alternate ones
-    included, else its type name.
+    included, else the key of its type.
     """
     event_type = event.get_type()
     if event_type == EventType.BIRTH:
         return "birth"
     if event_type == EventType.DEATH:
         return "death"
-    name = _folded(event_type)
-    alternate = _ALTERNATE_RE.match(name)
-    return alternate.group(1) if alternate else name
+    alternate = _ALTERNATE_RE.match(_folded(event_type))
+    return alternate.group(1) if alternate else event_type_key(event)
 
 
 def person_event_handles(db: Any, person: Any) -> list[EventHandle]:
@@ -202,20 +219,6 @@ def event_covers(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool
     )
 
 
-def _citation_keys(db: Any, obj: Any) -> set[tuple[Any, ...]]:
-    """Return the source and page of each citation of an object."""
-    keys: set[tuple[Any, ...]] = set()
-    for handle in obj.get_citation_list():
-        citation = db.get_citation_from_handle(handle)
-        source_handle = citation.get_reference_handle()
-        source = safe_get_source(db, source_handle)
-        signature = source_signature(source) if source is not None else None
-        keys.add(
-            (signature or source_handle, normalize_source_text(citation.get_page()))
-        )
-    return keys
-
-
 def _note_texts(db: Any, obj: Any) -> set[str]:
     """Return the text of each note of an object."""
     return {
@@ -231,7 +234,7 @@ def event_has_new_records(
     the tree's event does not have. In doubt, the answer is True.
     """
     try:
-        if _citation_keys(s_db, s_event) - _citation_keys(tree_db, tree_event):
+        if new_citations(tree_db, tree_event, s_db, s_event):
             return True
         if _note_texts(s_db, s_event) - _note_texts(tree_db, tree_event):
             return True
@@ -344,13 +347,18 @@ def pair_events(
     def grouped(
         db: Any, handles: list[EventHandle]
     ) -> dict[tuple[Any, ...], list[EventHandle]]:
-        """Return the events by type name and match key."""
+        """
+        Return the events by type and match key, those of one spelling of
+        the type name together.
+        """
         groups: dict[tuple[Any, ...], list[EventHandle]] = {}
         for handle in handles:
             event = safe_get_event(db, handle)
             if event is not None:
-                key = (str(event.get_type()), event_match_key(db, handle))
+                key = (event_type_key(event), event_match_key(db, handle))
                 groups.setdefault(key, []).append(handle)
+        for items in groups.values():
+            items.sort(key=lambda item: str(db.get_event_from_handle(item).get_type()))
         return groups
 
     s_groups = grouped(s_db, s_handles)
