@@ -33,6 +33,7 @@ GTK so it can be tested on its own.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import itertools
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
@@ -43,11 +44,16 @@ from typing import Any, Callable, Iterable
 # -------------------------------------------------------------------------
 from gramps.gen.lib import Person
 from gramps.gen.soundex import soundex
-from gramps.gen.gwizard.gwizard_base import CandidateMatcher, PersonProfile
+from gramps.gen.gwizard.gwizard_base import (
+    SAME_ID_SCORE,
+    CandidateMatcher,
+    PersonProfile,
+)
 
 # The highest score CandidateMatcher.score_profiles can give: given name
 # (1.0) + surname (1.0) + exact birth date (1.0). Scores are shown and
-# compared as a percentage of this.
+# compared as a percentage of this; the same Ancestry ID scores more
+# (SAME_ID_SCORE) and shows as 100%.
 MAX_SCORE = 3.0
 
 # Where candidates are looked for (MatchSettings.scope).
@@ -162,13 +168,14 @@ def rank_candidates(
         target = profiles.get(handle)
         if target is None:
             continue
-        if settings.use_birth_window and source_year:
+        same_id = bool(source.ancestry & target.ancestry)
+        if settings.use_birth_window and source_year and not same_id:
             target_year = _birth_year(target)
             if target_year and abs(source_year - target_year) > max(
                 0, int(settings.birth_window)
             ):
                 continue
-        score = score_fn(source, target)
+        score = SAME_ID_SCORE if same_id else score_fn(source, target)
         # A negative score means the genders disagree: never a candidate.
         if score < 0 or score < min_score:
             continue
@@ -250,13 +257,17 @@ class FileMergeCandidateFinder:
         self.profiles: dict[Any, PersonProfile] = {}
         self.by_key: dict[tuple[str, str], list[Any]] = {}
         self.by_surname: dict[str, list[Any]] = {}
+        self.by_ancestry: dict[str, list[Any]] = {}
 
     def add_target(self, handle: Any, person: Person, db: Any) -> None:
         """Index one tree person."""
         key = match_key(person)
         self.by_key.setdefault(key, []).append(handle)
         self.by_surname.setdefault(key[0], []).append(handle)
-        self.profiles[handle] = self.matcher.profile(person, db)
+        profile = self.matcher.profile(person, db)
+        self.profiles[handle] = profile
+        for ancestry_id in profile.ancestry:
+            self.by_ancestry.setdefault(ancestry_id, []).append(handle)
 
     def pool(self, key: tuple[str, str]) -> Iterable[Any]:
         """Return the tree people the current scope considers for ``key``."""
@@ -273,10 +284,18 @@ class FileMergeCandidateFinder:
         key: tuple[str, str],
         rejected: Iterable[Any] = (),
     ) -> list[tuple[float, Any]]:
-        """Rank the candidates of one incoming person (see rank_candidates)."""
+        """
+        Rank the candidates of one incoming person (see rank_candidates).
+        People with the same Ancestry ID are candidates in every scope.
+        """
+        same_id = [
+            handle
+            for ancestry_id in source.ancestry
+            for handle in self.by_ancestry.get(ancestry_id, [])
+        ]
         return rank_candidates(
             source,
-            self.pool(key),
+            itertools.chain(same_id, self.pool(key)),
             self.profiles,
             self.settings,
             rejected,
