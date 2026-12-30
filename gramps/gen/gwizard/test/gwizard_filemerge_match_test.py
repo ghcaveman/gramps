@@ -38,7 +38,12 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.gwizard.gwizard_base import CandidateMatcher
+from gramps.gen.gwizard.gwizard_base import (
+    SAME_ID_SCORE,
+    CandidateMatcher,
+    ancestry_ids,
+)
+from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.gwizard.gwizard_filemerge_match import (
     MAX_SCORE,
     SCOPE_ALL,
@@ -51,7 +56,16 @@ from gramps.gen.gwizard.gwizard_filemerge_match import (
     rank_candidates,
     score_percent,
 )
-from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
+from gramps.gen.lib import (
+    Date,
+    Event,
+    EventRef,
+    EventType,
+    Name,
+    Person,
+    Surname,
+    Url,
+)
 
 
 def make_person(
@@ -361,6 +375,81 @@ class PairGreedyTest(unittest.TestCase):
         pairs, _rev = pair_greedy(ranked, ["s1", "s2"])
         self.assertEqual(pairs["s1"], "t1")
         self.assertIsNone(pairs["s2"])
+
+
+# ------------------------------------------------------------
+#
+# AncestryIdTest
+#
+# ------------------------------------------------------------
+class AncestryIdTest(_Base):
+    """People with the same Ancestry page are the same person."""
+
+    def linked(self, db: Any, person: Person, tree: int, number: int) -> Person:
+        """Give a person the link of an Ancestry page."""
+        url = Url()
+        url.set_path(
+            "https://www.ancestry.com/family-tree/person/tree/%d/person/%d/facts"
+            % (tree, number)
+        )
+        person.add_url(url)
+        with DbTxn("link", db) as trans:
+            db.commit_person(person, trans)
+        return person
+
+    def test_ids(self) -> None:
+        """Only links to a person's page have an ID."""
+        person = Person()
+        for path in (
+            "https://www.ancestry.com/family-tree/person/tree/5/person/7/facts",
+            "https://www.ancestry.co.uk/family-tree/person/tree/5/person/8",
+            "https://www.ancestry.com/family-tree/tree/5/family",
+            "https://www.example.com/family-tree/person/tree/5/person/9/facts",
+        ):
+            url = Url()
+            url.set_path(path)
+            person.add_url(url)
+        self.assertEqual(ancestry_ids(person), {"5/7", "5/8"})
+
+    def test_beats_names_and_dates(self) -> None:
+        """The ID wins over a perfect match, in every scope."""
+        source = make_person(self.source_db, "John", "Smith", Person.MALE, 1850)
+        self.linked(self.source_db, source, 5, 7)
+        make_person(self.target_db, "John", "Smith", Person.MALE, 1850)
+        same = make_person(self.target_db, "Jack", "Brown", Person.MALE, 1790)
+        self.linked(self.target_db, same, 5, 7)
+        for scope in (SCOPE_SURNAME, SCOPE_SURNAME_INITIAL, SCOPE_ALL):
+            with self.subTest(scope=scope):
+                finder = self.finder(scope=scope, use_birth_window=True)
+                profile = self.matcher.profile(source, self.source_db)
+                ranked = finder.rank(profile, match_key(source))
+                self.assertEqual(ranked[0], (SAME_ID_SCORE, same.handle))
+                self.assertEqual(score_percent(ranked[0][0]), 100)
+                self.assertEqual(len(ranked), 2)
+                rejected = finder.rank(profile, match_key(source), {same.handle})
+                self.assertNotIn(same.handle, [handle for _score, handle in rejected])
+
+    def test_other_tree_says_nothing(self) -> None:
+        """The same number in another tree is somebody else."""
+        source = make_person(self.source_db, "John", "Smith")
+        self.linked(self.source_db, source, 5, 7)
+        other = make_person(self.target_db, "Mary", "Brown")
+        self.linked(self.target_db, other, 6, 7)
+        ranked = self.finder(scope=SCOPE_ALL).rank(
+            self.matcher.profile(source, self.source_db), match_key(source)
+        )
+        self.assertEqual(ranked, [])
+
+    def test_relative_is_found(self) -> None:
+        """A merge links the relative with the ID, renamed or not."""
+        source = make_person(self.source_db, "Mary", "Smith", Person.FEMALE, 1850)
+        self.linked(self.source_db, source, 5, 7)
+        make_person(self.target_db, "Mary", "Smith", Person.FEMALE, 1850)
+        same = make_person(self.target_db, "Molly", "Brown", Person.FEMALE, 1810)
+        self.linked(self.target_db, same, 5, 7)
+        gwizard = GedGWizard(self.target_db)
+        gwizard.context["source_db"] = self.source_db
+        self.assertEqual(gwizard.target_person_for(source.handle), same.handle)
 
 
 if __name__ == "__main__":
