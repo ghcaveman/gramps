@@ -106,7 +106,9 @@ from gramps.gen.gwizard.gwizard_base import (
     surname_text,
     SourceMatcher,
     compare_date_specificity,
+    compare_person_detail,
     compare_place_specificity,
+    is_same_parent,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     other_given_names,
@@ -559,6 +561,35 @@ def pair_relatives(
         else:
             source_only.append((s_rel, None))
     return paired + source_only + [(None, t_rel) for t_rel in unused]
+
+
+def pair_known_parents(
+    rows: list[tuple[Any, Any]], source_db: Any, target_db: Any, settled: set[Any]
+) -> list[tuple[Any, Any]]:
+    """
+    Pair the fathers (or mothers) that name matching left apart.
+
+    ``rows`` is what pair_relatives returned for one of the two roles. An
+    incoming parent on its own is put beside the one parent the tree person
+    has that it can be (see is_same_parent); with several to choose from it
+    stays on its own. So does an incoming person in ``settled``, the handles
+    of those whose match is already decided.
+    """
+    rows = list(rows)
+    for index, (s_rel, t_rel) in enumerate(rows):
+        if s_rel is None or t_rel is not None or s_rel.handle in settled:
+            continue
+        fits = [
+            position
+            for position, (other, parent) in enumerate(rows)
+            if other is None
+            and parent is not None
+            and is_same_parent(s_rel, source_db, parent, target_db)
+        ]
+        if len(fits) == 1:
+            rows[index] = (s_rel, rows[fits[0]][1])
+            rows[fits[0]] = (None, None)
+    return [row for row in rows if row != (None, None)]
 
 
 def person_events_by_type(db: Any, person: Person) -> dict[str, list[EventHandle]]:
@@ -1029,6 +1060,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             right_note: str = "",
             new_picture: bool = False,
             is_sources: bool = False,
+            more_detail: tuple[bool, bool] = (False, False),
         ) -> None:
             """
             Add a row comparing one field of the two people.
@@ -1041,6 +1073,8 @@ class GWizardMergeDialog(Gtk.Dialog):
             and so it does for a source the tree's side lacks.
             ``is_sources`` marks a row whose values are the sources of its two
             objects, not something the sources stand under.
+            ``more_detail`` says whether the incoming person, and the tree's,
+            is known in more detail than the other: each such side says so.
             """
             if hiding[0]:
                 return
@@ -1111,6 +1145,16 @@ class GWizardMergeDialog(Gtk.Dialog):
             if right_note:
                 right_text += "\n<small><b>%s</b></small>" % (
                     GLib.markup_escape_text(right_note)
+                )
+
+            if more_detail[0]:
+                # No arrow: the relative is merged from their own record.
+                left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
+                    _("incoming has more detail")
+                )
+            if more_detail[1]:
+                right_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
+                    _("◀ tree has more detail")
                 )
 
             new_picture = new_picture and key is not None
@@ -1399,6 +1443,14 @@ class GWizardMergeDialog(Gtk.Dialog):
                 self._missing_relatives = {}
             self._missing_relatives[key] = text
 
+        def relative_detail(
+            s_rel: Person | None, t_rel: Person | None
+        ) -> tuple[bool, bool]:
+            """Return which side of a paired relative has more detail."""
+            if s_rel is None or t_rel is None:
+                return False, False
+            return compare_person_detail(s_rel, sd, t_rel, td)
+
         # ---------- Family Relations ----------
         section(_("Family Relations"), "family_relations")
         for role, title in (
@@ -1408,9 +1460,15 @@ class GWizardMergeDialog(Gtk.Dialog):
         ):
             t_items = rel_items(td, right, role)
             s_items = rel_items(sd, left, role)
-            for s_rel, t_rel in pair_relatives(
-                s_items, t_items, self.gwizard.target_person_for
-            ):
+            rows = pair_relatives(s_items, t_items, self.gwizard.target_person_for)
+            if role != "spouse":
+                # Matches the user decided on, and people already merged or
+                # added, are left as they are.
+                context = self.gwizard.context
+                settled = set(context.get("chosen_pairs") or {})
+                settled.update(context.get("person_map") or {})
+                rows = pair_known_parents(rows, sd, td, settled)
+            for s_rel, t_rel in rows:
                 t_text = self._related_text(t_rel, td) if t_rel else ""
                 s_text = self._related_text(s_rel, sd) if s_rel else ""
                 # A relative the tree person already has needs no arrow.
@@ -1426,6 +1484,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                     t_text,
                     left_obj=rel_sources(sd, left, s_rel, role),
                     right_obj=rel_sources(td, right, t_rel, role),
+                    more_detail=relative_detail(s_rel, t_rel),
                 )
 
         # ---------- Children ----------
@@ -1448,6 +1507,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 show_label=False,
                 left_obj=rel_sources(sd, left, s_rel, "child"),
                 right_obj=rel_sources(td, right, t_rel, "child"),
+                more_detail=relative_detail(s_rel, t_rel),
             )
 
         # ---------- Events & Other Records ----------
