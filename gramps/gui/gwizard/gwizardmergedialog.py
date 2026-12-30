@@ -596,7 +596,7 @@ def person_events_by_type(db: Any, person: Person) -> dict[str, list[EventHandle
     """
     Return visible event handles grouped by event type, preserving order.
 
-    Internal ``_PPEXCLUDE``/``_FSLINK`` markers and empty events (no date,
+    Internal ``_PPEXCLUDE``/``_FSLINK``/``_AMTID`` markers and empty events (no date,
     place or description) are left out, matching the compare window.
     """
     groups: dict[str, list[EventHandle]] = {}
@@ -606,7 +606,7 @@ def person_events_by_type(db: Any, person: Person) -> dict[str, list[EventHandle
             if not event:
                 continue
             event_type = str(event.get_type())
-            if event_type in ("_PPEXCLUDE", "_FSLINK"):
+            if event_type in ("_PPEXCLUDE", "_FSLINK", "_AMTID"):
                 continue
             if is_empty_event(event, db):
                 continue
