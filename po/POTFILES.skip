@@ -90,6 +90,10 @@ gramps/gen/datehandler/test/datehandler_test.py
 gramps/gen/datehandler/test/dateparser_test.py
 gramps/gen/datehandler/test/datestrings_test.py
 #
+# gen.fs package
+#
+gramps/gen/fs/request_runtime.py
+#
 # gen.fs.fs_import.test package
 #
 gramps/gen/fs/fs_import/test/__init__.py
@@ -495,7 +499,6 @@ gramps/gui/fs/session.py
 #
 # gui.fs.test package
 #
-gramps/gui/fs/test/actions_search_test.py
 #
 # gui.gwizard.test package
 #
@@ -580,7 +583,9 @@ gramps/gui/selectors/selectorfactory.py
 # gui.test package
 #
 gramps/gui/test/display_test.py
+gramps/gui/test/glade_test.py
 gramps/gui/test/user_test.py
+gramps/gui/test/viewmanager_fs_test.py
 #
 # gui/views - the GUI views package
 #
@@ -601,6 +606,7 @@ gramps/gui/views/treemodels/sourcemodel.py
 # gui.views.treemodels.test package
 #
 gramps/gui/views/treemodels/test/dnamatchmodel_test.py
+gramps/gui/views/treemodels/test/citationtreemodel_search_test.py
 gramps/gui/views/treemodels/test/node_test.py
 gramps/gui/views/treemodels/test/treebasemodel_test.py
 #
@@ -713,6 +719,7 @@ gramps/plugins/graph/__init__.py
 # plugins/graph/test directory
 #
 gramps/plugins/graph/test/__init__.py
+gramps/plugins/graph/test/gvrelgraph_test.py
 gramps/plugins/graph/test/year_only_date_test.py
 #
 # plugins/importer directory
@@ -796,6 +803,7 @@ gramps/plugins/sidebar/expandersidebar.py
 #
 # plugins/test directory
 #
+gramps/plugins/test/cairodoc_table_pagination_test.py
 gramps/plugins/test/db_undo_and_signals_test.py
 gramps/plugins/test/dna_xml_export_test.py
 gramps/plugins/test/dna_xml_test.py
@@ -860,10 +868,10 @@ gramps/plugins/tool/gwizardgeniquerybuilder.py
 gramps/plugins/tool/gwizardeuropeanaquerybuilder.py
 gramps/plugins/tool/gwizarddplaquerybuilder.py
 gramps/plugins/tool/gwizardnaraquerybuilder.py
+gramps/plugins/tool/test/mediamanager_test.py
 #
 # plugins/tool/test directory
 #
-gramps/plugins/tool/test/__init__.py
 gramps/plugins/tool/test/check_test.py
 #
 # plugins/view directory
@@ -895,7 +903,6 @@ gramps/test/test/test_util_test.py
 #
 gramps/gui/glade/gramps.glade
 gramps/plugins/tool/check.glade
-gramps/plugins/tool/removespaces.glade
 gramps/plugins/tool/gwizardwikitreeprovenance.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py
 gramps/plugins/tool/test/gwizardmediafix_fixes_test.py

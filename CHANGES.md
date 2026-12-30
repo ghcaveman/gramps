@@ -62,12 +62,11 @@ User-visible features
   bug and the Open Person in FamilySearch button enable/disable state.
   *Merged from contributor dsblank (PR #2475).*
 
-* **FamilySearch person search works again.** FamilySearch stopped
-  accepting a single free-text query, so every search from the start-person
-  and link dialogs failed with HTTP 400. The search text is now sent as
-  separate given name, surname, birth year and birth place terms, the
-  search box shows the expected format, and errors include FamilySearch's
-  reason. *Submitted upstream as PR #2608.*
+* **FamilySearch redirects stay signed in.** When FamilySearch redirected a
+  request sent through the Gramps sign-in service (such as for a person
+  merged into another), it was followed without the sign-in and the session
+  ended up signed out. Redirects now go back through the service. Files:
+  `gramps/gen/fs/session.py`.
 
 * **GWizard Media Fix tool.** A media maintenance tool that works on both
   the media records and the files on disk. It reports on media health, finds
@@ -423,22 +422,10 @@ Build and packaging
   Recent NSIS releases stopped installing them to the old path, which caused
   the build to abort. This matches the fix on the upstream `aio-test` branch.
 
-* **Windows AIO spell checking uses current packages.** `aio/build.sh`
-  pinned old `gspell` and `enchant` packages that no longer load alongside
-  current MSYS2 packages; both pins are gone. The dictionaries now go in
-  `share/hunspell`, where `enchant` 2.8 looks for them, instead of
-  `share/enchant/hunspell`. Files: `aio/build.sh`, `aio/setup.py`,
-  `aio/grampsaio64.nsi.template`. This is a candidate for an upstream
-  contribution.
-
-* **Installed Windows builds find their spelling dictionaries.** The AIO
-  launchers now tell `enchant` where it is installed; without that, Gramps
-  said "You have no installed dictionaries." This is upstream's own fix from
-  `maintenance/gramps61`. The installer also deletes old `.a` files from
-  `lib/enchant-2` when upgrading, which `enchant` otherwise warns about at
-  startup; that part is a candidate for an upstream contribution. Files:
-  `aio/grampsaioc.py`, `aio/grampsaiocd.py`, `aio/grampsaiow.py`,
-  `aio/grampsaio64.nsi.template`.
+* **Windows upgrades remove old spelling library files.** The installer
+  deletes old `.a` files from `lib/enchant-2` when upgrading, which `enchant`
+  otherwise warns about at startup. This is a candidate for an upstream
+  contribution. File: `aio/grampsaio64.nsi.template`.
 
 * **AIO build README typos fixed.** `aio/README.md`, which explains how to
   build and run Gramps on Windows with MSYS2, had typos in its instructions.
@@ -481,9 +468,6 @@ Build and packaging
 
 * **`create_env.bash`** at the repository root sets up a development
   environment.
-
-* **Python packaging.** bsddb files are included in the AIO build again, and
-  a pure-Python PyPI wheel installer replaces the previous pip invocation.
 
 
 Tests and continuous integration

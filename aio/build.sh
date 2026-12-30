@@ -48,7 +48,6 @@ pacman -S --needed --noconfirm \
     git \
     intltool \
     mingw-w64-ucrt-x86_64-adwaita-icon-theme \
-    mingw-w64-ucrt-x86_64-db \
     mingw-w64-ucrt-x86_64-enchant \
     mingw-w64-ucrt-x86_64-geocode-glib \
     mingw-w64-ucrt-x86_64-gexiv2 \
@@ -60,7 +59,6 @@ pacman -S --needed --noconfirm \
     mingw-w64-ucrt-x86_64-nsis \
     mingw-w64-ucrt-x86_64-osm-gps-map \
     mingw-w64-ucrt-x86_64-python \
-    mingw-w64-ucrt-x86_64-python-bsddb3 \
     mingw-w64-ucrt-x86_64-python-build \
     mingw-w64-ucrt-x86_64-python-cairo \
     mingw-w64-ucrt-x86_64-python-cffi \
@@ -81,6 +79,7 @@ pacman -S --needed --noconfirm \
     mingw-w64-ucrt-x86_64-python-setuptools \
     mingw-w64-ucrt-x86_64-python-wheel \
     mingw-w64-ucrt-x86_64-rust \
+    mingw-w64-ucrt-x86_64-swig \
     mingw-w64-ucrt-x86_64-toolchain \
     perl-XML-Parser \
     subversion \
@@ -99,7 +98,8 @@ source $pythonvenv/bin/activate
 
 ## prerequisites in pip packages
 python -m pip install --upgrade pip
-pip install --upgrade orjson==3.11.7 pydot pydotplus pygraphviz requests selenium
+pip install --no-build-isolation pygraphviz
+pip install --upgrade pydot pydotplus requests selenium
 
 ## download dictionaries
 # enchant 2.8 looks for these in share/hunspell, not share/enchant/hunspell

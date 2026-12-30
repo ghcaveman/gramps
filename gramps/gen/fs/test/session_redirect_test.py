@@ -28,6 +28,7 @@ followed back through the service, never straight to FamilySearch.
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import threading
 import unittest
 from typing import Any
 from unittest.mock import MagicMock
@@ -70,6 +71,10 @@ class FoundationRedirectTest(unittest.TestCase):
         session.fs_url = "https://www.familysearch.org"
         session.web_url = "https://www.familysearch.org"
         session.api_timeout_s = 30
+        session.ident_url = "https://ident.familysearch.org"
+        session.foundation_login_id = "login"
+        session.auth_generation = 0
+        session._auth_state_lock = threading.RLock()
         profile = MagicMock()
         profile.env = ENV_PROD
         session._profile = profile
