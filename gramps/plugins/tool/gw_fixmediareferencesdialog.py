@@ -18,7 +18,12 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Fix Media References dialog for resolving duplicate and shared media references."""
+"""
+Fix Media References dialog for resolving duplicate and shared media references.
+
+Duplicates are media records of one file, or of identical files stored in
+different places (the same picture downloaded twice, say).
+"""
 
 # -------------------------------------------------------------------------
 #
@@ -58,6 +63,7 @@ try:
         create_table_grid,
         MoveLog,
         clean_path,
+        file_checksum,
         full_media_path,
         is_bare_media,
         path_key,
@@ -87,6 +93,7 @@ except (ImportError, ValueError):
         media_checksum,
         gramps_id_key,
         remove_media_with_import_notes,
+        file_checksum,
     )
 
 try:
@@ -127,7 +134,7 @@ def fill_merged_checksum(db: DbWriteBase, keeper: Any, other: Any) -> None:
     """
     Give a merged keeper the checksum it lacks (committed in its own step).
 
-    The merged records pointed at the same file, so the other record's
+    The merged records had the same content, so the other record's
     checksum is used, or the file is read when neither had one.
 
     :param keeper: The record that was kept (already merged and committed).
@@ -145,12 +152,86 @@ def fill_merged_checksum(db: DbWriteBase, keeper: Any, other: Any) -> None:
         db.commit_media(keeper, trans)
 
 
+def _keeper_order(rec: dict[str, Any]) -> tuple[Any, ...]:
+    """Return the key that sorts a group's best record to keep first."""
+    return (
+        -rec["backlink_count"],
+        not rec["assoc"],
+        not rec["desc"],
+        gramps_id_key(rec["gramps_id"]),
+    )
+
+
+def _identical_file_groups(
+    path_map: dict[str, list[dict[str, Any]]], base_dir: str
+) -> list[dict[str, Any]]:
+    """
+    Group the records whose files are different but have the same content.
+
+    Only files of the same size are read, so few are. Of several records of
+    one file only the first is listed: it is the one the others merge into.
+    The record whose file is in the media folder is kept before one elsewhere.
+
+    :param path_map: The records of each file, best one to keep first.
+    """
+    try:
+        from .gwizardmediafix import is_in_default_path
+    except (ImportError, ValueError):
+        from gwizardmediafix import (  # type: ignore[import-not-found,no-redef]
+            is_in_default_path,
+        )
+    by_size: dict[int, list[dict[str, Any]]] = {}
+    for records in path_map.values():
+        path = records[0]["disk_path"]
+        try:
+            size = os.path.getsize(path) if os.path.isfile(path) else 0
+        except (OSError, ValueError):
+            size = 0
+        if size:  # empty files have nothing in common
+            by_size.setdefault(size, []).append(records[0])
+    by_content: dict[str, list[dict[str, Any]]] = {}
+    for same_size in by_size.values():
+        if len(same_size) < 2:
+            continue
+        for rec in same_size:
+            digest = file_checksum(rec["disk_path"])
+            if digest:
+                by_content.setdefault(digest, []).append(rec)
+    groups: list[dict[str, Any]] = []
+    for records in by_content.values():
+        if len(records) < 2:
+            continue
+        records.sort(
+            key=lambda rec: (
+                not is_in_default_path(rec["disk_path"], base_dir),
+                _keeper_order(rec),
+            )
+        )
+        groups.append(
+            {
+                "type": "identical",
+                "file_key": records[0]["full_path"],
+                "records": records,
+                "keeper": records[0],
+                "raw_path": records[0]["raw_path"],
+                "perm_issue": False,
+                "inaccess_dir": None,
+            }
+        )
+    return groups
+
+
 def find_duplicate_media_groups(
     db: DbReadBase | None,
     cache: dict[str, dict[str, str]] | None = None,
     planned: dict[MediaHandle, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Scan database for media files referenced by multiple media records.
+    """Scan database for media records that are of the same picture.
+
+    The groups are of type ``"duplicate"`` (records sharing one file),
+    ``"identical"`` (different files with the same content) and
+    ``"unreferenced"``, in the order they have to be applied: a file's own
+    records are merged before that file is compared with others.
 
     :param cache: Reference-context cache shared with other planning steps.
     :param planned: Full paths to use instead of the stored ones (handle ->
@@ -223,6 +304,7 @@ def find_duplicate_media_groups(
                 "desc": desc,
                 "raw_path": raw_path,
                 "full_path": key,
+                "disk_path": full_path,
                 "backlink_count": len(backlinks),
                 "assoc": assoc_str,
                 "perm_issue": perm_issue,
@@ -236,14 +318,7 @@ def find_duplicate_media_groups(
     # 1. Duplicate file references (multiple media records sharing the same file)
     for file_key, records in path_map.items():
         if len(records) > 1:
-            records.sort(
-                key=lambda rec: (
-                    -rec["backlink_count"],
-                    not rec["assoc"],
-                    not rec["desc"],
-                    gramps_id_key(rec["gramps_id"]),
-                )
-            )
+            records.sort(key=_keeper_order)
             keeper = records[0]
             groups.append(
                 {
@@ -264,9 +339,19 @@ def find_duplicate_media_groups(
                 }
             )
 
-    # 2. Unreferenced media records (image tags with 0 data references)
+    # 2. Identical files (the same picture stored more than once)
+    identical = _identical_file_groups(path_map, media_base_path(db))
+    groups.extend(identical)
+    merged_handles = {rec["handle"] for group in identical for rec in group["records"]}
+
+    # 3. Unreferenced media records (image tags with 0 data references), but
+    # not those merged above.
     for records in path_map.values():
-        if len(records) == 1 and records[0]["backlink_count"] == 0:
+        if (
+            len(records) == 1
+            and records[0]["backlink_count"] == 0
+            and records[0]["handle"] not in merged_handles
+        ):
             rec = records[0]
             groups.append(
                 {
@@ -350,7 +435,10 @@ def merge_into_keeper(dbstate: Any, group: dict[str, Any]) -> tuple[int, list[st
     Merge every other record of a duplicate group into its keeper.
 
     :param dbstate: The Gramps database state (Gramps' merge needs it).
-    :param group: A ``"duplicate"`` group from :func:`find_duplicate_media_groups`.
+    The files are left alone: of identical ones the keeper's stays in use.
+
+    :param group: A ``"duplicate"`` or ``"identical"`` group from
+        :func:`find_duplicate_media_groups`.
     :returns: ``(records merged, errors)``.
     """
     db = dbstate.db
@@ -537,6 +625,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             label=str(
                 _(
                     "Review duplicate references where a single media file is shared by multiple records, "
+                    "identical files stored in more than one place, "
                     "or image tags with no data references in the database, "
                     "descriptions that misspell the linked person's name, and leftover "
                     "import notes on files that are readable now. "
@@ -562,6 +651,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             return
 
         dup_count = sum(1 for g in self.groups if g.get("type") == "duplicate")
+        same_count = sum(1 for g in self.groups if g.get("type") == "identical")
         unref_count = sum(1 for g in self.groups if g.get("type") == "unreferenced")
         name_count = sum(1 for g in self.groups if g.get("type") == "name_mismatch")
         note_count = sum(1 for g in self.groups if g.get("type") == "import_notes")
@@ -569,12 +659,14 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             label=str(
                 _(
                     "Total items to fix: %(total)d (duplicate file groups: "
-                    "%(dups)d, unreferenced image tags: %(unref)d, "
+                    "%(dups)d, identical files: %(same)d, "
+                    "unreferenced image tags: %(unref)d, "
                     "misspelled names: %(names)d, leftover import notes: %(notes)d)"
                 )
                 % {
                     "total": len(self.groups),
                     "dups": dup_count,
+                    "same": same_count,
                     "unref": unref_count,
                     "names": name_count,
                     "notes": note_count,
@@ -781,7 +873,8 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
 
             else:
                 # Column 0: File path and records summary
-                desc_lines = [group["raw_path"]]
+                identical = g_type == "identical"
+                desc_lines = [] if identical else [group["raw_path"]]
                 if group.get("perm_issue") and group.get("inaccess_dir"):
                     desc_lines.append(
                         "  ⚠ "
@@ -789,6 +882,8 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                     )
                 for rec in records:
                     rec_desc = rec["desc"] or _("(unnamed)")
+                    if identical:
+                        desc_lines.append(rec["raw_path"])
                     desc_lines.append(f"  • [{rec['gramps_id']}] {rec_desc}")
                 file_label = TableLabel(
                     "\n".join(desc_lines), width_chars=40, width_request=320
@@ -810,8 +905,11 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                 action_combo.append_text(
                     str(_("Merge into keeper [%s]")) % keeper["gramps_id"]
                 )
-                action_combo.append_text(str(_("Create separate file copies")))
-                action_combo.append_text(str(_("Keep shared (no change)")))
+                if identical:
+                    action_combo.append_text(str(_("Keep separate (no change)")))
+                else:
+                    action_combo.append_text(str(_("Create separate file copies")))
+                    action_combo.append_text(str(_("Keep shared (no change)")))
                 action_combo.set_active(0)
                 action_combo.set_hexpand(True)
                 grid.attach(action_combo, 2, row_index, 1, 1)
@@ -821,6 +919,13 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                 hint_str = str(_("Merge duplicate records into keeper [%(gid)s]")) % {
                     "gid": keeper["gramps_id"],
                 }
+                if identical:
+                    hint_str = str(
+                        _(
+                            "The files are identical: merge the records into "
+                            "[%(gid)s]. No file is deleted."
+                        )
+                    ) % {"gid": keeper["gramps_id"]}
                 hint_label = TableLabel(hint_str, width_chars=36, width_request=280)
                 hint_label.set_hexpand(True)
                 grid.attach(hint_label, 3, row_index, 1, 1)
@@ -877,6 +982,14 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             )
         elif group.get("type") == "unreferenced":
             caption = str(_("[%s] has no references.")) % group["keeper"]["gramps_id"]
+        elif group.get("type") == "identical":
+            caption = ngettext(
+                "%(count)d media record has this same picture (one colour per "
+                "record); merging keeps all references on [%(gid)s].",
+                "%(count)d media records have this same picture (one colour per "
+                "record); merging keeps all references on [%(gid)s].",
+                len(records),
+            ) % {"count": len(records), "gid": group["keeper"]["gramps_id"]}
         else:
             caption = ngettext(
                 "%(count)d media record shares this file (one colour per record); "
@@ -984,6 +1097,8 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                 continue
 
             if choice == 2:  # Keep shared (no change)
+                continue
+            if g_type == "identical" and choice != 0:  # Keep separate
                 continue
 
             records = group["records"]
