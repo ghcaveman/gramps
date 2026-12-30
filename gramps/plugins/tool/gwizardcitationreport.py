@@ -40,6 +40,10 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase
+from gramps.plugins.tool.gwizardcitationrecordids import (
+    build_record_id_rows,
+    record_id_counts,
+)
 from gramps.plugins.tool.gwizardcitationshared import (
     detect_title_elements,
     is_debris_text,
@@ -1424,6 +1428,11 @@ class GWizardCitationReport:
                 self._errors.record("events: custom type scan", exc, event)
                 continue
         stats["custom_events_total"] = custom
+        try:
+            stats["record_id_rows"] = build_record_id_rows(db)
+        except Exception as exc:
+            self._errors.record("record IDs and links", exc, None)
+
         stats["scan_errors"] = self._errors.as_list()
         return stats
 
@@ -1977,6 +1986,47 @@ class GWizardCitationReport:
                 _(
                     "Citations missing one or more GPS attributes: {number_of} of {total}."
                 ).format(number_of=unclassified, total=total)
+            )
+        return lines
+
+    @staticmethod
+    def _format_record_ids(stats: dict[str, Any]) -> list[str]:
+        """Format the online records that lack a link or an ID, or disagree."""
+        rows = stats.get("record_id_rows", [])
+        if not rows:
+            return []
+        lines = ["", _("RECORD IDS AND LINKS")]
+        for object_type, text in (
+            (
+                "person",
+                _(
+                    "People: {no_link} IDs without an Internet link, {no_id} links "
+                    "without an ID, {conflict} to correct by hand."
+                ),
+            ),
+            (
+                "citation",
+                _(
+                    "Citations: {no_link} IDs without a link, {no_id} records "
+                    "without an ID attribute, {conflict} to correct by hand."
+                ),
+            ),
+        ):
+            counts = record_id_counts(
+                row for row in rows if row["object_type"] == object_type
+            )
+            if any(counts.values()):
+                lines.append(text.format(**counts))
+        conflicts = [row for row in rows if row["conflict"]]
+        for row in conflicts[:10]:
+            lines.append(
+                "  ↳ %s (%s): %s. %s"
+                % (row["title"][:80], row["gramps_id"], row["found"], row["hint_text"])
+            )
+        if len(conflicts) > 10:
+            lines.append(
+                "  ↳ "
+                + _("... and {number_of} more").format(number_of=len(conflicts) - 10)
             )
         return lines
 
@@ -2644,6 +2694,7 @@ class GWizardCitationReport:
         lines.extend(self._format_person_event_coverage(stats))
         lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
+        lines.extend(self._format_record_ids(stats))
         lines.extend(self._format_citation_detail_audit(stats))
         lines.extend(self._format_duplicate_marriages(stats))
         lines.extend(self._format_citation_linkage_integrity(stats))
@@ -2814,6 +2865,10 @@ class GWizardCitationReport:
             _(
                 "Run 'Citation Attributes' to add GPS quality attributes and "
                 "lower the confidence of online tree citations."
+            ),
+            _(
+                "Run 'Record IDs and Links' to give online records the link or "
+                "ID they lack."
             ),
             _(
                 "Run 'Link Citation Media' to link document scans that pass "

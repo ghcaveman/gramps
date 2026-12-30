@@ -917,6 +917,7 @@ gramps/plugins/tool/test/gw_citationreport_test.py
 gramps/plugins/tool/test/gw_gwizardcitationfix_test.py
 gramps/plugins/tool/test/gw_linkcitationmediadialog_test.py
 gramps/plugins/tool/test/gw_notesfixdialog_test.py
+gramps/plugins/tool/test/gw_recordidsdialog_test.py
 gramps/plugins/tool/test/gw_repoconsolidatedialog_test.py
 gramps/plugins/tool/test/gw_repomergedialog_test.py
 gramps/plugins/tool/test/gw_sourcesfixdialog_test.py
