@@ -478,6 +478,120 @@ class DialogRelativeRowsTest(unittest.TestCase):
             self.gwizard.missing_relatives(self._find(self.source_db, "Dad").handle),
         )
 
+    # Neither parent can be found by name alone: the tree has two
+    # John Smiths, and the incoming mother has no surname.
+    PARENTS_SOURCE = (
+        HEADER
+        + person("D", "Dad /Smith/", "M", "1 FAMC @F1@\n")
+        + person("F", "John /Smith/", "M", "1 FAMS @F1@\n")
+        + person("M", "Maria M. //", "F", "1 FAMS @F1@\n")
+        + family("F1", "F", "M", ["D"])
+        + "0 TRLR\n"
+    )
+    PARENTS_TARGET = (
+        HEADER
+        + person("D", "Dad /Smith/", "M", "1 FAMC @F1@\n")
+        + person(
+            "F",
+            "John /Smith/",
+            "M",
+            "1 FAMS @F1@\n1 BIRT\n2 DATE 1814\n2 PLAC Reno, Nevada\n"
+            "1 DEAT\n2 DATE 1871\n",
+        )
+        + person("M", "Maria Miller /Jones/", "F", "1 FAMS @F1@\n")
+        + person("X", "John /Smith/", "M", "1 BIRT\n2 DATE 1700\n")
+        + family("F1", "F", "M", ["D"])
+        + "0 TRLR\n"
+    )
+
+    def _load_parents(self, source: str = "", target: str = "") -> None:
+        """Load the parent trees, with nobody matched to either parent."""
+        self.source_db.close()
+        self.db.close()
+        db = import_as_dict(self._write(target or self.PARENTS_TARGET), User())
+        assert db is not None
+        self.db = db
+        self.gwizard = GedGWizard(self.db)
+        self.gwizard.run_step(
+            "connect", gedcom_path=self._write(source or self.PARENTS_SOURCE)
+        )
+        self.gwizard.run_step("load")
+        self.source_db = self.gwizard.context["source_db"]
+        self.father = self._find(self.source_db, "John").handle
+        self.mother = self._find(self.source_db, "Maria M.").handle
+        self.gwizard.context["pair_map"] = {self.father: None, self.mother: None}
+
+    def _parent_keys(self) -> list[str]:
+        """Return the arrow keys of the Father and Mother rows."""
+        keys, self.cells = self._rows()
+        return [key for key in keys if key.startswith(("father:", "mother:"))]
+
+    def test_parents_name_matching_missed_are_paired(self) -> None:
+        """The tree's own father and mother stand beside the incoming ones."""
+        self._load_parents()
+        self.assertEqual(self._parent_keys(), [])
+        texts = [re.sub(r"<[^>]+>", "", text) for text, _differs in self.cells]
+        for label in ("Father", "Mother"):
+            self.assertEqual(sum(t.startswith(label) for t in texts), 2)
+        self.assertEqual(getattr(self.dialog, "_missing_relatives", {}), {})
+
+    def test_father_matched_to_a_namesake_is_paired_with_the_father(self) -> None:
+        """The window took the other John Smith; Dad's father is meant."""
+        self._load_parents()
+        other = next(
+            p.handle
+            for p in self.db.iter_people()
+            if p.get_primary_name().first_name == "John"
+            and not p.get_family_handle_list()
+        )
+        self.gwizard.context["pair_map"][self.father] = other
+        self.assertEqual(self._parent_keys(), [])
+
+    def test_the_side_with_more_detail_is_marked(self) -> None:
+        """The tree knows both parents better; the incoming side says nothing."""
+        self._load_parents()
+        self._parent_keys()
+        marked = [i for i, c in enumerate(self.cells) if "tree has more" in c[0]]
+        self.assertEqual(len(marked), 2)
+        self.assertTrue(all(i % 2 == 1 for i in marked))
+        self.assertFalse(any("incoming has more" in c[0] for c in self.cells))
+
+    def test_incoming_relative_with_more_detail_is_marked(self) -> None:
+        """Swapped round, the incoming parents are the better known ones."""
+        self._load_parents(
+            self.PARENTS_TARGET.replace("Maria Miller", "Maria M."),
+            self.PARENTS_SOURCE.replace("M. //", "/Jones/"),
+        )
+        self._parent_keys()
+        marked = [i for i, c in enumerate(self.cells) if "incoming has more" in c[0]]
+        self.assertEqual(len(marked), 2)
+        self.assertTrue(all(i % 2 == 0 for i in marked))
+
+    def test_a_refused_parent_stays_apart(self) -> None:
+        """ "Not a Match" in the window is not second-guessed."""
+        self._load_parents()
+        self.gwizard.context["chosen_pairs"] = {self.father: None}
+        self.assertEqual(self._parent_keys(), ["father:" + self.father])
+
+    def test_parents_who_disagree_stay_apart(self) -> None:
+        """Another given name, birth or death year is another person."""
+        for old, new in (
+            ("John /Smith/", "James /Smith/"),
+            ("John /Smith/", "John /Brown/"),
+        ):
+            with self.subTest(new=new):
+                self._load_parents(target=self.PARENTS_TARGET.replace(old, new))
+                self.assertEqual(self._parent_keys(), ["father:" + self.father])
+        for tag, year in (("BIRT", 1850), ("DEAT", 1890)):
+            with self.subTest(tag=tag):
+                self._load_parents(
+                    self.PARENTS_SOURCE.replace(
+                        "John /Smith/\n1 SEX M\n",
+                        "John /Smith/\n1 SEX M\n1 %s\n2 DATE %d\n" % (tag, year),
+                    )
+                )
+                self.assertEqual(self._parent_keys(), ["father:" + self.father])
+
 
 if __name__ == "__main__":
     unittest.main()
