@@ -406,6 +406,106 @@ def place_parts(db: Any, place: Any) -> list[str]:
     return parts
 
 
+# Census wards and districts written into the name of a town: "Reno Ward 2",
+# "Reno 2nd Ward", "Reno (Districts 0001-0250)".
+_DIVISION_RE = re.compile(
+    r"\b(?:(?P<kind>ward|(?:enumeration )?district|dist|precinct)s?\.?\s*"
+    r"(?P<first>\d+)(?:\s*-\s*(?P<last>\d+))?"
+    r"|(?P<nth>\d+)(?:st|nd|rd|th) (?P<nth_kind>ward|district|precinct))\b"
+)
+
+
+class _Level(NamedTuple):
+    """The name of one level of a place, taken apart."""
+
+    town: str
+    # The numbers of each kind of division, as (first, last).
+    divisions: dict[str, tuple[int, int]]
+    # Any other text in parentheses.
+    remarks: frozenset[str]
+
+
+def _split_level(level: str) -> _Level:
+    """Return a level of place_parts as its town, divisions and remarks."""
+    divisions: dict[str, tuple[int, int]] = {}
+    for match in _DIVISION_RE.finditer(level):
+        kind = match["kind"] or match["nth_kind"]
+        if kind.endswith(("dist", "district")):
+            kind = "district"
+        first = int(match["first"] or match["nth"])
+        divisions[kind] = (first, int(match["last"] or first))
+    rest = _DIVISION_RE.sub(" ", level)
+    remarks = (" ".join(text.split()) for text in re.findall(r"\(([^)]*)\)", rest))
+    town = " ".join(re.sub(r"\([^)]*\)", " ", rest).split())
+    return _Level(town, divisions, frozenset(text for text in remarks if text))
+
+
+def _same_town(first: _Level, second: _Level) -> bool:
+    """
+    Return True when two levels name one town. FamilySearch writes "Reno
+    city Ward 2" for "Reno Ward 2", so "city" is optional before a ward.
+    """
+    return (
+        first.town == second.town
+        or (bool(first.divisions) and first.town == second.town + " city")
+        or (bool(second.divisions) and second.town == first.town + " city")
+    )
+
+
+def _level_covers(level: str, name: str) -> bool:
+    """
+    Return True when a level says all that ``name`` does: "Reno Ward 2" and
+    "Reno (North)" both cover "Reno", and district 5 covers districts 1-9.
+    """
+    if level == name:
+        return True
+    have, wanted = _split_level(level), _split_level(name)
+    return (
+        _same_town(have, wanted)
+        and wanted.remarks <= have.remarks
+        and all(
+            kind in have.divisions
+            and first <= have.divisions[kind][0]
+            and have.divisions[kind][1] <= last
+            for kind, (first, last) in wanted.divisions.items()
+        )
+    )
+
+
+def _levels_agree(first: str, second: str) -> bool:
+    """
+    Return True when two levels name one town and no differing ward or
+    district. A ward and a district are not known to differ.
+    """
+    one, two = _split_level(first), _split_level(second)
+    return (
+        bool(one.town)
+        and _same_town(one, two)
+        and (not one.remarks or not two.remarks or one.remarks == two.remarks)
+        and all(
+            one.divisions[kind][0] <= two.divisions[kind][1]
+            and two.divisions[kind][0] <= one.divisions[kind][1]
+            for kind in one.divisions.keys() & two.divisions.keys()
+        )
+    )
+
+
+def places_agree(first: Any, second: Any, first_db: Any, second_db: Any) -> bool:
+    """
+    Return True when two places can be the same one though each may have a
+    detail the other lacks: "Reno Ward 2, Nevada" and "Reno (Districts
+    1-250), Washoe, Nevada". Both must name the town and what it is in.
+    """
+    one = place_parts(first_db, first)
+    two = place_parts(second_db, second)
+    return (
+        len(one) > 1
+        and len(two) > 1
+        and _levels_agree(one[0], two[0])
+        and (_parts_cover(one[1:], two[1:]) or _parts_cover(two[1:], one[1:]))
+    )
+
+
 def place_covers(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool:
     """
     Return True when ``fuller`` names every level ``other`` names, in the
@@ -414,31 +514,39 @@ def place_covers(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool
     :param fuller: The place expected to say as much or more, or None.
     :param other: The place it is compared with, or None.
     """
-    wanted = place_parts(other_db, other)
+    return _parts_cover(place_parts(fuller_db, fuller), place_parts(other_db, other))
+
+
+def _parts_cover(have: list[str], wanted: list[str]) -> bool:
+    """Return whether levels of place_parts cover others; see place_covers."""
     if not wanted:
         return True
-    have = place_parts(fuller_db, fuller)
     if not have:
         return False
-
-    def same(level: str, name: str) -> bool:
-        """Return True for the same level, "Reno (Ward 2)" being in "Reno"."""
-        return name in (level, re.sub(r"\s*\([^)]*\)", "", level).strip())
 
     def contains(names: list[str]) -> bool:
         """Return True when the levels hold these names in this order."""
         levels = iter(have)
-        return all(any(same(level, name) for level in levels) for name in names)
+        return all(
+            any(_level_covers(level, name) for level in levels) for name in names
+        )
 
     if len(wanted) == 1:
         # A lone name in the middle of a path is ambiguous: "New York" is
         # not known to be the state in "Albany, New York, United States".
-        return same(have[0], wanted[0]) or same(have[-1], wanted[0])
+        # So is one without the "city" that _same_town makes optional.
+        town = _split_level(wanted[0]).town
+        return any(
+            _split_level(level).town == town and _level_covers(level, wanted[0])
+            for level in (have[0], have[-1])
+        )
     if contains(wanted):
         return True
     # A city and its county of the same name are often written once.
     once = [name for i, name in enumerate(wanted) if i == 0 or name != wanted[i - 1]]
-    return len(once) < len(wanted) and same(have[0], once[0]) and contains(once)
+    return (
+        len(once) < len(wanted) and _level_covers(have[0], once[0]) and contains(once)
+    )
 
 
 def compare_place_specificity(
