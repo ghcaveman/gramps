@@ -1586,12 +1586,12 @@ class GWizardMediaFixTest(unittest.TestCase):
             # 1. Missing file that exists in base_dir
             found_file = os.path.join(base_dir, "found.jpg")
             with open(found_file, "w") as f:
-                f.write("content")
+                f.write("found content")
 
             # 2. Source file for consolidation on disk
             consol_src = os.path.join(temp_dir, "scattered.png")
             with open(consol_src, "w") as f:
-                f.write("content")
+                f.write("scattered content")
 
             with DbTxn("Create media records for auto_all", self.db) as trans:
                 # Missing media that can be resolved
@@ -1621,7 +1621,7 @@ class GWizardMediaFixTest(unittest.TestCase):
                 # Unreferenced image tag (file exists on disk, but 0 data references)
                 orphan_file = os.path.join(temp_dir, "orphan.jpg")
                 with open(orphan_file, "w") as f:
-                    f.write("content")
+                    f.write("orphan content")
                 m_orphan = Media()
                 m_orphan.set_description("Orphan Media")
                 m_orphan.set_path(orphan_file)
@@ -1912,11 +1912,11 @@ class GWizardMediaFixTest(unittest.TestCase):
 
             f1 = os.path.join(base_dir, "found.jpg")
             with open(f1, "w") as f:
-                f.write("content")
+                f.write("found content")
 
             f2 = os.path.join(temp_dir, "moveme.jpg")
             with open(f2, "w") as f:
-                f.write("content")
+                f.write("moved content")
 
             with DbTxn("Create records", self.db) as trans:
                 m_missing = Media()
