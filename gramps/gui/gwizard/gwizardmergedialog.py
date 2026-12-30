@@ -86,6 +86,10 @@ from gramps.gen.gwizard.gwizard_filemerge_blankcites import (
     BLANK_CITATION_KIND,
     blank_citations,
 )
+from gramps.gen.gwizard.gwizard_filemerge_deathcheck import (
+    cites_doubtful_record,
+    doubtful_death,
+)
 from gramps.gen.gwizard.gwizard_filemerge_events import (
     adds_nothing,
     has_new_pictures,
@@ -1061,6 +1065,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             new_picture: bool = False,
             is_sources: bool = False,
             more_detail: tuple[bool, bool] = (False, False),
+            warning: str = "",
         ) -> None:
             """
             Add a row comparing one field of the two people.
@@ -1075,6 +1080,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             objects, not something the sources stand under.
             ``more_detail`` says whether the incoming person, and the tree's,
             is known in more detail than the other: each such side says so.
+            ``warning`` is a reason not to take the incoming value.
             """
             if hiding[0]:
                 return
@@ -1145,6 +1151,11 @@ class GWizardMergeDialog(Gtk.Dialog):
             if right_note:
                 right_text += "\n<small><b>%s</b></small>" % (
                     GLib.markup_escape_text(right_note)
+                )
+
+            if warning:
+                left_text += "\n<small><b>%s</b></small>" % (
+                    GLib.markup_escape_text("\u26a0 " + warning)
                 )
 
             if more_detail[0]:
@@ -1307,6 +1318,32 @@ class GWizardMergeDialog(Gtk.Dialog):
             Person.UNKNOWN: _("Unknown"),
         }
 
+        # A parent's or spouse's "death" may come from the record of someone
+        # else's, which names them. The sources of the name often include it.
+        doubt = doubtful_death(sd, left)
+        death_warning = record_warning = ""
+        if doubt is not None and doubt.relative is not None:
+            death_warning = _(
+                "Probably not this person's death: the same record is cited "
+                "for the death of %(name)s (%(date)s)."
+            ) % {
+                "name": name_displayer.display(doubt.relative),
+                "date": glocale.date_displayer.display(doubt.date),
+            }
+            record_warning = _("Includes the record of the death of %s.") % (
+                name_displayer.display(doubt.relative)
+            )
+        elif doubt is not None:
+            death_warning = _(
+                "No date: check whose death the record is about. It may only "
+                "name this person as a parent or spouse."
+            )
+            record_warning = _("Includes the record cited for the undated death.")
+
+        def sources_warning(obj: Any) -> str:
+            """Return the warning for taking all the sources of an object."""
+            return record_warning if cites_doubtful_record(sd, doubt, obj) else ""
+
         # ---------- Individual Details ----------
         section(_("Individual Details"), "individual")
         left_name = left.get_primary_name()
@@ -1357,6 +1394,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             new_picture=has_new_pictures(
                 td, right_name, sd, left_name, cited_only=True
             ),
+            warning=sources_warning(left_name),
         )
         add_row(
             "gender",
@@ -1412,6 +1450,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             right_obj=t_death,
             in_tree_as=known_vital(s_death, t_death),
             new_picture=has_new_pictures(td, t_death, sd, s_death),
+            warning=death_warning,
         )
         add_row(
             "fsid",
@@ -1430,6 +1469,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             right_obj=right,
             is_sources=True,
             new_picture=has_new_pictures(td, right, sd, left, cited_only=True),
+            warning=sources_warning(left),
         )
 
         def note_missing_relative(key: str, s_rel: Person, text: str) -> None:
@@ -1558,6 +1598,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 in_tree_as=known,
                 right_note=type_note,
                 new_picture=has_new_pictures(td, t_event, sd, s_event),
+                warning=death_warning if s_handle and s_handle == l_d[2] else "",
             )
 
         # ---------- Citations Without a Page ----------

@@ -375,6 +375,37 @@ class MergeDialogSourcesTest(MergeDialogTestCase):
 
 # ------------------------------------------------------------
 #
+# MergeDialogDeathTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogDeathTest(MergeDialogTestCase):
+    """An undated death that cites a record may be someone else's."""
+
+    def _warned(self, death: str) -> list[str]:
+        """Return the rows with a warning for an incoming death."""
+        self._open(
+            "0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Mary /Smith/\n0 TRLR\n",
+            "0 HEAD\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Mary /Smith/\n"
+            "2 SOUR @S1@\n3 PAGE Box 12\n1 DEAT\n%s2 PLAC Ohio\n"
+            "2 SOUR @S1@\n3 PAGE Box 12\n"
+            "0 @S1@ SOUR\n1 TITL Example Death Certificates\n0 TRLR\n" % death,
+        )
+        rows = self._rows()
+        self.assertIn("Death", " ".join(left for left, _a, _r in rows))
+        return [left.split(":")[0] for left, _a, _r in rows if "\u26a0" in left]
+
+    def test_undated_death(self) -> None:
+        """Both death rows and the name's sources carry a warning."""
+        self.assertEqual(self._warned(""), ["Name Sources", "Death", "Death"])
+
+    def test_dated_death(self) -> None:
+        """A death with a date gets none."""
+        self.assertEqual(self._warned("2 DATE 1950\n"), [])
+
+
+# ------------------------------------------------------------
+#
 # MergeDialogPictureTest
 #
 # ------------------------------------------------------------

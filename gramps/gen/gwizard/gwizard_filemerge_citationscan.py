@@ -94,8 +94,10 @@ from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.gwizard.gwizard_base import score_record
 from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     GAP_NONE,
+    ID_ANCESTRY_PERSON,
     ID_FS_PERSON,
     ID_GENI,
+    ID_WIKIDATA,
     ID_WIKITREE,
     TYPE_OTHER,
     RecordId,
@@ -103,6 +105,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     cited_keys,
     extract_ids,
     gap_kind,
+    id_from_attribute,
     merge_ids,
     text_date,
 )
@@ -769,7 +772,9 @@ def read_citation(
 
 
 # Identifiers of online family-tree profiles, which need no image.
-_PROFILE_KINDS = frozenset({ID_FS_PERSON, ID_WIKITREE, ID_GENI})
+_PROFILE_KINDS = frozenset(
+    {ID_FS_PERSON, ID_WIKITREE, ID_GENI, ID_ANCESTRY_PERSON, ID_WIKIDATA}
+)
 
 
 def citation_ids(
@@ -780,7 +785,14 @@ def citation_ids(
     and attributes, its source's title, author, publication facts and
     notes, and its images' descriptions and paths.
     """
-    groups = [extract_ids(citation_text(db, citation), "citation")]
+    named = (
+        id_from_attribute(str(attr.get_type()), attr.get_value(), where="citation")
+        for attr in citation.get_attribute_list()
+    )
+    groups = [
+        extract_ids(citation_text(db, citation), "citation"),
+        [rid for rid in named if rid is not None],
+    ]
     if source is not None:
         parts = [
             str(source.get_title() or ""),
