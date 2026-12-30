@@ -57,7 +57,9 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     GAP_DANGLING,
     GAP_NONE,
     GAP_THIN,
+    ATTRIBUTE_NAMES,
     ID_ANCESTRY,
+    ID_ANCESTRY_PERSON,
     ID_BILLIONGRAVES,
     ID_DPLA,
     ID_EUROPEANA,
@@ -70,6 +72,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     ID_LOC_PAGE,
     ID_LOC_TITLE,
     ID_NARA,
+    ID_WIKIDATA,
     ID_WIKITREE,
     ROUTE_MAYBE,
     ROUTE_NO,
@@ -83,18 +86,29 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     TYPE_OTHER,
     TYPE_VITAL,
     TYPE_TREE,
+    attribute_value,
     citation_record_type,
     cited_keys,
     extract_ids,
     file_folder,
     file_name,
     gap_kind,
+    id_from_attribute,
+    merge_ids,
     name_date,
     record_type,
     route,
     text_date,
 )
-from gramps.gen.lib import Attribute, Citation, Media, MediaRef, Note, Source
+from gramps.gen.lib import (
+    Attribute,
+    Citation,
+    Media,
+    MediaRef,
+    Note,
+    Source,
+    SrcAttribute,
+)
 
 
 def _kinds(text: str) -> dict[str, str]:
@@ -211,6 +225,44 @@ class ExtractIdsTest(unittest.TestCase):
         """A GEDCOM _APID gives collection and record."""
         self.assertEqual(_kinds("_APID 1,7884::1234567")[ID_ANCESTRY], "7884:1234567")
 
+    def test_ancestry_addresses(self) -> None:
+        """The collection comes first, whichever way round the address has it."""
+        page = "https://www.ancestry.com/discoveryui-content/view/1234567:7884"
+        for text in (
+            page,
+            "https://www.ancestry.co.uk/search/collections/7884/records/1234567",
+            "1,7884::1234567",
+        ):
+            with self.subTest(text=text):
+                found = extract_ids(text)
+                self.assertEqual([rid.value for rid in found], ["7884:1234567"])
+                self.assertEqual(found[0].url, page)
+                self.assertEqual(record_type("", found), TYPE_CENSUS)
+
+    def test_ancestry_collection_alone(self) -> None:
+        """A collection without a record, which "::0" is too."""
+        for text in ("https://www.ancestry.com/search/collections/7884/", "1,7884::0"):
+            with self.subTest(text=text):
+                self.assertEqual([r.value for r in extract_ids(text)], ["7884"])
+
+    def test_ancestry_person(self) -> None:
+        """A person's page in an Ancestry tree, in either form of address."""
+        url = "https://www.ancestry.com/family-tree/person/tree/222/person/111/facts"
+        view = "https://www.ancestry.com/discoveryui-content/view/111:1030:222"
+        self.assertEqual(extract_ids(view), extract_ids(url))
+        self.assertEqual(extract_ids("1,1030::111")[0].url, "")
+        found = extract_ids(url)
+        self.assertEqual(
+            [(r.kind, r.value) for r in found], [(ID_ANCESTRY_PERSON, "222/111")]
+        )
+        self.assertEqual(found[0].url, url)
+
+    def test_wikidata(self) -> None:
+        """A Wikidata entity is one its own scan adapter knows."""
+        found = extract_ids("https://www.wikidata.org/wiki/Q42")
+        self.assertEqual([(r.kind, r.value) for r in found], [(ID_WIKIDATA, "Q42")])
+        self.assertEqual(cited_keys(found), {"wikidata": ["Q42"]})
+
     def test_no_repeats(self) -> None:
         """The same record twice is listed once."""
         found = extract_ids("NAID 123456; catalog.archives.gov/id/123456")
@@ -222,6 +274,136 @@ class ExtractIdsTest(unittest.TestCase):
             extract_ids("NAID 123456 ark:/61903/1:1:MZ8V-Y3K wikitree.com/wiki/Smith-1")
         )
         self.assertEqual(keys, {"nara": ["123456"], "wikitree": ["Smith-1"]})
+
+
+# ------------------------------------------------------------
+#
+# AttributeIdsTest
+#
+# ------------------------------------------------------------
+class AttributeIdsTest(unittest.TestCase):
+    """id_from_attribute and attribute_value."""
+
+    def test_every_archive(self) -> None:
+        """A bare value is read by its attribute's name, and written the same."""
+        for name, value, kind, url in (
+            (
+                "FamilySearch ID",
+                "KWQS-BBZ",
+                ID_FS_PERSON,
+                "https://www.familysearch.org/tree/person/details/KWQS-BBZ",
+            ),
+            ("NAID", "300392", ID_NARA, "https://catalog.archives.gov/id/300392"),
+            (
+                "LCCN",
+                "sn84026749",
+                ID_LOC_TITLE,
+                "https://chroniclingamerica.loc.gov/lccn/sn84026749/",
+            ),
+            (
+                "IA_ID",
+                "historyofsmithfa00smit",
+                ID_IA,
+                "https://archive.org/details/historyofsmithfa00smit",
+            ),
+            ("DPLA_ID", "0a" * 16, ID_DPLA, "https://dp.la/item/" + "0a" * 16),
+            (
+                "EUROPEANA_ID",
+                "/123/abc",
+                ID_EUROPEANA,
+                "https://www.europeana.eu/item/123/abc",
+            ),
+            (
+                "WikiTree ID",
+                "Smith-1",
+                ID_WIKITREE,
+                "https://www.wikitree.com/wiki/Smith-1",
+            ),
+            (
+                "GENI_ID",
+                "6000000012345678",
+                ID_GENI,
+                "https://www.geni.com/people/6000000012345678",
+            ),
+            (
+                "Find a Grave ID",
+                "45678",
+                ID_FINDAGRAVE,
+                "https://www.findagrave.com/memorial/45678",
+            ),
+            (
+                "BillionGraves ID",
+                "45678",
+                ID_BILLIONGRAVES,
+                "https://billiongraves.com/grave/45678",
+            ),
+            (
+                "_APID",
+                "1,7884::1234567",
+                ID_ANCESTRY,
+                "https://www.ancestry.com/discoveryui-content/view/1234567:7884",
+            ),
+            (
+                "_AMTID",
+                "111:1030:222",
+                ID_ANCESTRY_PERSON,
+                "https://www.ancestry.com/family-tree/person/tree/222/person/111/facts",
+            ),
+            ("Wikidata ID", "Q42", ID_WIKIDATA, "https://www.wikidata.org/wiki/Q42"),
+            (
+                "FamilySearch ARK",
+                "ark:/61903/1:1:MZ8V-Y3K",
+                ID_FS_RECORD,
+                "https://www.familysearch.org/ark:/61903/1:1:MZ8V-Y3K",
+            ),
+            (
+                "FamilySearch Image ARK",
+                "ark:/61903/3:1:33SQ-GYB3-9Q2",
+                ID_FS_IMAGE,
+                "https://www.familysearch.org/ark:/61903/3:1:33SQ-GYB3-9Q2",
+            ),
+        ):
+            with self.subTest(name=name):
+                rid = id_from_attribute(name, value)
+                assert rid is not None
+                self.assertEqual((rid.kind, rid.url), (kind, url))
+                self.assertEqual(attribute_value(rid), value)
+                self.assertEqual(ATTRIBUTE_NAMES[kind], name)
+
+    def test_names_alike(self) -> None:
+        """The archive merges spell some names differently."""
+        for name in ("Find A Grave ID", "Find a Grave ID", "FINDAGRAVE_ID"):
+            with self.subTest(name=name):
+                rid = id_from_attribute(name, "45678")
+                self.assertEqual(rid and rid.kind, ID_FINDAGRAVE)
+
+    def test_fsftid_only_on_a_person(self) -> None:
+        """On a citation _FSFTID is the number of a FamilySearch source."""
+        self.assertIsNone(id_from_attribute("_FSFTID", "KWQS-BBZ"))
+        rid = id_from_attribute("_FSFTID", "KWQS-BBZ", on_person=True)
+        self.assertEqual(rid and rid.value, "KWQS-BBZ")
+
+    def test_geni_numbers(self) -> None:
+        """A Geni profile number has no page address; a "profile-g" one has."""
+        rid = id_from_attribute("GENI_ID", "profile-34828568")
+        self.assertEqual(rid and (rid.value, rid.url), ("profile-34828568", ""))
+        rid = id_from_attribute("GENI_ID", "profile-g6000000012345678")
+        self.assertEqual(rid and rid.value, "6000000012345678")
+
+    def test_not_an_id(self) -> None:
+        """Other attributes, and values that are not an ID, give nothing."""
+        self.assertIsNone(id_from_attribute("Occupation", "300392"))
+        self.assertIsNone(id_from_attribute("NAID", "unknown"))
+        self.assertIsNone(id_from_attribute("NAID", ""))
+
+    def test_newspaper_title_and_page(self) -> None:
+        """The LCCN is dropped when one of its pages is named."""
+        page = extract_ids(
+            "https://chroniclingamerica.loc.gov/lccn/sn84026749/1898-03-12/ed-1/"
+        )
+        title = id_from_attribute("LCCN", "sn84026749")
+        assert title is not None
+        self.assertEqual(merge_ids(page, [title]), page)
 
 
 # ------------------------------------------------------------
@@ -451,6 +633,19 @@ class ReadCitationTest(unittest.TestCase):
         self.assertEqual(item.record_keys["nara"], ["111", "7654321"])
         self.assertEqual(item.gap, GAP_BARE)
 
+    def test_id_in_attribute(self) -> None:
+        """A bare ID in an attribute is read by the attribute's name."""
+        handle = self._citation("frame 3")
+        citation = self.db.get_citation_from_handle(handle)
+        attribute = SrcAttribute()
+        attribute.set_type("DPLA_ID")
+        attribute.set_value("0a" * 16)
+        citation.add_attribute(attribute)
+        with DbTxn("test", self.db) as trans:
+            self.db.commit_citation(citation, trans)
+        item = self._read(handle)
+        self.assertEqual([rid.kind for rid in item.ids], [ID_DPLA])
+
     def test_named_record_without_source(self) -> None:
         """An Ancestry record in a note: "record has an image" replaces "no image"."""
         handle = self._citation("Sheet 3")
@@ -469,10 +664,16 @@ class ReadCitationTest(unittest.TestCase):
         self.assertEqual([r.kind for r in item.ids], [ID_ANCESTRY])
 
     def test_tree_profile_is_not_a_record(self) -> None:
-        """A WikiTree profile alone does not claim the record has an image."""
-        handle = self._citation("https://www.wikitree.com/wiki/Smith-12")
-        item = self._read(handle)
-        self.assertNotIn(RECORD_NO_MEDIA, [i.code for i in item.issues])
+        """An online profile alone does not claim the record has an image."""
+        for address in (
+            "https://www.wikitree.com/wiki/Smith-12",
+            "https://www.wikidata.org/wiki/Q42",
+            "https://www.ancestry.com/family-tree/person/tree/222/person/111",
+        ):
+            with self.subTest(address=address):
+                item = self._read(self._citation(address))
+                self.assertEqual(len(item.ids), 1)
+                self.assertNotIn(RECORD_NO_MEDIA, [i.code for i in item.issues])
 
 
 if __name__ == "__main__":
