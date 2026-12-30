@@ -77,6 +77,7 @@ from .gwizard_base import (
     GWizardBase,
     GWizardCompareRow,
     CandidateMatcher,
+    SAME_ID_SCORE,
     compare_date_specificity,
     compare_place_specificity,
     is_empty_event,
@@ -101,6 +102,7 @@ from .gwizard_base import (
     relative_match_problem,
     tidy_source_title,
 )
+from .gwizard_filemerge_ancestrylinks import link_ancestry_people
 from .gwizard_filemerge_blankcites import blank_citations
 from .gwizard_filemerge_sources import find_same_record
 from .gwizard_filemerge_events import (
@@ -699,6 +701,7 @@ class GedGWizard(GWizardBase):
         if not source_db:
             raise RuntimeError(_("Failed to import GEDCOM file."))
         self._tidy_source_titles(source_db)
+        link_ancestry_people(source_db)
 
         # Media paths in the incoming file are read from where it came from.
         mark_incoming(source_db, gedcom_path)
@@ -1406,7 +1409,9 @@ class GedGWizard(GWizardBase):
         # match refused only for its birth year is remembered, so the link
         # summary can say who it was and the user can link them by hand.
         refused: tuple[str, str] | None = None
-        for handle, _score in matches:
+        for handle, score in matches:
+            if score >= SAME_ID_SCORE:
+                return handle
             target = safe_get_person(self.db, handle)
             problem = relative_match_problem(rel, source_db, target, self.db)
             if not problem:
