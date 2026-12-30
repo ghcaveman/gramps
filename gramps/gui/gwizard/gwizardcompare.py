@@ -2065,7 +2065,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                 if not event:
                     continue
                 type_name = str(event.get_type())
-                if type_name in ("_PPEXCLUDE", "_FSLINK"):
+                if type_name in ("_PPEXCLUDE", "_FSLINK", "_AMTID"):
                     continue
                 if is_empty_event(event, db):
                     continue

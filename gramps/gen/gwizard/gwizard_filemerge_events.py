@@ -89,7 +89,7 @@ _SAME_TYPES = {
 }
 
 # Event types that mark something for the program and are never shown.
-_MARKER_TYPES = ("_PPEXCLUDE", "_FSLINK")
+_MARKER_TYPES = ("_PPEXCLUDE", "_FSLINK", "_AMTID")
 
 EventPair = tuple[EventHandle | None, EventHandle | None]
 
