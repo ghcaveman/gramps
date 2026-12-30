@@ -419,6 +419,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         if self._chosen is None:
             self._chosen = {}
         self._chosen[source_handle] = target_handle
+        # The merge dialog must not second-guess these (see pair_known_parents).
+        self.gwizard.context["chosen_pairs"] = self._chosen
 
     def _fixed_pairs(self) -> dict[PersonHandle, PersonHandle | None]:
         """
