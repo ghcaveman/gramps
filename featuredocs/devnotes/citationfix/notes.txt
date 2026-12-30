@@ -15,9 +15,11 @@ repositories, sources, citations and notes, one step at a time:
                                     of the citation text
     6. Citation Attributes          GPS source/information/evidence types
                                     and confidence (QUAY)
-    7. Link Citation Media          link media to citations, checking that
+    7. Record IDs and Links         add the missing link or ID of each
+                                    online record; never change one
+    8. Link Citation Media          link media to citations, checking that
                                     the media follow the Media Fix rules
-    8. Fix Notes                    remove import debris and empty notes
+    9. Fix Notes                    remove import debris and empty notes
 plus Generate report and Accept all hints.
 
 Accept all hints only calls each step's own button logic, in the order of
@@ -32,6 +34,8 @@ gramps/plugins/tool/gwizardcitationrepairengine.py
                                                database repairs (no GUI)
 gramps/plugins/tool/gwizardcitationreport.py   the report's scan and text
 gramps/plugins/tool/gwizardcitationshared.py   pure-logic helpers
+gramps/plugins/tool/gwizardcitationrecordids.py
+                                               record IDs and links (no GUI)
 gramps/plugins/tool/gwizardcitationmediaengine.py
                                                media-to-citation matching
 gramps/plugins/tool/gw_*dialog.py              one dialog per step
