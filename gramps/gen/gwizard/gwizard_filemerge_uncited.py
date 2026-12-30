@@ -117,6 +117,7 @@ INTERNAL_EVENT_TYPES = {
     "_STAT",
     "_UID",
     "_FSFTID",
+    "_AMTID",
 }
 
 # Work points: high enough to be searched by default (DEFAULT_MIN_WORK),
