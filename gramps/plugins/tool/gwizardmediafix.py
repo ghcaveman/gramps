@@ -2649,6 +2649,7 @@ def build_accept_all_plan(
         "checksums": [],
         "ambiguous": [],
         "merges": [],
+        "identical": [],
         "delete": [],
         "keep_unref": [],
         "names": [],
@@ -2691,13 +2692,14 @@ def build_accept_all_plan(
     }
     for group in find_duplicate_media_groups(db, cache, planned):
         keeper = group["keeper"]
-        if group.get("type", "duplicate") == "duplicate":
+        g_type = group.get("type", "duplicate")
+        if g_type in ("duplicate", "identical"):
             others = [r for r in group["records"] if r["handle"] != keeper["handle"]]
             if not others:
                 continue
             gone |= {r["handle"] for r in others}
             merged_gids |= {r["gramps_id"] for r in others}
-            plan["merges"].append(
+            plan["merges" if g_type == "duplicate" else "identical"].append(
                 (
                     keeper["gramps_id"],
                     [r["gramps_id"] for r in others],
@@ -2725,7 +2727,9 @@ def build_accept_all_plan(
     # Step 2c: leftover import notes on files that are (or will be) readable.
     # A merged-away record's notes move to its keeper; a deleted record takes
     # its notes with it.
-    keeper_of = {o: k for k, others, _p in plan["merges"] for o in others}
+    keeper_of = {
+        o: k for k, others, _p in plan["merges"] + plan["identical"] for o in others
+    }
     deleted = {g for g, _p in plan["delete"]}
     readable: dict[str, bool] = {}
     note_counts: dict[str, int] = {}
@@ -2742,6 +2746,8 @@ def build_accept_all_plan(
             readable[mh] = bool(full) and os.path.isfile(full)
         if readable[mh]:
             owner = keeper_of.get(gid, gid)
+            # The records of one file merge before those of identical files.
+            owner = keeper_of.get(owner, owner)
             note_counts[owner] = note_counts.get(owner, 0) + 1
     plan["notes"] = sorted(note_counts.items(), key=lambda kv: gramps_id_key(kv[0]))
 
@@ -2798,7 +2804,16 @@ def plan_has_changes(plan: dict[str, Any]) -> bool:
     """
     return any(
         plan.get(k)
-        for k in ("find", "merges", "delete", "names", "notes", "moves", "checksums")
+        for k in (
+            "find",
+            "merges",
+            "identical",
+            "delete",
+            "names",
+            "notes",
+            "moves",
+            "checksums",
+        )
     )
 
 
@@ -2859,6 +2874,20 @@ def format_plan(plan: dict[str, Any], limit: int = 6) -> str:
             [
                 "[%s] absorbs %s  (%s)" % (k, ", ".join(o), p)
                 for k, o, p in plan["merges"]
+            ],
+        )
+    if plan.get("identical"):
+        section(
+            str(
+                _(
+                    "Fix media references: merge records whose files are "
+                    "identical, no file is deleted (%d):"
+                )
+            )
+            % len(plan["identical"]),
+            [
+                "[%s] absorbs %s  (%s)" % (k, ", ".join(o), p)
+                for k, o, p in plan["identical"]
             ],
         )
     if plan["delete"]:
@@ -4995,6 +5024,11 @@ def generate_media_fix_report(
     ctx_cache: dict[str, dict[str, str]] = {}
     dup_files = find_duplicate_media_references(db, ctx_cache)
     dup_media_count = sum(len(records) for records in dup_files.values())
+    identical_groups = [
+        group
+        for group in find_duplicate_media_groups(db, ctx_cache)
+        if group["type"] == "identical"
+    ]
 
     # Keep suggested names synchronized for duplicate file paths
     file_to_std_basename: dict[str, str] = {}
@@ -5215,6 +5249,14 @@ def generate_media_fix_report(
             % {"files": len(dup_files), "records": dup_media_count},
         ),
         metric(
+            _("Identical files:"),
+            _("%(groups)d pictures (%(records)d media records)")
+            % {
+                "groups": len(identical_groups),
+                "records": sum(len(group["records"]) for group in identical_groups),
+            },
+        ),
+        metric(
             _("Records with checksum:"),
             _("%(with)d of %(total)d") % {"with": with_checksum, "total": total},
         ),
@@ -5247,6 +5289,24 @@ def generate_media_fix_report(
             for gid, desc, _p, assoc_str in records:
                 assoc_part = f" ({assoc_str})" if assoc_str else ""
                 lines.append(f"      - [{gid}] {desc}{assoc_part}")
+        lines.append("")
+
+    if identical_groups:
+        heading(
+            _("IDENTICAL FILES (%d pictures stored in more than one file):")
+            % len(identical_groups)
+        )
+        for group in identical_groups:
+            lines.append(
+                "  "
+                + _("Same content, can be merged into [%s]:")
+                % group["keeper"]["gramps_id"]
+            )
+            for rec in group["records"]:
+                lines.append(
+                    "      - [%s] %s (%s)"
+                    % (rec["gramps_id"], rec["desc"], rec["raw_path"])
+                )
         lines.append("")
 
     if unref_disk_files or scan_stopped:
