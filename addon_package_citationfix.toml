@@ -46,12 +46,13 @@ exclude = [
     "gramps/plugins/tool/gw_mediapreview.py",
 ]
 
-# Media Fix's file naming ships in GWizardFileMerge.
+# Media Fix's file naming and the record ID reader ship in GWizardFileMerge.
 [[dependencies]]
 id = "gwizardmerge"
 package = "GWizardFileMerge"
 modules = [
     "gramps/gen/gwizard/gwizard_filemerge_medianaming.py",
+    "gramps/gen/gwizard/gwizard_filemerge_citeids.py",
 ]
 
 [[dependencies]]

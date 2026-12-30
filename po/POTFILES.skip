@@ -34,6 +34,7 @@ gramps/gen/gwizard/gwizard_filemerge_match.py
 gramps/gen/gwizard/gwizard_filemerge_events.py
 gramps/gen/gwizard/gwizard_filemerge_ancestrylinks.py
 gramps/gen/gwizard/gwizard_filemerge_blankcites.py
+gramps/gen/gwizard/gwizard_filemerge_deathcheck.py
 gramps/gen/gwizard/gwizard_filemerge_sources.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
@@ -102,6 +103,7 @@ gramps/gen/gwizard/test/gwizard_filemerge_citesearch_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_events_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_ancestrylinks_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_blankcites_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_deathcheck_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_sources_test.py
 gramps/gen/gwizard/test/gwizard_citation_media_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_imagefetch_test.py
@@ -827,6 +829,7 @@ gramps/plugins/tool/test/gw_citationreport_test.py
 gramps/plugins/tool/test/gw_gwizardcitationfix_test.py
 gramps/plugins/tool/test/gw_linkcitationmediadialog_test.py
 gramps/plugins/tool/test/gw_notesfixdialog_test.py
+gramps/plugins/tool/test/gw_recordidsdialog_test.py
 gramps/plugins/tool/test/gw_repoconsolidatedialog_test.py
 gramps/plugins/tool/test/gw_repomergedialog_test.py
 gramps/plugins/tool/test/gw_sourcesfixdialog_test.py

@@ -12,7 +12,7 @@ The window has a button for each step, in the order they should be run. Each ste
 2. **Accept hints** fills in the suggestions. You can change any of them, or make your own choices instead.
 3. **Apply** saves the changes. Rows you leave alone stay as they are, with two exceptions: Repository Consolidate still tidies repeated address lines, and Unpack Conflated Citation still removes repeated links.
 
-**Accept all hints** runs all eight steps in order without review, after a confirmation. It uses the same hints and the same code as the individual steps. At the end it shows what changed, counts before and after, and what still needs a person to decide.
+**Accept all hints** runs all nine steps in order without review, after a confirmation. It uses the same hints and the same code as the individual steps. At the end it shows what changed, counts before and after, and what still needs a person to decide.
 
 ## The steps
 
@@ -24,13 +24,14 @@ The window has a button for each step, in the order they should be run. Each ste
 | 4. Fix Sources | Merges duplicate sources, trims stray spaces, and quarantines sources with no repository or no citations |
 | 5. Unpack Conflated Citation | Moves web addresses out of Volume/Page into a note and access dates into the citation date, and fills an empty Volume/Page from the citation's notes or the source's publication information |
 | 6. Citation Attributes | Adds the Genealogical Proof Standard attributes (Source Type, Information Type, Evidence Type) and lowers the confidence where it is too high |
-| 7. Link Citation Media | Links document images to the citations they support |
-| 8. Fix Notes | Deletes import logs and empty notes, and trims stray spaces |
+| 7. Record IDs and Links | Gives each online record ID its link, and each link its ID |
+| 8. Link Citation Media | Links document images to the citations they support |
+| 9. Fix Notes | Deletes import logs and empty notes, and trims stray spaces |
 
 Some clean-up happens along the way:
 
-- Steps 4, 5 and 8 merge citations that are identical in every field.
-- Steps 5 and 8 remove repeated links, where one record lists the same citation or note more than once.
+- Steps 4, 5 and 9 merge citations that are identical in every field.
+- Steps 5 and 9 remove repeated links, where one record lists the same citation or note more than once.
 - Step 4 reconnects a citation that has lost its source, if its notes or attributes name exactly one source in the tree.
 
 ## How suggestions are made
@@ -45,11 +46,13 @@ Some clean-up happens along the way:
 
 **Citation attributes** come from keywords in the source title, Volume/Page and notes. For example, an online family tree is Authored, Secondary and Indirect with Low confidence, and an index is Derivative, Secondary and Direct.
 
+**Record IDs and links** are matched by site: FamilySearch, Ancestry.com, Find a Grave, BillionGraves and every site the GWizard archive merges use. A person's link goes on the Internet tab. A citation's link goes in a citation note, because Gramps leaves most citation attributes out of a GEDCOM export. When an ID and a link disagree, or a record has several different IDs for one site, the step lists it for you to correct and changes nothing. An Ancestry `_AMTID` event, which a RootsMagic file brings in, counts as the person's Ancestry ID.
+
 **Media links** are scored out of 100 on document type, year, surname, given name, sheet or page number, and shared words. The step looks at images in person and event galleries, images attached to sources, and images not used anywhere. A score of 70 or more is Safe. Lower scores that are still plausible are marked Review and start on Skip. A pair with any conflict, such as a different year or surname, is not offered.
 
 ## What protects the tree
 
-- **Each step can be undone.** Applying a step is one transaction, so **Edit > Undo** reverses it. Accept all hints takes up to eight undos.
+- **Each step can be undone.** Applying a step is one transaction, so **Edit > Undo** reverses it. Accept all hints takes up to nine undos.
 - **An error cancels the step.** If a step fails while saving, its changes are dropped. Accept all hints reports the failure and goes on to the next step.
 - **Merged sources keep their text.** Where the author, publication information or abbreviation differs, the discarded wording is saved in a note on the source that stays.
 - **Quarantine deletes nothing.** It links the source to a repository named "Quarantine" so you can find it later. Any repository it already had stays linked.
@@ -71,6 +74,7 @@ If you have opened a step other than Repository Consolidate, or run Accept all h
 
 ## Limits
 
+- Record links are built from the ID. The step does not go online, so it does not check that a page still opens.
 - Attributes are keyword guesses, not a reading of the record. Citations with no recognised keyword get no suggestion.
 - The wording rules are for English titles, mainly as Ancestry and FamilySearch write them.
 - Images are offered for linking only if they follow the Media Fix rules: a base media path is set, the path is relative and inside it, the file can be read, and no other media record uses the same file. The step lists the images it left out and why.
@@ -98,8 +102,9 @@ Everything is in `gramps/plugins/tool/` unless shown otherwise.
 | Step 4 | `gw_sourcesfixdialog.py` |
 | Step 5 | `gw_unpackcitationsdialog.py` |
 | Step 6 | `gw_citationattributesdialog.py` |
-| Step 7 | `gw_linkcitationmediadialog.py` |
-| Step 8 | `gw_notesfixdialog.py` |
+| Step 7 | `gw_recordidsdialog.py`, `gwizardcitationrecordids.py`; the ID reader is `gramps/gen/gwizard/gwizard_filemerge_citeids.py`, from `gwizard_filemerge` |
+| Step 8 | `gw_linkcitationmediadialog.py` |
+| Step 9 | `gw_notesfixdialog.py` |
 | Tests | `test/gw_*_test.py` |
 | Addon packaging | `addon_package_citationfix.toml` in the repo root |
 
