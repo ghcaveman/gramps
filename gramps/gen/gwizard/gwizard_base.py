@@ -840,6 +840,31 @@ class PersonProfile(NamedTuple):
     first_surname: str  # first surname, lower case
     first_name: str  # first name, stripped, lower case
     birth: tuple[int, int, int] | None  # (year, month, day) of the birth
+    ancestry: frozenset[str] = frozenset()  # see ancestry_ids
+
+
+# The score of two people with the same Ancestry ID, above any that names and
+# dates can give, so that this match is always the first choice.
+SAME_ID_SCORE = 4.0
+
+_ANCESTRY_PAGE_RE = re.compile(
+    r"^https?://(?:www\.)?ancestry\.[a-z.]+/family-tree/person/"
+    r"tree/(\d+)/person/(\d+)(?:[/?#]|$)",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+def ancestry_ids(person: Person) -> frozenset[str]:
+    """
+    Return the person's IDs in Ancestry trees, as "tree/person", read from
+    their web links. Someone has another ID in every tree they are in.
+    """
+    found = set()
+    for url in person.get_url_list():
+        match = _ANCESTRY_PAGE_RE.match((url.get_path() or "").strip())
+        if match:
+            found.add("%s/%s" % match.groups())
+    return frozenset(found)
 
 
 # ------------------------------------------------------------
@@ -892,11 +917,17 @@ class CandidateMatcher:
             first_surname=first_surname,
             first_name=(name.first_name or "").strip().lower(),
             birth=birth,
+            ancestry=ancestry_ids(person),
         )
 
     @staticmethod
     def score_profiles(source: PersonProfile, target: PersonProfile) -> float:
-        """Score how likely two people are the same person (see score_match)."""
+        """
+        Score how likely two people are the same person (see score_match).
+        The same Ancestry ID settles it, whatever their names and dates.
+        """
+        if source.ancestry & target.ancestry:
+            return SAME_ID_SCORE
         # Gender must match, or be unknown/other in either
         if source.gender in (Person.MALE, Person.FEMALE) and target.gender in (
             Person.MALE,
