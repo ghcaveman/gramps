@@ -97,6 +97,7 @@ from .gwizard_base import (
     parent_age_problem,
     person_birth_year,
     place_covers,
+    places_agree,
     relative_match_problem,
     tidy_source_title,
 )
@@ -2477,7 +2478,8 @@ class GedGWizard(GWizardBase):
 
             - the date and the place are taken from the incoming event
               unless the tree's are more specific (an empty incoming date or
-              place never clears the tree's);
+              place never clears the tree's); of two places that each have
+              a detail, such as a ward and a district, the tree's stays;
             - the description is filled in only when the tree's is empty;
             - the incoming citations, notes and media are added, skipping
               any the event already has (a citation of the same source and
@@ -2505,6 +2507,10 @@ class GedGWizard(GWizardBase):
                 if t_pl is None or (
                     not place_covers(t_pl, s_pl, self.db, source_db)
                     and compare_place_specificity(s_pl, t_pl, source_db, self.db) >= 0
+                    and (
+                        place_covers(s_pl, t_pl, source_db, self.db)
+                        or not places_agree(t_pl, s_pl, self.db, source_db)
+                    )
                 ):
                     new_place = get_or_create_place(s_place_handle, trans)
                     if new_place:
