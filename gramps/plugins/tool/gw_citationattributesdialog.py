@@ -55,6 +55,7 @@ from gramps.gen.errors import HandleError
 from gramps.gen.lib import SrcAttribute
 from gramps.gen.types import CitationHandle
 from gramps.gui.plug import tool
+from gramps.plugins.tool.gwizardcitationrecordids import ancestry_record_links
 from gramps.plugins.tool.gwizardcitationshared import note_text
 
 _ = glocale.translation.sgettext
@@ -274,13 +275,14 @@ def build_citation_attribute_rows(
         }
 
         # Notes text for context
+        added_links = ancestry_record_links(cit)
         notes_list = []
         for nh in cit.get_note_list() or []:
             try:
                 note = db.get_note_from_handle(nh)
                 if note:
                     ntxt = note_text(note).strip()
-                    if ntxt:
+                    if ntxt and ntxt not in added_links:
                         notes_list.append(ntxt)
             except Exception:
                 pass
