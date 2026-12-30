@@ -38,9 +38,15 @@ Record identifiers
 attributes, source title and the paths and descriptions of its images:
 FamilySearch ARKs and tree person IDs, NARA NAIDs, Chronicling America
 pages, Internet Archive items, DPLA and Europeana items, WikiTree and Geni
-profiles, Find a Grave memorials and Ancestry collection/record numbers. An
-identifier of an installed record source is a record the citation already
-cites, so it can be opened (or fetched) directly instead of searched for.
+profiles, Wikidata entities, Find a Grave memorials, and Ancestry
+collection/record numbers and tree people. An identifier of an installed
+record source is a record the citation already cites, so it can be opened (or
+fetched) directly instead of searched for.
+
+A bare value such as "KWQS-BBZ" says nothing by itself, but the name of the
+attribute holding it does: ``id_from_attribute`` reads those. The names are
+the ones the archive merges and GEDCOM files use, and ``ATTRIBUTE_NAMES`` has
+the one to write.
 
 Record types and routing
 ------------------------
@@ -144,6 +150,8 @@ ID_GENI = "geni"
 ID_FINDAGRAVE = "findagrave"
 ID_BILLIONGRAVES = "billiongraves"
 ID_ANCESTRY = "ancestry"
+ID_ANCESTRY_PERSON = "ancestry_person"
+ID_WIKIDATA = "wikidata"
 
 ID_SOURCES: dict[str, str] = {
     ID_FS_RECORD: "familysearch",
@@ -160,6 +168,8 @@ ID_SOURCES: dict[str, str] = {
     ID_FINDAGRAVE: "familysearch",
     ID_BILLIONGRAVES: "familysearch",
     ID_ANCESTRY: "",
+    ID_ANCESTRY_PERSON: "",
+    ID_WIKIDATA: "wikidata",
 }
 
 # Kinds whose key a record source's citation adapter treats as a record the
@@ -176,6 +186,7 @@ CITED_KINDS = frozenset(
         ID_EUROPEANA,
         ID_WIKITREE,
         ID_GENI,
+        ID_WIKIDATA,
     }
 )
 
@@ -223,6 +234,8 @@ class RecordId:
             ID_FINDAGRAVE: _("Find a Grave memorial"),
             ID_BILLIONGRAVES: _("BillionGraves record"),
             ID_ANCESTRY: _("Ancestry record"),
+            ID_ANCESTRY_PERSON: _("Ancestry tree person"),
+            ID_WIKIDATA: _("Wikidata entity"),
         }
         return f"{names.get(self.kind, self.kind)} {self.value}"
 
@@ -231,7 +244,7 @@ _FS_ARK_RE = re.compile(
     r"ark:/61903/([1-4]):([1-3]):([A-Z0-9]{4}(?:-[A-Z0-9]{2,5}){1,3})", re.I
 )
 _FS_PERSON_RE = re.compile(
-    r"familysearch\.org/(?:tree/person/(?:details/|about/|sources/|memories/)?"
+    r"familysearch\.org/(?:[a-z]{2}/)?(?:tree/person/(?:details/|about/|sources/|memories/)?"
     r"|tree/pedigree/[a-z]+/)([A-Z0-9]{4}-[A-Z0-9]{3,4})\b",
     re.I,
 )
@@ -301,16 +314,34 @@ _BILLIONGRAVES_RE = (
         re.I,
     ),
 )
+# Ancestry writes the two numbers of a record in either order, so they are
+# named: "db" is the collection (dbid), "rec" the record in it.
 _ANCESTRY_RE = (
     re.compile(
-        r"ancestry\.[a-z.]+/(?:discoveryui-content/view|search/collections/\d+/records?)"
-        r"/(\d+)[:/](\d+)",
+        r"ancestry\.[a-z.]+/discoveryui-content/view/(?P<rec>\d+)[:/](?P<db>\d+)(?![\d:])",
         re.I,
     ),
-    re.compile(r"\bdbid=(\d+)[^\s]*?\bh=(\d+)", re.I),
-    re.compile(r"\b1,(\d{2,6})::(\d{1,12})\b"),
-    re.compile(r"ancestry\.[a-z.]+/search/collections/(\d+)(?!/)", re.I),
+    re.compile(
+        r"ancestry\.[a-z.]+/search/collections/(?P<db>\d+)/records?/(?P<rec>\d+)", re.I
+    ),
+    re.compile(r"\bdbid=(?P<db>\d+)[^\s]*?\bh=(?P<rec>\d+)", re.I),
+    re.compile(r"\b1,(?P<db>\d{2,6})::(?P<rec>\d{1,12})\b"),
+    re.compile(r"ancestry\.[a-z.]+/search/collections/(?P<db>\d+)\b", re.I),
 )
+# Ancestry's number for its member trees, whose "records" are people. One of
+# them takes a tree's number too, so an _APID with 1030 cannot be opened.
+_ANCESTRY_TREES = "1030"
+_ANCESTRY_PERSON_RE = (
+    re.compile(
+        r"ancestry\.[a-z.]+/family-tree/person/tree/(?P<tree>\d+)/person/(?P<person>\d+)",
+        re.I,
+    ),
+    re.compile(
+        r"ancestry\.[a-z.]+/discoveryui-content/view/(?P<person>\d+):1030:(?P<tree>\d+)",
+        re.I,
+    ),
+)
+_WIKIDATA_RE = re.compile(r"wikidata\.org/(?:wiki|entity)/(Q\d+)\b", re.I)
 
 
 def _add(found: dict[tuple[str, str], RecordId], rid: RecordId) -> None:
@@ -393,9 +424,20 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             _add(found, RecordId(ID_BILLIONGRAVES, ident, ident, url, where))
     for regex in _ANCESTRY_RE:
         for match in regex.finditer(text):
-            groups = match.groups()
-            value = ":".join(g for g in groups if g)
-            _add(found, RecordId(ID_ANCESTRY, value, value, "", where))
+            named = match.groupdict()
+            dbid, record = named["db"], named.get("rec") or ""
+            # "1,3693::0" names a collection but no record in it.
+            if record.strip("0"):
+                value = f"{dbid}:{record}"
+                url = (
+                    f"https://www.ancestry.com/discoveryui-content/view/{record}:{dbid}"
+                    if dbid != _ANCESTRY_TREES
+                    else ""
+                )
+            else:
+                value = dbid
+                url = f"https://www.ancestry.com/search/collections/{dbid}/"
+            _add(found, RecordId(ID_ANCESTRY, value, value, url, where))
     # A collection alone ("dbid 2442") when the same collection has a record.
     ancestry = [rid for rid in found.values() if rid.kind == ID_ANCESTRY]
     for rid in ancestry:
@@ -403,16 +445,154 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             other.value.startswith(rid.value + ":") for other in ancestry
         ):
             found.pop((ID_ANCESTRY, rid.value.casefold()), None)
+    for regex in _ANCESTRY_PERSON_RE:
+        for match in regex.finditer(text):
+            tree, person = match["tree"], match["person"]
+            value = f"{tree}/{person}"
+            url = (
+                f"https://www.ancestry.com/family-tree/person/tree/{tree}"
+                f"/person/{person}/facts"
+            )
+            _add(found, RecordId(ID_ANCESTRY_PERSON, value, value, url, where))
+    for match in _WIKIDATA_RE.finditer(text):
+        qid = match.group(1).upper()
+        url = f"https://www.wikidata.org/wiki/{qid}"
+        _add(found, RecordId(ID_WIKIDATA, qid, qid, url, where))
     return list(found.values())
 
 
+# ------------------------------------------------------------
+#
+# Identifiers in attributes
+#
+# ------------------------------------------------------------
+# The attribute to write an identifier in: the name its archive merge uses,
+# or the GEDCOM tag programs know. Not translated: names must read alike in
+# any language to be recognised.
+ATTRIBUTE_NAMES: dict[str, str] = {
+    ID_FS_RECORD: "FamilySearch ARK",
+    ID_FS_IMAGE: "FamilySearch Image ARK",
+    ID_FS_PERSON: "FamilySearch ID",
+    ID_NARA: "NAID",
+    ID_LOC_PAGE: "LCCN",
+    ID_LOC_TITLE: "LCCN",
+    ID_IA: "IA_ID",
+    ID_DPLA: "DPLA_ID",
+    ID_EUROPEANA: "EUROPEANA_ID",
+    ID_WIKITREE: "WikiTree ID",
+    ID_GENI: "GENI_ID",
+    ID_FINDAGRAVE: "Find a Grave ID",
+    ID_BILLIONGRAVES: "BillionGraves ID",
+    ID_ANCESTRY: "_APID",
+    ID_ANCESTRY_PERSON: "_AMTID",
+    ID_WIKIDATA: "Wikidata ID",
+}
+# On a person. The FamilySearch import also writes "_FSFTID" on citations,
+# but there it is the number of a FamilySearch source, not of a person.
+PERSON_ATTRIBUTE_NAMES: dict[str, str] = {
+    **ATTRIBUTE_NAMES,
+    ID_FS_PERSON: "_FSFTID",
+    ID_GENI: "Geni ID",
+}
+
+# What each attribute holds, and an address its value completes. The names
+# are compared without case, spaces or punctuation (see _name_key).
+_ATTRIBUTE_KINDS: dict[str, tuple[str, str]] = {
+    "familysearchid": (ID_FS_PERSON, "familysearch.org/tree/person/%s"),
+    "familysearchark": (ID_FS_RECORD, "%s"),
+    "familysearchimageark": (ID_FS_IMAGE, "%s"),
+    "naid": (ID_NARA, "catalog.archives.gov/id/%s"),
+    "lccn": (ID_LOC_TITLE, "loc.gov/item/%s"),
+    "iaid": (ID_IA, "archive.org/details/%s"),
+    "dplaid": (ID_DPLA, "dp.la/item/%s"),
+    "europeanaid": (ID_EUROPEANA, "europeana.eu/item/%s"),
+    "wikitreeid": (ID_WIKITREE, "wikitree.com/wiki/%s"),
+    "wtid": (ID_WIKITREE, "wikitree.com/wiki/%s"),
+    "geniid": (ID_GENI, "geni.com/people/%s"),
+    "findagraveid": (ID_FINDAGRAVE, "findagrave.com/memorial/%s"),
+    "billiongravesid": (ID_BILLIONGRAVES, "billiongraves.com/grave/%s"),
+    "apid": (ID_ANCESTRY, "%s"),
+    "amtid": (ID_ANCESTRY_PERSON, "%s"),
+    "wikidataid": (ID_WIKIDATA, "wikidata.org/wiki/%s"),
+}
+_AMTID_RE = re.compile(r"^(\d+):1030:(\d+)$", re.ASCII)
+_GENI_PROFILE_RE = re.compile(r"^profile-(g?)(\d+)$", re.I)
+
+
+def _name_key(name: str) -> str:
+    """Return an attribute's name without case, spaces or punctuation."""
+    return re.sub(r"[\W_]+", "", (name or "").casefold())
+
+
+def attribute_kind(name: str, on_person: bool = False) -> str:
+    """Return the kind of identifier an attribute of this name holds, or ''."""
+    key = _name_key(name)
+    if key == "fsftid":
+        return ID_FS_PERSON if on_person else ""
+    return _ATTRIBUTE_KINDS.get(key, ("", ""))[0]
+
+
+def id_from_attribute(
+    name: str, value: str, on_person: bool = False, where: str = "attribute"
+) -> RecordId | None:
+    """
+    Return the record identifier an attribute holds, or None when its name
+    is not one that holds an identifier, or its value is not one.
+    """
+    kind = attribute_kind(name, on_person)
+    value = (value or "").strip()
+    if not kind or not value:
+        return None
+    if kind == ID_ANCESTRY_PERSON and (match := _AMTID_RE.match(value)):
+        value = "ancestry.com/family-tree/person/tree/%s/person/%s" % (
+            match.group(2),
+            match.group(1),
+        )
+    elif kind == ID_GENI and (match := _GENI_PROFILE_RE.match(value)):
+        if not match.group(1):
+            # Geni's internal number: its profile pages use another one.
+            return RecordId(ID_GENI, value.lower(), value.lower(), "", where)
+        value = match.group(2)
+    if "://" not in value:
+        key = "familysearchid" if _name_key(name) == "fsftid" else _name_key(name)
+        template = _ATTRIBUTE_KINDS[key][1]
+        value = template % (value.lstrip("/") if kind == ID_EUROPEANA else value)
+    kinds = {kind}
+    if kind == ID_FS_RECORD:
+        kinds.add(ID_FS_IMAGE)
+    elif kind == ID_LOC_TITLE:
+        kinds.add(ID_LOC_PAGE)
+    return next((rid for rid in extract_ids(value, where) if rid.kind in kinds), None)
+
+
+def attribute_value(rid: RecordId) -> str:
+    """Return an identifier as its attribute (ATTRIBUTE_NAMES) writes it."""
+    if rid.kind == ID_ANCESTRY:
+        dbid, _sep, record = rid.value.partition(":")
+        return f"1,{dbid}::{record or 0}"
+    if rid.kind == ID_ANCESTRY_PERSON:
+        tree, _sep, person = rid.value.partition("/")
+        return f"{person}:1030:{tree}"
+    if rid.kind == ID_LOC_PAGE:
+        return rid.value.split()[0]
+    return rid.value
+
+
 def merge_ids(*groups: Iterable[RecordId]) -> list[RecordId]:
-    """Return identifiers from several texts, without repeats."""
+    """
+    Return identifiers from several texts, without repeats. A newspaper's
+    LCCN is dropped when one of its pages is named.
+    """
     found: dict[tuple[str, str], RecordId] = {}
     for group in groups:
         for rid in group:
             _add(found, rid)
-    return list(found.values())
+    pages = {rid.value.split()[0] for rid in found.values() if rid.kind == ID_LOC_PAGE}
+    return [
+        rid
+        for rid in found.values()
+        if rid.kind != ID_LOC_TITLE or rid.value not in pages
+    ]
 
 
 def cited_keys(ids: Iterable[RecordId]) -> dict[str, list[str]]:
@@ -696,6 +876,7 @@ _ID_TYPES: dict[str, str] = {
     ID_LOC_TITLE: TYPE_NEWSPAPER,
     ID_FINDAGRAVE: TYPE_CEMETERY,
     ID_BILLIONGRAVES: TYPE_CEMETERY,
+    ID_ANCESTRY_PERSON: TYPE_TREE,
 }
 
 # Sources whose records are people in an online tree (profiles), not records.
