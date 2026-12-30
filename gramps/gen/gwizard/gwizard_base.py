@@ -1122,6 +1122,88 @@ def name_covers(fuller: str, other: str) -> bool:
     return index == len(o_words)
 
 
+def is_same_parent(source: Any, source_db: Any, target: Any, target_db: Any) -> bool:
+    """
+    Return True when an incoming parent can only sensibly be the parent the
+    tree person already has in that role, though name matching alone did not
+    say so (it cannot when the parent is undated or has no surname).
+
+    The two people compared are the father, or the mother, of one and the
+    same person, so less is asked than of a match anywhere in the tree: one
+    given name must cover the other ("Maria M." and "Maria Mathis"), and the
+    surnames, birth years and death years must not disagree. When a surname
+    is missing on either side the first given names must be the same word.
+    """
+    if relative_match_problem(source, source_db, target, target_db):
+        return False
+    s_given = (source.get_primary_name().get_first_name() or "").split()
+    t_given = (target.get_primary_name().get_first_name() or "").split()
+    if not s_given or not t_given:
+        return False
+    s_text, t_text = " ".join(s_given), " ".join(t_given)
+    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+        return False
+    if not _all_surnames(source) or not _all_surnames(target):
+        first = s_given[0].casefold()
+        if len(first.rstrip(".")) < 2 or first != t_given[0].casefold():
+            return False
+    s_year = _death_year(source_db, source)
+    t_year = _death_year(target_db, target)
+    return not (s_year and t_year and abs(s_year - t_year) > DEATH_YEARS_APART)
+
+
+def _vital_event(db: Any, person: Any, kind: str) -> Any:
+    """Return the person's birth or death event (``kind``), or None."""
+    ref = vital_event_ref(db, person, kind)
+    return safe_get_event(db, ref.ref) if ref else None
+
+
+def _death_year(db: Any, person: Any) -> int:
+    """Return the year of a person's death, or 0."""
+    event = _vital_event(db, person, "death")
+    return max(0, event.get_date_object().get_year() or 0) if event else 0
+
+
+def compare_person_detail(
+    source: Any, source_db: Any, target: Any, target_db: Any
+) -> tuple[bool, bool]:
+    """
+    Compare how much two records of one person say about their name, birth
+    and death. Returns (incoming says more, tree says more); both are True
+    when each side has something the other lacks.
+    """
+    results: list[int] = []
+    s_name, t_name = source.get_primary_name(), target.get_primary_name()
+    for s_text, t_text in (
+        (s_name.get_first_name() or "", t_name.get_first_name() or ""),
+        (surname_text(s_name), surname_text(t_name)),
+    ):
+        # Different names are a difference, not more or less detail.
+        results.append(
+            int(name_covers(s_text, t_text)) - int(name_covers(t_text, s_text))
+        )
+    for kind in ("birth", "death"):
+        s_event = _vital_event(source_db, source, kind)
+        t_event = _vital_event(target_db, target, kind)
+        results.append(
+            compare_date_specificity(
+                s_event.get_date_object() if s_event else None,
+                t_event.get_date_object() if t_event else None,
+            )
+        )
+        s_place = s_event.get_place_handle() if s_event else None
+        t_place = t_event.get_place_handle() if t_event else None
+        results.append(
+            compare_place_specificity(
+                safe_get_place(source_db, s_place) if s_place else None,
+                safe_get_place(target_db, t_place) if t_place else None,
+                source_db,
+                target_db,
+            )
+        )
+    return any(r > 0 for r in results), any(r < 0 for r in results)
+
+
 def parent_age_problem(parent_year: int, child_year: int) -> str:
     """
     Return why a parent born in parent_year cannot be the parent of a child
