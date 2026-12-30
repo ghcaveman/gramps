@@ -85,6 +85,7 @@ from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import (
     compare_place_specificity,
     place_covers,
+    places_agree,
     place_parts,
 )
 from gramps.gen.gwizard.gwizard_filemerge_events import (
@@ -172,6 +173,7 @@ class EventPairingTest(unittest.TestCase):
         date: tuple[int, int, int],
         *levels: str,
         source: str = "",
+        description: str = "",
     ) -> EventHandle:
         """Give the database's John an event; return its handle."""
         person = self.tree_person if db is self.tree else self.s_person
@@ -180,6 +182,7 @@ class EventPairingTest(unittest.TestCase):
         day = Date()
         day.set_yr_mon_day(*date)
         event.set_date_object(day)
+        event.set_description(description)
         if levels:
             event.set_place_handle(self._place(db, levels))
         with DbTxn("event", db) as trans:
@@ -269,6 +272,46 @@ class EventPairingTest(unittest.TestCase):
             (("Dayton, Ohio, United States",), PATH, False),
             (("Springfield, Illinois, United States",), PATH, False),
             (("Springfield",), PATH, False),
+            # Census wards and districts, however they are written.
+            (
+                ("Springfield Ward 16 Dist 48 (2nd Enum), Springfield, Ohio",),
+                PATH[:3],
+                True,
+            ),
+            (
+                ("Springfield city Ward 23, Springfield, Ohio",),
+                ("Springfield Ward 23, Springfield, Ohio",),
+                True,
+            ),
+            (
+                ("Springfield Ward 23, Springfield, Ohio",),
+                ("Springfield city Ward 23, Springfield, Ohio",),
+                True,
+            ),
+            (
+                ("Springfield 3rd Ward, Clark, Ohio",),
+                ("Springfield Ward 3, Ohio",),
+                True,
+            ),
+            (
+                ("Springfield District 0878, Clark, Ohio",),
+                ("Springfield (Districts 0751-1000), Clark, Ohio",),
+                True,
+            ),
+            (
+                ("Springfield (Districts 0751-1000), Clark, Ohio",),
+                ("Springfield District 0878, Clark, Ohio",),
+                False,
+            ),
+            (("Springfield Ward 2, Ohio",), ("Springfield Ward 23, Ohio",), False),
+            (
+                ("Springfield, Clark, Ohio",),
+                ("Springfield Ward 2, Clark, Ohio",),
+                False,
+            ),
+            # "City" belongs to the name when no ward follows it.
+            (("Ohio City, Van Wert, Ohio",), ("Ohio, Van Wert, Ohio",), False),
+            (("Kansas City Ward 5",), ("Kansas",), False),
             # The city is not the state of the same name.
             (("Albany, New York, United States",), ("New York",), False),
             (
@@ -282,6 +325,24 @@ class EventPairingTest(unittest.TestCase):
                     self.assertIs(self._covers(tree, incoming), expected)
                 else:
                     self.assertTrue(place_covers(None, None, self.tree, self.incoming))
+
+    def test_places_agree(self) -> None:
+        """Places agree unless their towns, or two wards, are different."""
+        for first, second, expected in (
+            ("Reno Ward 2, Nevada", "Reno (Districts 1-250), Washoe, Nevada", True),
+            ("Reno Ward 2, Nevada", "Reno Ward 3, Washoe, Nevada", False),
+            ("Reno District 300, Nevada", "Reno (Districts 1-250), Nevada", False),
+            ("Reno (North), Nevada", "Reno (South), Nevada", False),
+            ("Reno Ward 2, Nevada", "Sparks (Districts 1-250), Nevada", False),
+            ("Reno Ward 2, Nevada", "Reno (Districts 1-250), Texas", False),
+            ("Reno", "Reno", False),
+        ):
+            with self.subTest(first=first, second=second):
+                places = [
+                    db.get_place_from_handle(self._place(db, (name,)))
+                    for db, name in ((self.tree, first), (self.incoming, second))
+                ]
+                self.assertIs(places_agree(*places, self.tree, self.incoming), expected)
 
     def test_nested_place_is_not_more_specific(self) -> None:
         """Coordinates do not make a state more detailed than a city in it."""
@@ -324,6 +385,113 @@ class EventPairingTest(unittest.TestCase):
         for s_handle, t_handle in expected:
             self.assertTrue(self._known(s_handle, t_handle))
 
+    # (year, incoming place, tree place, place after merging) of censuses
+    # that Ancestry and FamilySearch place differently.
+    CENSUSES = (
+        (
+            1870,
+            "Springfield Ward 16 Dist 48 (2nd Enum), Springfield, Ohio, USA",
+            "Springfield, Springfield, Ohio, United States",
+            "Springfield Ward 16 Dist 48 (2nd Enum), Springfield, Ohio, USA",
+        ),
+        (
+            1900,
+            "Springfield Ward 23, Springfield, Ohio, USA",
+            "Springfield city Ward 23, Springfield, Ohio, United States",
+            "Springfield city Ward 23, Springfield, Ohio, United States",
+        ),
+        (
+            1910,
+            "Springfield Ward 23, Springfield, Ohio, USA",
+            "Springfield (Districts 0001-0250), Springfield, Ohio, United States",
+            "Springfield (Districts 0001-0250), Springfield, Ohio, United States",
+        ),
+        (
+            1930,
+            "Springfield, Springfield, Ohio, USA",
+            "Springfield (Districts 0751-1000), Springfield, Ohio, United States",
+            "Springfield (Districts 0751-1000), Springfield, Ohio, United States",
+        ),
+    )
+
+    def test_censuses_merge_into_one_residence(self) -> None:
+        """
+        A census both sides have, each with details the other lacks, is one
+        residence that ends up with the details and sources of both.
+        """
+        text = "Marital Status: Married; Relation to Head: Wife"
+        expected = []
+        for year, s_place, t_place, _merged in self.CENSUSES:
+            expected.append(
+                (
+                    self._event(
+                        self.incoming,
+                        EventType.RESIDENCE,
+                        (year, 0, 0),
+                        s_place,
+                        source=f"{year} Census",
+                        description=text,
+                    ),
+                    self._event(
+                        self.tree,
+                        EventType.RESIDENCE,
+                        (year, 0, 0),
+                        t_place,
+                        source="Family Tree",
+                    ),
+                )
+            )
+        self.assertEqual(self._pairs(), expected)
+        person = self._apply(**{"event_" + pair[0]: "source" for pair in expected})
+        self.assertEqual(
+            [ref.ref for ref in person.get_event_ref_list()],
+            [pair[1] for pair in expected],
+        )
+        for (_s_handle, t_handle), census in zip(expected, self.CENSUSES):
+            with self.subTest(year=census[0]):
+                event = self.tree.get_event_from_handle(t_handle)
+                place = self.tree.get_place_from_handle(event.get_place_handle())
+                self.assertEqual(place.get_name().get_value(), census[3])
+                self.assertEqual(event.get_description(), text)
+                self.assertEqual(len(event.get_citation_list()), 2)
+
+    def test_two_homes_in_one_year_stay_apart(self) -> None:
+        """Other wards, or other descriptions, are not the same residence."""
+        ward = "Springfield Ward %d, Springfield, Ohio"
+        self._event(self.incoming, EventType.RESIDENCE, (1900, 0, 0), ward % 2)
+        self._event(self.tree, EventType.RESIDENCE, (1900, 0, 0), ward % 23)
+        self._event(
+            self.incoming,
+            EventType.RESIDENCE,
+            (1910, 0, 0),
+            ward % 2,
+            description="Boarder",
+        )
+        self._event(
+            self.tree, EventType.RESIDENCE, (1910, 0, 0), *PATH, description="Head"
+        )
+        self.assertTrue(all(None in pair for pair in self._pairs()))
+
+    def test_same_ward_is_paired_first(self) -> None:
+        """Of two tree residences in a year, the one in the ward is chosen."""
+        incoming = self._event(
+            self.incoming,
+            EventType.RESIDENCE,
+            (1900, 0, 0),
+            "Springfield Ward 23, Springfield, Ohio",
+            description="Wife",
+        )
+        town = self._event(
+            self.tree, EventType.RESIDENCE, (1900, 0, 0), "Springfield, Ohio"
+        )
+        same = self._event(
+            self.tree,
+            EventType.RESIDENCE,
+            (1900, 0, 0),
+            "Springfield city Ward 23, Springfield, Ohio",
+        )
+        self.assertCountEqual(self._pairs(), [(incoming, same), (None, town)])
+
     def test_other_year_or_place_stays_apart(self) -> None:
         """A residence in another year, or another town, is not the same."""
         self._event(self.incoming, EventType.RESIDENCE, (1920, 0, 0), *PATH)
@@ -342,6 +510,36 @@ class EventPairingTest(unittest.TestCase):
         alternate = self._event(self.tree, "Alt. Birth", (1888, 10, 29), "Italy")
         self.assertCountEqual(self._pairs(), [(birth, alternate), (None, primary)])
         self.assertTrue(self._known(birth, alternate))
+
+    def test_birth_and_death_come_first(self) -> None:
+        """
+        Birth, alternate birth, death and alternate death lead the list,
+        and any other type is followed by its alternate.
+        """
+        cemetery = self._event(self.tree, "Alt. Burial", (1898, 4, 27), "Ohio")
+        burial = self._event(self.incoming, EventType.BURIAL, (1898, 4, 28), "Ohio")
+        census = self._event(self.incoming, EventType.CENSUS, (1880, 0, 0), "Ohio")
+        baptism = self._event(self.tree, EventType.BAPTISM, (1822, 0, 0), "Ohio")
+        alt_death = self._event(self.tree, "Alternate Death", (1897, 0, 0), "Ohio")
+        s_death = self._event(self.incoming, EventType.DEATH, (1898, 4, 25), "Ohio")
+        t_death = self._event(self.tree, EventType.DEATH, (1898, 4, 25), "Ohio")
+        alt_birth = self._event(self.incoming, "Alt. Birth", (1820, 0, 0), "Ohio")
+        t_birth = self._event(self.tree, EventType.BIRTH, (1822, 0, 0), "Ohio")
+        s_birth = self._event(self.incoming, EventType.BIRTH, (1821, 0, 0), "Ohio")
+        self.assertEqual(
+            self._pairs(),
+            [
+                (s_birth, None),
+                (None, t_birth),
+                (alt_birth, None),
+                (s_death, t_death),
+                (None, alt_death),
+                (None, baptism),
+                (burial, None),
+                (None, cemetery),
+                (census, None),
+            ],
+        )
 
     def test_military_names_are_one_type(self) -> None:
         """Ancestry's "Military" pairs with the tree's "Military Service"."""
