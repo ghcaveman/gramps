@@ -233,6 +233,7 @@ AUTO_STEP_LAYERS = (
     "sources",
     "unpack_citations",
     "citation_attributes",
+    "record_ids",
     "link_citation_media",
     "notes",
 )
@@ -324,6 +325,13 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
             "Updated attributes on {number_of} citations.",
             count,
         ).format(number_of=count)
+    if layer == "record_ids":
+        from gramps.plugins.tool.gwizardcitationrecordids import (
+            auto_record_ids,
+            record_id_summary,
+        )
+
+        return record_id_summary(auto_record_ids(db))
     if layer == "link_citation_media":
         from gramps.plugins.tool.gw_linkcitationmediadialog import (
             auto_link_citation_media,
@@ -553,6 +561,26 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
     except Exception as error:
         failed(label, error)
 
+    label = str(_("Record IDs and Links"))
+    try:
+        from gramps.plugins.tool.gwizardcitationrecordids import (
+            build_record_id_rows,
+            record_id_counts,
+        )
+
+        add(
+            label,
+            record_id_counts(build_record_id_rows(db))["conflict"],
+            str(
+                _(
+                    "people or citations have IDs or links that disagree or "
+                    "cannot be read."
+                )
+            ),
+        )
+    except Exception as error:
+        failed(label, error)
+
     label = str(_("Link Citation Media"))
     try:
         from gramps.plugins.tool.gw_linkcitationmediadialog import (
@@ -608,6 +636,7 @@ def get_button_specs() -> list[tuple[str, str, bool]]:
         ("fix_sources", str(_("Fix Sources")), True),
         ("unpack_citations", str(_("Unpack Conflated Citation")), True),
         ("citation_attributes", str(_("Citation Attributes")), True),
+        ("record_ids", str(_("Record IDs and Links")), True),
         ("link_citation_media", str(_("Link Citation Media")), True),
         ("fix_notes", str(_("Fix Notes")), True),
         ("auto_all", str(_("Accept all hints")), True),
@@ -752,6 +781,16 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
                 _(
                     "Assign Genealogical Proof Standard (GPS) quality attributes and "
                     "confidence ratings to citations."
+                )
+            ),
+        ),
+        (
+            "record_ids",
+            str(_("Record IDs and Links")),
+            str(
+                _(
+                    "Give each FamilySearch, Ancestry.com or other archive ID its "
+                    "link, and each link its ID."
                 )
             ),
         ),
@@ -902,6 +941,8 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             self.cb_fix_layer("unpack_citations")
         elif key == "citation_attributes":
             self.cb_fix_layer("citation_attributes")
+        elif key == "record_ids":
+            self.cb_fix_layer("record_ids")
         elif key == "link_citation_media":
             self.cb_fix_layer("link_citation_media")
         elif key == "fix_notes":
@@ -969,6 +1010,16 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 transient_for=self.window,
             ).show_dialog()
             return
+        if layer == "record_ids":
+            from gramps.plugins.tool.gw_recordidsdialog import RecordIdsDialog
+
+            RecordIdsDialog(
+                title=title,
+                dbstate=self.dbstate,
+                description=get_fix_description("record_ids"),
+                transient_for=self.window,
+            ).show_dialog()
+            return
         if layer == "link_citation_media":
             from gramps.plugins.tool.gw_linkcitationmediadialog import (
                 GWLinkCitationMediaDialog,
@@ -1017,13 +1068,16 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                     "6. Citation Attributes: assign Genealogical Proof Standard "
                     "attributes (Source Type, Information Type, Evidence Type) and "
                     "QUAY confidence, lowering online-tree citations to Low.\n"
-                    "7. Link Citation Media: link safe documentary scans from "
+                    "7. Record IDs and Links: add the missing link or ID of each "
+                    "online record a person or citation names, without changing "
+                    "any already there.\n"
+                    "8. Link Citation Media: link safe documentary scans from "
                     "galleries and sources to citations.\n"
-                    "8. Fix Notes: delete import debris and empty notes, list each "
+                    "9. Fix Notes: delete import debris and empty notes, list each "
                     "note only once per record, trim whitespace, and merge "
                     "citations that this makes identical.\n\n"
                     "Each step is one transaction: Edit > Undo reverses one step at a "
-                    "time (up to 8 undos)."
+                    "time (up to 9 undos)."
                 )
             ),
             str(_("_Accept all")),
