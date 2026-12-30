@@ -51,6 +51,7 @@ from gramps.gen.types import EventHandle
 from .gwizard_base import (
     is_empty_event,
     place_covers,
+    places_agree,
     safe_get_event,
     safe_get_place,
 )
@@ -73,6 +74,12 @@ LOG = logging.getLogger(__name__)
 # as "Alt. Birth". They are data from the file, so they are not translated.
 _ALTERNATE_RE = re.compile(r"^alt(?:\.|ernate|ernative)?\s+(birth|death)$")
 
+# The same for any type, such as "Alt. Burial"; used only to order the list.
+_ANY_ALTERNATE_RE = re.compile(r"^alt(?:\.|ernate|ernative)?\s+(.+)$")
+
+# Types listed first, in this order; the others follow by name.
+_FIRST_TYPES = ("birth", "death")
+
 # Names other programs give an event type Gramps has, by its name with the
 # spaces and case dropped. Ancestry and RootsMagic write "Military" for what
 # Gramps calls "Military Service". Not translated, like the ones above.
@@ -92,15 +99,19 @@ def _folded(text: Any) -> str:
     return " ".join(str(text or "").split()).casefold()
 
 
+def _type_name(event: Any) -> str:
+    """Return the untranslated name of an event's type."""
+    event_type = event.get_type()
+    return event_type.xml_str() if hasattr(event_type, "xml_str") else str(event_type)
+
+
 def event_type_key(event: Any) -> str:
     """
     Return the name of an event's type in the form names of one type share:
     "Military", "MilitaryService" and "Military Service" are the same.
     """
     # The untranslated name, so that both sides read alike in any language.
-    event_type = event.get_type()
-    text = event_type.xml_str() if hasattr(event_type, "xml_str") else str(event_type)
-    name = "".join(text.split()).casefold()
+    name = "".join(_type_name(event).split()).casefold()
     return _SAME_TYPES.get(name, name)
 
 
@@ -116,6 +127,22 @@ def event_kind(event: Any) -> str:
         return "death"
     alternate = _ALTERNATE_RE.match(_folded(event_type))
     return alternate.group(1) if alternate else event_type_key(event)
+
+
+def event_order_key(event: Any) -> tuple[int, str, bool]:
+    """
+    Return the key that lists events by type: birth, alternate birth,
+    death, alternate death, then the other types by name, each followed
+    by its alternate.
+    """
+    alternate = _ANY_ALTERNATE_RE.match(_folded(_type_name(event)))
+    if alternate:
+        name = "".join(alternate.group(1).split())
+        name = _SAME_TYPES.get(name, name)
+    else:
+        name = event_type_key(event)
+    rank = _FIRST_TYPES.index(name) if name in _FIRST_TYPES else len(_FIRST_TYPES)
+    return rank, name, alternate is not None
 
 
 def person_event_handles(db: Any, person: Any) -> list[EventHandle]:
@@ -308,9 +335,14 @@ def adds_nothing(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool
 
 def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
     """
-    Return how well two events that read differently go together: 2 when
-    the tree's has it all, 1 when the incoming one adds detail to the same
-    event, 0 when they are not known to be the same event.
+    Return how well two events that read differently go together:
+
+    - 4 when the tree's has it all;
+    - 3 when the incoming one adds detail, at the same place;
+    - 2 when it adds detail, the place included;
+    - 1 when each has a detail the other lacks, such as the ward on one
+      side and the marital status on the other;
+    - 0 when they are not known to be the same event.
 
     The dates must be equal, since a person can have several residences in
     one year; only a birth or death may be covered by a fuller date.
@@ -323,8 +355,18 @@ def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
         and not s_event.get_date_object().is_empty()
     ):
         if event_covers(tree_db, tree_event, s_db, s_event):
-            return 2
-    if same_date and event_covers(s_db, s_event, tree_db, tree_event):
+            return 4
+    if not same_date:
+        return 0
+    tree_place = safe_get_place(tree_db, tree_event.get_place_handle())
+    s_place = safe_get_place(s_db, s_event.get_place_handle())
+    if event_covers(s_db, s_event, tree_db, tree_event):
+        return 3 if place_covers(tree_place, s_place, tree_db, s_db) else 2
+    tree_text = _folded(tree_event.get_description())
+    s_text = _folded(s_event.get_description())
+    if (not tree_text or not s_text or tree_text == s_text) and places_agree(
+        tree_place, s_place, tree_db, s_db
+    ):
         return 1
     return 0
 
@@ -339,9 +381,11 @@ def pair_events(
     Pair incoming events with the tree's, each event used once.
 
     Events that read the same pair first, then those where one side has
-    the other's details and more. Returns (incoming, tree) handles, None
-    for a missing side, by event type and then by date, place and
-    description; a pair stands where its incoming event sorts.
+    the other's details and more, then those where each side has some of
+    the details (see _pair_rank). Returns (incoming, tree) handles, None
+    for a missing side, by event type (see event_order_key) and then by
+    date, place and description; a pair stands where its incoming event
+    sorts.
     """
 
     def grouped(
@@ -377,7 +421,7 @@ def pair_events(
 
     unpaired = [tree for s_handle, tree in rows if s_handle is None and tree]
     found: dict[EventHandle, EventHandle] = {}
-    for wanted in (2, 1):
+    for wanted in (4, 3, 2, 1):
         for s_handle, tree_handle in rows:
             if s_handle is None or tree_handle is not None or s_handle in found:
                 continue
@@ -389,8 +433,19 @@ def pair_events(
                     unpaired.remove(candidate)
                     break
     taken = set(found.values())
-    return [
+    pairs: list[EventPair] = [
         (s_handle, found.get(s_handle, tree) if s_handle else tree)
         for s_handle, tree in rows
         if s_handle is not None or tree not in taken
     ]
+
+    def order(pair: EventPair) -> tuple[int, str, bool]:
+        """Return the order key of the event a pair is listed under."""
+        s_handle, tree_handle = pair
+        if s_handle is not None:
+            return event_order_key(safe_get_event(s_db, s_handle))
+        return event_order_key(safe_get_event(tree_db, tree_handle))
+
+    # Only the finished list is put in this order, so that it has no say in
+    # which events pair. The sort keeps the order within a type.
+    return sorted(pairs, key=order)
