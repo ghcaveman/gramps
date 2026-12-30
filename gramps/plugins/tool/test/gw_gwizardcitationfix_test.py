@@ -133,6 +133,7 @@ class GWizardCitationFixTest(unittest.TestCase):
         self.assertIn("unpack_citations", tool_instance.buttons)
         self.assertNotIn("fix_citations", tool_instance.buttons)
         self.assertIn("citation_attributes", tool_instance.buttons)
+        self.assertIn("record_ids", tool_instance.buttons)
         self.assertIn("link_citation_media", tool_instance.buttons)
         self.assertIn("fix_notes", tool_instance.buttons)
         self.assertIn("auto_all", tool_instance.buttons)
@@ -268,9 +269,10 @@ class GWizardCitationFixTest(unittest.TestCase):
             self.assertIn("5. Unpack Conflated Citation", msg)
             self.assertNotIn("Fix Citations", msg)
             self.assertIn("6. Citation Attributes", msg)
-            self.assertIn("7. Link Citation Media", msg)
-            self.assertIn("8. Fix Notes", msg)
-            self.assertIn("up to 8 undos", msg)
+            self.assertIn("7. Record IDs and Links", msg)
+            self.assertIn("8. Link Citation Media", msg)
+            self.assertIn("9. Fix Notes", msg)
+            self.assertIn("up to 9 undos", msg)
             self.assertEqual(btn_ok, "_Accept all")
 
     def test_cb_auto_all_execution_and_human_intervention_report(self) -> None:
@@ -316,8 +318,9 @@ class GWizardCitationFixTest(unittest.TestCase):
             self.assertIn("5. Unpack Conflated Citation:", report)
             self.assertNotIn("Fix Citations", report)
             self.assertIn("6. Citation Attributes:", report)
-            self.assertIn("7. Link Citation Media:", report)
-            self.assertIn("8. Fix Notes:", report)
+            self.assertIn("7. Record IDs and Links:", report)
+            self.assertIn("8. Link Citation Media:", report)
+            self.assertIn("9. Fix Notes:", report)
             self.assertIn("REMEDIATION SUMMARY:", report)
             self.assertIn("Citations without pinpoint detail:", report)
             # Without unresolved items in an empty DB, reports no human intervention needed
