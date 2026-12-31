@@ -158,10 +158,33 @@ def _retry_after(response: Any) -> float | None:
 # Search result formatting
 #
 # ------------------------------------------------------------
+def _name_parts(person_data: dict[str, Any]) -> dict[str, str]:
+    """
+    Return the "given" and "surname" of a profile's preferred name as
+    FamilySearch divides it, or {} when it does not say.
+    """
+    names = [n for n in person_data.get("names") or [] if isinstance(n, dict)]
+    names.sort(key=lambda name: not name.get("preferred"))
+    for name in names:
+        for form in name.get("nameForms") or []:
+            found: dict[str, list[str]] = {"given": [], "surname": []}
+            for part in form.get("parts") or []:
+                kind = str(part.get("type") or "").rsplit("/", 1)[-1].casefold()
+                value = " ".join(str(part.get("value") or "").split())
+                if kind in found and value:
+                    found[kind].append(value)
+            if found["given"] or found["surname"]:
+                return {kind: " ".join(values) for kind, values in found.items()}
+    return {}
+
+
 def _search_result(
     fsid: str, person_data: dict[str, Any], fallback_name: str = ""
 ) -> dict[str, str] | None:
-    """Build a search result from FamilySearch display properties."""
+    """
+    Build a search result from FamilySearch display properties, with the
+    "given" and "surname" of the name when FamilySearch gives them.
+    """
     display = person_data.get("display") or {}
     name = str(display.get("name") or display.get("fullName") or fallback_name).strip()
     if not name:
@@ -185,6 +208,7 @@ def _search_result(
         "birth_place": str(display.get("birthPlace") or "").strip(),
         "death_date": death_date,
         "death_place": str(display.get("deathPlace") or "").strip(),
+        **_name_parts(person_data),
     }
 
 

@@ -2,6 +2,8 @@
 
 GWizard FamilySearch Merge is a Gramps tool that searches FamilySearch for profiles and relatives of a person in your family tree and compares and merges the data side by side with the open Family Tree. It also adds FamilySearch as a record source for the **Multi-Archive Record Scan** and as a citation source for the **Multi-Archive Citation Scan**.
 
+It needs Gramps 6.1 or later, the first version with FamilySearch support.
+
 Before you can use it, Gramps has to be able to sign in to FamilySearch. The [Setup](#setup) section below explains how.
 
 ## Setup

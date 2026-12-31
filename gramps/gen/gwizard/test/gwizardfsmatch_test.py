@@ -90,6 +90,40 @@ class FamilySearchMatchTest(unittest.TestCase):
         self.assertEqual(cand.surnames, [])
         self.assertIsNone(cand.birth_years)
 
+    def test_double_surname(self) -> None:
+        """Check a double surname matches whole, or by either surname."""
+        res = {
+            "name": "Juan Carlos García López",
+            "given": "Juan Carlos",
+            "surname": "García López",
+        }
+        cand = candidate_from_result(res)
+        self.assertEqual((cand.given, cand.middle), ("Juan", "Carlos"))
+        self.assertEqual(cand.surnames, ["García López", "García", "López"])
+        for surname in cand.surnames:
+            query = RecordQuery(given="Juan", surnames=[surname])
+            self.assertEqual(score_result(query, res).score, 100.0)
+
+    def test_surname_particles_do_not_stand_alone(self) -> None:
+        """Check "van der" is part of the surname, not a surname."""
+        cand = candidate_from_result(
+            {"name": "Jan van der Berg", "given": "Jan", "surname": "van der Berg"}
+        )
+        self.assertEqual(cand.surnames, ["van der Berg", "Berg"])
+
+    def test_suffix_is_not_the_surname(self) -> None:
+        """Check a suffix is left out when only the whole name is known."""
+        for name in ("John Smith Jr.", "John Smith, Jr", "John Smith III"):
+            cand = candidate_from_result({"name": name})
+            self.assertEqual((cand.given, cand.middle), ("John", ""), name)
+            self.assertEqual(cand.surnames, ["Smith"], name)
+
+    def test_surname_only(self) -> None:
+        """Check a known lone surname is not taken as a given name."""
+        cand = candidate_from_result({"name": "Smith", "given": "", "surname": "Smith"})
+        self.assertEqual(cand.given, "")
+        self.assertEqual(cand.surnames, ["Smith"])
+
     def test_exact_match_scores_100(self) -> None:
         """Check an exact match scores 100."""
         result = score_result(

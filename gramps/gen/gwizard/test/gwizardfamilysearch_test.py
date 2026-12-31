@@ -689,6 +689,44 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         self.assertEqual(results[0]["death_date"], "15 April 1865")
         self.assertEqual(results[0]["death_place"], "Springfield, Illinois")
 
+    def test_search_result_has_familysearch_name_parts(self) -> None:
+        """Check a result holds the preferred name as FamilySearch divides it."""
+
+        def name(given: str, surname: str, preferred: bool) -> dict[str, Any]:
+            """Return a name as FamilySearch sends it."""
+            parts = [("Given", given), ("Surname", surname), ("Suffix", "Jr.")]
+            return {
+                "preferred": preferred,
+                "nameForms": [
+                    {
+                        "parts": [
+                            {"type": "http://gedcomx.org/" + kind, "value": value}
+                            for kind, value in parts
+                        ]
+                    }
+                ],
+            }
+
+        person = {
+            "id": "TEST-111",
+            "display": {"name": "Juan García López Jr."},
+            "names": [
+                name("John", "Garcia", False),
+                name("Juan", "García López", True),
+            ],
+        }
+        session = MagicMock()
+        session.get_url.return_value = {
+            "entries": [
+                {"id": "TEST-111", "content": {"gedcomx": {"persons": [person]}}}
+            ]
+        }
+        results = FamilySearchInterface(session=session).search_person(
+            last_name="García"
+        )
+        self.assertEqual(results[0]["given"], "Juan")
+        self.assertEqual(results[0]["surname"], "García López")
+
     def test_interface_search_person_by_id(self) -> None:
         """Check a search by ID returns that person."""
         mock_session = MagicMock()

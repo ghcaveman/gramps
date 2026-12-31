@@ -43,6 +43,7 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_FS_PERSON
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
     SourceMatch,
@@ -84,11 +85,15 @@ class FamilySearchSource(RecordSource):
     min_interval = 1.0
     # 1: linked people are looked up and scored (results saved before that
     # had an empty record, shown as n/a).
-    results_version = 1
+    # 2: surnames are FamilySearch's own, not the last word of the name
+    # (double surnames and names ending in "Jr." were scored too low).
+    results_version = 2
     has_links = True
     searches_other_names = True
     search_limit = 20
     date_spread = 2
+    # lookup() gives the surviving profile of a merged one.
+    checks_ids = (ID_FS_PERSON,)
 
     def __init__(self, client: Any = None) -> None:
         """

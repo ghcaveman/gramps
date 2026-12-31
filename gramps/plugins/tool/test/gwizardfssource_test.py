@@ -34,6 +34,7 @@ from unittest.mock import MagicMock, patch
 #
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_FS_PERSON
 from gramps.gen.lib import Attribute, Person
 from gramps.gen.types import PersonHandle
 from gramps.gen.gwizard.gwizardfamilysearch import FamilySearchAuthenticationError
@@ -71,6 +72,7 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertIsInstance(sources[0], FamilySearchSource)
         self.assertEqual(sources[0].source_id, "familysearch")
+        self.assertEqual(sources[0].checks_ids, (ID_FS_PERSON,))
 
     def test_candidate_from_fs_result(self) -> None:
         """Check a search result becomes a match candidate."""
