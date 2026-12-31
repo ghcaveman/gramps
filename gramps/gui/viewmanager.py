@@ -188,6 +188,8 @@ _GWIZARD_TOOL_ORDER = (
     "gwizardopenarchives",  # GWizard Open Archives Merge
     "gwizardantenati",  # GWizard Portale Antenati Merge
     "gwizardgenealogieonline",  # GWizard Genealogie Online Merge
+    "gwizardvaopendata",  # GWizard VA Nationwide Gravesite Locator Merge
+    "gwizardusgenweb",  # GWizard USGenWeb Cemetery Merge
     "gwizardrecordscan",  # Multi-Archive Record Scan
     "gwizardcitescan",  # Multi-Archive Citation Scan
 )
