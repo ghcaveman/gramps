@@ -50,6 +50,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.config import config
+from gramps.gen.lib import EventType
 from gramps.gen.types import MediaGrampsID
 from gramps.gen.utils.db import get_birth_or_fallback, get_death_or_fallback
 from gramps.gen.utils.file import create_checksum
@@ -195,6 +196,79 @@ def person_other_names(db: Any, person: Any) -> list[tuple[str, str]]:
     return names
 
 
+# -------------------------------------------------------------------------
+#
+# Descriptions that are file paths
+#
+# -------------------------------------------------------------------------
+# A GEDCOM file's media without a title is imported with its path as the
+# description. It says nothing about the picture, and a file named after it
+# is called "..._C_Users_...".
+_FILE_PATH_RE = re.compile(r"^\s*(?:[A-Za-z]:[\\/]|\\\\|~?/)[^\n]*[\\/]?[^\n]+$")
+
+# "1906-1974" in a collection's title: what it covers, not a document's year.
+_YEAR_RANGE_RE = re.compile(
+    r"(?<!\d)(1[5-9]\d{2}|20\d{2})\s*[-\u2013]\s*(1[5-9]\d{2}|20\d{2})(?!\d)"
+)
+
+
+def is_file_path(text: str) -> bool:
+    """Return True when a description is only the path of a file."""
+    return bool(_FILE_PATH_RE.match(text or ""))
+
+
+def covers_years(text: str) -> bool:
+    """Return True when a description gives the years of a whole collection."""
+    return bool(_YEAR_RANGE_RE.search(text or ""))
+
+
+def record_year(db: Any, media: Any, description: str) -> str:
+    """
+    Return the year of a record from a collection that covers many years: that
+    of the events it is cited for, if they agree, else "".
+
+    A birth only counts for a birth or baptism record: nearly every record is
+    cited for the birth it gives an age for.
+    """
+    ranges = [
+        (int(match.group(1)), int(match.group(2)))
+        for match in _YEAR_RANGE_RE.finditer(description or "")
+    ]
+    births = re.search(r"(?i)birth|bapti|christen", description or "")
+    years = set()
+    for _class, handle in db.find_backlink_handles(media.get_handle(), ["Citation"]):
+        for _class, event_handle in db.find_backlink_handles(handle, ["Event"]):
+            event = db.get_event_from_handle(event_handle)
+            if event is None or (event.get_type() == EventType.BIRTH and not births):
+                continue
+            year = event.get_date_object().get_year()
+            if any(first <= year <= last for first, last in ranges):
+                years.add(year)
+    return str(years.pop()) if len(years) == 1 else ""
+
+
+def media_title(db: Any, media: Any) -> str:
+    """
+    Return a description for media that only has a path for one: the title of
+    the source that cites it, else the file's name if that has a word in it
+    (not "4115209_00028"), else "".
+    """
+    citations = []
+    for _class, handle in db.find_backlink_handles(media.get_handle(), ["Citation"]):
+        citation = db.get_citation_from_handle(handle)
+        if citation is not None:
+            citations.append(citation)
+    for citation in sorted(citations, key=lambda item: str(item.get_gramps_id())):
+        source_handle = citation.get_reference_handle()
+        source = db.get_source_from_handle(source_handle) if source_handle else None
+        title = " ".join(str(source.get_title() or "").split()) if source else ""
+        if title:
+            return title
+    name = re.split(r"[\\/]", str(media.get_description() or "").strip())[-1]
+    stem = os.path.splitext(name)[0].strip()
+    return stem if re.search(r"[^\W\d_]{3,}", stem) else ""
+
+
 def extract_year_and_clean_doctype(
     doc_type: str,
     surname: str = "",
@@ -205,9 +279,12 @@ def extract_year_and_clean_doctype(
 
     :param other_names: More (surname, given) names of the same person to
         strip, e.g. from :func:`person_other_names`.
+
+    The years a collection covers ("1906-1974") are left out of both.
     """
     if not doc_type:
         return "", ""
+    doc_type = _YEAR_RANGE_RE.sub(" ", doc_type).strip(" ,") or doc_type
 
     year = ""
     y_match = re.search(r"(?:^|[^\d])(1[5-9]\d{2}|20\d{2})(?:[^\d]|$)", doc_type)
@@ -354,7 +431,8 @@ def person_media_filename(
         1920"; a year in it is the file's year.
     :param ext: The file extension, with or without the dot.
     :param year: The media's own date's year, used when the description
-        names none; without either, the person's year (see person_year).
+        names none; without either, the person's year (see person_year),
+        or no year when the description gives those of a whole collection.
     :param media_id: The media object's Gramps ID ({id}).
     :param orig: The file's original name without the extension ({orig}).
     :param file_path: The file, for a template that uses {hash}.
@@ -371,7 +449,7 @@ def person_media_filename(
         description or "Photo", surname, given, person_other_names(db, person)
     )
     the_year = found_year or (str(year) if year and str(year) != "0" else "")
-    if not the_year:
+    if not the_year and not covers_years(description):
         the_year = person_year(db, person)
     context = {
         "id": media_id,
