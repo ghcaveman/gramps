@@ -308,6 +308,27 @@ User-visible features
   notable people.
   * **Setup.** None: Wikidata needs no API key, account or sign-in.
 
+* **GWizard Canadiana Merge tool.** Search the Canadiana / Héritage
+  microfilm collections, which hold digitized Library and Archives Canada
+  records, by name and parish or place. Results show the title, reel ID,
+  number of images and a match score. Most results are whole reels rather
+  than records of one person, so the search window's score only says
+  whether the person's names are in the title (65% at most); check a match
+  before merging it. **Merge** opens the record in the File Merge window,
+  with its citation, `Canadiana ID` and link to the reel, to choose what to
+  copy.
+  * **Setup.** None: the search needs no API key, account or sign-in. The
+    Multi-Archive scans wait ten seconds between searches, as the site asks.
+
+* **GWizard OpenSearch Merge tool.** Search Open Archives
+  (openarchieven.nl), which indexes records from Dutch and Belgian
+  archives, by given name, surname and partner's surname. Birth and death
+  years are used to score the results, and an event's date counts only for
+  the person it happened to, not for a parent or witness on the record.
+  **Merge** opens the record in the File Merge window, with its event,
+  citation, `OpenSearch ID` and link to the record, to choose what to copy.
+  * **Setup.** None: Open Archives needs no API key, account or sign-in.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -388,8 +409,9 @@ User-visible features
   Citation Fix, GWizard WikiTree Merge, GWizard NARA Merge, GWizard
   FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
-  Merge, GWizard Wikidata Merge, Multi-Archive Record Scan, then
-  Multi-Archive Citation Scan.
+  Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard
+  OpenSearch Merge, Multi-Archive Record Scan, then Multi-Archive Citation
+  Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
