@@ -50,6 +50,7 @@ from gi.repository import Gtk
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.errors import HandleError
+from gramps.gen.gwizard.gwizard_filemerge_medianaming import is_file_path, media_title
 from gramps.gen.types import MediaGrampsID, MediaHandle, NoteGrampsID, NoteHandle
 from gramps.gen.merge.mergemediaquery import MergeMediaQuery
 from gramps.gen.utils.file import media_path_full
@@ -371,7 +372,8 @@ def find_duplicate_media_groups(
 
 
 def find_name_fix_groups(db: DbReadBase | None) -> list[dict[str, Any]]:
-    """Rows for media whose description misspells the linked person's name.
+    """Rows for media whose description misspells the linked person's name,
+    or is only the path of the file.
 
     Only probable spelling variants ("Smyth" for "Smith") are offered: a
     description naming a different person may mean the media is linked to the
@@ -393,6 +395,30 @@ def find_name_fix_groups(db: DbReadBase | None) -> list[dict[str, Any]]:
         )
 
     groups: list[dict[str, Any]] = []
+    for media in db.iter_media():
+        desc = str(media.get_description() or "")
+        title = media_title(db, media) if is_file_path(desc) else ""
+        if not title:
+            continue
+        raw_path = clean_path(str(media.get_path() or ""))
+        record = {
+            "handle": media.get_handle(),
+            "gramps_id": str(media.get_gramps_id() or ""),
+            "desc": desc,
+            "raw_path": raw_path,
+            "full_path": path_key(full_media_path(db, raw_path)) if raw_path else "",
+        }
+        groups.append(
+            {
+                "type": "name_mismatch",
+                "path_desc": True,
+                "file_key": record["full_path"],
+                "records": [record],
+                "keeper": record,
+                "raw_path": raw_path,
+                "new_desc": title,
+            }
+        )
     for rec in find_name_mismatch_records(db):
         if rec["kind"] != "probable spelling variant":
             continue
@@ -490,7 +516,8 @@ def delete_unreferenced(db: DbWriteBase, handle: MediaHandle) -> bool:
 
 def apply_name_fix(db: DbWriteBase, group: dict[str, Any]) -> bool:
     """
-    Put the linked person's name into one media description.
+    Put the linked person's name, or a title in place of the file's path,
+    into one media description.
 
     Shared by the Fix media references dialog and 'Accept all hints', so the
     two always do the same thing.  A record merged away or deleted earlier in
@@ -663,7 +690,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                     "Total items to fix: %(total)d (duplicate file groups: "
                     "%(dups)d, identical files: %(same)d, "
                     "unreferenced image tags: %(unref)d, "
-                    "misspelled names: %(names)d, leftover import notes: %(notes)d)"
+                    "descriptions to correct: %(names)d, leftover import notes: %(notes)d)"
                 )
                 % {
                     "total": len(self.groups),
@@ -737,12 +764,17 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                 grid.attach(file_label, 0, row_index, 1, 1)
 
                 # Column 1: The name in the description vs the linked person
+                path_desc = group.get("path_desc")
                 ref_label = TableLabel(
-                    "\n".join(
-                        [
-                            str(_("Description says: %s")) % group["in_desc"],
-                            str(_("Linked person: %s")) % group["linked"],
-                        ]
+                    (
+                        str(_("The description is only the path of a file."))
+                        if path_desc
+                        else "\n".join(
+                            [
+                                str(_("Description says: %s")) % group["in_desc"],
+                                str(_("Linked person: %s")) % group["linked"],
+                            ]
+                        )
                     ),
                     width_chars=40,
                     width_request=300,
@@ -751,7 +783,11 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
 
                 # Column 2: Action ComboBox
                 action_combo = Gtk.ComboBoxText()
-                action_combo.append_text(str(_("Use the linked person's name")))
+                action_combo.append_text(
+                    str(_("Use the source's title"))
+                    if path_desc
+                    else str(_("Use the linked person's name"))
+                )
                 action_combo.append_text(str(_("Keep description (no change)")))
                 action_combo.set_active(0)
                 action_combo.set_hexpand(True)
@@ -760,7 +796,13 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
 
                 # Column 3: Hint label
                 hint_label = TableLabel(
-                    str(_("Probable spelling variant: change description to '%s'"))
+                    (
+                        str(_("Change description to '%s'"))
+                        if path_desc
+                        else str(
+                            _("Probable spelling variant: change description to '%s'")
+                        )
+                    )
                     % group["new_desc"],
                     width_chars=36,
                     width_request=280,
@@ -973,7 +1015,11 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             for region in self.regions_for(rec["handle"], "[%s]" % rec["gramps_id"]):
                 region["record"] = index
                 regions.append(region)
-        if group.get("type") == "name_mismatch":
+        if group.get("path_desc"):
+            caption = str(_("[%s] is described by the path of a file.")) % (
+                group["keeper"]["gramps_id"]
+            )
+        elif group.get("type") == "name_mismatch":
             caption = str(_("[%(gid)s] is linked to %(name)s.")) % {
                 "gid": group["keeper"]["gramps_id"],
                 "name": group["linked"],
@@ -1220,9 +1266,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
                 str(_("Deleted %d unreferenced media records.")) % deleted_count
             )
         if renamed_count > 0:
-            summary.append(
-                str(_("Corrected the name in %d media descriptions.")) % renamed_count
-            )
+            summary.append(str(_("Corrected %d media descriptions.")) % renamed_count)
         if notes_count > 0:
             summary.append(str(_("Removed %d leftover import notes.")) % notes_count)
 
