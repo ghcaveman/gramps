@@ -70,6 +70,7 @@ import ntpath
 import re
 from dataclasses import dataclass
 from typing import Iterable
+from urllib.parse import urlparse
 
 # -------------------------------------------------------------------------
 #
@@ -149,6 +150,7 @@ ID_WIKITREE = "wikitree"
 ID_GENI = "geni"
 ID_FINDAGRAVE = "findagrave"
 ID_BILLIONGRAVES = "billiongraves"
+ID_USGENWEB = "usgenweb"
 ID_ANCESTRY = "ancestry"
 ID_ANCESTRY_PERSON = "ancestry_person"
 ID_WIKIDATA = "wikidata"
@@ -167,6 +169,7 @@ ID_SOURCES: dict[str, str] = {
     ID_GENI: "geni",
     ID_FINDAGRAVE: "familysearch",
     ID_BILLIONGRAVES: "familysearch",
+    ID_USGENWEB: "usgenweb",
     ID_ANCESTRY: "",
     ID_ANCESTRY_PERSON: "",
     ID_WIKIDATA: "wikidata",
@@ -187,6 +190,7 @@ CITED_KINDS = frozenset(
         ID_WIKITREE,
         ID_GENI,
         ID_WIKIDATA,
+        ID_USGENWEB,
     }
 )
 
@@ -233,6 +237,7 @@ class RecordId:
             ID_GENI: _("Geni profile"),
             ID_FINDAGRAVE: _("Find a Grave memorial"),
             ID_BILLIONGRAVES: _("BillionGraves record"),
+            ID_USGENWEB: _("USGenWeb record"),
             ID_ANCESTRY: _("Ancestry record"),
             ID_ANCESTRY_PERSON: _("Ancestry tree person"),
             ID_WIKIDATA: _("Wikidata entity"),
@@ -311,6 +316,16 @@ _BILLIONGRAVES_RE = (
     ),
     re.compile(
         r"Billion\s*Graves[^\n]{0,60}?(?:record|grave|memorial|ID)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
+        re.I,
+    ),
+)
+_USGENWEB_RE = (
+    re.compile(
+        r"https?://(?:[a-zA-Z0-9_-]+\.)?(?:usgenweb|pagenweb|wvgenweb|ohgenweb|ilgenweb|mogenweb|ksgenweb|mngenweb)\.org/[^\s\"'<>]+",
+        re.I,
+    ),
+    re.compile(
+        r"\bUSGenWeb\s*(?:ID|#|Record)?\s*[:#]?\s*([a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+)\b",
         re.I,
     ),
 )
@@ -422,6 +437,20 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             ident = match.group(1)
             url = f"https://billiongraves.com/grave/{ident}"
             _add(found, RecordId(ID_BILLIONGRAVES, ident, ident, url, where))
+    for regex in _USGENWEB_RE:
+        for match in regex.finditer(text):
+            val = match.group(0).strip(".,;")
+            if "://" in val:
+                p = urlparse(val)
+                ident = f"usgw:{(p.netloc + p.path).strip('/')}"
+                url = val
+            elif match.groups():
+                ident = f"usgw:{match.group(1)}"
+                url = ""
+            else:
+                ident = val
+                url = ""
+            _add(found, RecordId(ID_USGENWEB, ident, ident, url, where))
     for regex in _ANCESTRY_RE:
         for match in regex.finditer(text):
             named = match.groupdict()
@@ -876,6 +905,7 @@ _ID_TYPES: dict[str, str] = {
     ID_LOC_TITLE: TYPE_NEWSPAPER,
     ID_FINDAGRAVE: TYPE_CEMETERY,
     ID_BILLIONGRAVES: TYPE_CEMETERY,
+    ID_USGENWEB: TYPE_CEMETERY,
     ID_ANCESTRY_PERSON: TYPE_TREE,
 }
 
@@ -989,6 +1019,7 @@ ROUTES: dict[str, dict[str, str]] = {
         "ia": ROUTE_MAYBE,
     },
     TYPE_CEMETERY: {
+        "usgenweb": ROUTE_YES,
         "familysearch": ROUTE_MAYBE,
         "wikitree": ROUTE_MAYBE,
         "geni": ROUTE_MAYBE,
