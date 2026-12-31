@@ -60,6 +60,8 @@ from gramps.gen.lib import (
     Name,
     Note,
     Person,
+    Place,
+    PlaceName,
     RepoRef,
     Repository,
     Source,
@@ -92,6 +94,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     text_relevance,
     work_band,
     PART_RECORD,
+    read_citation,
 )
 
 
@@ -316,6 +319,25 @@ class CitationChecksTest(unittest.TestCase):
     def tearDown(self) -> None:
         """Close the tree."""
         self.db.close()
+
+    def test_places(self) -> None:
+        """An item has the places of its person's events and marriages."""
+        (family,) = self.db.iter_families()
+        marriage = self.db.get_event_from_handle(family.get_event_ref_list()[0].ref)
+        john = self.db.get_person_from_handle(self.john.get_handle())
+        john.set_family_handle_list([family.get_handle()])
+        with DbTxn("place", self.db) as trans:
+            place = Place()
+            name = PlaceName()
+            name.set_value("Leiden")
+            place.set_name(name)
+            marriage.set_place_handle(self.db.add_place(place, trans))
+            self.db.commit_event(marriage, trans)
+            self.db.commit_person(john, trans)
+        for key, places in (("good", ["Leiden"]), ("cited", [])):
+            item = read_citation(self.db, self.c[key])
+            assert item is not None
+            self.assertEqual(item.places, places)
 
     def _codes(self, key: str) -> set[str]:
         """Return the issue codes of a citation."""
