@@ -48,17 +48,15 @@ from gi.repository import Gtk
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    married_surnames,
+    query_for_person,
+)
 from gramps.gen.gwizard.gwizardusgenweb import (
     USGenWebGWizard,
     USGenWebInterface,
-    extract_usgenweb_id,
-    get_usgenweb_id,
 )
-from gramps.gen.gwizard.gwizardusgenwebmatch import (
-    MatchQuery,
-    match_text,
-    score_usgenweb_record,
-)
+from gramps.gen.gwizard.gwizardusgenwebmatch import score_usgenweb_record
 from gramps.gen.gwizard.gwizardusgenwebnorm import (
     clean_county_name,
     normalize_state,
@@ -95,6 +93,7 @@ class USGenWebSearchDialog(Gtk.Dialog):
         target_handle: PersonHandle | None = None,
         parent: Any = None,
         default_query: str = "",
+        page_url: str = "",
     ) -> None:
         """Initialize the USGenWeb search dialog."""
         super().__init__(
@@ -113,6 +112,7 @@ class USGenWebSearchDialog(Gtk.Dialog):
 
         self.set_default_size(950, 600)
         self._build_ui(default_query)
+        self.entry_url.set_text(page_url)
 
     def _build_ui(self, default_query: str) -> None:
         """Construct the search form, results treeview, and action buttons."""
@@ -137,7 +137,12 @@ class USGenWebSearchDialog(Gtk.Dialog):
                 if pname:
                     def_given = str(pname.get_first_name() or "").strip()
                     if not def_surn:
-                        def_surn = str(surname_text(pname) or "").strip()
+                        # A wife is buried under her married name.
+                        names = [
+                            str(surname_text(pname) or "").strip(),
+                            *married_surnames(self.dbstate.db, person),
+                        ]
+                        def_surn = ", ".join(n for n in dict.fromkeys(names) if n)
 
             detected = self.client.detect_tree_counties(
                 self.dbstate.db, self.target_handle
@@ -150,6 +155,9 @@ class USGenWebSearchDialog(Gtk.Dialog):
         grid.attach(lbl_surn, 0, 0, 1, 1)
         self.entry_surn = Gtk.Entry()
         self.entry_surn.set_text(def_surn)
+        self.entry_surn.set_tooltip_text(
+            _("Several names, such as a maiden and a married one: Smith, Jones")
+        )
         grid.attach(self.entry_surn, 1, 0, 1, 1)
 
         lbl_given = Gtk.Label(label=_("Given Name:"), xalign=0.0)
@@ -259,8 +267,18 @@ class USGenWebSearchDialog(Gtk.Dialog):
 
         query = RecordQuery(
             given=given,
-            surnames=[surn] if surn else [],
+            surnames=[name.strip() for name in surn.split(",") if name.strip()],
             places=[county, state] if (county or state) else [],
+        )
+        if self.dbstate and self.dbstate.db and self.target_handle:
+            # Of two burials of one name, the person's years tell which.
+            person = self.dbstate.db.get_person_from_handle(self.target_handle)
+            if person:
+                known = query_for_person(self.dbstate.db, person)
+                query.birth_year = known.birth_year
+                query.death_year = known.death_year
+        self.records.sort(
+            key=lambda rec: score_usgenweb_record(rec, query).score, reverse=True
         )
 
         self.store.clear()
@@ -360,10 +378,15 @@ class USGenWebSearchDialog(Gtk.Dialog):
         self.status_label.set_text(_("Stopping..."))
 
     def cb_response(self, _dialog: Any, response_id: int) -> None:
-        """Handle dialog response buttons."""
+        """
+        Run Merge and Save as CSV without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self._do_merge()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             self._do_save_csv()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
             self._closing = True
@@ -384,19 +407,24 @@ class USGenWebSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merge_usgenweb_record(
+        merged, message = merge_usgenweb_record(
             self.dbstate,
             rec,
             self.target_handle,
             parent=self,
         )
+        if not merged and message:
+            ErrorDialog(_("GWizard USGenWeb Cemetery Merge"), message, parent=self)
 
     def _do_save_csv(self) -> None:
         """Export the current search results table as a CSV file."""
-        surn = self.entry_surn.get_text().strip() or "usgenweb"
         db = self.dbstate.db if self.dbstate else None
-        filename = results_csv_name("USGenWeb_Cemetery", db, self.target_handle)
-        save_tree_as_csv(self.treeview, self, filename)
+        save_tree_as_csv(
+            self.treeview,
+            _("Save USGenWeb Results as CSV"),
+            results_csv_name("usgenweb", db, self.target_handle),
+            parent=self,
+        )
 
     def get_query_parameters(self) -> dict[str, Any]:
         """Return dictionary of query inputs."""
@@ -426,6 +454,8 @@ def merge_usgenweb_record(
     db = dbstate.db if dbstate else None
     if not db:
         return False, _("No open database available for merge.")
+    if not (record.get("surname") or record.get("given_name")):
+        return False, _("This record has no name to merge.")
 
     gwizard = USGenWebGWizard(db)
     if not gwizard.run_step("connect", records_data=[record]):
@@ -510,9 +540,7 @@ def run_gwizard_usgenweb_flow(uistate: Any, dbstate: Any, parent: Any = None) ->
         parent=parent,
     )
     try:
-        # Merging a record or saving the list leaves the window open.
-        while dialog.run() in (RESPONSE_MERGE, RESPONSE_SAVE_CSV):
-            pass
+        dialog.run()
     finally:
         dialog.destroy()
     return True

@@ -57,6 +57,7 @@ from ..gwizardusgenweb import (
     USGenWebInterface,
     extract_usgenweb_id,
     get_usgenweb_id,
+    page_address,
     is_usgenweb_id,
     parse_burial_line,
     parse_cemetery_html,
@@ -232,6 +233,14 @@ class TestUSGenWeb(unittest.TestCase):
         cem_pl = source_db.get_place_from_handle(bur_ev.get_place_handle())
         self.assertEqual(str(cem_pl.get_type()), "Cemetery")
         self.assertEqual(cem_pl.get_name().get_value(), "Spring Grove Cemetery")
+        states = [
+            place.get_name().get_value()
+            for place in source_db.iter_places()
+            if place.get_type() == PlaceType.STATE
+        ]
+        self.assertEqual(states, ["Pennsylvania"])
+        # When they were buried is not known.
+        self.assertTrue(bur_ev.get_date_object().is_empty())
 
         # Citation has inscription transcript note
         cit_list = p0.get_citation_list()
@@ -301,6 +310,38 @@ class TestUSGenWeb(unittest.TestCase):
         detected = USGenWebInterface.detect_tree_counties(self.db, p_h)
         self.assertEqual(len(detected), 1)
         self.assertEqual(detected[0], ("Lancaster", "PA"))
+
+    def test_counties_of_a_person(self) -> None:
+        """Where they died comes first, also from places with one flat name."""
+        person = Person()
+        with DbTxn("Add person", self.db) as trans:
+            for kind, title in (
+                (EventType.BIRTH, "Reading, Berks, Pennsylvania, USA"),
+                (EventType.DEATH, "Bellaire, Belmont, Ohio, USA"),
+            ):
+                name = PlaceName()
+                name.set_value(title)
+                place = Place()
+                place.set_name(name)
+                event = Event()
+                event.set_type(kind)
+                event.set_place_handle(self.db.add_place(place, trans))
+                ref = EventRef()
+                ref.ref = self.db.add_event(event, trans)
+                person.add_event_ref(ref)
+            handle = self.db.add_person(person, trans)
+        self.assertEqual(
+            USGenWebInterface.detect_tree_counties(self.db, handle),
+            [("Belmont", "OH"), ("Berks", "PA")],
+        )
+
+    def test_page_address(self) -> None:
+        """An ID made from an address leads back to the page."""
+        self.assertEqual(
+            page_address("usgw:belmont.ohgenweb.org/a.html"),
+            "http://belmont.ohgenweb.org/a.html",
+        )
+        self.assertEqual(page_address("usgw:0a1b2c3d4e5f"), "")
 
     def test_cemetery_list_is_not_people(self) -> None:
         """A county's table of cemeteries does not turn into burials."""
@@ -475,8 +516,31 @@ class CountyCrawlTest(unittest.TestCase):
     def test_robots(self) -> None:
         """A folder the site keeps programs out of is not read."""
         self.site[HOME + "robots.txt"] = "User-agent: *\nDisallow: /cemeteries/"
-        self.assertEqual(self._search(), [])
+        with self.assertRaisesRegex(RuntimeError, "No burials could be read"):
+            self._search()
         self.assertNotIn(HOME + "cemeteries/", self.asked)
+
+    def test_list_behind_the_archives(self) -> None:
+        """The home page only links to its archives, and they to the list."""
+        self.site[HOME] = """<html><body><a href="archives.html">Archives</a>
+            <a href="census.html">Census</a></body></html>"""
+        self.site[HOME + "archives.html"] = """<html><body>
+            <a href="cemeteries/">Cemeteries</a> <a href="wills.html">Wills</a>
+            </body></html>"""
+        self.assertEqual(len(self._search()), 3)
+        self.assertNotIn(HOME + "wills.html", self.asked)
+        self.assertNotIn(HOME + "census.html", self.asked)
+
+    def test_nothing_to_read(self) -> None:
+        """A site without readable burials is not "nobody of that name"."""
+        self.site[HOME] = "<html><body>Welcome</body></html>"
+        with self.assertRaisesRegex(RuntimeError, "No burials could be read"):
+            self._search()
+
+    def test_several_surnames(self) -> None:
+        """A maiden and a married name are searched for together."""
+        found = {rec["surname"] for rec in self._search("Jones, Smith")}
+        self.assertEqual(found, {"Jones", "Smith", "Blacksmith"})
 
     def test_given_names(self) -> None:
         """Given names match loosely, but not another name."""
@@ -504,6 +568,7 @@ class BurialLineTest(unittest.TestCase):
                 ("SMITH", "Ann", "14 Feb 1848", "26 Mar 1922"),
             ),
             ("Smith, Eli -1865", ("Smith", "Eli", "", "1865")),
+            ("Smith, Ada died 9-1845, age 4", ("Smith", "Ada", "", "9-1845")),
             (
                 "- Smith, Mary born 3-14-1850, died 12-25-1901, age 51",
                 ("Smith", "Mary", "3-14-1850", "12-25-1901"),
@@ -544,6 +609,8 @@ class BurialLineTest(unittest.TestCase):
         """Dates with hyphens, and with the day first."""
         date = usgenweb_date_to_gramps("3-14-1850")
         self.assertEqual((date.get_month(), date.get_day()), (3, 14))
+        date = usgenweb_date_to_gramps("9-1845")
+        self.assertEqual((date.get_year(), date.get_month()), (1845, 9))
         date = usgenweb_date_to_gramps("14-3-1850")
         self.assertEqual((date.get_month(), date.get_day()), (3, 14))
         self.assertEqual(usgenweb_date_to_gramps("Jan 2, 1801").get_year(), 1801)

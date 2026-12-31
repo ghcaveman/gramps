@@ -48,6 +48,7 @@ from urllib.robotparser import RobotFileParser
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.datehandler import parser as dateparser
+from gramps.gen.display.place import displayer as place_displayer
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
@@ -82,6 +83,7 @@ from .gwizard_filemerge_recordscan import (
     search_failure,
 )
 from .gwizardgedcom import GedGWizard
+from .gwizardusgenwebnorm import STATE_POSTAL_CODES, county_of_place, normalize_state
 
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
@@ -91,6 +93,8 @@ USGENWEB_SOURCE_TITLE = "USGenWeb Cemetery Inscriptions and Records"
 USGENWEB_SOURCE_AUTHOR = "The USGenWeb Project Volunteers"
 USGENWEB_SITE_URL = "https://www.usgenweb.org"
 USGENWEB_ID_ATTRIBUTE = "USGenWeb ID"
+
+_STATE_NAMES_BY_CODE = {code: name.title() for name, code in STATE_POSTAL_CODES.items()}
 
 # The project's sites: the state projects and the USGenWeb Archives.
 _USGENWEB_HOST = (
@@ -138,6 +142,10 @@ _CEMETERY_LINK_RE = re.compile(
     r"churchyard|inscription",
     re.IGNORECASE,
 )
+# On a county's home page, the links that lead to its cemetery list when that
+# is not linked itself ("Archives", "Records").
+_HUB_LINK_RE = re.compile(r"\b(?:archives?|records?|transcriptions?)\b", re.I)
+MAX_HUBS = 8
 _NOT_A_PAGE_RE = re.compile(
     r"\.(?:jpe?g|gif|png|bmp|tiff?|pdf|zip|docx?|xlsx?|mp3|wav|css|js)$", re.IGNORECASE
 )
@@ -148,6 +156,17 @@ _NOT_A_PAGE_RE = re.compile(
 # Identifier helpers
 #
 # ------------------------------------------------------------
+def page_address(ident: str) -> str:
+    """
+    Return the address of the page an identifier made from an address names
+    ("usgw:belmont.ohgenweb.org/a.html"), or '' for a single burial's.
+    """
+    rest = ident.strip().removeprefix("usgw:")
+    if rest.startswith(("http://", "https://")):
+        return rest
+    return f"http://{rest}" if "." in rest.split("/")[0] else ""
+
+
 def is_usgenweb_id(value: str) -> bool:
     """Check if value is a USGenWeb record ID or URL."""
     val = (value or "").strip()
@@ -214,6 +233,13 @@ def usgenweb_date_to_gramps(value: Any) -> Date:
         if not (1 <= m <= 12 and 1 <= d <= 31):
             m = d = 0
         date.set(calendar=Date.CAL_GREGORIAN, value=(d, m, y, False))
+        return date
+
+    m_my = re.match(r"^(\d{1,2})[-/](\d{4})$", text)
+    if m_my:
+        month, year = int(m_my.group(1)), int(m_my.group(2))
+        month = month if month <= 12 else 0
+        date.set(calendar=Date.CAL_GREGORIAN, value=(0, month, year, False))
         return date
 
     m_yr = re.match(r"^\b(\d{4})\b$", text)
@@ -349,6 +375,8 @@ _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _YEAR = r"(?:1[5-9]|20)\d\d"
 _DATE = (
     r"(?:\d{1,2}[-/]\d{1,2}[-/]"
+    + _YEAR
+    + r"|\d{1,2}[-/]"
     + _YEAR
     + r"|\d{1,2}[ -]"
     + _MONTH
@@ -554,9 +582,7 @@ def burials_on_page(
             {
                 **entry,
                 "identifier": ident,
-                "cemetery_name": entry.get("cemetery_name")
-                or default_cemetery
-                or "Cemetery",
+                "cemetery_name": entry.get("cemetery_name") or default_cemetery,
                 "county": county,
                 "state": state,
                 "url": source_url,
@@ -615,6 +641,8 @@ class CountyCrawl:
     records: list[dict[str, Any]] = field(default_factory=list)
     pages: int = 0
     skipped: int = 0
+    # Pages read only for the way to the cemetery list.
+    hubs: int = 0
 
 
 # Told the pages read, the pages known of and the burials found; returns
@@ -782,9 +810,12 @@ class USGenWebInterface:
             return own_site or path.startswith(crawl.folder)
         if not slug or _USGENWEB_HOST_RE.fullmatch(host) is None:
             return False
+        names = {slug, crawl.state.lower() + slug}
+        if "usgwarchives" in host:
+            # Its Pennsylvania counties are also written so: /pa/berksp/
+            names.add(slug + "p")
         return slug in host.split(".") or any(
-            part.lstrip("~") in (slug, crawl.state.lower() + slug)
-            for part in path.split("/")
+            part.lstrip("~") in names for part in path.split("/")
         )
 
     def _read(
@@ -813,12 +844,16 @@ class USGenWebInterface:
             crawl.seen.add(target)
             # From the home page only the cemetery links; from a list of
             # cemeteries also the pages beside or below it, which are often
-            # named for the cemetery alone. The home page's other links are
-            # never cemeteries, so they stay marked as seen.
+            # named for the cemetery alone. The home page's other links, but
+            # for its archives, are never cemeteries: they stay marked as seen.
             if _CEMETERY_LINK_RE.search(f"{label} {urlparse(target).path}") or (
                 depth > 0 and target.startswith(folder)
             ):
                 crawl.queue.append((target, label, depth + 1))
+            elif depth == 0 and crawl.hubs < MAX_HUBS and _HUB_LINK_RE.search(label):
+                # Read like the home page: only for its cemetery links.
+                crawl.hubs += 1
+                crawl.queue.append((target, label, 0))
 
     def _crawl(self, crawl: CountyCrawl, progress: CrawlProgress | None = None) -> None:
         """Read the county's queued pages until done, stopped or refused."""
@@ -886,18 +921,32 @@ class USGenWebInterface:
                 self._crawls[key] = crawl
             self._crawl(crawl, progress)
             records = crawl.records
+            if not records and not crawl.queue:
+                # Not the same as finding nobody of that name.
+                raise RuntimeError(
+                    _(
+                        "No burials could be read from %(site)s (%(pages)d pages "
+                        "read). If you know a page of it that lists burials, "
+                        "paste its address."
+                    )
+                    % {"site": url or crawl.host, "pages": crawl.pages}
+                )
 
-        wanted = surname.strip().lower()
+        # Several, such as a maiden and a married name: "Smith, Jones".
+        wanted = [name for part in surname.lower().split(",") if (name := part.strip())]
         found = [
             rec
             for rec in records
-            if wanted in str(rec.get("surname") or "").lower()
-            and _given_name_matches(
-                given_name.strip(), str(rec.get("given_name") or "")
-            )
+            if not wanted
+            or any(name in str(rec.get("surname") or "").lower() for name in wanted)
+        ]
+        found = [
+            rec
+            for rec in found
+            if _given_name_matches(given_name.strip(), str(rec.get("given_name") or ""))
         ]
         # A surname that only contains the one searched for comes after.
-        found.sort(key=lambda rec: str(rec.get("surname") or "").lower() != wanted)
+        found.sort(key=lambda rec: str(rec.get("surname") or "").lower() not in wanted)
         return found[:limit]
 
     def pages_left(self, state: str = "", county: str = "", url: str = "") -> int:
@@ -909,8 +958,11 @@ class USGenWebInterface:
     def detect_tree_counties(
         db: DbWriteBase, target_handle: PersonHandle | None = None
     ) -> list[tuple[str, str]]:
-        """Detect (county, state) pairs from places referenced in the tree."""
-        found: set[tuple[str, str]] = set()
+        """
+        Return the (county, state) pairs of the tree's places, or of a
+        person's events: where they were buried and died first.
+        """
+        found: dict[tuple[str, str], None] = {}
 
         def inspect_place_handle(pl_handle: str | None) -> None:
             if not pl_handle:
@@ -942,22 +994,32 @@ class USGenWebInterface:
                     curr = None
 
             if county_name and state_name:
-                found.add((county_name.title(), state_name.upper()))
+                state = normalize_state(state_name)
+                found.setdefault((county_name.title(), state))
+                return
+            # A place with its whole name in one: "Reading, Berks, Pennsylvania".
+            named = county_of_place(place_displayer.display(db, pl))
+            if named:
+                found.setdefault((named[1], named[0]))
 
         if target_handle:
             person = db.get_person_from_handle(target_handle)
             if person:
-                for ev_ref in person.get_event_ref_list():
-                    ev = db.get_event_from_handle(ev_ref.ref)
-                    if ev:
-                        inspect_place_handle(ev.get_place_handle())
+                events = [
+                    db.get_event_from_handle(ref.ref)
+                    for ref in person.get_event_ref_list()
+                ]
+                order = {EventType.BURIAL: 0, EventType.DEATH: 1}
+                events.sort(key=lambda ev: order.get(int(ev.get_type()), 2))
+                for ev in events:
+                    inspect_place_handle(ev.get_place_handle())
         else:
             for pl_h in db.iter_place_handles():
                 inspect_place_handle(pl_h)
                 if len(found) >= 20:
                     break
 
-        return sorted(list(found))
+        return list(found) if target_handle else sorted(found)
 
 
 # ------------------------------------------------------------
@@ -1065,6 +1127,7 @@ class USGenWebGWizard(GedGWizard):
                 key = f"{cemetery}|{county_name}|{state_name}".strip()
                 if not key or key == "||":
                     return None
+                state_name = _STATE_NAMES_BY_CODE.get(state_name, state_name)
                 if key in place_cache:
                     return place_cache[key]
 
@@ -1137,12 +1200,16 @@ class USGenWebGWizard(GedGWizard):
                         co_h = source_db.add_place(co_p, trans)
 
                 # Cemetery
+                enclosing = co_h or st_h or us_h
+                if not cemetery:
+                    if enclosing:
+                        place_cache[key] = enclosing
+                    return enclosing
                 cem_p = Place()
                 cem_p.set_type(PlaceType((PlaceType.CUSTOM, "Cemetery")))
                 cem_pn = PlaceName()
-                cem_pn.set_value(cemetery or "Cemetery")
+                cem_pn.set_value(cemetery)
                 cem_p.set_name(cem_pn)
-                enclosing = co_h or st_h or us_h
                 if enclosing:
                     pref = PlaceRef()
                     pref.ref = enclosing
@@ -1217,8 +1284,6 @@ class USGenWebGWizard(GedGWizard):
 
                 bur_evt = Event()
                 bur_evt.set_type(EventType(EventType.BURIAL))
-                if not d_date.is_empty():
-                    bur_evt.set_date_object(d_date)
 
                 pl_h = get_or_create_place_hierarchy(cem_name, co_val, st_val)
                 if pl_h:

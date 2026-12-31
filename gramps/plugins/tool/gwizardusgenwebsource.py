@@ -175,11 +175,22 @@ class USGenWebSource(RecordSource):
         parent: Any = None,
     ) -> bool:
         """Load the record and open the USGenWeb merge window."""
+        from gramps.gen.gwizard.gwizardusgenweb import page_address
         from gramps.gui.gwizard.gwizardusgenweblauncher import (
             merge_usgenweb_record,
         )
 
-        rec = match.data or {"identifier": match.key}
+        if not match.data:
+            # Only an ID is known (a cited or linked record). Neither a page
+            # nor an ID says which burial it was, so show the page to pick it.
+            return self.open_search(
+                dbstate,
+                uistate,
+                person_handle,
+                parent=parent,
+                page_url=match.url or page_address(match.key),
+            )
+        rec = match.data
         merged, message = merge_usgenweb_record(
             dbstate,
             rec,
@@ -191,6 +202,32 @@ class USGenWebSource(RecordSource):
 
             ErrorDialog(_("GWizard USGenWeb Cemetery Merge"), message, parent=parent)
         return merged
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+        page_url: str = "",
+    ) -> bool:
+        """Open the USGenWeb search window for this person."""
+        from gramps.gui.gwizard.gwizardusgenweblauncher import (
+            USGenWebSearchDialog,
+        )
+
+        dialog = USGenWebSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+            page_url=page_url,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(
