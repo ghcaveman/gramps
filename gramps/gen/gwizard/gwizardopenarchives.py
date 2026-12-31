@@ -19,7 +19,7 @@
 #
 
 """
-OpenSearch implementation of the GWizard import and merge framework.
+Open Archives implementation of the GWizard import and merge framework.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ from gramps.gen.lib.date import Today
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
-from .gwizardopensearchmatch import (
+from .gwizardopenarchivesmatch import (
     event_kind,
     is_principal,
     parse_name_parts,
@@ -94,9 +94,9 @@ from .gwizardopensearchmatch import (
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
 
-OPENSEARCH_REPOSITORY_NAME = "Open Archives / OpenSearch"
-OPENSEARCH_SOURCE_TITLE = "OpenSearch Genealogical Records"
-OPENSEARCH_ID_ATTRIBUTE = "OpenSearch ID"
+OPENARCHIVES_REPOSITORY_NAME = "Open Archives"
+OPENARCHIVES_SOURCE_TITLE = "Open Archives Genealogical Records"
+OPENARCHIVES_ID_ATTRIBUTE = "Open Archives ID"
 
 # The kinds of record a search can be limited to: Open Archives' names for
 # them, which are Dutch whatever language is asked for, and ours.
@@ -114,16 +114,16 @@ GENEALOGIE_ONLINE_SOURCE_TITLE = "Genealogie Online"
 _ID_REGEX = re.compile(r"^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$|^[0-9a-fA-F-]{36}$")
 
 
-def is_opensearch_id(value: str) -> bool:
-    """Check if a string matches an OpenSearch/OpenArch record identifier."""
+def is_openarchives_id(value: str) -> bool:
+    """Check if a string matches an Open Archives record identifier."""
     val = (value or "").strip()
     return bool(_ID_REGEX.match(val))
 
 
-def extract_opensearch_id(text: str) -> str | None:
-    """Extract an OpenSearch identifier from a string or URL."""
+def extract_openarchives_id(text: str) -> str | None:
+    """Extract an Open Archives identifier from a string or URL."""
     val = (text or "").strip()
-    if is_opensearch_id(val):
+    if is_openarchives_id(val):
         return val
     # Match openarch URL pattern: openarchieven.nl/archive:identifier
     match = re.search(r"openarchieven\.nl/([a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+)", val)
@@ -132,19 +132,19 @@ def extract_opensearch_id(text: str) -> str | None:
     return None
 
 
-def get_opensearch_id(person: Person) -> str | None:
-    """Return the person's OpenSearch ID attribute value if present."""
+def get_openarchives_id(person: Person) -> str | None:
+    """Return the person's Open Archives ID attribute value if present."""
     for attr in person.get_attribute_list():
         attr_name = str(attr.get_type())
-        if attr_name in (OPENSEARCH_ID_ATTRIBUTE, "OpenArch ID"):
+        if attr_name in (OPENARCHIVES_ID_ATTRIBUTE, "OpenSearch ID", "OpenArch ID"):
             val = str(attr.get_value() or "").strip()
             if val:
                 return val
     return None
 
 
-def opensearch_date_to_gramps(value: Any) -> Date:
-    """Convert an OpenSearch date value (dict, int, or string) to a Gramps Date."""
+def openarchives_date_to_gramps(value: Any) -> Date:
+    """Convert an Open Archives date value (dict, int, or string) to a Gramps Date."""
     date = Date()
     if not value:
         return date
@@ -255,12 +255,12 @@ def records_from_a2a(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
 
 # ------------------------------------------------------------
 #
-# OpenSearchInterface
+# OpenArchivesInterface
 #
 #
 # ------------------------------------------------------------
-class OpenSearchInterface:
-    """Client for OpenSearch protocol and OpenArch/Genealogie Online APIs."""
+class OpenArchivesInterface:
+    """Client for the Open Archives API."""
 
     DEFAULT_BASE_URL = "https://api.openarch.nl/1.0/records/search.json"
     DEFAULT_SHOW_URL = "https://api.openarch.nl/1.0/records/show.json"
@@ -270,12 +270,12 @@ class OpenSearchInterface:
         base_url: str = DEFAULT_BASE_URL,
         verify_ssl: bool | str | None = None,
     ) -> None:
-        """Initialize the OpenSearch client."""
+        """Initialize the Open Archives client."""
         self.base_url = base_url.strip() or self.DEFAULT_BASE_URL
         self.show_url = self.DEFAULT_SHOW_URL
         self.headers: dict[str, str] = {
             "Accept": "application/json",
-            "User-Agent": "Gramps-GWizard-OpenSearch/1.0",
+            "User-Agent": "Gramps-GWizard-OpenArchives/1.0",
         }
 
         if verify_ssl is not None:
@@ -307,7 +307,7 @@ class OpenSearchInterface:
         source_type: str = "",
     ) -> list[dict[str, Any]]:
         """
-        Search for persons across the OpenSearch repository. Raises the
+        Search for persons across the Open Archives repository. Raises the
         search_failure error when the site does not answer properly, so that
         a failed search is never taken for "nothing found".
 
@@ -396,25 +396,25 @@ class OpenSearchInterface:
 
 # ------------------------------------------------------------
 #
-# OpenSearchGWizard
+# OpenArchivesGWizard
 #
 # ------------------------------------------------------------
-class OpenSearchGWizard(GedGWizard):
+class OpenArchivesGWizard(GedGWizard):
     """
-    GWizard implementation for querying and merging OpenSearch genealogical
+    GWizard implementation for querying and merging Open Archives genealogical
     profiles and records into an active Gramps database.
     """
 
     def __init__(self, db: DbWriteBase) -> None:
-        """Initialize the OpenSearchGWizard."""
+        """Initialize the OpenArchivesGWizard."""
         super().__init__(db)
 
     def _connect(self, **kwargs: Any) -> bool:
-        """Configure connection parameters for the OpenSearch query."""
+        """Configure connection parameters for the Open Archives query."""
         query = str(kwargs.get("query", "")).strip()
         records_data = kwargs.get("records_data")
         if not query and records_data is None:
-            LOG.error("A search query or records data is required for OpenSearch.")
+            LOG.error("A search query or records data is required for Open Archives.")
             return False
 
         self.context["query"] = query
@@ -427,10 +427,10 @@ class OpenSearchGWizard(GedGWizard):
         return True
 
     def _load(self, **kwargs: Any) -> list[Person]:
-        """Load records from OpenSearch into an in-memory database."""
+        """Load records from Open Archives into an in-memory database."""
         client = self.context.get("client")
         if client is None:
-            client = OpenSearchInterface()
+            client = OpenArchivesInterface()
 
         records: list[dict[str, Any]] = []
         preloaded = self.context.get("records_data")
@@ -465,16 +465,16 @@ class OpenSearchGWizard(GedGWizard):
         self.context["source_db"] = source_db
         persons_created: list[Person] = []
 
-        with DbTxn(_("Load OpenSearch Records"), source_db) as trans:
+        with DbTxn(_("Load Open Archives Records"), source_db) as trans:
             # 1. Shared repository and source
             repo = Repository()
-            repo.set_name(OPENSEARCH_REPOSITORY_NAME)
+            repo.set_name(OPENARCHIVES_REPOSITORY_NAME)
             repo.set_type(RepositoryType(RepositoryType.ARCHIVE))
             repo_handle = source_db.add_repository(repo, trans)
 
             source = Source()
-            source.set_title(OPENSEARCH_SOURCE_TITLE)
-            source.set_author(_("OpenSearch Repository"))
+            source.set_title(OPENARCHIVES_SOURCE_TITLE)
+            source.set_author(_("Open Archives"))
             ref = RepoRef()
             ref.ref = repo_handle
             source.add_repo_reference(ref)
@@ -526,7 +526,7 @@ class OpenSearchGWizard(GedGWizard):
                     )
 
                 if event_date_val:
-                    event.set_date_object(opensearch_date_to_gramps(event_date_val))
+                    event.set_date_object(openarchives_date_to_gramps(event_date_val))
 
                 if event_place_val:
                     place_str = ""
@@ -561,14 +561,14 @@ class OpenSearchGWizard(GedGWizard):
                 # Attribute
                 if ident:
                     attr = Attribute()
-                    attr.set_type(AttributeType(OPENSEARCH_ID_ATTRIBUTE))
+                    attr.set_type(AttributeType(OPENARCHIVES_ID_ATTRIBUTE))
                     attr.set_value(ident)
                     person.add_attribute(attr)
 
                 if rec_url:
                     url_obj = Url()
                     url_obj.set_path(rec_url)
-                    url_obj.set_description(_("OpenSearch record"))
+                    url_obj.set_description(_("Open Archives record"))
                     person.add_url(url_obj)
 
                 source_db.add_person(person, trans)

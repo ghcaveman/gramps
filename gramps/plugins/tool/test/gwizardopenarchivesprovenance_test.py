@@ -18,18 +18,18 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for OpenSearch provenance helper."""
+"""Unit tests for Open Archives provenance helper."""
 
 from __future__ import annotations
 import unittest
 
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Person
-from gramps.plugins.tool import gwizardopensearchprovenance as prov
+from gramps.plugins.tool import gwizardopenarchivesprovenance as prov
 
 
-class TestOpenSearchProvenance(unittest.TestCase):
-    """Test ensuring OpenSearch provenance on a person."""
+class TestOpenArchivesProvenance(unittest.TestCase):
+    """Test ensuring Open Archives provenance on a person."""
 
     def setUp(self) -> None:
         """Set up in-memory database."""

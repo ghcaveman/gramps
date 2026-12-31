@@ -19,7 +19,7 @@
 #
 
 """
-Provenance handling for the GWizard OpenSearch merge.
+Provenance handling for the GWizard Open Archives merge.
 """
 
 from __future__ import annotations
@@ -56,16 +56,16 @@ from gramps.gen.lib.date import Today
 
 LOG = logging.getLogger(__name__)
 
-REPO_NAME = "Open Archives / OpenSearch"
-SOURCE_TITLE = "OpenSearch Genealogical Records"
-SOURCE_AUTHOR = "OpenSearch Repository"
+REPO_NAME = "Open Archives"
+SOURCE_TITLE = "Open Archives Genealogical Records"
+SOURCE_AUTHOR = "Open Archives"
 SITE_URL = "https://www.openarch.nl"
-ID_ATTRIBUTE = "OpenSearch ID"
-URL_DESCRIPTION = "OpenSearch record"
+ID_ATTRIBUTE = "Open Archives ID"
+URL_DESCRIPTION = "Open Archives record"
 
 
 def get_or_create_repository(db: DbWriteBase, trans: DbTxn) -> str:
-    """Return handle for the shared OpenSearch repository."""
+    """Return handle for the shared Open Archives repository."""
     for repo in db.iter_repositories():
         if repo.get_name() == REPO_NAME:
             return repo.get_handle()
@@ -81,7 +81,7 @@ def get_or_create_repository(db: DbWriteBase, trans: DbTxn) -> str:
 
 
 def get_or_create_source(db: DbWriteBase, repo_handle: str, trans: DbTxn) -> str:
-    """Return handle for the shared OpenSearch source."""
+    """Return handle for the shared Open Archives source."""
     for source in db.iter_sources():
         if source.get_title() == SOURCE_TITLE:
             return source.get_handle()
@@ -104,10 +104,10 @@ def ensure_provenance(
     trans: DbTxn | None = None,
 ) -> None:
     """
-    Ensure the person has OpenSearch provenance: shared repo/source, citation, ID attribute, and URL.
+    Ensure the person has Open Archives provenance: shared repo/source, citation, ID attribute, and URL.
     """
     if trans is None:
-        with DbTxn("Add OpenSearch Provenance", db) as local_trans:
+        with DbTxn("Add Open Archives Provenance", db) as local_trans:
             ensure_provenance(db, person, record_id, record_url, trans=local_trans)
         return
 

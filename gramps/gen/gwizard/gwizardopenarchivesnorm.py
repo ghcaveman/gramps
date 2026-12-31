@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Normalization helpers for OpenSearch genealogy and record searches."""
+"""Normalization helpers for Open Archives genealogy and record searches."""
 
 from __future__ import annotations
 
@@ -77,11 +77,11 @@ _PARTICLE_RE = re.compile(
 
 # ------------------------------------------------------------
 #
-# OpenSearchSearchPlan
+# OpenArchivesSearchPlan
 #
 # ------------------------------------------------------------
 @dataclass
-class OpenSearchSearchPlan:
+class OpenArchivesSearchPlan:
     """Thread-safe normalized search plan built from a RecordQuery."""
 
     given: str = ""
@@ -157,9 +157,9 @@ def expand_surname_variants(raw_surnames: list[str]) -> list[str]:
 def build_search_plan(
     query: RecordQuery,
     date_spread: int = 2,
-) -> OpenSearchSearchPlan:
-    """Build a normalized OpenSearchSearchPlan from a RecordQuery."""
-    plan = OpenSearchSearchPlan(date_spread=date_spread)
+) -> OpenArchivesSearchPlan:
+    """Build a normalized OpenArchivesSearchPlan from a RecordQuery."""
+    plan = OpenArchivesSearchPlan(date_spread=date_spread)
 
     first_given, middle, nicknames = clean_given_and_nicknames(
         query.given, getattr(query, "middle", "")

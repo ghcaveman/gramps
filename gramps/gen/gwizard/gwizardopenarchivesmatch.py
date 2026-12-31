@@ -19,7 +19,7 @@
 #
 
 """
-Score how closely an OpenSearch record or profile matches the target person.
+Score how closely an Open Archives record or profile matches the target person.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ __all__ = [
     "event_kind",
     "is_principal",
     "record_key",
-    "score_opensearch_record",
+    "score_openarchives_record",
     "sounds_alike",
 ]
 
@@ -174,7 +174,7 @@ def parse_name_parts(raw_name: str) -> tuple[str, str]:
 
 
 def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
-    """Construct a RecordCandidate from an OpenSearch/OpenArch record dictionary."""
+    """Construct a RecordCandidate from an Open Archives record dictionary."""
     given_name = ""
     surname = ""
     surnames: list[str] = []
@@ -226,8 +226,10 @@ def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
     )
 
 
-def score_opensearch_record(record: dict[str, Any], query: RecordQuery) -> RecordScore:
-    """Score an OpenSearch record against a target person RecordQuery."""
+def score_openarchives_record(
+    record: dict[str, Any], query: RecordQuery
+) -> RecordScore:
+    """Score an Open Archives record against a target person RecordQuery."""
     candidate = candidate_from_record(record)
     return score_record(query, candidate)
 

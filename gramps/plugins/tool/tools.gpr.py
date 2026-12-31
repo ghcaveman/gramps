@@ -589,47 +589,47 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard OpenSearch Merge
+# GWizard Open Archives Merge
 #
 # ------------------------------------------------------------------------
 
 register(
     TOOL,
-    id="gwizardopensearch",
-    name=_("GWizard OpenSearch Merge"),
+    id="gwizardopenarchives",
+    name=_("GWizard Open Archives Merge"),
     description=_(
-        "Family Tree Processing Tool to search OpenSearch and Open Archives "
+        "Family Tree Processing Tool to search Open Archives "
         "and compare/merge data side-by-side with the open Family Tree."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     audience=EXPERT,
-    fname="gwizardopensearchmerge.py",
+    fname="gwizardopenarchivesmerge.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category=TOOL_DBPROC,
-    toolclass="GWizardOpenSearchMerge",
-    optionclass="GWizardOpenSearchMergeOptions",
+    toolclass="GWizardOpenArchivesMerge",
+    optionclass="GWizardOpenArchivesMergeOptions",
     tool_modes=[TOOL_MODE_GUI],
-    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardOpenSearchMerge_Tool",
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardOpenArchivesMerge_Tool",
 )
 
 # ------------------------------------------------------------------------
 #
-# GWizard OpenSearch record source (for the GWizard Multi-Archive Record Scan)
+# GWizard Open Archives record source (for the GWizard Multi-Archive Record Scan)
 #
 # ------------------------------------------------------------------------
 
 register(
     GENERAL,
-    id="gwizardopensearchsource",
-    name=_("GWizard OpenSearch record source"),
-    description=_("Lets the GWizard Multi-Archive Record Scan search OpenSearch."),
+    id="gwizardopenarchivessource",
+    name=_("GWizard Open Archives record source"),
+    description=_("Lets the GWizard Multi-Archive Record Scan search Open Archives."),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
-    fname="gwizardopensearchsource.py",
+    fname="gwizardopenarchivessource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardRecordSource",
@@ -648,7 +648,7 @@ register(
     name=_("Multi-Archive Record Scan"),
     description=_(
         "Check every person in the Family Tree against the installed GWizard "
-        "record sources (OpenSearch, WikiTree, NARA, ...), count the likely matches at "
+        "record sources (Open Archives, WikiTree, NARA, ...), count the likely matches at "
         "three match levels, and open a merge window for a match."
     ),
     version="0.0.1",
@@ -697,22 +697,22 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard OpenSearch citation source (for the GWizard Multi-Archive Citation Scan)
+# GWizard Open Archives citation source (for the GWizard Multi-Archive Citation Scan)
 #
 # ------------------------------------------------------------------------
 
 register(
     GENERAL,
-    id="gwizardopensearchcitesource",
-    name=_("GWizard OpenSearch citation source"),
+    id="gwizardopenarchivescitesource",
+    name=_("GWizard Open Archives citation source"),
     description=_(
         "Lets the GWizard Multi-Archive Citation Scan read citations of "
-        "OpenSearch records and open a cited record."
+        "Open Archives records and open a cited record."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
-    fname="gwizardopensearchcitesource.py",
+    fname="gwizardopenarchivescitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",

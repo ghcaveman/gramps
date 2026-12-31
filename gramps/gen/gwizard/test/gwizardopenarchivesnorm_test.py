@@ -18,19 +18,19 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for OpenSearch query normalization helpers."""
+"""Tests for Open Archives query normalization helpers."""
 
 import unittest
 
 from gramps.gen.gwizard.gwizard_base import RecordQuery
-from ..gwizardopensearchnorm import (
+from ..gwizardopenarchivesnorm import (
     build_search_plan,
     clean_given_and_nicknames,
     expand_surname_variants,
 )
 
 
-class TestOpenSearchNorm(unittest.TestCase):
+class TestOpenArchivesNorm(unittest.TestCase):
     """Test normalization and search plan creation."""
 
     def test_clean_given_and_nicknames(self) -> None:
@@ -59,7 +59,7 @@ class TestOpenSearchNorm(unittest.TestCase):
         self.assertNotIn("?", variants2)
 
     def test_build_search_plan(self) -> None:
-        """Test building an OpenSearchSearchPlan from RecordQuery."""
+        """Test building an OpenArchivesSearchPlan from RecordQuery."""
         query = RecordQuery(
             given="Johannes",
             surnames=["Bavelaar"],

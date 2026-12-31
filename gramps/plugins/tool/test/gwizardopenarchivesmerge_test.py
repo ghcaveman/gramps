@@ -18,16 +18,16 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for GWizard OpenSearch Merge tool registration."""
+"""Unit tests for GWizard Open Archives Merge tool registration."""
 
 from __future__ import annotations
 import os
 import unittest
 
 try:
-    from gramps.plugins.tool.gwizardopensearchmerge import (
-        GWizardOpenSearchMerge,
-        GWizardOpenSearchMergeOptions,
+    from gramps.plugins.tool.gwizardopenarchivesmerge import (
+        GWizardOpenArchivesMerge,
+        GWizardOpenArchivesMergeOptions,
     )
 
     _HAS_GTK = True
@@ -35,26 +35,26 @@ except (ImportError, ModuleNotFoundError):
     _HAS_GTK = False
 
 
-class TestOpenSearchMergeTool(unittest.TestCase):
-    """Test registration and structure of OpenSearch merge tool."""
+class TestOpenArchivesMergeTool(unittest.TestCase):
+    """Test registration and structure of Open Archives merge tool."""
 
     def test_registration_in_tools_gpr(self) -> None:
-        """Verify gwizardopensearch registration in tools.gpr.py."""
+        """Verify gwizardopenarchives registration in tools.gpr.py."""
         gpr_path = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "tools.gpr.py"
         )
         with open(gpr_path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        self.assertIn('id="gwizardopensearch"', content)
-        self.assertIn('fname="gwizardopensearchmerge.py"', content)
-        self.assertIn('id="gwizardopensearchsource"', content)
-        self.assertIn('fname="gwizardopensearchsource.py"', content)
-        self.assertIn('id="gwizardopensearchcitesource"', content)
-        self.assertIn('fname="gwizardopensearchcitesource.py"', content)
+        self.assertIn('id="gwizardopenarchives"', content)
+        self.assertIn('fname="gwizardopenarchivesmerge.py"', content)
+        self.assertIn('id="gwizardopenarchivessource"', content)
+        self.assertIn('fname="gwizardopenarchivessource.py"', content)
+        self.assertIn('id="gwizardopenarchivescitesource"', content)
+        self.assertIn('fname="gwizardopenarchivescitesource.py"', content)
 
     @unittest.skipUnless(_HAS_GTK, "GTK not available")
     def test_import_tool(self) -> None:
         """Verify importing the tool module and options classes."""
-        self.assertIsNotNone(GWizardOpenSearchMerge)
-        self.assertIsNotNone(GWizardOpenSearchMergeOptions)
+        self.assertIsNotNone(GWizardOpenArchivesMerge)
+        self.assertIsNotNone(GWizardOpenArchivesMergeOptions)

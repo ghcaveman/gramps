@@ -19,7 +19,7 @@
 #
 
 """
-Merge dialog for the GWizard OpenSearch Merge flow.
+Merge dialog for the GWizard Open Archives Merge flow.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from gi.repository import Gtk
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from gramps.gen.gwizard.gwizardopensearch import get_opensearch_id
+from gramps.gen.gwizard.gwizardopenarchives import get_openarchives_id
 from gramps.gui.gwizard.gwizardmergedialog import (
     GWizardMergeDialog,
     create_diff_cell,
@@ -51,22 +51,22 @@ OSID_KEY = "osid"
 
 # ------------------------------------------------------------
 #
-# OpenSearchMergeDialog
+# OpenArchivesMergeDialog
 #
 # ------------------------------------------------------------
-class OpenSearchMergeDialog(GWizardMergeDialog):
+class OpenArchivesMergeDialog(GWizardMergeDialog):
     """
-    GWizardMergeDialog with an OpenSearch heading and OpenSearch ID row.
+    GWizardMergeDialog with an Open Archives heading and Open Archives ID row.
     """
 
     def _populate_fields(self) -> None:
-        """Build the shared rows, then add the OpenSearch parts."""
+        """Build the shared rows, then add the Open Archives parts."""
         GWizardMergeDialog._populate_fields(self)
         self._set_incoming_title()
-        self._add_opensearch_id_row()
+        self._add_openarchives_id_row()
 
     def _set_incoming_title(self) -> None:
-        """Head the incoming column with the OpenSearch query or title."""
+        """Head the incoming column with the Open Archives query or title."""
         title = self.gwizard.context.get("source_title")
         if not title:
             return
@@ -76,15 +76,15 @@ class OpenSearchMergeDialog(GWizardMergeDialog):
                 "<b>%s</b>" % GLib.markup_escape_text(_("Incoming: %s") % title)
             )
 
-    def _add_opensearch_id_row(self) -> None:
-        """Add an OpenSearch section with both people's OpenSearch identifier."""
+    def _add_openarchives_id_row(self) -> None:
+        """Add an Open Archives section with both people's Open Archives identifier."""
         left_id_val = (
-            get_opensearch_id(self.source_person)
+            get_openarchives_id(self.source_person)
             if self.source_person is not None
             else ""
         )
         right_id_val = (
-            get_opensearch_id(self.target_person)
+            get_openarchives_id(self.target_person)
             if self.target_person is not None
             else ""
         )
@@ -95,13 +95,13 @@ class OpenSearchMergeDialog(GWizardMergeDialog):
             return
 
         grid = self._grid
-        label = _("OpenSearch ID")
+        label = _("Open Archives ID")
 
         heading = Gtk.Label()
         heading.set_xalign(0.5)
         heading.set_halign(Gtk.Align.FILL)
         heading.set_hexpand(True)
-        heading.set_markup("<b>%s</b>" % GLib.markup_escape_text(_("OpenSearch")))
+        heading.set_markup("<b>%s</b>" % GLib.markup_escape_text(_("Open Archives")))
         grid.attach(heading, 0, self._row_index, 3, 1)
         self._row_index += 1
         grid.attach(

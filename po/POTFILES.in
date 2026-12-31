@@ -381,7 +381,7 @@ gramps/gen/fs/utils/linking.py
 gramps/gen/gwizard/gwizard_filemerge_citationscan.py
 gramps/gen/gwizard/gwizard_base.py
 gramps/gen/gwizard/gwizardgedcom.py
-gramps/gen/gwizard/gwizardopensearch.py
+gramps/gen/gwizard/gwizardopenarchives.py
 gramps/gen/gwizard/gwizard_filemerge_media.py
 gramps/gen/gwizard/gwizard_filemerge_citeids.py
 gramps/gen/gwizard/gwizard_filemerge_citereport.py
@@ -667,8 +667,8 @@ gramps/gui/gwizard/gwizardcompare.py
 gramps/gui/gwizard/gwizard_filemerge_widgets.py
 gramps/gui/gwizard/gwizard_filemerge_launcher.py
 gramps/gui/gwizard/gwizardmergedialog.py
-gramps/gui/gwizard/gwizardopensearchlauncher.py
-gramps/gui/gwizard/gwizardopensearchmergedialog.py
+gramps/gui/gwizard/gwizardopenarchiveslauncher.py
+gramps/gui/gwizard/gwizardopenarchivesmergedialog.py
 gramps/gui/gwizard/gwizard_filemerge_recordscandialog.py
 gramps/gui/gwizard/gwizard_filemerge_imagereview.py
 gramps/gui/gwizard/gwizard_filemerge_imagepreview.py
@@ -903,9 +903,9 @@ gramps/plugins/tool/finddupes.glade
 gramps/plugins/tool/finddupes.py
 gramps/plugins/tool/findloop.py
 gramps/plugins/tool/gwizardmerge.py
-gramps/plugins/tool/gwizardopensearchmerge.py
-gramps/plugins/tool/gwizardopensearchsource.py
-gramps/plugins/tool/gwizardopensearchcitesource.py
+gramps/plugins/tool/gwizardopenarchivesmerge.py
+gramps/plugins/tool/gwizardopenarchivessource.py
+gramps/plugins/tool/gwizardopenarchivescitesource.py
 gramps/plugins/tool/gwizard_filemerge_scan.py
 gramps/plugins/tool/gwizard_filemerge_citescan.py
 gramps/plugins/tool/gwizard_filemerge_toolutil.py

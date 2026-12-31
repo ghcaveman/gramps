@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tools/Family Tree Processing/GWizard OpenSearch Merge."""
+"""Tools/Family Tree Processing/GWizard Open Archives Merge."""
 
 from __future__ import annotations
 
@@ -54,10 +54,10 @@ except ImportError:
 
 # ------------------------------------------------------------
 #
-# GWizardOpenSearchMergeOptions
+# GWizardOpenArchivesMergeOptions
 #
 # ------------------------------------------------------------
-class GWizardOpenSearchMergeOptions(tool.ToolOptions):
+class GWizardOpenArchivesMergeOptions(tool.ToolOptions):
     """Defines options and provides handling interface."""
 
     def __init__(self, name: str, person_id: str | None = None) -> None:
@@ -69,12 +69,12 @@ class GWizardOpenSearchMergeOptions(tool.ToolOptions):
 
 # ------------------------------------------------------------
 #
-# GWizardOpenSearchMerge
+# GWizardOpenArchivesMerge
 #
 # ------------------------------------------------------------
-class GWizardOpenSearchMerge(tool.Tool):
+class GWizardOpenArchivesMerge(tool.Tool):
     """
-    Launch the GWizard OpenSearch Merge flow.
+    Launch the GWizard Open Archives Merge flow.
     """
 
     def __init__(
@@ -90,9 +90,9 @@ class GWizardOpenSearchMerge(tool.Tool):
         run_flow(
             getattr(user, "uistate", None),
             dbstate,
-            addon_module="gwizardopensearchlauncher",
-            core_module="gramps.gui.gwizard.gwizardopensearchlauncher",
-            func_name="run_gwizard_opensearch_flow",
-            title=_("GWizard OpenSearch Merge"),
+            addon_module="gwizardopenarchiveslauncher",
+            core_module="gramps.gui.gwizard.gwizardopenarchiveslauncher",
+            func_name="run_gwizard_openarchives_flow",
+            title=_("GWizard Open Archives Merge"),
             check_media_path=True,
         )

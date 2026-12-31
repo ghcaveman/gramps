@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 
 # ---------------------------------------------------------------------------
-# create_gwizard_opensearch_merge_wiki.bash -- wiki build script for GWizard OpenSearch Merge
+# create_gwizard_openarchives_merge_wiki.bash -- wiki build script for GWizard Open Archives Merge
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
 
 # ---- Feature values ------------------------------------------------------
-FEATURE="gwizard_opensearch_merge"
+FEATURE="gwizard_openarchives_merge"
 
 # Name shown in the wiki page's infobox and intro.
-PLUGIN_DISPLAY_NAME="GWizard OpenSearch Merge"
+PLUGIN_DISPLAY_NAME="GWizard Open Archives Merge"
 
 # Branch the feature was started from.
 PARENT_BRANCH="gwizard_citationfix"

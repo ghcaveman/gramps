@@ -36,8 +36,8 @@ gramps/gen/gwizard/gwizard_filemerge_ancestrylinks.py
 gramps/gen/gwizard/gwizard_filemerge_blankcites.py
 gramps/gen/gwizard/gwizard_filemerge_deathcheck.py
 gramps/gen/gwizard/gwizard_filemerge_sources.py
-gramps/gen/gwizard/gwizardopensearchmatch.py
-gramps/gen/gwizard/gwizardopensearchnorm.py
+gramps/gen/gwizard/gwizardopenarchivesmatch.py
+gramps/gen/gwizard/gwizardopenarchivesnorm.py
 gramps/gen/sort.py
 gramps/gen/soundex.py
 gramps/gen/types.py
@@ -823,7 +823,7 @@ gramps/test/test/test_util_test.py
 gramps/gui/glade/gramps.glade
 gramps/plugins/tool/check.glade
 gramps/plugins/tool/removespaces.glade
-gramps/plugins/tool/gwizardopensearchprovenance.py
+gramps/plugins/tool/gwizardopenarchivesprovenance.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py
 gramps/plugins/tool/test/gwizardmediafix_fixes_test.py
 gramps/plugins/tool/test/gw_citationattributesdialog_test.py
