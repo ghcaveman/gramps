@@ -557,5 +557,5 @@ class GenealogieOnlineGWizard(GedGWizard):
         return persons_created
 
     def _apply(self, **kwargs: Any) -> bool:
-        """Apply selected merge differences to target database."""
-        return True
+        """Apply the resolutions, with the record's ID when its row is chosen."""
+        return self.apply_with_id("goid", GENEALOGIEONLINE_ID_ATTRIBUTE, **kwargs)
