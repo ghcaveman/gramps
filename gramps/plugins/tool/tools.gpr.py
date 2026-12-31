@@ -1230,6 +1230,57 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Genealogie Online Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardgenealogieonline",
+    name=_("GWizard Genealogie Online Merge"),
+    description=_(
+        "Family Tree Processing Tool to sync and merge Genealogie Online "
+        "user publications and compare data side-by-side with the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardgenealogieonlinemerge.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardGenealogieOnlineMerge",
+    optionclass="GWizardGenealogieOnlineMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardGenealogieOnlineMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Genealogie Online record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenealogieonlinesource",
+    name=_("GWizard Genealogie Online record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Record Scan search Genealogie Online."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenealogieonlinesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # GWizard Multi-Archive Record Scan
 #
 # ------------------------------------------------------------------------
@@ -1572,6 +1623,30 @@ register(
     gramps_target_version=MODULE_VERSION,
     status=EXPERIMENTAL,
     fname="gwizardantenaticitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Genealogie Online citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenealogieonlinecitesource",
+    name=_("GWizard Genealogie Online citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read citations of "
+        "Genealogie Online publications and open a cited record."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenealogieonlinecitesource.py",
     authors=["Kevin White"],
     authors_email=["gocaveman@gmail.com"],
     category="GWizardCitationSource",
