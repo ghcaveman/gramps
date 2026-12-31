@@ -521,7 +521,7 @@ def check_person_row(
         if match.key not in found:
             found.append(match.key)
             labels.append(match.label)
-    row.update(choices=found, source=source)
+    row["choices"] = found
     if len(found) == 1 and not gone:
         row["conflict"] = False
         row["suggested_id"] = found[0]
@@ -628,10 +628,9 @@ def _keep_one_id(
     rid = id_from_attribute(row["attribute"], chosen, True)
     if rid is None or rid.value not in row["choices"]:
         return False
-    handle = PersonHandle(row["handle"])
-    # Lets the archive merge update what it remembers of the person's link.
-    row["source"].update_link(db, handle, rid.value)
-    person = db.get_person_from_handle(handle)
+    # Not RecordSource.update_link: it makes a change of its own, which one
+    # undo of this transaction would not reverse.
+    person = db.get_person_from_handle(PersonHandle(row["handle"]))
     known = {value.casefold() for value in (*row["ids"], rid.value)}
 
     attributes = []
