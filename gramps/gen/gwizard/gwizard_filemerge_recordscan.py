@@ -419,6 +419,10 @@ class RecordSource(abc.ABC):
     # census page, say) and cannot search for a person: the Multi-Archive
     # Citation Scan offers it, the Multi-Archive Record Scan does not.
     citations_only: bool = False
+    # The kinds of ID (the ID_* values of gwizard_filemerge_citeids) that
+    # lookup() can say were merged into another record (see MERGED_FROM).
+    # Citation Fix offers to check a person's differing IDs of these kinds.
+    checks_ids: tuple[str, ...] = ()
 
     def available(self) -> tuple[bool, str]:
         """Return (whether the source can be used now, why not)."""
