@@ -54,6 +54,8 @@ from gramps.plugins.tool.gwizard_mediafix_common import (
 from gramps.gen.db import DbReadBase, DbTxn, DbWriteBase
 from gramps.gen.lib import Repository, RepoRef
 from gramps.gen.types import SourceHandle
+from gramps.plugins.tool.gw_splitsourcedialog import SplitSourceDialog
+from gramps.plugins.tool.gwizardcitationmediaengine import find_mixed_sources
 from gramps.plugins.tool.gwizardcitationreport import (
     collect_db_stats,
     kind_of_non_title,
@@ -174,6 +176,7 @@ class SourceFixDialog(Gtk.Dialog):
             )
             self.accept_button.set_sensitive(False)
             self.add_action_widget(self.accept_button, Gtk.ResponseType.NONE)
+            self.add_split_button()
 
             self.apply_button = Gtk.Button(label=str(_("Apply")))
             self.apply_button.set_sensitive(False)
@@ -249,6 +252,7 @@ class SourceFixDialog(Gtk.Dialog):
         self.accept_button.set_sensitive(n_hints > 0)
         self.accept_button.connect("clicked", self.cb_accept_hints)
         self.add_action_widget(self.accept_button, Gtk.ResponseType.NONE)
+        self.add_split_button()
 
         self.apply_button = Gtk.Button(label=str(_("Apply")))
         self.apply_button.set_sensitive(len(rows) > 0)
@@ -256,6 +260,26 @@ class SourceFixDialog(Gtk.Dialog):
         self.add_action_widget(self.apply_button, Gtk.ResponseType.NONE)
 
         self.add_button(str(_("_Close")), Gtk.ResponseType.CLOSE)
+
+    def add_split_button(self) -> None:
+        """Add a button to split mixed sources, when there are any."""
+        mixed = len(find_mixed_sources(self.dbstate.db))
+        if not mixed:
+            return
+        self.split_button = Gtk.Button(
+            label=str(_("Split mixed sources ({number_of})...")).format(number_of=mixed)
+        )
+        self.split_button.connect("clicked", self.cb_split_sources)
+        self.add_action_widget(self.split_button, Gtk.ResponseType.NONE)
+
+    def cb_split_sources(self, _button: Gtk.Button) -> None:
+        """Open the dialog that splits sources which mix kinds of record."""
+        SplitSourceDialog(self.dbstate, transient_for=self).show_dialog()
+        mixed = len(find_mixed_sources(self.dbstate.db))
+        self.split_button.set_label(
+            str(_("Split mixed sources ({number_of})...")).format(number_of=mixed)
+        )
+        self.split_button.set_sensitive(mixed > 0)
 
     def _install_grid_css(self) -> None:
         """Install CSS that draws borders around every grid cell."""

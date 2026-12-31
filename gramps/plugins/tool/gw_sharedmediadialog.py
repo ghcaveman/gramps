@@ -113,8 +113,8 @@ class SharedMediaDialog(PreviewRowsMixin, Gtk.Dialog):
             done = SelectableLabel(
                 label=str(
                     _(
-                        "No image is shared by citations without details of "
-                        "people in different places."
+                        "No image is shared by people in different places or "
+                        "by deaths of different years."
                     )
                 ),
                 wrap=False,
@@ -142,7 +142,7 @@ class SharedMediaDialog(PreviewRowsMixin, Gtk.Dialog):
                 _("Image"),
                 _("What it shows"),
                 _("Person"),
-                _("Where the person was"),
+                _("Where the person was, or death"),
                 _("Detach"),
                 _("Hint"),
             )
