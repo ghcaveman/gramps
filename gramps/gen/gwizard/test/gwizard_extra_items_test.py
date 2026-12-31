@@ -220,6 +220,30 @@ class GWizardExtraItemsTest(unittest.TestCase):
             )
         )
 
+    def test_apply_with_id(self) -> None:
+        """An archive's own ID row copies the attribute, with other choices."""
+        self._open()
+        kid = self._kid(self.source_db)
+        name = str(kid.get_attribute_list()[0].get_type())
+        for resolutions, count in (
+            ({}, 0),
+            ({"my_id": "source", "altname:0": "source"}, 1),
+            ({"my_id": "source"}, 1),
+        ):
+            self.assertTrue(
+                self.gwizard.apply_with_id(
+                    "my_id",
+                    name,
+                    source_person_handle=kid.handle,
+                    target_person_handle=self._kid(self.db).handle,
+                    resolutions=resolutions,
+                )
+            )
+            tree_kid = self._kid(self.db)
+            names = [str(a.get_type()) for a in tree_kid.get_attribute_list()]
+            self.assertEqual(names.count(name), count)
+            self.assertEqual(len(tree_kid.get_alternate_names()), count)
+
     # ------------------------------------------------------------------
     # what is compared
     # ------------------------------------------------------------------
