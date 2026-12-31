@@ -61,6 +61,7 @@ try:
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         MoveLog,
         clean_path,
         file_checksum,
@@ -81,6 +82,7 @@ except (ImportError, ValueError):
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         MoveLog,
         clean_path,
         full_media_path,
@@ -1189,7 +1191,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
             if errors:
                 # Every selected action failed: say why,
                 # instead of claiming nothing was selected.
-                OkDialog(
+                show_result(
                     str(_("Nothing was changed")),
                     "\n".join(errors),
                     parent=self,
@@ -1238,7 +1240,7 @@ class FixMediaReferencesDialog(PreviewRowsMixin, Gtk.Dialog):
         msg = " ".join(summary)
         if errors:
             msg += "\n\n" + "\n".join(errors)
-        OkDialog(
+        show_result(
             str(_("Media References Resolved")),
             msg + "\n\n" + str(_("Close and reopen this dialog to rescan.")),
             parent=self,
