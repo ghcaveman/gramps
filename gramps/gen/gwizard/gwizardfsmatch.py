@@ -68,6 +68,14 @@ ID_MATCH_SORT_SCORE = 101.0
 
 _YEAR = re.compile(r"\b(\d{4})\b")
 
+# Words after a surname that are not part of it.
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "esq", "md", "phd"})
+# Words that belong to the surname after them, and are not one alone.
+_PARTICLES = frozenset(
+    "da das de del della den der di do dos du e el i la las le les los "
+    "mac mc san santa st ten ter van von y zu".split()
+)
+
 
 # ------------------------------------------------------------
 #
@@ -93,22 +101,51 @@ def _life_years(life: str) -> tuple[int | None, int | None]:
     return birth, death
 
 
+def _without_suffix(words: list[str]) -> list[str]:
+    """Return a name's words without a "Jr.", "III" or the like at the end."""
+    words = list(words)
+    while len(words) > 1 and words[-1].strip(".,").casefold() in _SUFFIXES:
+        words.pop()
+    return words
+
+
+def _surname_choices(surname: str) -> list[str]:
+    """
+    Return the surnames a result can match by: the whole surname, then each
+    surname in a double one, since a tree often has only one of the two
+    ("García" for "García López"). Particles do not stand alone.
+    """
+    words = [word.strip(",") for word in _without_suffix(surname.split())]
+    choices = [" ".join(words)] if words else []
+    choices += [word for word in words if word.strip(".").casefold() not in _PARTICLES]
+    return list(dict.fromkeys(choice for choice in choices if choice))
+
+
+def _split_name(res: dict[str, Any]) -> tuple[list[str], str]:
+    """
+    Return the given names and the surname of a search result, as
+    FamilySearch divides them. When it does not, the last word that is not a
+    suffix is the surname, and a name of one word is a given name.
+    """
+    if res.get("given") or res.get("surname"):
+        return str(res.get("given") or "").split(), str(res.get("surname") or "")
+    words = _without_suffix(str(res.get("name") or "").split())
+    if len(words) < 2:
+        return words, ""
+    return words[:-1], words[-1]
+
+
 def candidate_from_result(res: dict[str, Any]) -> RecordCandidate:
     """
-    Return the matching parts of a FamilySearch search result: the name
-    (last word as the surname, the next as the given name, the rest as
-    middle names), birth and death years and gender. The years come from
-    the birth and death dates, or else the lifespan.
+    Return the matching parts of a FamilySearch search result: the name (the
+    first given name, the rest as middle names, and the surname), birth and
+    death years and gender. The years come from the birth and death dates,
+    or else the lifespan.
     """
-    words = str(res.get("name") or "").split()
-    given = middle = ""
-    surnames: list[str] = []
-    if len(words) == 1:
-        given = words[0]
-    elif words:
-        surnames.append(words[-1])
-        given = words[0]
-        middle = " ".join(words[1:-1])
+    givens, surname = _split_name(res)
+    given = givens[0] if givens else ""
+    middle = " ".join(givens[1:])
+    surnames = _surname_choices(surname)
 
     life_birth, life_death = _life_years(str(res.get("life") or ""))
     birth = _year(str(res.get("birth_date") or "")) or life_birth

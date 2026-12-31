@@ -33,7 +33,7 @@ import re
 import time
 import types
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import unquote, urlencode, urlparse
 
 # -------------------------------------------------------------------------
@@ -58,6 +58,7 @@ from gramps.gen.fs import utils as fs_utilities
 from gramps.gen.fs.fs_import import deserializer as deserialize
 from gramps.gen.fs.fs_import.importer import FSToGrampsImporter
 from gramps.gen.fs.fs_import.places import add_place
+from gramps.gen.fs.fs_import.sources import fetch_source_dates
 from gramps.gen.fs.session import Session, get_active_session
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSourceNoAccess,
@@ -157,10 +158,33 @@ def _retry_after(response: Any) -> float | None:
 # Search result formatting
 #
 # ------------------------------------------------------------
+def _name_parts(person_data: dict[str, Any]) -> dict[str, str]:
+    """
+    Return the "given" and "surname" of a profile's preferred name as
+    FamilySearch divides it, or {} when it does not say.
+    """
+    names = [n for n in person_data.get("names") or [] if isinstance(n, dict)]
+    names.sort(key=lambda name: not name.get("preferred"))
+    for name in names:
+        for form in name.get("nameForms") or []:
+            found: dict[str, list[str]] = {"given": [], "surname": []}
+            for part in form.get("parts") or []:
+                kind = str(part.get("type") or "").rsplit("/", 1)[-1].casefold()
+                value = " ".join(str(part.get("value") or "").split())
+                if kind in found and value:
+                    found[kind].append(value)
+            if found["given"] or found["surname"]:
+                return {kind: " ".join(values) for kind, values in found.items()}
+    return {}
+
+
 def _search_result(
     fsid: str, person_data: dict[str, Any], fallback_name: str = ""
 ) -> dict[str, str] | None:
-    """Build a search result from FamilySearch display properties."""
+    """
+    Build a search result from FamilySearch display properties, with the
+    "given" and "surname" of the name when FamilySearch gives them.
+    """
     display = person_data.get("display") or {}
     name = str(display.get("name") or display.get("fullName") or fallback_name).strip()
     if not name:
@@ -184,6 +208,7 @@ def _search_result(
         "birth_place": str(display.get("birthPlace") or "").strip(),
         "death_date": death_date,
         "death_place": str(display.get("deathPlace") or "").strip(),
+        **_name_parts(person_data),
     }
 
 
@@ -463,6 +488,82 @@ def get_familysearch_id(person: Any) -> str:
 
 # ------------------------------------------------------------
 #
+# Notes and sources
+#
+# ------------------------------------------------------------
+def _add_details(
+    sess: Any,
+    tree_obj: fs_tree_mod.Tree,
+    include_notes: bool = True,
+    include_sources: bool = True,
+    progress: Callable[[str], None] | None = None,
+) -> int:
+    """
+    Add the notes and sources of the tree's people and couples to it.
+
+    A person's profile does not hold them: FamilySearch gives each in a
+    request of its own.
+
+    :param progress: Called with a message before each request.
+    :returns: How many of the requests failed (0 when all is loaded). After
+        a refusal for too many requests, or for being signed out, the rest
+        are not sent and count as failed.
+    """
+    kinds = [
+        kind
+        for kind, wanted in (("notes", include_notes), ("sources", include_sources))
+        if wanted
+    ]
+    owners: list[tuple[str, Any]] = [
+        ("persons", person) for person in list(tree_obj._persons.values())
+    ]
+    owners += [
+        ("couple-relationships", relationship)
+        for relationship in list(getattr(tree_obj, "relationships", None) or [])
+        if getattr(relationship, "type", "") == "http://gedcomx.org/Couple"
+        and getattr(relationship, "id", None)
+    ]
+    todo = [(path, owner, kind) for path, owner in owners for kind in kinds]
+
+    failed = 0
+    for index, (path, owner, kind) in enumerate(todo):
+        if progress is not None:
+            progress(
+                _("Loading notes and sources from FamilySearch (%(done)d/%(total)d)...")
+                % {"done": index + 1, "total": len(todo)}
+            )
+        endpoint = f"/platform/tree/{path}/{owner.id}/{kind}"
+        try:
+            response = sess.get_url(endpoint)
+            status = getattr(response, "status_code", None)
+            if status in (204, 404):
+                continue  # Nothing of this kind.
+            data = _response_data(response, _("notes and sources"))
+        except (FamilySearchRateLimitError, FamilySearchAuthenticationError) as err:
+            LOG.warning("FamilySearch stopped at %s: %s", endpoint, err)
+            return failed + len(todo) - index
+        except Exception as err:
+            LOG.warning("FamilySearch request for %s failed: %s", endpoint, err)
+            failed += 1
+            continue
+        # The deserializer keeps every profile read while Gramps runs and adds
+        # to it, so without this a second look would list each note twice.
+        setattr(owner, kind, set())
+        FSToGrampsImporter()._strip_unknowns(data)
+        deserialize.deserialize_json(tree_obj, data)
+
+    if include_sources:
+        try:
+            # The date, collection and record address of each source.
+            fetch_source_dates(tree_obj, progress_callback=progress)
+        except Exception:
+            LOG.warning("Could not read the FamilySearch source dates", exc_info=True)
+            failed += 1
+    return failed
+
+
+# ------------------------------------------------------------
+#
 # FamilySearchInterface
 #
 # ------------------------------------------------------------
@@ -476,6 +577,8 @@ class FamilySearchInterface:
         Initialize the interface with an existing or active Session.
         """
         self._session = session
+        # Requests for notes and sources the last get_tree could not complete.
+        self.load_failures = 0
 
     @property
     def session(self) -> Session | None:
@@ -723,10 +826,17 @@ class FamilySearchInterface:
         include_spouses: bool = False,
         include_notes: bool = True,
         include_sources: bool = True,
+        progress: Callable[[str], None] | None = None,
     ) -> fs_tree_mod.Tree:
         """
         Fetch a Tree structure starting at a root FamilySearch ID.
+
+        Notes and sources that could not be read are counted in
+        ``load_failures``; the profiles are returned without them.
+
+        :param progress: Called with a message as notes and sources load.
         """
+        self.load_failures = 0
         tree_obj = fs_tree_mod.Tree()
         sess = self.session
         if sess is not None:
@@ -756,6 +866,11 @@ class FamilySearchInterface:
         if include_spouses:
             all_ids = set(tree_obj._persons.keys())
             tree_obj.add_spouses(all_ids)
+
+        if sess is not None and (include_notes or include_sources):
+            self.load_failures = _add_details(
+                sess, tree_obj, include_notes, include_sources, progress
+            )
 
         return tree_obj
 
@@ -803,6 +918,7 @@ class FamilySearchGWizard(GedGWizard):
         :param include_spouses: Whether to fetch spouses.
         :param include_notes: Whether to fetch notes.
         :param include_sources: Whether to fetch sources.
+        :param progress: Optional callable given a message as details load.
         :param session: Optional Session instance.
         :param client: Optional FamilySearchInterface instance.
         :param tree_data: Optional pre-loaded Tree or mock data for testing.
@@ -830,6 +946,7 @@ class FamilySearchGWizard(GedGWizard):
         self.context["include_spouses"] = bool(kwargs.get("include_spouses", False))
         self.context["include_notes"] = bool(kwargs.get("include_notes", True))
         self.context["include_sources"] = bool(kwargs.get("include_sources", True))
+        self.context["progress"] = kwargs.get("progress")
         self.context["client"] = client
         self.context["tree_data"] = tree_data
         return True
@@ -862,7 +979,9 @@ class FamilySearchGWizard(GedGWizard):
                 include_spouses=include_spouses,
                 include_notes=include_notes,
                 include_sources=include_sources,
+                progress=self.context.get("progress"),
             )
+            self.context["load_failures"] = client.load_failures
 
         source_db = make_database("sqlite")
         source_db.load(":memory:")
@@ -949,6 +1068,9 @@ class FamilySearchGWizard(GedGWizard):
         """
         Apply resolutions for FamilySearch merge, ensuring FamilySearch ID
         and provenance are preserved on the target person.
+
+        A person already linked to another profile keeps that link, unless
+        ``context["replace_fs_id"]`` is set (the merge dialog asks).
         """
         applied = super()._apply(**kwargs)
 
@@ -966,6 +1088,18 @@ class FamilySearchGWizard(GedGWizard):
                         with DbTxn(
                             _("Update FamilySearch Provenance"), self.db
                         ) as trans:
-                            ensure_provenance(self.db, trans, t_p, fs_id)
+                            old_id = get_familysearch_id(t_p)
+                            ensure_provenance(
+                                self.db,
+                                trans,
+                                t_p,
+                                fs_id,
+                                replace_id=bool(self.context.get("replace_fs_id")),
+                            )
+                        if old_id and get_familysearch_id(t_p) != old_id:
+                            index = fs_utilities.FS_INDEX_PEOPLE
+                            if index.get(old_id) == t_p.handle:
+                                index.pop(old_id, None)
+                            index[fs_id] = t_p.handle
 
         return applied

@@ -7,6 +7,9 @@
 # gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix -> this branch;
 # merge gwizard_citationfix into this one before a release so they stay in
 # step.
+#
+# Gramps 6.1 is the first version with FamilySearch support (gramps/gen/fs),
+# which this addon uses, so every gramps_versions here starts at 6.1.0.
 
 package = "GWizardFamilySearchMerge"
 
@@ -23,7 +26,7 @@ optionclass = "GWizardFamilySearchMergeOptions"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFamilySearchMerge_Tool"
-gramps_versions = ["5.2.0", "6.2"]
+gramps_versions = ["6.1.0", "6.2"]
 
 [files]
 modules = [
@@ -64,7 +67,7 @@ optionclass = "GWizardRecordScanOptions"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
-gramps_versions = ["5.2.0", "6.2"]
+gramps_versions = ["6.1.0", "6.2"]
 
 # The FamilySearch record source: a GENERAL plugin, loaded at start-up, that
 # lets the Multi-Archive Record Scan search FamilySearch.
@@ -78,7 +81,7 @@ authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 category = "GWizardRecordSource"
 load_on_reg = true
-gramps_versions = ["5.2.0", "6.2"]
+gramps_versions = ["6.1.0", "6.2"]
 
 # The Multi-Archive Citation Scan's menu entry: every citation, worst first,
 # with records the record sources found that could improve it. Like the
@@ -94,7 +97,7 @@ optionclass = "GWizardCitationScanOptions"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
-gramps_versions = ["5.2.0", "6.2"]
+gramps_versions = ["6.1.0", "6.2"]
 
 # FamilySearch's side of the Multi-Archive Citation Scan: finds the FamilySearch
 # records a citation cites, adds and waives checks, opens a cited record.
@@ -108,7 +111,7 @@ authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 category = "GWizardCitationSource"
 load_on_reg = true
-gramps_versions = ["5.2.0", "6.2"]
+gramps_versions = ["6.1.0", "6.2"]
 
 # The shared gwizard modules ship in GWizardFileMerge.
 [[dependencies]]

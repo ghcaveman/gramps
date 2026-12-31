@@ -636,6 +636,87 @@ class TestFamilySearchLauncher(unittest.TestCase):
         )
         dialog.destroy.assert_called_once_with()
 
+    def test_merge_warns_about_missing_details(self) -> None:
+        """Check a profile without all its notes and sources says so."""
+        source_db = MagicMock()
+        source_db.iter_person_handles.return_value = ["source"]
+        gwizard = MagicMock()
+        gwizard.context = {"source_db": source_db, "load_failures": 1}
+        launcher = "gramps.gui.gwizard.gwizardfslauncher."
+        with (
+            patch(launcher + "FamilySearchGWizard", return_value=gwizard),
+            patch(launcher + "FamilySearchMergeDialog"),
+            patch(launcher + "get_familysearch_id", return_value="TEST-111"),
+            patch(launcher + "WarningDialog") as warning,
+        ):
+            merge_familysearch_person(MagicMock(), "TEST-111", None)
+        warning.assert_called_once()
+
+    def test_buttons_do_nothing_while_loading(self) -> None:
+        """Check a second Compare / Merge or a search waits for the first."""
+        client = MagicMock()
+        dlg = FamilySearchSearchDialog(client=client)
+        selection = dlg.tree_view.get_selection.return_value
+        selection.get_selected.return_value = (MagicMock(), object())
+        calls: list[str] = []
+
+        def load(*_args: Any, **_kwargs: Any) -> tuple[bool, str]:
+            """Press the buttons again while the profile loads."""
+            calls.append("load")
+            dlg.cb_merge()
+            dlg.cb_search()
+            return False, ""
+
+        with patch(
+            "gramps.gui.gwizard.gwizardfslauncher.merge_familysearch_person", load
+        ):
+            dlg.cb_merge()
+            dlg.cb_merge()
+        self.assertEqual(calls, ["load", "load"])
+        client.search_person.assert_not_called()
+
+    def _apply_with_ids(
+        self, tree_id: str, incoming_id: str, answer: bool | None
+    ) -> tuple[Any, Any, Any]:
+        """
+        Click Apply with these IDs, giving ``answer`` to the question; return
+        the question, the shared apply and the wizard context.
+        """
+        dialog = FamilySearchMergeDialog.__new__(FamilySearchMergeDialog)
+        dialog.gwizard = MagicMock(context={})
+        dialog.target_handle = "target"
+        dialog.source_handle = "source"
+        dialog.target_db = MagicMock()
+        dialog.source_db = MagicMock()
+        module = "gramps.gui.gwizard.gwizardfsmergedialog."
+        with (
+            patch(module + "get_familysearch_id", side_effect=[tree_id, incoming_id]),
+            patch(module + "ask_change_fs_id", return_value=answer) as ask,
+            patch(module + "GWizardMergeDialog.cb_apply") as apply,
+        ):
+            dialog.cb_apply(MagicMock())
+        return ask, apply, dialog.gwizard.context
+
+    def test_apply_asks_when_ids_differ(self) -> None:
+        """Check the answer decides whether the ID is changed."""
+        for answer in (True, False):
+            ask, apply, context = self._apply_with_ids("TEST-999", "TEST-111", answer)
+            ask.assert_called_once()
+            apply.assert_called_once()
+            self.assertEqual(context["replace_fs_id"], answer)
+
+    def test_apply_cancelled_when_ids_differ(self) -> None:
+        """Check Cancel goes back to the merge window with nothing merged."""
+        _ask, apply, _context = self._apply_with_ids("TEST-999", "TEST-111", None)
+        apply.assert_not_called()
+
+    def test_apply_does_not_ask_needlessly(self) -> None:
+        """Check nothing is asked for the same ID, or a person without one."""
+        for tree_id in ("TEST-111", ""):
+            ask, apply, _context = self._apply_with_ids(tree_id, "TEST-111", None)
+            ask.assert_not_called()
+            apply.assert_called_once()
+
     def test_run_gwizard_familysearch_flow(self) -> None:
         """Check the flow opens the search window for the active person."""
         mock_uistate = MagicMock()
