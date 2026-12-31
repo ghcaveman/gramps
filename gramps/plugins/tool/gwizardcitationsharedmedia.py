@@ -28,6 +28,9 @@ apart: an image of a census page of one town is not of a person who lived in
 another. Where a citation of the image does have details, it says what the
 image shows, and the people elsewhere are suggested. Where none has, the user
 has to look at the image.
+
+The image of a death record attached to deaths of different years is listed
+too: a certificate is of one of them, and may only name the others.
 """
 
 # -------------------------------------------------------------------------
@@ -58,6 +61,7 @@ from gramps.gen.lib import (
     SrcAttribute,
 )
 from gramps.gen.types import CitationHandle, EventHandle, MediaHandle, PersonHandle
+from gramps.plugins.tool.gwizardcitationmediaengine import find_shared_death_images
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -231,15 +235,53 @@ def _agree(one: Iterable[Where], two: Iterable[Where]) -> bool:
     return any(could_be_same(a, b) for a in one for b in others)
 
 
+def _death_rows(
+    db: DbReadBase, image_uses: dict[MediaHandle, dict[PersonHandle, ImageUse]]
+) -> list[dict[str, Any]]:
+    """Return a row for each death that shares a death record's image."""
+    rows = []
+    for shared in find_shared_death_images(db):
+        media = db.get_media_from_handle(shared["media_handle"])
+        for handle, year in shared["years"].items():
+            use = image_uses.get(shared["media_handle"], {}).get(handle)
+            if use is None:
+                continue
+            person = db.get_person_from_handle(handle)
+            rows.append(
+                {
+                    "media": shared["media_handle"],
+                    "media_id": media.get_gramps_id(),
+                    "media_title": media.get_description() or media.get_path(),
+                    "shows": _("A death record"),
+                    "person": handle,
+                    "gramps_id": person.get_gramps_id(),
+                    "name": name_displayer.display(person),
+                    "where": _("Died {year}").format(year=year),
+                    "citations": sorted(use.blank | use.detailed),
+                    "suggested": False,
+                    "deaths": True,
+                    "hint_text": _(
+                        "These people died in different years: read the record, "
+                        "and detach it from those it does not name"
+                    ),
+                }
+            )
+    return rows
+
+
 def build_shared_image_rows(db: DbReadBase) -> list[dict[str, Any]]:
     """
     Return a row for each person an image is probably not of. A row is
     ``suggested`` when another citation tells what the image shows, and it is
     not where the person was. Without one, everybody sharing the image is
-    listed as soon as two of them were in different places.
+    listed as soon as two of them were in different places. Rows of a death
+    record that several deaths have are never suggested: only reading it tells
+    whose it is.
     """
-    rows = []
-    for media_handle, by_person in _image_uses(db).items():
+    image_uses = _image_uses(db)
+    rows = _death_rows(db, image_uses)
+    listed = {(row["media"], row["person"]) for row in rows}
+    for media_handle, by_person in image_uses.items():
         # A person with details of their own is what the image is about.
         unsure = [use for use in by_person.values() if not use.detailed and use.where]
         shown = _shown_places(db, by_person.values())
@@ -260,6 +302,8 @@ def build_shared_image_rows(db: DbReadBase) -> list[dict[str, Any]]:
                 "detach it from those it does not show"
             )
         for use in found:
+            if (media_handle, use.person) in listed:
+                continue
             person = db.get_person_from_handle(use.person)
             rows.append(
                 {
@@ -274,6 +318,7 @@ def build_shared_image_rows(db: DbReadBase) -> list[dict[str, Any]]:
                     "where": "; ".join(where.text() for where in use.where),
                     "citations": sorted(use.blank),
                     "suggested": bool(shown),
+                    "deaths": False,
                     "hint_text": hint,
                 }
             )

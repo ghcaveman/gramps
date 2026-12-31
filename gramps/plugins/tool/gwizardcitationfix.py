@@ -516,12 +516,23 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
     label = str(_("Fix Sources"))
     try:
         from gramps.plugins.tool.gw_sourcesfixdialog import build_source_fix_rows
+        from gramps.plugins.tool.gwizardcitationmediaengine import find_mixed_sources
         from gramps.plugins.tool.gwizardcitationreport import collect_db_stats
 
         add(
             label,
             len(build_source_fix_rows(collect_db_stats(db), db)),
             str(_("sources still need a decision (duplicates or non-sources).")),
+        )
+        add(
+            label,
+            len(find_mixed_sources(db)),
+            str(
+                _(
+                    "sources mix kinds of record: press 'Split mixed sources' to "
+                    "move the citations that do not belong."
+                )
+            ),
         )
     except Exception as error:
         failed(label, error)
@@ -600,8 +611,9 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
             len([row for row in build_shared_image_rows(db) if not row["suggested"]]),
             str(
                 _(
-                    "people share an image with someone in another place: look "
-                    "at the image to see whose it is."
+                    "people share an image with someone in another place, or a "
+                    "death record with another death: look at the image to see "
+                    "whose it is."
                 )
             ),
         )
@@ -827,8 +839,9 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
             str(_("Check Shared Images")),
             str(
                 _(
-                    "Find images shared by citations without details, and detach "
-                    "them from the people they are not of."
+                    "Find images shared by citations without details, and death "
+                    "records shared by several deaths, and detach them from the "
+                    "people they are not of."
                 )
             ),
         ),
