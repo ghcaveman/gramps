@@ -21,11 +21,11 @@ The window has a button for each step, in the order they should be run. Each ste
 | 1. Unpack Conflated Source | Splits a mixed source title into a repository, a clean title and publication information |
 | 2. Repository Consolidate | Merges duplicate repositories and removes address lines that only repeat the repository's name |
 | 3. Fix Repositories | Links each source to a repository, creating the repository if needed |
-| 4. Fix Sources | Merges duplicate sources, trims stray spaces, and quarantines sources with no repository or no citations |
+| 4. Fix Sources | Merges duplicate sources, trims stray spaces, and quarantines sources with no repository or no citations. Its **Split mixed sources** button undoes a wrong merge |
 | 5. Unpack Conflated Citation | Moves web addresses out of Volume/Page into a note and access dates into the citation date, and fills an empty Volume/Page from the citation's notes or the source's publication information |
 | 6. Citation Attributes | Adds the Genealogical Proof Standard attributes (Source Type, Information Type, Evidence Type) and lowers the confidence where it is too high |
 | 7. Record IDs and Links | Gives each online record ID its link, and each link its ID |
-| 8. Check Shared Images | Detaches an image from people it is not of, where citations without details share it |
+| 8. Check Shared Images | Detaches an image from people it is not of, where citations without details, or several deaths, share it |
 | 9. Link Citation Media | Links document images to the citations they support |
 | 10. Fix Notes | Deletes import logs and empty notes, and trims stray spaces |
 
@@ -49,7 +49,9 @@ Some clean-up happens along the way:
 
 **Record IDs and links** are matched by site: FamilySearch, Ancestry.com, Find a Grave, BillionGraves and every site the GWizard archive merges use. A person's link goes on the Internet tab. A citation's link goes in a citation note, because Gramps leaves most citation attributes out of a GEDCOM export. When an ID and a link disagree, or a record has several different IDs for one site, the step lists it for you to correct and changes nothing. An Ancestry `_AMTID` event, which a RootsMagic file brings in, counts as the person's Ancestry ID.
 
-**Shared images** are found by place. Ancestry leaves the details of some citations blank, so two people's citations of one collection look the same though their images differ, and a program that merges duplicates keeps one image for both. The step compares where each person's residence and census events put them. If another citation of the image has details, they say what the image shows, and people elsewhere are suggested. If none has, everyone sharing the image is listed once two of them were in different places, and you look at the image to decide. Detaching keeps the citation, the image and its file.
+**Shared images** are found by place. Ancestry leaves the details of some citations blank, so two people's citations of one collection look the same though their images differ, and a program that merges duplicates keeps one image for both. The step compares where each person's residence and census events put them. If another citation of the image has details, they say what the image shows, and people elsewhere are suggested. If none has, everyone sharing the image is listed once two of them were in different places, and you look at the image to decide. The image of a death record that is on deaths of different years is listed too, but never suggested, because only reading the record tells whose it is. Detaching keeps the citation, the image and its file.
+
+**Mixed sources** have at least two citations whose Volume/Page or image names another kind of record than the source's title, such as death records under "Marriage Records". **Split mixed sources** in Fix Sources lists them. The ones you tick move to a source with the title you give, which is made with the old one's author, publication information and repository if there is none yet. A note that names only the other kind of record moves too. Accept all hints never splits a source.
 
 **Media links** are scored out of 100 on document type, year, surname, given name, sheet or page number, and shared words. The step looks at images in person and event galleries, images attached to sources, and images not used anywhere. A score of 70 or more is Safe. Lower scores that are still plausible are marked Review and start on Skip. A pair with any conflict, such as a different year or surname, is not offered. The report lists attached images that conflict with their citation, by the same rules. A range such as "1822-1995" or a film number such as "M1951" is not read as a year, a birth, death or marriage date is used only for a record of that kind, and a place in the source title is not read as a surname.
 
@@ -104,7 +106,7 @@ Everything is in `gramps/plugins/tool/` unless shown otherwise.
 | Step 1 | `gw_unpacksourcesdialog.py` |
 | Step 2 | `gw_repoconsolidatedialog.py` |
 | Step 3 | `gw_repomergedialog.py` |
-| Step 4 | `gw_sourcesfixdialog.py` |
+| Step 4 | `gw_sourcesfixdialog.py`; splitting: `gw_splitsourcedialog.py`, `gwizardcitationsplitsource.py` |
 | Step 5 | `gw_unpackcitationsdialog.py` |
 | Step 6 | `gw_citationattributesdialog.py` |
 | Step 7 | `gw_recordidsdialog.py`, `gwizardcitationrecordids.py`; the ID reader is `gramps/gen/gwizard/gwizard_filemerge_citeids.py`, from `gwizard_filemerge` |
