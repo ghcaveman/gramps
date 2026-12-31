@@ -40,9 +40,26 @@ from unittest import mock
 from gramps.gen.config import config
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
+from gramps.gen.lib import (
+    Citation,
+    Date,
+    Event,
+    EventRef,
+    EventType,
+    Media,
+    MediaRef,
+    Name,
+    Person,
+    Source,
+    Surname,
+)
 from gramps.gen.types import MediaGrampsID
+from ..gwizard_filemerge_media import title_media
 from ..gwizard_filemerge_medianaming import (
+    covers_years,
+    is_file_path,
+    media_title,
+    record_year,
     DEFAULT_FILENAME_TEMPLATE,
     FILENAME_TEMPLATE_KEY,
     MAX_STEM_LEN,
@@ -297,6 +314,106 @@ class PersonMediaTest(unittest.TestCase):
             template="{surname}-{hash}.{ext}",
         )
         self.assertEqual(name, "Smith-%s.jpg" % file_content_hash(path))
+
+
+# ------------------------------------------------------------
+#
+# PathDescriptionTest
+#
+# ------------------------------------------------------------
+class PathDescriptionTest(unittest.TestCase):
+    """An imported record that has only its path for a description."""
+
+    PATH = "C:/Users/me/Tree_media/4115209_00028.jpg"
+
+    def setUp(self) -> None:
+        """Open an in-memory database."""
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+        self.addCleanup(self.db.close)
+
+    def _media(self, desc: str, title: str = "", *events: tuple[int, int]) -> Media:
+        """Add media, cited from a source for events of a type and year."""
+        with DbTxn("media", self.db) as trans:
+            media = Media()
+            media.set_path(desc)
+            media.set_description(desc)
+            self.db.add_media(media, trans)
+            if title:
+                source = Source()
+                source.set_title(title)
+                self.db.add_source(source, trans)
+                citation = Citation()
+                citation.set_reference_handle(source.handle)
+                ref = MediaRef()
+                ref.set_reference_handle(media.handle)
+                citation.add_media_reference(ref)
+                self.db.add_citation(citation, trans)
+                for kind, year in events:
+                    event = Event()
+                    event.set_type(EventType(kind))
+                    date = Date()
+                    date.set_yr_mon_day(year, 1, 1)
+                    event.set_date_object(date)
+                    event.add_citation(citation.handle)
+                    self.db.add_event(event, trans)
+        return media
+
+    def test_is_file_path(self) -> None:
+        """A path is told from a title with slashes or a colon in it."""
+        for text in (self.PATH, "C:\\a\\b.jpg", "\\\\pc\\a\\b.jpg", "/home/me/b.jpg"):
+            with self.subTest(text=text):
+                self.assertTrue(is_file_path(text))
+        for text in ("", "Census 1900", "Births/Deaths 1900", "Will: J. Smith"):
+            with self.subTest(text=text):
+                self.assertFalse(is_file_path(text))
+
+    def test_title(self) -> None:
+        """The source's title is used, else a file name with a word in it."""
+        cited = self._media(self.PATH, "1900 Example Census")
+        self.assertEqual(media_title(self.db, cited), "1900 Example Census")
+        self.assertEqual(media_title(self.db, self._media(self.PATH)), "")
+        named = self._media("C:\\Pictures\\Family house.jpg")
+        self.assertEqual(media_title(self.db, named), "Family house")
+
+    def test_title_media(self) -> None:
+        """An incoming file's media are described; other text is kept."""
+        cited = self._media(self.PATH, "1900 Example Census")
+        kept = self._media("Family house", "1900 Example Census")
+        self.assertEqual(title_media(self.db), 1)
+        for media, text in ((cited, "1900 Example Census"), (kept, "Family house")):
+            stored = self.db.get_media_from_handle(media.handle)
+            self.assertEqual(stored.get_description(), text)
+
+    def test_years_of_a_collection(self) -> None:
+        """The years a collection covers are not the record's year."""
+        title = "Example, Death Certificates, 1906-1974"
+        self.assertTrue(covers_years(title))
+        self.assertFalse(covers_years("1900 Example Census, page 1906"))
+        self.assertEqual(
+            extract_year_and_clean_doctype(title), ("Example_Death_Certificates", "")
+        )
+        self.assertEqual(
+            person_media_filename(
+                None, None, title, "jpg", media_id=MediaGrampsID("O1")
+            ),
+            "O1-Example_Death_Certificates.jpg",
+        )
+
+    def test_record_year(self) -> None:
+        """The year is that of the event, when the events agree."""
+        birth, death = EventType.BIRTH, EventType.DEATH
+        deaths = "Death Certificates, 1906-1974"
+        for title, events, expected in (
+            (deaths, [(birth, 1910), (death, 1930)], "1930"),
+            (deaths, [(birth, 1910)], ""),
+            (deaths, [(death, 1890)], ""),
+            (deaths, [(death, 1930), (EventType.BURIAL, 1931)], ""),
+            ("Birth Certificates, 1906-1914", [(birth, 1909)], "1909"),
+        ):
+            with self.subTest(title=title, events=events):
+                media = self._media(self.PATH, title, *events)
+                self.assertEqual(record_year(self.db, media, title), expected)
 
 
 # ------------------------------------------------------------
