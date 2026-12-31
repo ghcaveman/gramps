@@ -42,7 +42,7 @@ from typing import Any, Callable, TypeVar
 # GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk
 
 # -------------------------------------------------------------------------
 #
@@ -184,6 +184,72 @@ class HeaderLabel(SelectableLabel):
             can_focus=False,
             **kwargs,
         )
+
+
+# ------------------------------------------------------------
+#
+# show_result
+#
+# ------------------------------------------------------------
+# Wide enough for "[O0001] old name -> new name" on one line
+RESULT_WIDTH = 1360
+RESULT_HEIGHT = 600
+
+
+def result_dialog_size(parent: Any) -> tuple[int, int]:
+    """
+    Return the size of a result dialog, kept inside the parent's monitor.
+
+    :param parent: The window the dialog opens over (may be None).
+    """
+    try:
+        monitor = Gdk.Display.get_default().get_monitor_at_window(parent.get_window())
+        area = monitor.get_workarea()  # leaves out the taskbar
+        # The rest is for the title bar and borders.
+        return (
+            min(RESULT_WIDTH, area.width * 9 // 10),
+            min(RESULT_HEIGHT, area.height * 8 // 10),
+        )
+    except (AttributeError, TypeError):
+        # No display, or the parent is not on screen
+        return RESULT_WIDTH, RESULT_HEIGHT
+
+
+def show_result(title: str, text: str, parent: Any = None) -> None:
+    """
+    Show what a step did, in a wide window that scrolls.
+
+    Unlike Gramps' OkDialog, which grows with its text until its button is
+    below the bottom of the screen, a long list of files scrolls and Close
+    stays visible. The text can be selected and copied.
+
+    :param title: Window title and bold first line.
+    :param text: The result; may be many lines long.
+    """
+    dialog = Gtk.Dialog(
+        title=title,
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+    )
+    dialog.set_default_size(*result_dialog_size(parent))
+    dialog.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+    dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+    content = dialog.get_content_area()
+    content.set_border_width(12)
+    content.set_spacing(6)
+    content.pack_start(HeaderLabel(title), False, False, 0)
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    details = SelectableLabel(label=text, can_focus=True)
+    details.set_valign(Gtk.Align.START)
+    scrolled.add(details)
+    content.pack_start(scrolled, True, True, 0)
+    dialog.show_all()
+    # Otherwise the label has the focus and opens with all its text selected.
+    dialog.get_widget_for_response(Gtk.ResponseType.CLOSE).grab_focus()
+    dialog.run()
+    dialog.destroy()
 
 
 # ------------------------------------------------------------
