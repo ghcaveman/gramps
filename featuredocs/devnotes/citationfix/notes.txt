@@ -10,7 +10,8 @@ repositories, sources, citations and notes, one step at a time:
                                     information
     2. Repository Consolidate       merge duplicate repositories
     3. Fix Repositories             give each source its repository
-    4. Fix Sources                  tidy source records
+    4. Fix Sources                  tidy source records; a button splits a
+                                    source that mixes kinds of record
     5. Unpack Conflated Citation    move pages, dates, URLs and notes out
                                     of the citation text
     6. Citation Attributes          GPS source/information/evidence types
@@ -40,6 +41,8 @@ gramps/plugins/tool/gwizardcitationrecordids.py
                                                record IDs and links (no GUI)
 gramps/plugins/tool/gwizardcitationsharedmedia.py
                                                shared images (no GUI)
+gramps/plugins/tool/gwizardcitationsplitsource.py
+                                               splitting mixed sources (no GUI)
 gramps/plugins/tool/gwizardcitationmediaengine.py
                                                media-to-citation matching
 gramps/plugins/tool/gw_*dialog.py              one dialog per step
