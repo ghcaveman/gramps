@@ -21,18 +21,26 @@
 """Tests for Genealogie Online GWizard core implementation."""
 
 import unittest
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from gramps.gen.db.utils import make_database
-from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.lib import Attribute, AttributeType, Date, Person
+from ..gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
+    RecordSourceSignedOut,
+    RecordSourceThrottled,
+)
 from ..gwizardgenealogieonline import (
     GENEALOGIEONLINE_ID_ATTRIBUTE,
+    TOKEN_VARIABLE,
     GenealogieOnlineGWizard,
     GenealogieOnlineInterface,
     extract_genealogieonline_id,
     genealogieonline_date_to_gramps,
     get_genealogieonline_id,
     is_genealogieonline_id,
+    split_gedcom_name,
 )
 
 
@@ -51,11 +59,11 @@ class TestGenealogieOnlineCore(unittest.TestCase):
     def test_id_functions(self) -> None:
         """Verify individual identifier checking and extraction."""
         self.assertTrue(is_genealogieonline_id("coret/I123"))
-        self.assertTrue(is_genealogieonline_id("I12345"))
+        self.assertFalse(is_genealogieonline_id("I12345"))
         self.assertFalse(is_genealogieonline_id("not an id"))
 
         url = "https://www.genealogieonline.nl/stamboom-coret/I123.php"
-        self.assertEqual(extract_genealogieonline_id(url), "stamboom-coret/I123.php")
+        self.assertEqual(extract_genealogieonline_id(url), "stamboom-coret/I123")
 
         person = Person()
         attr = Attribute()
@@ -71,29 +79,75 @@ class TestGenealogieOnlineCore(unittest.TestCase):
         self.assertEqual(d.get_month(), 5)
         self.assertEqual(d.get_day(), 12)
 
+    def test_gedcom_dates(self) -> None:
+        """Verify the API's GEDCOM-style dates are read."""
+        about = genealogieonline_date_to_gramps("ABT 1789")
+        self.assertEqual(about.get_year(), 1789)
+        self.assertEqual(about.get_modifier(), Date.MOD_ABOUT)
+        exact = genealogieonline_date_to_gramps("09 APR 1843")
+        self.assertEqual(exact.get_ymd(), (1843, 4, 9))
+
+    def test_split_gedcom_name(self) -> None:
+        """Verify the surname is what is between the slashes."""
+        for name, parts in (
+            ("Anna /Smit/", ("Anna", "Smit", "")),
+            ("Jan Willem /van der Berg/ jr.", ("Jan Willem", "van der Berg", "jr.")),
+            ("/Smit/", ("", "Smit", "")),
+            ("Anna", ("Anna", "", "")),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(split_gedcom_name(name), parts)
+
     @patch("requests.get")
-    def test_interface_endpoints(self, mock_get: MagicMock) -> None:
-        """Verify GenealogieOnlineInterface publications and individuals calls."""
-        mock_resp_pubs = MagicMock()
-        mock_resp_pubs.status_code = 200
-        mock_resp_pubs.json.return_value = [{"id": "pub_1", "title": "Stamboom Coret"}]
+    def test_individuals(self, mock_get: MagicMock) -> None:
+        """Verify every page is read, by name, in the documented form."""
 
-        mock_resp_inds = MagicMock()
-        mock_resp_inds.status_code = 200
-        mock_resp_inds.json.return_value = [
-            {"id": "I1", "given_name": "Jan", "surname": "Coret"}
-        ]
+        def answer(_url: str, params: dict[str, Any], **_kwargs: Any) -> MagicMock:
+            """Return one person per page, of two pages."""
+            person = {
+                "id": f"I{params['page']}",
+                "gedcom_name": "Anna /Smit/",
+                "birth_date": "ABT 1789",
+                "url": f"https://www.genealogieonline.nl/tree-a/I{params['page']}.php",
+            }
+            response = MagicMock(status_code=200)
+            response.json.return_value = {"total_pages": 2, "individuals": [person]}
+            return response
 
-        mock_get.side_effect = [mock_resp_pubs, mock_resp_inds]
-
+        mock_get.side_effect = answer
         client = GenealogieOnlineInterface(access_token="test_token")
-        pubs = client.get_publications()
-        self.assertEqual(len(pubs), 1)
-        self.assertEqual(pubs[0]["title"], "Stamboom Coret")
+        found = client.get_individuals({"id": 595, "title": "Tree A"}, name="Smit")
+        self.assertEqual([rec["id"] for rec in found], ["tree-a/I1", "tree-a/I2"])
+        self.assertEqual(
+            (found[0]["given_name"], found[0]["surname"]), ("Anna", "Smit")
+        )
+        self.assertEqual(found[0]["publication"], "Tree A")
+        self.assertEqual(
+            mock_get.call_args.args[0],
+            "https://api.genealogieonline.nl/v1/publications/595/individuals",
+        )
+        self.assertEqual(mock_get.call_args.kwargs["params"]["gedcom_name"], "Smit")
 
-        inds = client.get_individuals("pub_1")
-        self.assertEqual(len(inds), 1)
-        self.assertEqual(inds[0]["given_name"], "Jan")
+    @patch("requests.get")
+    def test_failures_raise(self, mock_get: MagicMock) -> None:
+        """Verify a failed request is not "nothing found"."""
+        client = GenealogieOnlineInterface(access_token="test_token")
+        for status, error in (
+            (401, RecordSourceSignedOut),
+            (429, RecordSourceThrottled),
+            (503, RecordSourceNoAnswer),
+        ):
+            mock_get.return_value = MagicMock(status_code=status, headers={})
+            with self.subTest(status=status), self.assertRaises(error):
+                client.get_publications()
+
+    @patch.dict("os.environ", {TOKEN_VARIABLE: ""})
+    @patch("requests.get")
+    def test_no_token(self, mock_get: MagicMock) -> None:
+        """Verify nothing is sent without a token."""
+        with self.assertRaisesRegex(RecordSourceSignedOut, TOKEN_VARIABLE):
+            GenealogieOnlineInterface().get_publications()
+        mock_get.assert_not_called()
 
     def test_gwizard_load(self) -> None:
         """Verify GenealogieOnlineGWizard loading records into transient database."""
@@ -113,7 +167,6 @@ class TestGenealogieOnlineCore(unittest.TestCase):
         gwizard = GenealogieOnlineGWizard(self.db)
         connected = gwizard.run_step(
             "connect",
-            publication_id="stamboom-coret",
             publication_title="Stamboom Coret",
             records_data=records,
         )

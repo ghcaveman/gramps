@@ -30,6 +30,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
+import re
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -41,17 +42,41 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
+    citation_source_title,
+    citation_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.gwizard.gwizardgenealogieonline import (
+    GENEALOGIEONLINE_SOURCE_TITLE,
     extract_genealogieonline_id,
 )
-from gramps.gen.lib import Citation, Source
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+
+def cited_records(db: Any, citation: Citation) -> list[str]:
+    """
+    Return the "<tree>/<person>" IDs a citation cites: its page when it cites
+    a Genealogie Online publication, and any address of a person's page in its
+    page, notes or attributes.
+    """
+    words = [
+        word
+        for word in re.split(r"[\s<>\"']+", citation_text(db, citation))
+        if "genealogieonline.nl/" in word.casefold()
+    ]
+    title = citation_source_title(db, citation)
+    if title.startswith(GENEALOGIEONLINE_SOURCE_TITLE):
+        words.insert(0, str(citation.get_page() or ""))
+    found: list[str] = []
+    for word in words:
+        key = extract_genealogieonline_id(word)
+        if key and key not in found:
+            found.append(key)
+    return found
 
 
 # ------------------------------------------------------------
@@ -63,57 +88,10 @@ class GenealogieOnlineCitationSource(CitationSource):
     """Citation adapter identifying Genealogie Online tree citations."""
 
     source_id = "genealogieonline"
-    title = "Genealogie Online"
 
-    def __init__(self, client: Any = None) -> None:
-        """Initialize the Genealogie Online citation source."""
-        self._client = client
-
-    def client(self) -> Any:
-        """Return the Genealogie Online API client."""
-        if self._client is None:
-            from gramps.gen.gwizard.gwizardgenealogieonline import (
-                GenealogieOnlineInterface,
-            )
-
-            self._client = GenealogieOnlineInterface()
-        return self._client
-
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract a Genealogie Online identifier from a citation or source."""
-        page = str(citation.get_page() or "").strip()
-        key = extract_genealogieonline_id(page)
-        if key:
-            return key
-
-        if source:
-            stitle = str(source.get_title() or "")
-            if (
-                "genealogie online" in stitle.lower()
-                or "genealogieonline" in stitle.lower()
-            ):
-                if page:
-                    return page
-
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_genealogieonline_id(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
-            return []
-        return []
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """Return the Genealogie Online IDs the citation cites."""
+        return cited_records(db, citation)
 
     def open_record(
         self,
@@ -139,7 +117,7 @@ class GenealogieOnlineCitationSource(CitationSource):
         )
 
         match = SourceMatch(key=key, label=key, candidate=RecordCandidate())
-        return GenealogieOnlineSource(client=self.client()).open_merge(
+        return GenealogieOnlineSource().open_merge(
             dbstate, uistate, person_handle, match, parent=parent
         )
 

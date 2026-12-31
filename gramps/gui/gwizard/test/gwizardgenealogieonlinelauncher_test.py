@@ -71,6 +71,13 @@ class DummyDialog:
         pass
 
 
+# Imported from the launcher by setUpModule, once GTK is stubbed.
+ask_genealogieonline_parameters: Any
+load_genealogieonline_gwizard: Any
+merge_genealogieonline_record: Any
+run_gwizard_genealogieonline_flow: Any
+GenealogieOnlineSearchDialog: Any
+
 _SAVED_MODULES: dict[str, Any] = {}
 _STUB_MODULES: dict[str, Any] = {}
 
@@ -178,6 +185,43 @@ class TestGenealogieOnlineLauncher(unittest.TestCase):
         self.assertEqual(params["publication_id"], "coret_tree")
         self.assertEqual(params["given_name"], "Jan")
         self.assertEqual(params["surname"], "Coret")
+
+    def test_failed_search_is_reported(self) -> None:
+        """Verify a failed request says so, not an empty list."""
+        dialog = GenealogieOnlineSearchDialog()
+        dialog.client = Mock()
+        dialog.client.get_publications.side_effect = RuntimeError("token expired")
+        with patch(
+            "gramps.gui.gwizard.gwizardgenealogieonlinelauncher.show_error"
+        ) as shown:
+            dialog.cb_search()
+        shown.assert_called_once_with("token expired", dialog)
+        self.assertEqual(dialog.records, [])
+
+    def test_best_match_first(self) -> None:
+        """Verify results are found by surname and listed best first."""
+        dialog = GenealogieOnlineSearchDialog()
+        blank = {"birth_date": "", "death_date": "", "birth_place": ""}
+        dialog.client = Mock()
+        dialog.client.get_publications.return_value = [{"id": 5, "title": "Tree A"}]
+        dialog.client.get_individuals.return_value = [
+            {
+                "id": f"a/I{n}",
+                "given_name": g,
+                "surname": "Smit",
+                "death_place": "",
+                **blank,
+            }
+            for n, g in enumerate(("Pieter", "Anna"))
+        ]
+        dialog.combo_pubs.get_active_id = Mock(return_value="5")
+        dialog.entry_given.get_text = Mock(return_value="Anna")
+        dialog.entry_surn.get_text = Mock(return_value="Smit")
+        dialog.cb_search()
+        self.assertEqual(
+            [rec["given_name"] for rec in dialog.records], ["Anna", "Pieter"]
+        )
+        self.assertEqual(dialog.client.get_individuals.call_args.kwargs["name"], "Smit")
 
     @patch(
         "gramps.gui.gwizard.gwizardgenealogieonlinemergedialog.GenealogieOnlineMergeDialog"

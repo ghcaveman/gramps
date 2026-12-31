@@ -33,10 +33,10 @@ from gramps.plugins.tool.gwizardgenealogieonlinesource import (
 )
 
 SAMPLE_REC = {
-    "id": "I1",
-    "first_name": "Jan",
+    "id": "stamboom-coret/I1",
+    "given_name": "Jan",
     "surname": "Coret",
-    "birth_year": 1860,
+    "birth_date": "ABT 1860",
     "url": "https://www.genealogieonline.nl/stamboom-coret/I1.php",
 }
 
@@ -47,7 +47,7 @@ class TestGenealogieOnlineSource(unittest.TestCase):
     def setUp(self) -> None:
         """Set up mock client and source."""
         self.client = Mock()
-        self.client.get_publications.return_value = [{"id": "stamboom-coret"}]
+        self.client.get_publications.return_value = [{"id": 1}, {"id": 2}]
         self.client.get_individuals.return_value = [SAMPLE_REC]
         self.source = GenealogieOnlineSource(client=self.client)
         self.query = RecordQuery(
@@ -70,6 +70,33 @@ class TestGenealogieOnlineSource(unittest.TestCase):
         self.assertEqual(match.key, "stamboom-coret/I1")
         self.assertIn("Jan", match.label)
         self.assertEqual(match.candidate.given, "Jan")
+        self.assertEqual(self.client.get_individuals.call_count, 2)
+
+    def test_search_reuses_answers(self) -> None:
+        """Verify people with the same surname cost no more requests."""
+        self.source.search(self.query)
+        self.source.search(RecordQuery(given="Anna", surnames=["Coret"]))
+        self.assertEqual(self.client.get_publications.call_count, 1)
+        self.assertEqual(self.client.get_individuals.call_count, 2)
+
+    def test_needs_token(self) -> None:
+        """Verify the scans are told when no token is set."""
+        self.client.access_token = ""
+        self.assertFalse(self.source.available()[0])
+        self.client.access_token = "token"
+        self.assertTrue(self.source.available()[0])
+
+    def test_open_search(self) -> None:
+        """Verify open_search runs the search window for the person."""
+        mock_launcher = Mock()
+        with patch.dict(
+            "sys.modules",
+            {"gramps.gui.gwizard.gwizardgenealogieonlinelauncher": mock_launcher},
+        ):
+            self.assertTrue(self.source.open_search(Mock(), Mock(), PersonHandle("h1")))
+        dialog = mock_launcher.GenealogieOnlineSearchDialog
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "h1")
+        dialog.return_value.run.assert_called_once()
 
     def test_linked_key(self) -> None:
         """Verify reading stored Genealogie Online ID attribute."""

@@ -31,6 +31,7 @@ from __future__ import annotations
 # -------------------------------------------------------------------------
 import importlib.util
 import logging
+import time
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -50,6 +51,9 @@ from gramps.gen.types import PersonHandle
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
+# How long what the site answered is used again.
+CACHE_SECONDS = 15 * 60.0
+
 SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
     gwizard_base.RECORD_TIERS
 )
@@ -61,7 +65,10 @@ SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
 #
 # ------------------------------------------------------------
 class GenealogieOnlineSource(RecordSource):
-    """Search Genealogie Online user publications for people in the Family Tree."""
+    """
+    Search the family trees the user has published on Genealogie Online. The
+    site's API does not search other people's trees.
+    """
 
     source_id = "genealogieonline"
     title = "Genealogie Online"
@@ -75,6 +82,11 @@ class GenealogieOnlineSource(RecordSource):
     def __init__(self, client: Any = None) -> None:
         """Initialize with client or None."""
         self._client = client
+        # What the site answered, by publication and surname, so that people
+        # with the same surname cost one request; kept for CACHE_SECONDS.
+        self._publications: list[dict[str, Any]] | None = None
+        self._people: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._listed_at = 0.0
 
     def client(self) -> Any:
         """Return the Genealogie Online API client."""
@@ -90,6 +102,13 @@ class GenealogieOnlineSource(RecordSource):
         """Check availability of required dependencies."""
         if importlib.util.find_spec("requests") is None:
             return False, _("The Python package 'requests' is not installed.")
+        from gramps.gen.gwizard.gwizardgenealogieonline import TOKEN_VARIABLE
+
+        if not self.client().access_token:
+            return False, (
+                _("Set %s to a Genealogie Online access token and restart Gramps.")
+                % TOKEN_VARIABLE
+            )
         return True, ""
 
     def linked_key(self, db: Any, person: Any) -> str:
@@ -100,56 +119,57 @@ class GenealogieOnlineSource(RecordSource):
 
         return get_genealogieonline_id(person) or ""
 
+    def _find(self, surname: str) -> list[dict[str, Any]]:
+        """Return the people with this surname in all the user's trees."""
+        if time.monotonic() - self._listed_at > CACHE_SECONDS:
+            self._publications = None
+            self._people.clear()
+        if self._publications is None:
+            self._publications = self.client().get_publications()
+            self._listed_at = time.monotonic()
+        found: list[dict[str, Any]] = []
+        for publication in self._publications:
+            key = (str(publication.get("id") or ""), surname.casefold())
+            if key not in self._people:
+                self._people[key] = self.client().get_individuals(
+                    publication, name=surname
+                )
+            found.extend(self._people[key])
+        return found
+
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search Genealogie Online user publications for matches against RecordQuery."""
+        """Return the people in the user's trees most like this person."""
         from gramps.gen.gwizard.gwizardgenealogieonlinenorm import build_search_plan
         from gramps.gen.gwizard.gwizardgenealogieonlinematch import (
             candidate_from_record,
+            score_genealogieonline_record,
         )
 
         plan = build_search_plan(query)
         if plan.skip or not plan.surnames:
             return []
 
-        # Find across user publications
-        pubs = self.client().get_publications()
-        if not pubs:
-            return []
-
-        matches: list[SourceMatch] = []
-        seen_keys: set[str] = set()
-
-        for pub in pubs[:3]:
-            pub_id = str(pub.get("id") or "")
-            if not pub_id:
-                continue
-
-            inds = self.client().get_individuals(pub_id, limit=50)
-            for rec in inds:
-                rec_id = str(rec.get("id") or "")
-                key = f"{pub_id}/{rec_id}" if pub_id and rec_id else rec_id
-                if key and key in seen_keys:
-                    continue
-                if key:
-                    seen_keys.add(key)
-
-                given = rec.get("first_name") or rec.get("voornaam") or ""
-                surn = rec.get("surname") or rec.get("achternaam") or ""
-                name = f"{given} {surn}".strip()
-
-                candidate = candidate_from_record(rec)
-                url = str(rec.get("url") or "")
-
-                match = SourceMatch(
-                    key=key,
-                    label=name or key,
-                    candidate=candidate,
-                    url=url,
+        best = sorted(
+            self._find(plan.surnames[0]),
+            key=lambda rec: score_genealogieonline_record(rec, query).score,
+            reverse=True,
+        )
+        matches: dict[str, SourceMatch] = {}
+        for rec in best:
+            if len(matches) >= self.search_limit:
+                break
+            name = f"{rec['given_name']} {rec['surname']}".strip()
+            matches.setdefault(
+                rec["id"],
+                SourceMatch(
+                    key=rec["id"],
+                    label=name or rec["id"],
+                    candidate=candidate_from_record(rec),
+                    url=rec["url"],
                     data=rec,
-                )
-                matches.append(match)
-
-        return matches
+                ),
+            )
+        return list(matches.values())
 
     def open_merge(
         self,
@@ -164,7 +184,14 @@ class GenealogieOnlineSource(RecordSource):
             merge_genealogieonline_record,
         )
 
-        rec = match.data or {"id": match.key}
+        from gramps.gen.gwizard.gwizardgenealogieonline import (
+            GENEALOGIEONLINE_SITE_URL,
+        )
+
+        rec = match.data or {
+            "id": match.key,
+            "url": f"{GENEALOGIEONLINE_SITE_URL}/{match.key}.php",
+        }
         merged, message = merge_genealogieonline_record(
             dbstate,
             rec,
@@ -176,6 +203,30 @@ class GenealogieOnlineSource(RecordSource):
 
             ErrorDialog(_("GWizard Genealogie Online Merge"), message, parent=parent)
         return merged
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+    ) -> bool:
+        """Open the Genealogie Online search window for this person."""
+        from gramps.gui.gwizard.gwizardgenealogieonlinelauncher import (
+            GenealogieOnlineSearchDialog,
+        )
+
+        dialog = GenealogieOnlineSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(

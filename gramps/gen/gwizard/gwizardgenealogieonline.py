@@ -29,6 +29,7 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import datetime
 import logging
 import os
 import re
@@ -43,7 +44,6 @@ from urllib.parse import urlparse
 from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.datehandler import parser as dateparser
 from gramps.gen.types import PersonHandle
 from gramps.gen.lib import (
     Person,
@@ -70,8 +70,7 @@ from gramps.gen.lib import (
 )
 from gramps.gen.lib.date import Today
 from gramps.gen.const import GRAMPS_LOCALE as glocale
-from .gwizard_filemerge_recordscan import search_failure
-from .gwizardgenealogieonlinematch import extract_years
+from .gwizard_filemerge_recordscan import RecordSourceSignedOut, search_failure
 from .gwizardgedcom import GedGWizard
 
 LOG = logging.getLogger(__name__)
@@ -82,31 +81,66 @@ GENEALOGIEONLINE_SOURCE_TITLE = "Genealogie Online Publication"
 GENEALOGIEONLINE_ID_ATTRIBUTE = "Genealogie Online ID"
 GENEALOGIEONLINE_SITE_URL = "https://www.genealogieonline.nl"
 
-_ID_REGEX = re.compile(
-    r"^(?:[a-zA-Z0-9_-]+/)?(?:I|P|IND|person_)?\d+$|^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$",
+TOKEN_VARIABLE = "GENEALOGIEONLINE_ACCESS_TOKEN"
+
+# A person's page: "https://www.genealogieonline.nl/en/<tree>/I001640.php".
+_PERSON_URL_RE = re.compile(
+    r"genealogieonline\.nl/(?:[a-z]{2}/)?([a-zA-Z0-9_-]+)/([a-zA-Z_]*\d+)\.php",
     re.IGNORECASE,
 )
+_ID_REGEX = re.compile(r"^[a-zA-Z0-9_-]+/[a-zA-Z_]*\d+$")
+# "Cornelia /Brizee/": the surname is between the slashes.
+_GEDCOM_NAME_RE = re.compile(r"^([^/]*)/([^/]*)/?(.*)$")
 
 
 def is_genealogieonline_id(value: str) -> bool:
-    """Check if a string matches a Genealogie Online individual identifier."""
-    val = (value or "").strip()
-    return bool(_ID_REGEX.match(val))
+    """Check if a string is a "<tree>/<person>" identifier."""
+    return bool(_ID_REGEX.match((value or "").strip()))
 
 
 def extract_genealogieonline_id(text: str) -> str | None:
-    """Extract a Genealogie Online publication and individual ID from a URL or text."""
+    """Return the "<tree>/<person>" identifier in a URL or text, if any."""
     val = (text or "").strip()
     if is_genealogieonline_id(val):
         return val
-    match = re.search(
-        r"genealogieonline\.nl/(?:[a-z]{2}/)?([a-zA-Z0-9_-]+)/([a-zA-Z0-9_.-]+)",
-        val,
-        re.IGNORECASE,
-    )
-    if match:
-        return f"{match.group(1)}/{match.group(2)}"
-    return None
+    match = _PERSON_URL_RE.search(val)
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def split_gedcom_name(name: str) -> tuple[str, str, str]:
+    """Return the (given names, surname, suffix) of a GEDCOM-style name."""
+    text = " ".join((name or "").split())
+    match = _GEDCOM_NAME_RE.match(text)
+    if not match:
+        return text, "", ""
+    given, surname, suffix = match.groups()
+    return given.strip(), surname.strip(), suffix.strip()
+
+
+def record_from_individual(
+    individual: dict[str, Any], publication: dict[str, Any]
+) -> dict[str, Any]:
+    """
+    Return the API's description of a person in the form used here, with the
+    name in parts and an ID that names the tree: "I001640" alone is a person
+    in every tree.
+    """
+    given, surname, suffix = split_gedcom_name(str(individual.get("gedcom_name") or ""))
+    url = str(individual.get("url") or "")
+    person_id = str(individual.get("id") or "")
+    return {
+        "id": extract_genealogieonline_id(url)
+        or f"{publication.get('id') or ''}/{person_id}",
+        "given_name": given,
+        "surname": surname,
+        "suffix": suffix,
+        "birth_date": str(individual.get("birth_date") or ""),
+        "birth_place": str(individual.get("birth_place") or ""),
+        "death_date": str(individual.get("death_date") or ""),
+        "death_place": str(individual.get("death_place") or ""),
+        "url": url,
+        "publication": str(publication.get("title") or ""),
+    }
 
 
 def get_genealogieonline_id(person: Person) -> str | None:
@@ -152,11 +186,24 @@ def genealogieonline_date_to_gramps(value: Any) -> Date:
         date.set(calendar=Date.CAL_GREGORIAN, value=(0, 0, int(text), False))
         return date
 
-    parsed = dateparser.parse(text)
+    # Dates come as in a GEDCOM file ("ABT 1789", "09 APR 1843"), in English
+    # whatever language Gramps runs in.
+    from gramps.plugins.lib.libgedcom import GedcomDateParser
+
+    parsed = GedcomDateParser().parse(text)
     if not parsed.is_empty():
         return parsed
 
     return date
+
+
+def retry_until(response: Any) -> datetime.datetime | None:
+    """Return when the site's Retry-After header (in seconds) says to ask again."""
+    text = str(response.headers.get("Retry-After") or "").strip()
+    if not text.isdigit():
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now + datetime.timedelta(seconds=int(text))
 
 
 # ------------------------------------------------------------
@@ -165,9 +212,15 @@ def genealogieonline_date_to_gramps(value: Any) -> Date:
 #
 # ------------------------------------------------------------
 class GenealogieOnlineInterface:
-    """Client for the Genealogie Online OAuth2 Data API."""
+    """
+    Client for the Genealogie Online OAuth2 Data API
+    (https://api.genealogieonline.nl).
 
-    BASE_URL = "https://api.genealogieonline.nl"
+    The API gives access to the family trees published by the user the access
+    token belongs to. It does not search other people's trees.
+    """
+
+    BASE_URL = "https://api.genealogieonline.nl/v1"
     OAUTH_AUTHORIZE_URL = "https://www.genealogieonline.nl/oauth/authorize"
     OAUTH_TOKEN_URL = "https://www.genealogieonline.nl/oauth/token"
 
@@ -179,9 +232,7 @@ class GenealogieOnlineInterface:
     ) -> None:
         """Initialize the Genealogie Online API client."""
         self.base_url = base_url.rstrip("/")
-        self.access_token = (
-            access_token or os.environ.get("GENEALOGIEONLINE_ACCESS_TOKEN", "").strip()
-        )
+        self.access_token = access_token or os.environ.get(TOKEN_VARIABLE, "").strip()
         self.headers: dict[str, str] = {
             "Accept": "application/json",
             "User-Agent": "Gramps-GWizard-GenealogieOnline/1.0",
@@ -204,163 +255,108 @@ class GenealogieOnlineInterface:
                 else:
                     self.verify_ssl = True
 
-    def get_profile(self, timeout: int = 30) -> dict[str, Any] | None:
-        """Retrieve the authenticated user's profile information."""
+    def _get(self, path: str, params: dict[str, Any], timeout: int) -> Any:
+        """
+        Return the JSON answer to a request. Raises when the site does not
+        answer properly, so that a failure is never taken for "nothing found".
+        """
         import requests
 
-        url = f"{self.base_url}/profile"
+        if not self.access_token:
+            raise RecordSourceSignedOut(
+                _("Set %s to a Genealogie Online access token and restart Gramps.")
+                % TOKEN_VARIABLE
+            )
         try:
-            resp = requests.get(
-                url,
+            response = requests.get(
+                f"{self.base_url}{path}",
                 headers=self.headers,
+                params=params,
                 timeout=timeout,
                 verify=self.verify_ssl,
             )
-            if resp.status_code == 200:
-                return resp.json()
         except Exception as err:
-            LOG.warning("Failed to fetch Genealogie Online profile: %s", err)
-        return None
+            LOG.warning("Genealogie Online request failed: %s", err)
+            raise search_failure("Genealogie Online", err=err) from err
+        if response.status_code in (401, 403):
+            raise RecordSourceSignedOut(
+                _(
+                    "Genealogie Online refused the access token. Tokens expire "
+                    "after an hour: set %s to a new one and restart Gramps."
+                )
+                % TOKEN_VARIABLE
+            )
+        if response.status_code != 200:
+            LOG.warning(
+                "Genealogie Online request failed: HTTP %s", response.status_code
+            )
+            raise search_failure(
+                "Genealogie Online", response.status_code, until=retry_until(response)
+            )
+        try:
+            return response.json()
+        except ValueError as err:
+            raise search_failure("Genealogie Online", err=err) from err
+
+    def _get_list(
+        self,
+        path: str,
+        key: str,
+        params: dict[str, Any] | None = None,
+        limit: int = 0,
+        timeout: int = 30,
+    ) -> list[dict[str, Any]]:
+        """Return the items of a paged list, from every page up to ``limit``."""
+        items: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            data = self._get(path, {**(params or {}), "page": page}, timeout)
+            # The specification calls the answer an array of page objects.
+            pages = data if isinstance(data, list) else [data]
+            found = [
+                item
+                for part in pages
+                if isinstance(part, dict)
+                for item in part.get(key) or []
+                if isinstance(item, dict)
+            ]
+            items.extend(found)
+            total = max(
+                (
+                    int(part.get("total_pages") or 1)
+                    for part in pages
+                    if isinstance(part, dict)
+                ),
+                default=1,
+            )
+            if not found or page >= total or (limit and len(items) >= limit):
+                return items[:limit] if limit else items
+            page += 1
 
     def get_publications(self, timeout: int = 30) -> list[dict[str, Any]]:
-        """Retrieve publications belonging to the authenticated user."""
-        import requests
-
-        url = f"{self.base_url}/publications"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, list):
-                    return data
-                if isinstance(data, dict):
-                    return data.get("publications", [])
-        except Exception as err:
-            LOG.warning("Failed to fetch publications: %s", err)
-            search_failure("genealogieonline", err=err)
-        return []
+        """Return the family trees the user has published."""
+        return self._get_list("/publications", "publications", timeout=timeout)
 
     def get_individuals(
-        self, publication_id: str, limit: int = 100, timeout: int = 30
+        self,
+        publication: dict[str, Any],
+        name: str = "",
+        limit: int = 0,
+        timeout: int = 30,
     ) -> list[dict[str, Any]]:
-        """Fetch structured individual records for a given publication."""
-        import requests
-
-        url = f"{self.base_url}/publications/{publication_id}/individuals"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                params={"limit": limit},
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, list):
-                    return data
-                if isinstance(data, dict):
-                    return data.get("individuals", [])
-        except Exception as err:
-            LOG.warning("Failed to fetch individuals for %s: %s", publication_id, err)
-        return []
-
-    def get_startingpoints(
-        self, publication_id: str, timeout: int = 30
-    ) -> list[dict[str, Any]]:
-        """List key root ancestors / starting points in the publication."""
-        import requests
-
-        url = f"{self.base_url}/publications/{publication_id}/startingpoints"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, list):
-                    return data
-                if isinstance(data, dict):
-                    return data.get("startingpoints", [])
-        except Exception as err:
-            LOG.warning(
-                "Failed to fetch starting points for %s: %s", publication_id, err
-            )
-        return []
-
-    def get_images(
-        self, publication_id: str, timeout: int = 30
-    ) -> list[dict[str, Any]]:
-        """Retrieve attached photos, scans, and portrait metadata for a publication."""
-        import requests
-
-        url = f"{self.base_url}/publications/{publication_id}/images"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, list):
-                    return data
-                if isinstance(data, dict):
-                    return data.get("images", [])
-        except Exception as err:
-            LOG.warning("Failed to fetch images for %s: %s", publication_id, err)
-        return []
-
-    def get_stories(
-        self, publication_id: str, timeout: int = 30
-    ) -> list[dict[str, Any]]:
-        """Retrieve narrative biographical stories for a publication."""
-        import requests
-
-        url = f"{self.base_url}/publications/{publication_id}/stories"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, list):
-                    return data
-                if isinstance(data, dict):
-                    return data.get("stories", [])
-        except Exception as err:
-            LOG.warning("Failed to fetch stories for %s: %s", publication_id, err)
-        return []
-
-    def get_gedcom(self, publication_id: str, timeout: int = 60) -> str:
-        """Download raw GEDCOM file for a publication."""
-        import requests
-
-        url = f"{self.base_url}/publications/{publication_id}/gedcom"
-        try:
-            resp = requests.get(
-                url,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if resp.status_code == 200:
-                return resp.text
-        except Exception as err:
-            LOG.warning("Failed to fetch GEDCOM for %s: %s", publication_id, err)
-        return ""
+        """
+        Return the people of a publication whose name has ``name`` in it, in
+        the form record_from_individual gives.
+        """
+        params = {"gedcom_name": name} if name else {}
+        found = self._get_list(
+            f"/publications/{publication.get('id')}/individuals",
+            "individuals",
+            params,
+            limit,
+            timeout,
+        )
+        return [record_from_individual(item, publication) for item in found]
 
 
 # ------------------------------------------------------------
@@ -380,38 +376,25 @@ class GenealogieOnlineGWizard(GedGWizard):
 
     def _connect(self, **kwargs: Any) -> bool:
         """Configure connection parameters for Genealogie Online."""
-        pub_id = str(kwargs.get("publication_id", "")).strip()
         records_data = kwargs.get("records_data")
-        gedcom_text = kwargs.get("gedcom_text")
-
-        if not pub_id and records_data is None and gedcom_text is None:
-            LOG.error("A publication ID or records data is required.")
+        if records_data is None:
+            LOG.error("Records data is required.")
             return False
 
-        self.context["publication_id"] = pub_id
-        self.context["publication_title"] = kwargs.get("publication_title", pub_id)
-        self.context["client"] = kwargs.get("client")
+        self.context["publication_title"] = kwargs.get("publication_title", "")
         self.context["records_data"] = records_data
-        self.context["gedcom_text"] = gedcom_text
+        self.context["given_name"] = str(kwargs.get("given_name", "")).strip()
+        self.context["surname"] = str(kwargs.get("surname", "")).strip()
         return True
 
     def _load(self, **kwargs: Any) -> list[Person]:
         """Load individuals from publication into transient in-memory database."""
-        client = self.context.get("client")
-        if client is None:
-            client = GenealogieOnlineInterface()
-
         records: list[dict[str, Any]] = []
         preloaded = self.context.get("records_data")
-        if preloaded is not None:
-            if isinstance(preloaded, list):
-                records = preloaded
-            elif isinstance(preloaded, dict):
-                records = [preloaded]
-        else:
-            pub_id = self.context.get("publication_id", "")
-            if pub_id:
-                records = client.get_individuals(pub_id)
+        if isinstance(preloaded, list):
+            records = preloaded
+        elif isinstance(preloaded, dict):
+            records = [preloaded]
 
         source_db = make_database("sqlite")
         source_db.load(":memory:")
@@ -430,10 +413,12 @@ class GenealogieOnlineGWizard(GedGWizard):
             repo_handle = source_db.add_repository(repo, trans)
 
             source = Source()
-            pub_title = (
-                self.context.get("publication_title") or "Genealogie Online Tree"
+            pub_title = self.context.get("publication_title")
+            source.set_title(
+                f"{GENEALOGIEONLINE_SOURCE_TITLE}: {pub_title}"
+                if pub_title
+                else GENEALOGIEONLINE_SOURCE_TITLE
             )
-            source.set_title(f"{GENEALOGIEONLINE_SOURCE_TITLE}: {pub_title}")
             source.set_author(_("Genealogie Online User Publication"))
             ref = RepoRef()
             ref.ref = repo_handle
@@ -457,7 +442,12 @@ class GenealogieOnlineGWizard(GedGWizard):
                     or ""
                 )
 
+                if not given and not surn:
+                    given = self.context.get("given_name", "")
+                    surn = self.context.get("surname", "")
+
                 name_obj.set_first_name(str(given).strip())
+                name_obj.set_suffix(str(rec.get("suffix") or ""))
                 if surn:
                     s_obj = Surname()
                     s_obj.set_surname(str(surn).strip())

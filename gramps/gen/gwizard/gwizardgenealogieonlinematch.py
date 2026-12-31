@@ -65,11 +65,14 @@ __all__ = [
     "sounds_alike",
 ]
 
-_YEAR = re.compile(r"(\d{4})")
+_YEAR = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 
 
 def extract_years(value: Any) -> tuple[int, int] | None:
-    """Extract birth or death years from an int, string, or dict."""
+    """
+    Extract birth or death years from an int, string, or dict. A date with two
+    years ("BET 1800 AND 1805") gives the years from the first to the last.
+    """
     if value is None:
         return None
     if isinstance(value, int) and value > 0:
@@ -79,12 +82,8 @@ def extract_years(value: Any) -> tuple[int, int] | None:
         if yr:
             return extract_years(yr)
     val_str = str(value).strip()
-    match = _YEAR.search(val_str)
-    if match:
-        year = int(match.group(1))
-        if year > 0:
-            return year, year
-    return None
+    years = [int(year) for year in _YEAR.findall(val_str) if int(year) > 0]
+    return (min(years), max(years)) if years else None
 
 
 def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
@@ -124,8 +123,10 @@ def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
         or record.get("overlijdensjaar")
     )
 
+    given_first, _space, middle = given_name.partition(" ")
     return RecordCandidate(
-        given=given_name,
+        given=given_first,
+        middle=middle.strip(),
         surnames=surnames,
         birth_years=birth_years,
         death_years=death_years,

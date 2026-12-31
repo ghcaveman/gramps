@@ -23,7 +23,12 @@
 from __future__ import annotations
 import unittest
 
-from gramps.gen.lib import Attribute, AttributeType, Citation, Source
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardgenealogieonline import (
+    GENEALOGIEONLINE_SOURCE_TITLE,
+)
+from gramps.gen.lib import Citation, Source, SrcAttribute
 from gramps.plugins.tool.gwizardgenealogieonlinecitesource import (
     GenealogieOnlineCitationSource,
     load_on_reg,
@@ -36,6 +41,22 @@ class TestGenealogieOnlineCitationSource(unittest.TestCase):
     def setUp(self) -> None:
         """Set up test citation source."""
         self.adapter = GenealogieOnlineCitationSource()
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _citation(self, page: str, title: str) -> Citation:
+        """Return a citation of a new source with this title."""
+        source = Source()
+        source.set_title(title)
+        citation = Citation()
+        citation.set_page(page)
+        with DbTxn("Add source", self.db) as trans:
+            citation.set_reference_handle(self.db.add_source(source, trans))
+        return citation
 
     def test_load_on_reg(self) -> None:
         """Verify load_on_reg registers Genealogie Online citation source."""
@@ -43,28 +64,25 @@ class TestGenealogieOnlineCitationSource(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertEqual(adapters[0].source_id, "genealogieonline")
 
-    def test_find_key_from_page(self) -> None:
-        """Verify extracting identifier from citation page field."""
-        citation = Citation()
-        citation.set_page("stamboom-coret/I123")
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "stamboom-coret/I123")
+    def test_record_keys(self) -> None:
+        """Verify the people a citation cites are found, and only those."""
+        own = f"{GENEALOGIEONLINE_SOURCE_TITLE}: Tree A"
+        url = "https://www.genealogieonline.nl/en/tree-a/I123.php"
+        for page, title, keys in (
+            ("tree-a/I123", own, ["tree-a/I123"]),
+            (url, "Family Bible", ["tree-a/I123"]),
+            ("12", "Family Bible", []),
+            ("film/123", "Parish registers", []),
+        ):
+            with self.subTest(page=page, title=title):
+                citation = self._citation(page, title)
+                self.assertEqual(self.adapter.record_keys(self.db, citation), keys)
 
-    def test_find_key_from_url_attribute(self) -> None:
-        """Verify extracting identifier from URL attribute."""
-        citation = Citation()
-        attr = Attribute()
-        attr.set_type(AttributeType("URL"))
-        attr.set_value("https://www.genealogieonline.nl/stamboom-coret/I123.php")
+    def test_record_keys_from_attribute(self) -> None:
+        """Verify an address in an attribute is found."""
+        citation = self._citation("p. 4", "Family Bible")
+        attr = SrcAttribute()
+        attr.set_type("URL")
+        attr.set_value("https://www.genealogieonline.nl/tree-a/I123.php")
         citation.add_attribute(attr)
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "stamboom-coret/I123.php")
-
-    def test_find_key_from_source_title(self) -> None:
-        """Verify recognizing citation via source title."""
-        citation = Citation()
-        citation.set_page("I123")
-        source = Source()
-        source.set_title("Genealogie Online Publication: Stamboom Coret")
-        key = self.adapter.find_key(citation, source)
-        self.assertEqual(key, "I123")
+        self.assertEqual(self.adapter.record_keys(self.db, citation), ["tree-a/I123"])

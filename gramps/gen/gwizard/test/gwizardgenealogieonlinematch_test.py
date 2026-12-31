@@ -39,6 +39,7 @@ class TestGenealogieOnlineMatch(unittest.TestCase):
         self.assertEqual(extract_years(1860), (1860, 1860))
         self.assertEqual(extract_years({"jaar": 1860}), (1860, 1860))
         self.assertEqual(extract_years("1860-05-12"), (1860, 1860))
+        self.assertEqual(extract_years("BET 1800 AND 1805"), (1800, 1805))
         self.assertIsNone(extract_years(None))
 
     def test_candidate_from_record(self) -> None:

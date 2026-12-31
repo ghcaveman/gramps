@@ -50,11 +50,8 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
 from gramps.gen.gwizard.gwizardgenealogieonline import (
     GenealogieOnlineGWizard,
     GenealogieOnlineInterface,
-    extract_genealogieonline_id,
-    get_genealogieonline_id,
 )
 from gramps.gen.gwizard.gwizardgenealogieonlinematch import (
-    MatchQuery,
     match_text,
     score_genealogieonline_record,
 )
@@ -74,7 +71,9 @@ LOG = logging.getLogger(__name__)
 
 RESPONSE_MERGE = 1
 RESPONSE_SAVE_CSV = 2
-RESPONSE_LOAD_PUBS = 3
+
+# Most people one search lists.
+SEARCH_LIMIT = 500
 
 
 # ------------------------------------------------------------
@@ -84,7 +83,8 @@ RESPONSE_LOAD_PUBS = 3
 # ------------------------------------------------------------
 class GenealogieOnlineSearchDialog(Gtk.Dialog):
     """
-    Search and tree selection dialog for Genealogie Online publications.
+    Search dialog for the family trees the user has published on Genealogie
+    Online: the site's API does not search other people's trees.
     """
 
     def __init__(
@@ -201,54 +201,79 @@ class GenealogieOnlineSearchDialog(Gtk.Dialog):
         content.show_all()
 
     def cb_refresh_pubs(self, _widget: Any = None) -> None:
-        """Fetch and populate user's publications from Genealogie Online API."""
-        self.publications = self.client.get_publications()
+        """Fetch the user's publications and list them."""
         self.combo_pubs.remove_all()
+        self.publications = []
+        try:
+            self.publications = self.client.get_publications()
+        except RuntimeError as err:
+            show_error(str(err), self)
+            return
         for pub in self.publications:
-            title = pub.get("title") or pub.get("id") or "Tree"
             pub_id = str(pub.get("id") or "")
-            self.combo_pubs.append(pub_id, f"{title} ({pub_id})")
+            self.combo_pubs.append(pub_id, f"{pub.get('title') or pub_id} ({pub_id})")
         if self.publications:
             self.combo_pubs.set_active(0)
+        else:
+            show_error(_("You have no family trees on Genealogie Online."), self)
 
     def cb_search(self, _widget: Any = None) -> None:
-        """Execute the search query within the selected publication."""
-        active_pub_id = self.combo_pubs.get_active_id() or ""
+        """Find people in the selected publication, best match first."""
+        self.store.clear()
+        self.records = []
+        if not self.publications:
+            self.cb_refresh_pubs()
+        pub_id = self.combo_pubs.get_active_id() or ""
+        publication = next(
+            (p for p in self.publications if str(p.get("id") or "") == pub_id), None
+        )
+        if publication is None:
+            return
         given = self.entry_given.get_text().strip()
         surn = self.entry_surn.get_text().strip()
+        try:
+            found = self.client.get_individuals(
+                publication, name=surn or given, limit=SEARCH_LIMIT
+            )
+        except RuntimeError as err:
+            show_error(str(err), self)
+            return
 
-        if not active_pub_id and self.publications:
-            active_pub_id = str(self.publications[0].get("id") or "")
-
-        raw_inds = self.client.get_individuals(active_pub_id, limit=100)
-        self.records = raw_inds
-
+        target = target_query(
+            self.dbstate.db if self.dbstate else None, self.target_handle
+        )
         query = RecordQuery(
             given=given,
             surnames=[surn] if surn else [],
+            birth_year=target.birth_year if target else None,
+            death_year=target.death_year if target else None,
         )
-
-        self.store.clear()
-        for idx, rec in enumerate(self.records):
-            score = score_genealogieonline_record(rec, query)
-            match_str = f"{int(score.score)}%"
-
-            name = f"{rec.get('first_name', '')} {rec.get('surname', '')}".strip()
-            if not name:
-                name = str(rec.get("name") or "")
-
-            b_date = str(rec.get("birth_date") or rec.get("birth_year") or "")
-            d_date = str(rec.get("death_date") or rec.get("death_year") or "")
-            place = str(rec.get("birth_place") or rec.get("death_place") or "")
-            ident = str(rec.get("id") or "")
-
-            self.store.append([idx, match_str, name, b_date, d_date, place, ident])
+        scored = [(score_genealogieonline_record(rec, query), rec) for rec in found]
+        scored.sort(key=lambda pair: pair[0].score, reverse=True)
+        self.records = [rec for _score, rec in scored]
+        for idx, (score, rec) in enumerate(scored):
+            self.store.append(
+                [
+                    idx,
+                    match_text(score),
+                    f"{rec['given_name']} {rec['surname']}".strip(),
+                    rec["birth_date"],
+                    rec["death_date"],
+                    rec["birth_place"] or rec["death_place"],
+                    rec["id"],
+                ]
+            )
 
     def cb_response(self, _dialog: Any, response_id: int) -> None:
-        """Handle response buttons."""
+        """
+        Run Merge and Save as CSV without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self._do_merge()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             self._do_save_csv()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
             self.destroy()
@@ -268,19 +293,24 @@ class GenealogieOnlineSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merge_genealogieonline_record(
+        merged, message = merge_genealogieonline_record(
             self.dbstate,
             rec,
             self.target_handle,
             parent=self,
         )
+        if not merged and message:
+            show_error(message, self)
 
     def _do_save_csv(self) -> None:
         """Export the current search results table as a CSV file."""
-        surn = self.entry_surn.get_text().strip() or "genealogieonline"
         db = self.dbstate.db if self.dbstate else None
-        filename = results_csv_name("GenealogieOnline", db, self.target_handle)
-        save_tree_as_csv(self.treeview, self, filename)
+        save_tree_as_csv(
+            self.treeview,
+            _("Save Genealogie Online Results as CSV"),
+            results_csv_name("genealogieonline", db, self.target_handle),
+            parent=self,
+        )
 
     def get_query_parameters(self) -> dict[str, Any]:
         """Return dictionary of query inputs."""
@@ -297,6 +327,34 @@ class GenealogieOnlineSearchDialog(Gtk.Dialog):
 # Merge and Flow Helpers
 #
 # ------------------------------------------------------------
+def show_error(message: str, parent: Any = None) -> None:
+    """Show why a search or merge could not be done."""
+    from gramps.gui.dialog import ErrorDialog
+
+    ErrorDialog(_("GWizard Genealogie Online Merge"), message, parent=parent)
+
+
+def _event_year(db: Any, ref: Any) -> int | None:
+    """Return the year of an event reference, or None."""
+    event = db.get_event_from_handle(ref.ref) if ref else None
+    return (event.get_date_object().get_year() or None) if event else None
+
+
+def target_query(db: Any, target_handle: PersonHandle | None) -> RecordQuery | None:
+    """Return the target person's name and years to score by, None without one."""
+    person = db.get_person_from_handle(target_handle) if db and target_handle else None
+    if person is None:
+        return None
+    name = person.get_primary_name()
+    surname = str(surname_text(name) or "")
+    return RecordQuery(
+        given=str(name.get_first_name() or ""),
+        surnames=[surname] if surname else [],
+        birth_year=_event_year(db, person.get_birth_ref()),
+        death_year=_event_year(db, person.get_death_ref()),
+    )
+
+
 def merge_genealogieonline_record(
     dbstate: Any,
     record: dict[str, Any],
@@ -311,7 +369,16 @@ def merge_genealogieonline_record(
         return False, _("No open database available for merge.")
 
     gwizard = GenealogieOnlineGWizard(db)
-    if not gwizard.run_step("connect", records_data=[record]):
+    # A cited person is known only by ID: the incoming person then takes the
+    # target's name, so the merge window has no name difference to offer.
+    query = target_query(db, target_handle) or RecordQuery()
+    if not gwizard.run_step(
+        "connect",
+        records_data=[record],
+        publication_title=str(record.get("publication") or ""),
+        given_name=query.given,
+        surname=query.surnames[0] if query.surnames else "",
+    ):
         return False, _("Could not configure Genealogie Online connection.")
     gwizard.run_step("load")
 
