@@ -1689,6 +1689,29 @@ class GedGWizard(GWizardBase):
             )
         return entries
 
+    def apply_with_id(self, key: str, attribute_name: str, **kwargs: Any) -> bool:
+        """
+        Apply resolutions for an archive whose merge window lists its record's
+        ID in a row of its own, under ``key``. The ID is an attribute of the
+        incoming person, so choosing that row copies the attribute, in the
+        same transaction as everything else.
+
+        :param key: The row's key in the resolutions.
+        :param attribute_name: The name of the attribute holding the ID.
+        :returns: True if successfully applied and committed.
+        """
+        resolutions = dict(kwargs.get("resolutions") or {})
+        chosen = resolutions.pop(key, None) == "source"
+        source_db = self.context.get("source_db")
+        person = safe_get_person(source_db, kwargs.get("source_person_handle"))
+        if chosen and person is not None:
+            for index, attribute in extra_items("attribute", person, source_db):
+                if str(attribute.get_type()) == attribute_name:
+                    resolutions[f"attribute:{index}"] = "source"
+        kwargs["resolutions"] = resolutions
+        # The archive's own _apply calls this one.
+        return GedGWizard._apply(self, **kwargs)
+
     def _apply(self, **kwargs: Any) -> bool:
         """
         Apply resolutions by updating an existing person or adding as a new person in target db.
