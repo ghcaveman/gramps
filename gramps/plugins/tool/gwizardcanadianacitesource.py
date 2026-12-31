@@ -41,9 +41,17 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
+    CitationItem,
     CitationSource,
     citation_source_title,
     citation_text,
+    has_connection,
+)
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    ROUTE_MAYBE,
+    ROUTE_NO,
+    ROUTE_YES,
+    TYPE_TREE,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.gwizard.gwizardcanadiana import CANADIANA_SOURCE_TITLE
@@ -55,6 +63,36 @@ LOG = logging.getLogger(__name__)
 
 _URL_RE = re.compile(r"canadiana\.ca/view/([a-zA-Z0-9_.-]+)", re.IGNORECASE)
 _REEL_RE = re.compile(r"^(?:oocihm\.)?lac_reel_([a-z]+)(\d+)$", re.IGNORECASE)
+
+# Canada, with its provinces' older names. "Ontario" is a town in California.
+_COUNTRIES = frozenset(
+    {"canada", "upper canada", "lower canada", "canada west", "canada east"}
+)
+_REGIONS = (
+    frozenset("""ontario quebec québec manitoba saskatchewan alberta newfoundland yukon
+    nunavut acadia acadie ont que on qc ns nb pei pe mb sk ab bc nl""".split())
+    | {
+        "nova scotia",
+        "new brunswick",
+        "prince edward island",
+        "british columbia",
+        "newfoundland and labrador",
+        "northwest territories",
+        "north-west territories",
+        "cape breton",
+        "new france",
+        "nouvelle-france",
+        "red river settlement",
+        "rupert's land",
+    }
+)
+# "Alberta" (a first name) and "New Brunswick" (New Jersey) are left out.
+_TEXT_RE = re.compile(
+    r"\b(?:canada|canadian|canadien(?:ne)?s?|ontario(?!,?\s+calif)|qu[eé]bec"
+    r"|nova scotia|manitoba|saskatchewan|british columbia|newfoundland"
+    r"|prince edward island)\b",
+    re.IGNORECASE,
+)
 
 
 def reel_key(value: str) -> str:
@@ -100,6 +138,19 @@ class CanadianaCitationSource(CitationSource):
     def record_keys(self, db: Any, citation: Citation) -> list[str]:
         """Return the Canadiana reel IDs the citation cites."""
         return cited_records(db, citation)
+
+    def route(self, item: CitationItem) -> str | None:
+        """
+        Only citations, or people, with a Canadian connection are worth a
+        search, which takes ten seconds and finds whole reels.
+        """
+        if item.record_keys.get(self.source_id):
+            return ROUTE_YES
+        if item.record_type == TYPE_TREE or not has_connection(
+            item, _COUNTRIES, _REGIONS, _TEXT_RE
+        ):
+            return ROUTE_NO
+        return ROUTE_MAYBE
 
     def open_record(
         self,
