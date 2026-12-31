@@ -41,11 +41,16 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
+    citation_source_title,
+    citation_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
-from gramps.gen.gwizard.gwizardvaopendata import extract_va_decedent_id
-from gramps.gen.lib import Citation, Source
+from gramps.gen.gwizard.gwizardvaopendata import (
+    VA_SOURCE_TITLE,
+    cited_va_decedent_ids,
+    extract_va_decedent_id,
+)
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
@@ -61,7 +66,6 @@ class VAOpenDataCitationSource(CitationSource):
     """Citation adapter identifying VA Nationwide Gravesite Locator references."""
 
     source_id = "vaopendata"
-    title = "VA Gravesite Locator"
 
     def __init__(self, client: Any = None) -> None:
         """Initialize the VA citation source."""
@@ -75,42 +79,17 @@ class VAOpenDataCitationSource(CitationSource):
             self._client = VAOpenDataInterface()
         return self._client
 
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract a VA decedent identifier from a citation or source."""
-        page = str(citation.get_page() or "").strip()
-        key = extract_va_decedent_id(page)
-        if key:
-            return key
-
-        if source:
-            stitle = str(source.get_title() or "").lower()
-            if (
-                "gravesite locator" in stitle
-                or "national cemetery" in stitle
-                or "va burials" in stitle
-            ):
-                if page:
-                    return page
-
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_va_decedent_id(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
-            return []
-        return []
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """
+        Return the decedent IDs the citation cites: those its page, notes or
+        attributes name, and a bare number as the page of the VA's source.
+        """
+        found = cited_va_decedent_ids(citation_text(db, citation))
+        if citation_source_title(db, citation).startswith(VA_SOURCE_TITLE):
+            key = extract_va_decedent_id(str(citation.get_page() or ""))
+            if key and key not in found:
+                found.insert(0, key)
+        return found
 
     def open_record(
         self,

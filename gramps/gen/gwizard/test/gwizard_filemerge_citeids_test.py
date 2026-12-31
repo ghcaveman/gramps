@@ -72,7 +72,6 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     ID_LOC_PAGE,
     ID_LOC_TITLE,
     ID_NARA,
-    ID_VA_BURIAL,
     ID_WIKIDATA,
     ID_WIKITREE,
     ROUTE_MAYBE,
@@ -181,7 +180,7 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(found[0].kind, ID_LOC_PAGE)
 
     def test_other_sites(self) -> None:
-        """IA, DPLA, Europeana, WikiTree, Geni, Find a Grave, BillionGraves, Ancestry, VA."""
+        """IA, DPLA, Europeana, WikiTree, Geni, Find a Grave, BillionGraves, Ancestry."""
         kinds = _kinds(
             "https://archive.org/details/historyofsmithfa00smit "
             "https://dp.la/item/0123456789abcdef0123456789abcdef "
@@ -190,8 +189,7 @@ class ExtractIdsTest(unittest.TestCase):
             "https://www.geni.com/people/John-Smith/6000000012345678 "
             "https://www.findagrave.com/memorial/12345678/john-smith "
             "https://billiongraves.com/grave/John-Smith/87654321 "
-            "https://search.ancestry.com/cgi-bin/sse.dll?dbid=2442&h=12345 "
-            "https://gravelocator.cem.va.gov/index.html?cemetery=&id=8421099"
+            "https://search.ancestry.com/cgi-bin/sse.dll?dbid=2442&h=12345"
         )
         self.assertEqual(kinds[ID_IA], "historyofsmithfa00smit")
         self.assertEqual(kinds[ID_DPLA], "0123456789abcdef0123456789abcdef")
@@ -201,7 +199,6 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(kinds[ID_FINDAGRAVE], "12345678")
         self.assertEqual(kinds[ID_BILLIONGRAVES], "87654321")
         self.assertEqual(kinds[ID_ANCESTRY], "2442:12345")
-        self.assertEqual(kinds[ID_VA_BURIAL], "8421099")
 
     def test_cemetery_sources_and_routing(self) -> None:
         """Find a Grave and BillionGraves route to FamilySearch and cemetery type."""
@@ -223,18 +220,6 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(record_type("", fg_found), TYPE_CEMETERY)
         self.assertEqual(route(TYPE_CEMETERY, "familysearch", fg_found), ROUTE_YES)
         self.assertEqual(route(TYPE_CEMETERY, "familysearch", found), ROUTE_YES)
-
-    def test_va_burial_routing(self) -> None:
-        """VA burial citations route to vaopendata and cemetery/military types."""
-        va_found = extract_ids(
-            "https://gravelocator.cem.va.gov/index.html?cemetery=&id=8421099"
-        )
-        self.assertEqual(len(va_found), 1)
-        self.assertEqual(va_found[0].kind, ID_VA_BURIAL)
-        self.assertEqual(va_found[0].source_id, "vaopendata")
-        self.assertEqual(record_type("", va_found), TYPE_CEMETERY)
-        self.assertEqual(route(TYPE_CEMETERY, "vaopendata", va_found), ROUTE_YES)
-        self.assertEqual(route(TYPE_MILITARY, "vaopendata", va_found), ROUTE_YES)
 
     def test_ancestry_apid(self) -> None:
         """A GEDCOM _APID gives collection and record."""

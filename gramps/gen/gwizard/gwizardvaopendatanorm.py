@@ -95,8 +95,13 @@ US_STATES: dict[str, str] = {
     "PUERTO RICO": "PR",
 }
 
+# Their names by postal code, for the places of a record.
+US_STATE_NAMES: dict[str, str] = {
+    code: name.title().replace(" Of ", " of ") for name, code in US_STATES.items()
+}
+
 _MILITARY_TITLE_RE = re.compile(
-    r"\b(PVT|PFC|CPL|SGT|SSGT|TSGT|1SG|SGM|2LT|1LT|CPT|MAJ|LTC|COL|GEN|ENS|LTJG|LT|LCDR|CDR|CAPT|ADM|SEAMAN|AIRMAN|VET|VETERAN)\b\.?",
+    r"^(?:PVT|PFC|CPL|SGT|SSGT|TSGT|1SG|SGM|2LT|1LT|CPT|MAJ|LTC|COL|GEN|ENS|LTJG|LT|LCDR|CDR|CAPT|ADM|SEAMAN|AIRMAN|VET|VETERAN)\b\.?\s+",
     re.IGNORECASE,
 )
 
@@ -142,10 +147,9 @@ def format_cemetery_plot(
 
 
 def clean_search_term(term: str) -> str:
-    """Remove common military prefixes or noise tokens."""
-    text = (term or "").strip()
-    text = _MILITARY_TITLE_RE.sub(" ", text)
-    return " ".join(text.split())
+    """Remove a military rank written before a name."""
+    text = " ".join((term or "").split())
+    return _MILITARY_TITLE_RE.sub("", text)
 
 
 # ------------------------------------------------------------
@@ -159,7 +163,6 @@ class VAOpenDataSearchPlan:
 
     last_name: str = ""
     first_name: str = ""
-    state: str = ""
     birth_year: int | None = None
     death_year: int | None = None
     decedent_id: str | None = None
@@ -169,8 +172,12 @@ class VAOpenDataSearchPlan:
 def build_search_plan(query: RecordQuery) -> VAOpenDataSearchPlan:
     """Build a search plan from a RecordQuery for the Multi-Archive Record Scan."""
     surnames = getattr(query, "surnames", []) or []
-    surname = clean_search_term(surnames[0]) if surnames else ""
-    given = clean_search_term(getattr(query, "given", "") or "")
+    # A wife is buried under her married name, which the query also lists.
+    surname = ",".join(
+        name for name in (clean_search_term(text) for text in surnames) if name
+    )
+    # The first name only: the record may have a middle initial, or none.
+    given = clean_search_term(getattr(query, "given", "") or "").split(" ")[0]
 
     if not surname:
         return VAOpenDataSearchPlan(skip=True)
@@ -178,19 +185,10 @@ def build_search_plan(query: RecordQuery) -> VAOpenDataSearchPlan:
     by = query.birth_year if query.birth_year and query.birth_year > 0 else None
     dy = query.death_year if query.death_year and query.death_year > 0 else None
 
-    # Check place hints for state
-    state_code = ""
-    places = getattr(query, "places", []) or []
-    for pl in places:
-        st = normalize_state(str(pl))
-        if st and len(st) == 2 and st in US_STATES.values():
-            state_code = st
-            break
-
+    # Not the state: people are often buried in another one than they lived in.
     return VAOpenDataSearchPlan(
         last_name=surname,
         first_name=given,
-        state=state_code,
         birth_year=by,
         death_year=dy,
         skip=False,

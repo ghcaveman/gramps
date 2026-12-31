@@ -31,6 +31,7 @@ import os
 import tempfile
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 # -------------------------------------------------------------------------
 #
@@ -40,14 +41,21 @@ from typing import Any
 from gramps.gen.db.txn import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, EventType, Person, PlaceType
+from ..gwizard_filemerge_recordscan import RecordSourceThrottled
 from ..gwizardvaopendata import (
+    VA_DATA_URL,
     VA_ID_ATTRIBUTE,
+    VA_ID_KEY,
     VAOpenDataGWizard,
     VAOpenDataInterface,
     extract_va_decedent_id,
     get_va_decedent_id,
     is_va_decedent_id,
+    is_veteran,
+    relationship_text,
+    service_text,
     va_date_to_gramps,
+    va_record_url,
 )
 
 SAMPLE_VA_RECORDS: list[dict[str, Any]] = [
@@ -56,8 +64,8 @@ SAMPLE_VA_RECORDS: list[dict[str, Any]] = [
         "d_first_name": "JOHN",
         "d_mid_name": "PAUL",
         "d_last_name": "SMITH",
-        "d_birth_date": "1920-04-15",
-        "d_death_date": "1995-11-20",
+        "d_birth_date": "04/15/1920",
+        "d_death_date": "11/20/1995",
         "cem_name": "NATIONAL MEMORIAL CEMETERY OF ARIZONA",
         "cem_addr_one": "23029 NORTH CAVE CREEK ROAD",
         "city": "PHOENIX",
@@ -68,6 +76,7 @@ SAMPLE_VA_RECORDS: list[dict[str, Any]] = [
         "branch": "US ARMY",
         "rank": "SGT",
         "war": "WORLD WAR II",
+        "relationship": "Veteran (Self)",
     },
     {
         "decedent_id": "8421100",
@@ -82,7 +91,12 @@ SAMPLE_VA_RECORDS: list[dict[str, Any]] = [
         "section_id": "14",
         "row_num": "C",
         "site_num": "104",
-        "relationship": "WIFE",
+        "relationship": "Wife",
+        "v_first_name": "JOHN",
+        "v_last_name": "SMITH",
+        "branch": "US ARMY",
+        "rank": "SGT",
+        "war": "WORLD WAR II",
     },
 ]
 
@@ -93,7 +107,7 @@ SAMPLE_VA_RECORDS: list[dict[str, Any]] = [
 #
 # ------------------------------------------------------------
 class TestVAOpenData(unittest.TestCase):
-    """Test VA Open Data identifiers, OData filter building, and GWizard loading."""
+    """Test VA Open Data identifiers, searches, and GWizard loading."""
 
     def setUp(self) -> None:
         """Create test in-memory database."""
@@ -112,22 +126,10 @@ class TestVAOpenData(unittest.TestCase):
         self.assertFalse(is_va_decedent_id("not-an-id"))
 
         self.assertEqual(extract_va_decedent_id("8421099"), "8421099")
-        self.assertEqual(
-            extract_va_decedent_id(
-                "https://gravelocator.cem.va.gov/index.html?cemetery=&id=8421099"
-            ),
-            "8421099",
-        )
-        self.assertEqual(
-            extract_va_decedent_id(
-                "https://data.va.gov/resource/burial?decedent_id=8421099"
-            ),
-            "8421099",
-        )
-        self.assertEqual(
-            extract_va_decedent_id("VA Decedent ID: 8421099 in plot 104"),
-            "8421099",
-        )
+        for text in (va_record_url("8421099"), "VA Decedent ID: 8421099 in plot 104"):
+            self.assertEqual(extract_va_decedent_id(text), "8421099")
+        for text in ("Richmond, VA 23220", "Gravesite 4417", "8421099 x"):
+            self.assertIsNone(extract_va_decedent_id(text))
 
         p = Person()
         attr = Attribute()
@@ -154,27 +156,62 @@ class TestVAOpenData(unittest.TestCase):
         empty_date = va_date_to_gramps("")
         self.assertTrue(empty_date.is_empty())
 
-    def test_odata_filter_construction(self) -> None:
-        """Test constructing OData v4 $filter queries."""
+    def test_where(self) -> None:
+        """The condition sent to the site."""
         client = VAOpenDataInterface()
-        f1 = client.build_odata_filter(
-            last_name="Smith",
-            first_name="John",
-            state="PA",
-            birth_year=1920,
-            death_year=1995,
+        self.assertEqual(
+            client.build_where(last_name="O'Brien, Smith", first_name="John"),
+            "upper(d_last_name) in ('O''BRIEN', 'OBRIEN', 'SMITH') "
+            "AND upper(d_first_name) like 'JOHN%'",
         )
-        self.assertIn("d_last_name eq 'Smith'", f1)
-        self.assertIn("startswith(d_first_name, 'John')", f1)
-        self.assertIn("state eq 'PA'", f1)
-        self.assertIn("year(d_birth_date) eq 1920", f1)
-        self.assertIn("year(d_death_date) eq 1995", f1)
+        self.assertEqual(
+            client.build_where(state="Pennsylvania, WV"), "state in ('PA', 'WV')"
+        )
+        near = client.build_where(birth_year=1920)
+        self.assertIn("d_birth_date like '%1918' OR", near)
+        self.assertNotIn("NULL", near)
+        both = client.build_where(birth_year=1920, death_year="1995")
+        self.assertIn("'%1997') OR d_death_date IS NULL)", both)
+        self.assertEqual(
+            client.build_where(decedent_id="8421099"), "decedent_id='8421099'"
+        )
+        with self.assertRaises(RuntimeError):
+            client.build_where(decedent_id="John")
 
-        f_id = client.build_odata_filter(decedent_id="8421099")
-        self.assertEqual(f_id, "decedent_id eq 8421099")
+    def test_search(self) -> None:
+        """A search asks the VA's dataset; a failed one is raised, not empty."""
+        client = VAOpenDataInterface()
+        with patch("requests.get") as get:
+            get.return_value.status_code = 200
+            get.return_value.json.return_value = SAMPLE_VA_RECORDS
+            self.assertEqual(
+                client.search_records(last_name="Smith", limit=5), SAMPLE_VA_RECORDS
+            )
+            self.assertEqual(get.call_args.args, (VA_DATA_URL,))
+            self.assertEqual(get.call_args.kwargs["params"]["$limit"], "5")
+            get.return_value.json.return_value = {"error": True}
+            with self.assertRaises(RuntimeError):
+                client.search_records(last_name="Smith")
+            get.return_value.status_code = 429
+            with self.assertRaises(RecordSourceThrottled):
+                client.search_records(last_name="Smith")
+            get.return_value.status_code = 400
+            with self.assertRaises(RuntimeError):
+                client.search_records(last_name="Smith")
+            get.reset_mock()
+            self.assertEqual(client.search_records(), [])
+            get.assert_not_called()
 
-        f_multi = client.build_odata_filter(state="PA, WV")
-        self.assertIn("state eq 'PA' or state eq 'WV'", f_multi)
+    def test_whose_service(self) -> None:
+        """A wife's record gives her husband's service, not hers."""
+        veteran, wife = SAMPLE_VA_RECORDS
+        self.assertTrue(is_veteran(veteran))
+        self.assertFalse(is_veteran(wife))
+        self.assertEqual(relationship_text(wife), "Wife of JOHN SMITH")
+        self.assertEqual(service_text(wife), "SGT - US ARMY - WORLD WAR II")
+        same = {"d_first_name": "A", "d_last_name": "B"}
+        self.assertFalse(is_veteran(same))
+        self.assertTrue(is_veteran({**same, "v_first_name": "A", "v_last_name": "B"}))
 
     def test_gwizard_load_and_merge(self) -> None:
         """Test loading VA records into in-memory source_db and applying merge."""
@@ -240,10 +277,27 @@ class TestVAOpenData(unittest.TestCase):
         self.assertIn("SGT", mil_events[0].get_description())
         self.assertIn("US ARMY", mil_events[0].get_description())
 
+        # The data has no burial date.
+        self.assertTrue(bur_ev.get_date_object().is_empty())
+        state = source_db.get_place_from_handle(
+            source_db.get_place_from_handle(cem_pl.get_placeref_list()[0].ref)
+            .get_placeref_list()[0]
+            .ref
+        )
+        self.assertEqual(state.get_name().get_value(), "Arizona")
+
+        # The wife did not serve; her burial says whose wife she was.
+        wife = [
+            source_db.get_event_from_handle(r.ref)
+            for r in people[1].get_event_ref_list()
+        ]
+        self.assertNotIn(EventType.MILITARY_SERV, [e.get_type() for e in wife])
+        self.assertIn("Wife of JOHN SMITH", wife[-1].get_description())
+
         # Decedent ID & URL
         self.assertEqual(get_va_decedent_id(p0), "8421099")
         urls = [u.get_path() for u in p0.get_url_list()]
-        self.assertTrue(any("id=8421099" in u for u in urls))
+        self.assertEqual(urls, [va_record_url("8421099")])
 
         # Test apply
         with DbTxn("Add target person", self.db) as trans:
@@ -251,22 +305,28 @@ class TestVAOpenData(unittest.TestCase):
             target.set_handle("target_handle")
             self.db.add_person(target, trans)
 
-        applied = gwizard._apply(
-            target_person_handle="target_handle",
-            source_person_handle=p0.handle,
-            resolutions={},
-        )
-        self.assertTrue(applied)
-        updated_target = self.db.get_person_from_handle("target_handle")
-        self.assertIsNotNone(updated_target)
-        assert updated_target is not None
-        self.assertEqual(get_va_decedent_id(updated_target), "8421099")
+        for resolutions, saved in (
+            ({}, None),
+            ({VA_ID_KEY: "source", "birth_event": "source"}, "8421099"),
+        ):
+            applied = gwizard.run_step(
+                "apply",
+                target_person_handle="target_handle",
+                source_person_handle=p0.handle,
+                resolutions=resolutions,
+            )
+            self.assertTrue(applied)
+            updated_target = self.db.get_person_from_handle("target_handle")
+            assert updated_target is not None
+            self.assertEqual(get_va_decedent_id(updated_target), saved)
+            self.assertEqual(bool(updated_target.get_birth_ref()), saved is not None)
 
     def test_bulk_file_loading(self) -> None:
         """Test loading bulk CSV export file."""
         csv_content = (
             "decedent_id,d_first_name,d_mid_name,d_last_name,d_birth_date,d_death_date,cem_name,city,state,section_id,row_num,site_num\n"
-            "990011,GEORGE,A,WASHINGTON,1925-01-01,1980-05-05,INDIANAPOLIS NATIONAL CEMETERY,INDIANAPOLIS,IN,B,2,42\n"
+            "990010,MARTHA,,O'HARA,01/01/1925,,INDIANAPOLIS NATIONAL CEMETERY,INDIANAPOLIS,IN,B,2,41\n"
+            "990011,GEORGE,A,WASHINGTON,01/01/1925,05/05/1980,INDIANAPOLIS NATIONAL CEMETERY,INDIANAPOLIS,IN,B,2,42\n"
         )
         with tempfile.NamedTemporaryFile(
             "w", suffix=".csv", delete=False, encoding="utf-8"
@@ -275,11 +335,17 @@ class TestVAOpenData(unittest.TestCase):
             temp_path = tf.name
 
         try:
-            records = VAOpenDataInterface.load_file(temp_path)
+            records = VAOpenDataInterface.load_file(
+                temp_path, limit=1, last_name="Washington", death_year="1981"
+            )
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0]["decedent_id"], "990011")
             self.assertEqual(records[0]["d_first_name"], "GEORGE")
             self.assertEqual(records[0]["cem_name"], "INDIANAPOLIS NATIONAL CEMETERY")
+            found = VAOpenDataInterface.load_file(temp_path, last_name="Ohara")
+            self.assertEqual([r["decedent_id"] for r in found], ["990010"])
+            with self.assertRaises(RuntimeError):
+                VAOpenDataInterface.load_file(temp_path + ".missing")
         finally:
             if os.path.isfile(temp_path):
                 os.remove(temp_path)

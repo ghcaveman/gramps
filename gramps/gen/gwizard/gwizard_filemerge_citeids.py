@@ -149,7 +149,6 @@ ID_WIKITREE = "wikitree"
 ID_GENI = "geni"
 ID_FINDAGRAVE = "findagrave"
 ID_BILLIONGRAVES = "billiongraves"
-ID_VA_BURIAL = "va_burial"
 ID_ANCESTRY = "ancestry"
 ID_ANCESTRY_PERSON = "ancestry_person"
 ID_WIKIDATA = "wikidata"
@@ -168,7 +167,6 @@ ID_SOURCES: dict[str, str] = {
     ID_GENI: "geni",
     ID_FINDAGRAVE: "familysearch",
     ID_BILLIONGRAVES: "familysearch",
-    ID_VA_BURIAL: "vaopendata",
     ID_ANCESTRY: "",
     ID_ANCESTRY_PERSON: "",
     ID_WIKIDATA: "wikidata",
@@ -189,7 +187,6 @@ CITED_KINDS = frozenset(
         ID_WIKITREE,
         ID_GENI,
         ID_WIKIDATA,
-        ID_VA_BURIAL,
     }
 )
 
@@ -236,7 +233,6 @@ class RecordId:
             ID_GENI: _("Geni profile"),
             ID_FINDAGRAVE: _("Find a Grave memorial"),
             ID_BILLIONGRAVES: _("BillionGraves record"),
-            ID_VA_BURIAL: _("VA burial record"),
             ID_ANCESTRY: _("Ancestry record"),
             ID_ANCESTRY_PERSON: _("Ancestry tree person"),
             ID_WIKIDATA: _("Wikidata entity"),
@@ -315,20 +311,6 @@ _BILLIONGRAVES_RE = (
     ),
     re.compile(
         r"Billion\s*Graves[^\n]{0,60}?(?:record|grave|memorial|ID)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
-        re.I,
-    ),
-)
-_VA_BURIAL_RE = (
-    re.compile(
-        r"gravelocator\.cem\.va\.gov/(?:index\.html\?[^#\s]*id=|record/|details/)(\d{2,12})\b",
-        re.I,
-    ),
-    re.compile(
-        r"data\.va\.gov/(?:resource/|burial/|[^#\s]*[?&]decedent_id=)(\d{2,12})\b",
-        re.I,
-    ),
-    re.compile(
-        r"\b(?:VA|Decedent|Gravesite)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{4,12})\b",
         re.I,
     ),
 )
@@ -440,11 +422,6 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             ident = match.group(1)
             url = f"https://billiongraves.com/grave/{ident}"
             _add(found, RecordId(ID_BILLIONGRAVES, ident, ident, url, where))
-    for regex in _VA_BURIAL_RE:
-        for match in regex.finditer(text):
-            ident = match.group(1)
-            url = f"https://gravelocator.cem.va.gov/index.html?cemetery=&id={ident}"
-            _add(found, RecordId(ID_VA_BURIAL, ident, ident, url, where))
     for regex in _ANCESTRY_RE:
         for match in regex.finditer(text):
             named = match.groupdict()
@@ -899,7 +876,6 @@ _ID_TYPES: dict[str, str] = {
     ID_LOC_TITLE: TYPE_NEWSPAPER,
     ID_FINDAGRAVE: TYPE_CEMETERY,
     ID_BILLIONGRAVES: TYPE_CEMETERY,
-    ID_VA_BURIAL: TYPE_CEMETERY,
     ID_ANCESTRY_PERSON: TYPE_TREE,
 }
 
@@ -984,7 +960,6 @@ ROUTES: dict[str, dict[str, str]] = {
     TYPE_MILITARY: {
         "nara": ROUTE_YES,
         "familysearch": ROUTE_YES,
-        "vaopendata": ROUTE_YES,
         "ia": ROUTE_MAYBE,
         "dpla": ROUTE_MAYBE,
         "loc": ROUTE_MAYBE,
@@ -1014,7 +989,6 @@ ROUTES: dict[str, dict[str, str]] = {
         "ia": ROUTE_MAYBE,
     },
     TYPE_CEMETERY: {
-        "vaopendata": ROUTE_YES,
         "familysearch": ROUTE_MAYBE,
         "wikitree": ROUTE_MAYBE,
         "geni": ROUTE_MAYBE,

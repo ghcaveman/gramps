@@ -35,7 +35,10 @@ from unittest.mock import Mock, patch
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.lib import Attribute, Citation, Source
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardvaopendata import va_record_url
+from gramps.gen.lib import Citation, Source
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardvaopendatacitesource import (
     VAOpenDataCitationSource,
@@ -56,21 +59,27 @@ class TestVAOpenDataCitationSource(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0].source_id, "vaopendata")
 
-    def test_find_key(self) -> None:
-        """Verify extracting decedent key from page, source, or attribute."""
-        cit = Citation()
-        cit.set_page("Decedent ID 8421099")
-        src = Source()
-        src.set_title("VA Nationwide Gravesite Locator")
-        self.assertEqual(self.adapter.find_key(cit, src), "8421099")
-
-        cit_url = Citation()
-        attr = Attribute()
-        attr.set_value(
-            "https://gravelocator.cem.va.gov/index.html?cemetery=&id=8421099"
-        )
-        cit_url.add_attribute(attr)
-        self.assertEqual(self.adapter.find_key(cit_url, src), "8421099")
+    def test_record_keys(self) -> None:
+        """The page of the VA's source, or a record named anywhere."""
+        db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        with DbTxn("test", db) as trans:
+            for title, page, keys in (
+                ("VA Nationwide Gravesite Locator", "Decedent ID 8421099", ["8421099"]),
+                ("VA Nationwide Gravesite Locator", "8421099", ["8421099"]),
+                ("Burials", f"see {va_record_url('8421099')}", ["8421099"]),
+                ("Burials", "8421099", []),
+                ("Virginia Deaths", "Richmond, VA 23220", []),
+            ):
+                source = Source()
+                source.set_title(title)
+                db.add_source(source, trans)
+                citation = Citation()
+                citation.set_reference_handle(source.get_handle())
+                citation.set_page(page)
+                with self.subTest(title=title, page=page):
+                    self.assertEqual(self.adapter.record_keys(db, citation), keys)
 
     def test_open_record(self) -> None:
         """Verify open_record delegates to VAOpenDataSource.open_merge."""

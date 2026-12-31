@@ -36,6 +36,7 @@ from unittest.mock import Mock, patch
 #
 # -------------------------------------------------------------------------
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizardvaopendata import va_record_url
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardvaopendatasource import (
@@ -47,8 +48,8 @@ SAMPLE_REC = {
     "decedent_id": "8421099",
     "d_first_name": "JOHN",
     "d_last_name": "SMITH",
-    "d_birth_date": "1920-04-15",
-    "d_death_date": "1995-11-20",
+    "d_birth_date": "04/15/1920",
+    "d_death_date": "11/20/1995",
     "cem_name": "NATIONAL CEMETERY",
     "city": "PHOENIX",
     "state": "AZ",
@@ -83,6 +84,24 @@ class TestVAOpenDataSource(unittest.TestCase):
         self.assertEqual(match.key, "8421099")
         self.assertIn("SMITH", match.label)
         self.assertEqual(match.candidate.given, "JOHN")
+        self.assertEqual(match.url, va_record_url("8421099"))
+        # People are buried in other states than they lived in.
+        self.assertNotIn("state", self.client.search_records.call_args.kwargs)
+
+    def test_failure_is_raised(self) -> None:
+        """A failed search is not saved as one that found nothing."""
+        self.client.search_records.side_effect = RuntimeError("down")
+        with self.assertRaises(RuntimeError):
+            self.source.search(self.query)
+
+    def test_lookup(self) -> None:
+        """A linked record is read again by its ID."""
+        self.client.get_record.return_value = SAMPLE_REC
+        match = self.source.lookup("8421099")
+        assert match is not None
+        self.assertEqual(match.label, "SMITH, JOHN (NATIONAL CEMETERY)")
+        self.client.get_record.return_value = None
+        self.assertIsNone(self.source.lookup("1"))
 
     def test_linked_key(self) -> None:
         """Verify reading stored VA Decedent ID attribute."""

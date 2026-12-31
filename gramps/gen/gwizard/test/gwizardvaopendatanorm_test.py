@@ -72,19 +72,22 @@ class TestVAOpenDataNorm(unittest.TestCase):
         self.assertEqual(clean_search_term("SGT John"), "John")
         self.assertEqual(clean_search_term("PFC Smith"), "Smith")
         self.assertEqual(clean_search_term("Mary"), "Mary")
+        # A name that is also a rank, where a rank is not written.
+        self.assertEqual(clean_search_term("Major"), "Major")
+        self.assertEqual(clean_search_term("Col"), "Col")
 
     def test_build_search_plan(self) -> None:
         """Test constructing search plan from a RecordQuery."""
         q = RecordQuery(
-            given="SGT John",
-            surnames=["Smith"],
+            given="SGT John Paul",
+            surnames=["Smith", "Jones"],
             birth_year=1920,
             death_year=1995,
             places=["Pennsylvania, USA"],
         )
         plan = build_search_plan(q)
         self.assertFalse(plan.skip)
-        self.assertEqual(plan.last_name, "Smith")
+        self.assertEqual(plan.last_name, "Smith,Jones")
         self.assertEqual(plan.first_name, "John")
         self.assertEqual(plan.birth_year, 1920)
         self.assertEqual(plan.death_year, 1995)

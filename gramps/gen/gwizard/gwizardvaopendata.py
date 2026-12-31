@@ -19,7 +19,7 @@
 #
 
 """
-VA Nationwide Gravesite Locator (Open Data & OData API) implementation
+VA Nationwide Gravesite Locator (VA open data) implementation
 of the GWizard import and merge framework.
 """
 
@@ -31,12 +31,13 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import csv
+import itertools
 import json
 import logging
 import os
 import re
-from typing import Any
-from urllib.parse import quote, urlencode
+from typing import Any, Iterable
+from urllib.parse import quote
 
 # -------------------------------------------------------------------------
 #
@@ -73,6 +74,7 @@ from gramps.gen.lib.date import Today
 from gramps.gen.types import PersonHandle
 from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
+from .gwizardvaopendatanorm import US_STATE_NAMES, normalize_state
 
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
@@ -82,9 +84,17 @@ VA_SOURCE_TITLE = "VA Nationwide Gravesite Locator"
 VA_SOURCE_AUTHOR = "U.S. Department of Veterans Affairs"
 VA_SITE_URL = "https://gravelocator.cem.va.gov"
 VA_ID_ATTRIBUTE = "VA Decedent ID"
-VA_DEFAULT_ODATA_URL = "https://data.va.gov/api/odata/v4/burials"
+VA_ID_KEY = "va_decedent_id"  # Its row in the merge window.
+# The VA's own copy of the Gravesite Locator's records, as open data.
+VA_DATA_URL = "https://www.data.va.gov/resource/3u66-fxug.json"
+# A birth or death year this far from the one searched for still matches.
+YEAR_SPREAD = 2
 
-_ID_REGEX = re.compile(r"^(?:VA-)?(\d{3,12})$", re.IGNORECASE)
+_ID_REGEX = re.compile(r"^(?:VA-)?(\d{1,12})$", re.IGNORECASE)
+_ID_IN_TEXT = (
+    re.compile(r"data\.va\.gov/[^\s\"'<>]*[?&]decedent_id=(\d{1,12})\b", re.I),
+    re.compile(r"\bDecedent\s+ID\s*[:#]?\s*(\d{1,12})\b", re.I),
+)
 
 
 # ------------------------------------------------------------
@@ -98,24 +108,94 @@ def is_va_decedent_id(value: str) -> bool:
     return bool(_ID_REGEX.match(val))
 
 
-def extract_va_decedent_id(text: str) -> str | None:
-    """Extract a VA decedent ID from text or URL."""
-    val = (text or "").strip()
-    if is_va_decedent_id(val):
-        match = _ID_REGEX.match(val)
-        return match.group(1) if match else val
+def cited_va_decedent_ids(text: str) -> list[str]:
+    """
+    Return the decedent IDs a text names, by a record's address or as
+    "Decedent ID 123". A number alone, or after "VA" (a Virginia ZIP code),
+    is not one.
+    """
+    found: list[str] = []
+    for regex in _ID_IN_TEXT:
+        for key in regex.findall(text or ""):
+            if key not in found:
+                found.append(key)
+    return found
 
-    patterns = (
-        r"gravelocator\.cem\.va\.gov/[^#\s]*[?&]id=(\d+)",
-        r"gravelocator\.cem\.va\.gov/(?:record|burial|details)/(\d+)",
-        r"data\.va\.gov/[^#\s]*[?&]decedent_id=(\d+)",
-        r"\b(?:VA|Decedent|Gravesite)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
+
+def extract_va_decedent_id(text: str) -> str | None:
+    """Return the decedent ID in what a user typed: a number, or an address."""
+    match = _ID_REGEX.match((text or "").strip())
+    if match:
+        return match.group(1)
+    return next(iter(cited_va_decedent_ids(text)), None)
+
+
+def va_record_url(decedent_id: str) -> str:
+    """Return the address of one record in the VA's open data."""
+    return f"{VA_DATA_URL}?decedent_id={quote(decedent_id)}" if decedent_id else ""
+
+
+# ------------------------------------------------------------
+#
+# Record helpers
+#
+# ------------------------------------------------------------
+def record_text(record: dict[str, Any], *fields: str) -> str:
+    """Return the first of these fields of a record that has text."""
+    for name in fields:
+        text = " ".join(str(record.get(name) or "").split())
+        if text:
+            return text
+    return ""
+
+
+def is_veteran(record: dict[str, Any]) -> bool:
+    """
+    Return True when the person buried is the veteran. A wife's or child's
+    record gives the branch, rank and war of the veteran it is filed under.
+    """
+    relationship = record_text(record, "relationship").casefold()
+    if relationship:
+        return "veteran" in relationship
+    buried = [record_text(record, f"d_{part}_name") for part in ("first", "last")]
+    veteran = [record_text(record, f"v_{part}_name") for part in ("first", "last")]
+    return all(buried) and buried == veteran
+
+
+def service_text(record: dict[str, Any]) -> str:
+    """Return the veteran's rank, branch and war."""
+    return " - ".join(
+        text
+        for text in (
+            record_text(record, "rank"),
+            record_text(record, "branch", "service_branch"),
+            record_text(record, "war", "war_era"),
+        )
+        if text
     )
-    for pat in patterns:
-        m = re.search(pat, val, re.IGNORECASE)
-        if m:
-            return m.group(1)
-    return None
+
+
+def relationship_text(record: dict[str, Any]) -> str:
+    """Return how the person buried is related to the veteran."""
+    relationship = record_text(record, "relationship")
+    if is_veteran(record):
+        return relationship or _("Veteran")
+    veteran = " ".join(
+        text
+        for text in (
+            record_text(record, "v_first_name"),
+            record_text(record, "v_mid_name"),
+            record_text(record, "v_last_name"),
+            record_text(record, "v_suffix"),
+        )
+        if text
+    )
+    if not veteran:
+        return relationship
+    return _("%(relationship)s of %(veteran)s") % {
+        "relationship": relationship or _("Relative"),
+        "veteran": veteran,
+    }
 
 
 def get_va_decedent_id(person: Person) -> str | None:
@@ -174,9 +254,12 @@ def va_date_to_gramps(value: Any) -> Date:
 #
 # ------------------------------------------------------------
 class VAOpenDataInterface:
-    """Client for the VA Open Data OData v4 API and bulk file parser."""
+    """
+    Client for the VA's open data copy of the Gravesite Locator (a Socrata
+    dataset, searched with its SoQL language), and for a downloaded copy.
+    """
 
-    DEFAULT_BASE_URL = VA_DEFAULT_ODATA_URL
+    DEFAULT_BASE_URL = VA_DATA_URL
 
     def __init__(
         self,
@@ -205,7 +288,7 @@ class VAOpenDataInterface:
                 else:
                     self.verify_ssl = True
 
-    def build_odata_filter(
+    def build_where(
         self,
         last_name: str = "",
         first_name: str = "",
@@ -214,47 +297,51 @@ class VAOpenDataInterface:
         death_year: int | str | None = None,
         decedent_id: str | int | None = None,
     ) -> str:
-        """Construct an OData v4 $filter string."""
-        clauses: list[str] = []
-
+        """
+        Return the SoQL condition for a search. ``last_name`` may list
+        several, separated by commas (a maiden and a married name). A record
+        without one of the dates is still found by the other.
+        """
         if decedent_id:
-            clean_id = extract_va_decedent_id(str(decedent_id)) or str(decedent_id)
-            if clean_id.isdigit():
-                clauses.append(f"decedent_id eq {clean_id}")
-            else:
-                clauses.append(f"decedent_id eq '{clean_id}'")
-            return " and ".join(clauses)
+            clean_id = extract_va_decedent_id(str(decedent_id))
+            if not clean_id:
+                raise search_failure(
+                    VA_SOURCE_TITLE,
+                    message=_("%s is not a decedent ID: it is a number.") % decedent_id,
+                )
+            return f"decedent_id='{clean_id}'"
 
-        if last_name:
-            clean_surn = last_name.strip().replace("'", "''")
-            clauses.append(f"d_last_name eq '{clean_surn}'")
+        clauses: list[str] = []
+        names: list[str] = []
+        for name in last_name.split(","):
+            upper = " ".join(name.upper().split())
+            # O'Brien is also written OBRIEN.
+            for spelling in (upper, upper.replace("'", "")):
+                if spelling and spelling not in names:
+                    names.append(spelling)
+        if names:
+            clauses.append(f"upper(d_last_name) in ({', '.join(map(_quoted, names))})")
+        if first_name.strip():
+            first = re.sub(r"[%_]", "", first_name.strip().upper())
+            clauses.append(f"upper(d_first_name) like {_quoted(first + '%')}")
+        states = [normalize_state(part) for part in state.split(",") if part.strip()]
+        if states:
+            clauses.append(f"state in ({', '.join(map(_quoted, states))})")
 
-        if first_name:
-            clean_given = first_name.strip().replace("'", "''")
-            clauses.append(f"startswith(d_first_name, '{clean_given}')")
-
-        if state:
-            st = state.strip().upper().replace("'", "''")
-            if "," in st:
-                state_clauses = [
-                    f"state eq '{s.strip()}'" for s in st.split(",") if s.strip()
-                ]
-                if state_clauses:
-                    clauses.append(f"({' or '.join(state_clauses)})")
-            else:
-                clauses.append(f"state eq '{st}'")
-
-        if birth_year:
-            by = str(birth_year).strip()
-            if by.isdigit() and len(by) == 4:
-                clauses.append(f"year(d_birth_date) eq {by}")
-
-        if death_year:
-            dy = str(death_year).strip()
-            if dy.isdigit() and len(dy) == 4:
-                clauses.append(f"year(d_death_date) eq {dy}")
-
-        return " and ".join(clauses)
+        dated = [
+            (column, _years_clause(column, int(str(year).strip())))
+            for column, year in (
+                ("d_birth_date", birth_year),
+                ("d_death_date", death_year),
+            )
+            if re.fullmatch(r"\d{4}", str(year or "").strip())
+        ]
+        if len(dated) == 1:
+            clauses.append(dated[0][1])
+        elif dated:
+            clauses.extend(f"({clause} OR {col} IS NULL)" for col, clause in dated)
+            clauses.append("(d_birth_date IS NOT NULL OR d_death_date IS NOT NULL)")
+        return " AND ".join(clauses)
 
     def search_records(
         self,
@@ -266,27 +353,31 @@ class VAOpenDataInterface:
         decedent_id: str | int | None = None,
         limit: int = 20,
         offset: int = 0,
-        timeout: int = 15,
+        timeout: int = 30,
     ) -> list[dict[str, Any]]:
-        """Search VA burial records using OData v4 endpoint."""
+        """
+        Search the VA's burial records.
+
+        :raises RuntimeError: when the site did not answer properly, so that
+            a failed search is never taken for one that found nothing.
+        """
         import requests
 
-        odata_filter = self.build_odata_filter(
-            last_name=last_name,
-            first_name=first_name,
-            state=state,
-            birth_year=birth_year,
-            death_year=death_year,
-            decedent_id=decedent_id,
-        )
-
         params: dict[str, str] = {
-            "$top": str(limit),
-            "$skip": str(offset),
+            "$where": self.build_where(
+                last_name=last_name,
+                first_name=first_name,
+                state=state,
+                birth_year=birth_year,
+                death_year=death_year,
+                decedent_id=decedent_id,
+            ),
+            "$limit": str(limit),
         }
-        if odata_filter:
-            params["$filter"] = odata_filter
-
+        if not params["$where"]:
+            return []
+        if offset:
+            params["$offset"] = str(offset)
         try:
             resp = requests.get(
                 self.base_url,
@@ -295,22 +386,21 @@ class VAOpenDataInterface:
                 verify=self.verify_ssl,
                 timeout=timeout,
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                if isinstance(data, dict):
-                    return data.get("value") or data.get("data") or []
-                if isinstance(data, list):
-                    return data
-            else:
-                failure = search_failure("VA Open Data", status=resp.status_code)
-                if failure:
-                    raise failure
-                LOG.warning("VA Open Data API returned status %d", resp.status_code)
         except Exception as err:
-            LOG.warning("VA Open Data search failed: %s", err)
-            raise
-
-        return []
+            raise search_failure(VA_SOURCE_TITLE, err=err) from err
+        if resp.status_code != 200:
+            raise search_failure(VA_SOURCE_TITLE, status=resp.status_code)
+        try:
+            data = resp.json()
+        except ValueError as err:
+            raise search_failure(VA_SOURCE_TITLE, err=err) from err
+        if not isinstance(data, list):
+            raise search_failure(
+                VA_SOURCE_TITLE,
+                message=_("%s sent an answer that is not a list of records.")
+                % VA_SOURCE_TITLE,
+            )
+        return [record for record in data if isinstance(record, dict)]
 
     def get_record(
         self, decedent_id: str | int, timeout: int = 15
@@ -322,40 +412,81 @@ class VAOpenDataInterface:
         return None
 
     @staticmethod
-    def load_file(file_path: str, limit: int = 5000) -> list[dict[str, Any]]:
-        """Load bulk records from a local CSV or JSON export."""
-        if not os.path.isfile(file_path):
-            return []
+    def load_file(
+        file_path: str,
+        limit: int = 5000,
+        last_name: str = "",
+        first_name: str = "",
+        birth_year: int | str | None = None,
+        death_year: int | str | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Return the records of a downloaded copy of the data (CSV or JSON)
+        that match, up to ``limit``. The whole file is read, since the full
+        copy has over eight million records in no useful order.
+
+        :raises RuntimeError: when the file cannot be read.
+        """
+        names = {_letters(name) for name in last_name.split(",") if _letters(name)}
+        first = _letters(first_name)
+        years = [
+            (fields, int(str(year)))
+            for fields, year in (
+                (("d_birth_date", "birth_date"), birth_year),
+                (("d_death_date", "death_date"), death_year),
+            )
+            if re.fullmatch(r"\d{4}", str(year or "").strip())
+        ]
+
+        def wanted(record: dict[str, Any]) -> bool:
+            """Return True when a record matches the name and the years."""
+            if names and _letters(record_text(record, "d_last_name")) not in names:
+                return False
+            if not _letters(record_text(record, "d_first_name")).startswith(first):
+                return False
+            for fields, year in years:
+                date = va_date_to_gramps(record_text(record, *fields))
+                if date.get_year() and abs(date.get_year() - year) > YEAR_SPREAD:
+                    return False
+            return True
 
         results: list[dict[str, Any]] = []
-        ext = os.path.splitext(file_path)[1].lower()
-
         try:
-            if ext == ".csv":
-                with open(file_path, "r", encoding="utf-8-sig", errors="replace") as f:
-                    reader = csv.DictReader(f)
-                    for idx, row in enumerate(reader):
-                        if idx >= limit:
-                            break
-                        results.append(dict(row))
-            elif ext in (".json", ".geojson"):
+            if os.path.splitext(file_path)[1].lower() == ".csv":
+                with open(
+                    file_path, "r", encoding="utf-8-sig", errors="replace", newline=""
+                ) as f:
+                    rows: Iterable[Any] = csv.DictReader(f)
+                    results = list(itertools.islice(filter(wanted, rows), limit))
+            else:
                 with open(file_path, "r", encoding="utf-8", errors="replace") as f:
                     data = json.load(f)
-                    if isinstance(data, list):
-                        results = data[:limit]
-                    elif isinstance(data, dict):
-                        if "features" in data:
-                            # GeoJSON
-                            for feat in data["features"][:limit]:
-                                props = feat.get("properties") or {}
-                                results.append(props)
-                        else:
-                            val = data.get("value") or data.get("data") or []
-                            results = val[:limit]
-        except Exception as err:
-            LOG.error("Failed to load VA bulk file %s: %s", file_path, err)
-
+                if isinstance(data, dict) and "features" in data:
+                    data = [item.get("properties") or {} for item in data["features"]]
+                rows = [row for row in data if isinstance(row, dict)]
+                results = list(itertools.islice(filter(wanted, rows), limit))
+        except (OSError, ValueError, csv.Error) as err:
+            raise RuntimeError(
+                _("Could not read %(file)s: %(error)s")
+                % {"file": file_path, "error": err}
+            ) from err
         return results
+
+
+def _quoted(text: str) -> str:
+    """Return a text as SoQL writes it."""
+    return "'%s'" % text.replace("'", "''")
+
+
+def _letters(text: str) -> str:
+    """Return a name for comparing: upper case letters only."""
+    return "".join(char for char in text.upper() if char.isalpha())
+
+
+def _years_clause(column: str, year: int) -> str:
+    """Return the condition for a date (text, MM/DD/YYYY) near a year."""
+    years = range(year - YEAR_SPREAD, year + YEAR_SPREAD + 1)
+    return "(%s)" % " OR ".join(f"{column} like '%{near}'" for near in years)
 
 
 # ------------------------------------------------------------
@@ -380,7 +511,13 @@ class VAOpenDataGWizard(GedGWizard):
         file_path = str(kwargs.get("file_path", "")).strip()
         last_name = str(kwargs.get("last_name", "")).strip()
 
-        if not query and records_data is None and not file_path and not last_name:
+        if (
+            not query
+            and records_data is None
+            and not file_path
+            and not last_name
+            and not kwargs.get("decedent_id")
+        ):
             LOG.error(
                 "A search query, last name, or records data is required for VA merge."
             )
@@ -416,7 +553,13 @@ class VAOpenDataGWizard(GedGWizard):
             elif isinstance(preloaded, dict):
                 records = [preloaded]
         elif file_path and os.path.isfile(file_path):
-            records = client.load_file(file_path)
+            records = client.load_file(
+                file_path,
+                last_name=self.context.get("last_name", ""),
+                first_name=self.context.get("first_name", ""),
+                birth_year=self.context.get("birth_year"),
+                death_year=self.context.get("death_year"),
+            )
         else:
             q_id = self.context.get("decedent_id") or extract_va_decedent_id(
                 self.context.get("query", "")
@@ -482,20 +625,22 @@ class VAOpenDataGWizard(GedGWizard):
                 if key in place_cache:
                     return place_cache[key]
 
-                # Country
+                # Country: every state the data names by a US code.
                 us_h: str | None = None
-                for pl_h in source_db.iter_place_handles():
-                    pl = source_db.get_place_from_handle(pl_h)
-                    if pl and pl.get_name().get_value() == "United States":
-                        us_h = pl_h
-                        break
-                if not us_h:
-                    us_p = Place()
-                    us_p.set_type(PlaceType(PlaceType.COUNTRY))
-                    us_pn = PlaceName()
-                    us_pn.set_value("United States")
-                    us_p.set_name(us_pn)
-                    us_h = source_db.add_place(us_p, trans)
+                if normalize_state(state_val) in US_STATE_NAMES:
+                    for pl_h in source_db.iter_place_handles():
+                        pl = source_db.get_place_from_handle(pl_h)
+                        if pl and pl.get_name().get_value() == "United States":
+                            us_h = pl_h
+                            break
+                    if not us_h:
+                        us_p = Place()
+                        us_p.set_type(PlaceType(PlaceType.COUNTRY))
+                        us_pn = PlaceName()
+                        us_pn.set_value("United States")
+                        us_p.set_name(us_pn)
+                        us_h = source_db.add_place(us_p, trans)
+                state_val = US_STATE_NAMES.get(normalize_state(state_val), state_val)
 
                 # State
                 st_h: str | None = None
@@ -536,15 +681,16 @@ class VAOpenDataGWizard(GedGWizard):
                     city_h = source_db.add_place(city_p, trans)
 
                 # Cemetery
-                cem_name_clean = cemetery or (
-                    f"{city} Cemetery" if city else "Cemetery"
-                )
+                enclosing = city_h or st_h or us_h
+                if not cemetery:
+                    if enclosing:
+                        place_cache[key] = enclosing
+                    return enclosing
                 cem_p = Place()
                 cem_p.set_type(PlaceType((PlaceType.CUSTOM, "Cemetery")))
                 cem_pn = PlaceName()
-                cem_pn.set_value(cem_name_clean)
+                cem_pn.set_value(cemetery)
                 cem_p.set_name(cem_pn)
-                enclosing = city_h or st_h or us_h
                 if enclosing:
                     pref = PlaceRef()
                     pref.ref = enclosing
@@ -566,6 +712,7 @@ class VAOpenDataGWizard(GedGWizard):
 
                 full_first = f"{first} {mid}".strip() if mid else first
                 name_obj.set_first_name(full_first)
+                name_obj.set_suffix(record_text(rec, "d_suffix"))
                 if last:
                     s_obj = Surname()
                     s_obj.set_surname(last)
@@ -615,8 +762,6 @@ class VAOpenDataGWizard(GedGWizard):
 
                 bur_evt = Event()
                 bur_evt.set_type(EventType(EventType.BURIAL))
-                if not d_date.is_empty():
-                    bur_evt.set_date_object(d_date)
 
                 pl_h = get_or_create_place(cem, city_val, state_val)
                 if pl_h:
@@ -652,6 +797,8 @@ class VAOpenDataGWizard(GedGWizard):
                     site_attr.set_value(site)
                     bur_evt.add_attribute(site_attr)
 
+                if not is_veteran(rec) and relationship_text(rec):
+                    plot_parts.append(relationship_text(rec))
                 if plot_parts:
                     bur_evt.set_description(", ".join(plot_parts))
 
@@ -661,18 +808,13 @@ class VAOpenDataGWizard(GedGWizard):
                 bur_ref.ref = bur_h
                 person.add_event_ref(bur_ref)
 
-                # Military Service Event / Attributes
-                branch = str(
-                    rec.get("branch") or rec.get("service_branch") or ""
-                ).strip()
-                rank = str(rec.get("rank") or "").strip()
-                war = str(rec.get("war") or rec.get("war_era") or "").strip()
-
-                if branch or rank or war:
+                # Military service, when it is this person's and not the
+                # veteran's they are buried with.
+                service = service_text(rec)
+                if service and is_veteran(rec):
                     mil_evt = Event()
                     mil_evt.set_type(EventType(EventType.MILITARY_SERV))
-                    desc_parts = [p for p in (rank, branch, war) if p]
-                    mil_evt.set_description(" - ".join(desc_parts))
+                    mil_evt.set_description(service)
                     mil_evt.add_citation(cit_handle)
                     mil_h = source_db.add_event(mil_evt, trans)
                     mref = EventRef()
@@ -689,9 +831,7 @@ class VAOpenDataGWizard(GedGWizard):
                     person.add_attribute(attr)
 
                     ext_url = Url()
-                    ext_url.set_path(
-                        f"https://gravelocator.cem.va.gov/index.html?cemetery=&id={quote(dec_id)}"
-                    )
+                    ext_url.set_path(va_record_url(dec_id))
                     ext_url.set_description(f"VA Gravesite Locator ID {dec_id}")
                     person.add_url(ext_url)
 
@@ -699,56 +839,10 @@ class VAOpenDataGWizard(GedGWizard):
                 person.handle = p_handle
                 persons_created.append(person)
 
-        display_name = f"VA Open Data: {self.context.get('last_name') or 'Burials'}"
-        self.context["source_title"] = display_name
-        self.context["gedcom_path"] = display_name
+        self.context["source_title"] = VA_SOURCE_TITLE
+        self.context["gedcom_path"] = VA_SOURCE_TITLE
         return persons_created
 
     def _apply(self, **kwargs: Any) -> bool:
-        """Apply resolutions and preserve VA Decedent ID on target person."""
-        applied = super()._apply(**kwargs)
-
-        target_person_handle = kwargs.get("target_person_handle")
-        source_person_handle = kwargs.get("source_person_handle")
-
-        if applied and target_person_handle and source_person_handle:
-            source_db = self.context.get("source_db")
-            if source_db:
-                s_p = source_db.get_person_from_handle(source_person_handle)
-                t_p = self.db.get_person_from_handle(target_person_handle)
-                if s_p and t_p:
-                    dec_id = get_va_decedent_id(s_p)
-                    if dec_id:
-                        with DbTxn(_("Store VA Decedent ID"), self.db) as trans:
-                            found = False
-                            for a in t_p.get_attribute_list():
-                                if str(a.get_type()) == VA_ID_ATTRIBUTE:
-                                    a.set_value(dec_id)
-                                    found = True
-                                    break
-                            if not found:
-                                new_attr = Attribute()
-                                new_attr.set_type(
-                                    AttributeType(
-                                        (AttributeType.CUSTOM, VA_ID_ATTRIBUTE)
-                                    )
-                                )
-                                new_attr.set_value(dec_id)
-                                t_p.add_attribute(new_attr)
-
-                            # Ensure canonical URL
-                            url_target = f"https://gravelocator.cem.va.gov/index.html?cemetery=&id={quote(dec_id)}"
-                            has_url = any(
-                                u.get_path() == url_target for u in t_p.get_url_list()
-                            )
-                            if not has_url:
-                                u_obj = Url()
-                                u_obj.set_path(url_target)
-                                u_obj.set_description(
-                                    f"VA Gravesite Locator ID {dec_id}"
-                                )
-                                t_p.add_url(u_obj)
-
-                            self.db.commit_person(t_p, trans)
-
-        return applied
+        """Apply the resolutions, with the decedent ID when its row is chosen."""
+        return self.apply_with_id(VA_ID_KEY, VA_ID_ATTRIBUTE, **kwargs)

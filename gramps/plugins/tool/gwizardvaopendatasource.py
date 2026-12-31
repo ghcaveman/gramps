@@ -32,7 +32,6 @@ from __future__ import annotations
 import importlib.util
 import logging
 from typing import Any
-from urllib.parse import quote
 
 # -------------------------------------------------------------------------
 #
@@ -66,11 +65,11 @@ class VAOpenDataSource(RecordSource):
 
     source_id = "vaopendata"
     title = "VA Gravesite Locator"
-    min_interval = 0.5
+    min_interval = 1.0  # What the site asks of programs.
     has_links = True
     searches_other_names = True
-    search_limit = 20
-    date_spread = 5
+    search_limit = 50
+    date_spread = 2
     tiers = SCAN_TIERS
 
     def __init__(self, client: Any = None) -> None:
@@ -100,9 +99,6 @@ class VAOpenDataSource(RecordSource):
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search VA Gravesite Locator for matches against the RecordQuery."""
         from gramps.gen.gwizard.gwizardvaopendatanorm import build_search_plan
-        from gramps.gen.gwizard.gwizardvaopendatamatch import (
-            candidate_from_record,
-        )
 
         plan = build_search_plan(query)
         if plan.skip or not plan.last_name:
@@ -111,46 +107,48 @@ class VAOpenDataSource(RecordSource):
         results = self.client().search_records(
             last_name=plan.last_name,
             first_name=plan.first_name,
-            state=plan.state,
             birth_year=plan.birth_year,
             death_year=plan.death_year,
             limit=self.search_limit,
         )
 
-        matches: list[SourceMatch] = []
-        seen_keys: set[str] = set()
-
+        matches: dict[str, SourceMatch] = {}
         for rec in results:
-            key = str(rec.get("decedent_id") or "").strip()
-            if not key:
-                key = f"{rec.get('d_last_name')}_{rec.get('d_first_name')}_{rec.get('cem_name')}"
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
+            match = self._match(rec)
+            if match.key:
+                matches.setdefault(match.key, match)
+        return list(matches.values())
 
-            first = str(rec.get("d_first_name") or "").strip()
-            last = str(rec.get("d_last_name") or "").strip()
-            cem = str(rec.get("cem_name") or "").strip()
-            label = f"{last}, {first} ({cem})" if cem else f"{last}, {first}"
+    @staticmethod
+    def _match(record: dict[str, Any]) -> SourceMatch:
+        """Return a burial record as the scans list it."""
+        from gramps.gen.gwizard.gwizardvaopendata import record_text, va_record_url
+        from gramps.gen.gwizard.gwizardvaopendatamatch import (
+            candidate_from_record,
+        )
 
-            candidate = candidate_from_record(rec)
-            dec_id = str(rec.get("decedent_id") or "").strip()
-            url = (
-                f"https://gravelocator.cem.va.gov/index.html?cemetery=&id={quote(dec_id)}"
-                if dec_id
-                else "https://gravelocator.cem.va.gov"
+        key = record_text(record, "decedent_id")
+        name = ", ".join(
+            text
+            for text in (
+                record_text(record, "d_last_name"),
+                record_text(record, "d_first_name"),
             )
+            if text
+        )
+        cemetery = record_text(record, "cem_name")
+        return SourceMatch(
+            key=key,
+            label=f"{name} ({cemetery})" if cemetery else name,
+            candidate=candidate_from_record(record),
+            url=va_record_url(key),
+            data=record,
+        )
 
-            match = SourceMatch(
-                key=key,
-                label=label,
-                candidate=candidate,
-                url=url,
-                data=rec,
-            )
-            matches.append(match)
-
-        return matches
+    def lookup(self, key: str) -> SourceMatch | None:
+        """Return the record with this decedent ID, or None."""
+        record = self.client().get_record(key)
+        return self._match(record) if record else None
 
     def open_merge(
         self,
@@ -181,6 +179,30 @@ class VAOpenDataSource(RecordSource):
                 parent=parent,
             )
         return merged
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+    ) -> bool:
+        """Open the VA search window for this person."""
+        from gramps.gui.gwizard.gwizardvaopendatalauncher import (
+            VAOpenDataSearchDialog,
+        )
+
+        dialog = VAOpenDataSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(

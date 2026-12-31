@@ -29,6 +29,17 @@ from __future__ import annotations
 # -------------------------------------------------------------------------
 import logging
 import unittest
+from unittest.mock import Mock, patch
+
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardvaopendata import VA_ID_KEY, VAOpenDataGWizard
+from gramps.gen.lib import Person
 
 LOG = logging.getLogger(__name__)
 
@@ -61,3 +72,28 @@ class TestVAOpenDataMergeDialog(unittest.TestCase):
         if not _HAS_GTK:
             self.skipTest("GTK not available in test environment")
         self.assertTrue(issubclass(VAOpenDataMergeDialog, Gtk.Dialog))
+
+    def test_window_opens(self) -> None:
+        """The window opens for a record, with a row for its ID."""
+        if not _HAS_GTK or not Gtk.init_check()[0]:
+            self.skipTest("No display for GTK")
+        # Loading the plugins can ask about libraries that are not installed.
+        with patch("gramps.gui.dialog.MessageHideDialog"):
+            db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        with DbTxn("Add person", db) as trans:
+            handle = db.add_person(Person(), trans)
+        gwizard = VAOpenDataGWizard(db)
+        record = {
+            "decedent_id": "8421099",
+            "d_first_name": "John",
+            "d_last_name": "Smith",
+        }
+        gwizard.run_step("connect", records_data=[record])
+        (person,) = gwizard.run_step("load")
+        dialog = VAOpenDataMergeDialog(
+            Mock(db=db), gwizard, person.get_handle(), handle, parent=None
+        )
+        self.addCleanup(dialog.destroy)
+        self.assertIn(VA_ID_KEY, dialog._key_buttons)

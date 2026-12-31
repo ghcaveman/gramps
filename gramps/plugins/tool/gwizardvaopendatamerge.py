@@ -27,7 +27,7 @@ from __future__ import annotations
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from .gwizardvaopendata import (
+from gramps.plugins.tool.gwizardvaopendata import (
     GWizardVAOpenData,
     GWizardVAOpenDataOptions,
     GWizardVAOpenDataMerge,

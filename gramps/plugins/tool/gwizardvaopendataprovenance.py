@@ -30,7 +30,6 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
-from urllib.parse import quote
 
 # -------------------------------------------------------------------------
 #
@@ -51,6 +50,7 @@ from gramps.gen.lib import (
     SourceMediaType,
     Url,
 )
+from gramps.gen.gwizard.gwizardvaopendata import va_record_url
 from gramps.gen.lib.date import Today
 
 LOG = logging.getLogger(__name__)
@@ -129,11 +129,7 @@ def ensure_provenance(
         person.add_attribute(attr)
 
     # URL
-    target_url = record_url or (
-        f"https://gravelocator.cem.va.gov/index.html?cemetery=&id={quote(decedent_id)}"
-        if decedent_id
-        else ""
-    )
+    target_url = record_url or va_record_url(decedent_id)
     if target_url:
         has_url = False
         for url_obj in person.get_url_list():
