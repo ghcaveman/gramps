@@ -179,6 +179,7 @@ class GWizardCitationReportTest(unittest.TestCase):
         )
         self.assertIn("Suspect media attachments on citations: 1 conflict.", text)
         self.assertIn("Death_Certificate_1860", text)
+        self.assertIn(f"Citation {cit2.get_gramps_id()} for nobody, source S", text)
         self.assertIn("Link Citation Media", text)
 
         # Overall health summary checks
@@ -188,6 +189,98 @@ class GWizardCitationReportTest(unittest.TestCase):
         self.assertIn("Overall Health Score", text)
         self.assertIn("Citation Image Coverage: 1 of 2 citations (50.0%)", text)
         self.assertIn("Citations without images: 1 of 2 (50.0%)", text)
+
+    def _death(
+        self, trans: DbTxn, given: str, year: int, source: str, page: str, media: str
+    ) -> Citation:
+        """Add a person whose death has a citation with an image; return it."""
+        citation = Citation()
+        citation.set_reference_handle(source)
+        citation.set_page(page)
+        ref = MediaRef()
+        ref.set_reference_handle(media)
+        citation.add_media_reference(ref)
+        self.db.add_citation(citation, trans)
+        event = Event()
+        event.set_type(EventType.DEATH)
+        event.set_date_object(Date(year, 0, 0))
+        event.add_citation(citation.get_handle())
+        self.db.add_event(event, trans)
+        name = Name()
+        surname = Surname()
+        surname.set_surname("Smith")
+        name.add_surname(surname)
+        name.set_first_name(given)
+        person = Person()
+        person.set_primary_name(name)
+        event_ref = EventRef()
+        event_ref.set_reference_handle(event.get_handle())
+        person.add_event_ref(event_ref)
+        self.db.add_person(person, trans)
+        return citation
+
+    def _source(self, trans: DbTxn, title: str) -> str:
+        """Add a source and return its handle."""
+        source = Source()
+        source.set_title(title)
+        return str(self.db.add_source(source, trans))
+
+    def _image(self, trans: DbTxn, path: str) -> str:
+        """Add an image and return its handle."""
+        media = Media()
+        media.set_path(path)
+        return str(self.db.add_media(media, trans))
+
+    def test_death_records_in_a_marriage_source(self) -> None:
+        """Name the source, the people and the image that two deaths share."""
+        with DbTxn("Setup mixed source", self.db) as trans:
+            source = self._source(trans, "Ohio, Marriage Records, 1867-1952")
+            image = self._image(trans, "C:\\images\\Ohio, Death Records(3).jpg")
+            blank = self._death(trans, "Harry", 1939, source, "", image)
+            self._death(trans, "Mary", 1951, source, "Lansing; Death Records", image)
+        report = GWizardCitationReport()
+        stats = report.collect_db_stats(self.db)
+        self.assertEqual(stats["mixed_sources"][0]["number"], 2)
+        text = report.format_analysis(stats)
+        self.assertIn(
+            "'Ohio, Marriage Records, 1867-1952': 2 of its citations are death", text
+        )
+        self.assertIn(
+            f"Citation {blank.get_gramps_id()} for Smith, Harry (I00000), source S00000",
+            text,
+        )
+        self.assertIn("Smith, Harry (I00000), 1939; Smith, Mary (I00001), 1951", text)
+
+    def test_images_and_sources_that_are_not_mixed(self) -> None:
+        """A shared gravestone, one odd citation and a joint title are fine."""
+        with DbTxn("Setup clean sources", self.db) as trans:
+            joint = self._source(trans, "Ohio, Birth, Marriage and Death Records")
+            stone = self._image(trans, "Smith_Gravestone_death.jpg")
+            self._death(trans, "Harry", 1939, joint, "Death Records", stone)
+            self._death(trans, "Mary", 1951, joint, "Death Records", stone)
+            veterans = self._source(trans, "1890 Veterans Schedules")
+            page = "Records of the Bureau of the Census"
+            schedule = self._image(trans, "Veterans_Schedules-1890.jpg")
+            self._death(trans, "Adam", 1891, veterans, page, schedule)
+            self._death(trans, "Carl", 1899, veterans, page, schedule)
+            marriages = self._source(trans, "Ohio, Marriage Records")
+            record = self._image(trans, "Ohio, Death Records(1).jpg")
+            self._death(trans, "John", 1900, marriages, "", record)
+        stats = GWizardCitationReport().collect_db_stats(self.db)
+        self.assertEqual(stats["mixed_sources"], [])
+        self.assertEqual(stats["shared_death_images"], [])
+
+    def test_long_suspect_list_says_how_many_more(self) -> None:
+        """Ten suspect images are listed, then the number left."""
+        with DbTxn("Setup suspects", self.db) as trans:
+            source = self._source(trans, "Ohio, Marriage Records")
+            image = self._image(trans, "Ohio, Death Records(1).jpg")
+            for number in range(12):
+                self._death(trans, f"John{number}", 1900, source, "", image)
+        report = GWizardCitationReport()
+        text = report.format_analysis(report.collect_db_stats(self.db))
+        self.assertIn("citations: 12 conflicts.", text)
+        self.assertIn("... and 2 more", text)
 
     def test_overall_health_summary_empty_db(self) -> None:
         """Overall health summary handles empty database gracefully."""
