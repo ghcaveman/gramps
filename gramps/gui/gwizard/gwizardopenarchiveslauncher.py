@@ -19,7 +19,7 @@
 #
 
 """
-Launcher and search dialog for the GWizard OpenSearch Merge flow.
+Launcher and search dialog for the GWizard Open Archives Merge flow.
 """
 
 from __future__ import annotations
@@ -48,19 +48,19 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
-from gramps.gen.gwizard.gwizardopensearch import (
+from gramps.gen.gwizard.gwizardopenarchives import (
     SOURCE_TYPES,
-    OpenSearchGWizard,
-    OpenSearchInterface,
-    extract_opensearch_id,
-    get_opensearch_id,
+    OpenArchivesGWizard,
+    OpenArchivesInterface,
+    extract_openarchives_id,
+    get_openarchives_id,
 )
-from gramps.gen.gwizard.gwizardopensearchmatch import (
+from gramps.gen.gwizard.gwizardopenarchivesmatch import (
     MatchQuery,
     match_text,
-    score_opensearch_record,
+    score_openarchives_record,
 )
-from gramps.gen.gwizard.gwizardopensearchnorm import (
+from gramps.gen.gwizard.gwizardopenarchivesnorm import (
     clean_given_and_nicknames,
     expand_surname_variants,
 )
@@ -80,12 +80,12 @@ RESPONSE_SAVE_CSV = 2
 
 # ------------------------------------------------------------
 #
-# OpenSearchSearchDialog
+# OpenArchivesSearchDialog
 #
 # ------------------------------------------------------------
-class OpenSearchSearchDialog(Gtk.Dialog):
+class OpenArchivesSearchDialog(Gtk.Dialog):
     """
-    Search dialog for OpenSearch and OpenArch genealogical records.
+    Search dialog for Open Archives genealogical records.
     """
 
     def __init__(
@@ -96,16 +96,16 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         parent: Any = None,
         default_query: str = "",
     ) -> None:
-        """Initialize the OpenSearch search dialog."""
+        """Initialize the Open Archives search dialog."""
         super().__init__(
-            title=_("GWizard OpenSearch Merge"),
+            title=_("GWizard Open Archives Merge"),
             transient_for=parent,
             flags=Gtk.DialogFlags.DESTROY_WITH_PARENT,
         )
         self.uistate = uistate
         self.dbstate = dbstate
         self.target_handle = target_handle
-        self.client = OpenSearchInterface()
+        self.client = OpenArchivesInterface()
         self.records: list[dict[str, Any]] = []
 
         self.set_default_size(850, 550)
@@ -247,7 +247,7 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         content.show_all()
 
     def cb_search(self, _widget: Any = None) -> None:
-        """Execute the search query against OpenSearch."""
+        """Execute the search query against Open Archives."""
         given = self.entry_given.get_text().strip()
         surn = self.entry_surn.get_text().strip()
         byear_str = self.entry_byear.get_text().strip()
@@ -282,7 +282,7 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         )
 
         for idx, rec in enumerate(self.records):
-            score = score_opensearch_record(rec, query)
+            score = score_openarchives_record(rec, query)
             match_str = f"{int(score.score)}%"
 
             name = str(rec.get("personname") or rec.get("name") or "")
@@ -337,7 +337,7 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merged, message = merge_opensearch_record(
+        merged, message = merge_openarchives_record(
             self.dbstate,
             rec,
             self.target_handle,
@@ -351,8 +351,8 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         db = self.dbstate.db if self.dbstate else None
         save_tree_as_csv(
             self.treeview,
-            _("Save OpenSearch Results as CSV"),
-            results_csv_name("opensearch", db, self.target_handle),
+            _("Save Open Archives Results as CSV"),
+            results_csv_name("openarchives", db, self.target_handle),
             parent=self,
         )
 
@@ -376,25 +376,25 @@ def show_error(message: str, parent: Any = None) -> None:
     """Show why a search or merge could not be done."""
     from gramps.gui.dialog import ErrorDialog
 
-    ErrorDialog(_("GWizard OpenSearch Merge"), message, parent=parent)
+    ErrorDialog(_("GWizard Open Archives Merge"), message, parent=parent)
 
 
-def merge_opensearch_record(
+def merge_openarchives_record(
     dbstate: Any,
     record: dict[str, Any],
     target_handle: PersonHandle | None,
     parent: Any = None,
 ) -> tuple[bool, str]:
     """
-    Load an OpenSearch record and open the comparison window against the target person.
+    Load an Open Archives record and open the comparison window against the target person.
     """
     db = dbstate.db if dbstate else None
     if not db:
         return False, _("No open database available for merge.")
 
-    gwizard = OpenSearchGWizard(db)
+    gwizard = OpenArchivesGWizard(db)
     if not gwizard.run_step("connect", records_data=[record]):
-        return False, _("Could not configure OpenSearch connection.")
+        return False, _("Could not configure Open Archives connection.")
     gwizard.run_step("load")
 
     source_db = gwizard.incoming_db
@@ -409,11 +409,11 @@ def merge_opensearch_record(
     if not source_handle:
         return False, _("Could not resolve source person.")
 
-    from gramps.gui.gwizard.gwizardopensearchmergedialog import (
-        OpenSearchMergeDialog,
+    from gramps.gui.gwizard.gwizardopenarchivesmergedialog import (
+        OpenArchivesMergeDialog,
     )
 
-    merge_dialog = OpenSearchMergeDialog(
+    merge_dialog = OpenArchivesMergeDialog(
         dbstate,
         gwizard,
         PersonHandle(source_handle),
@@ -426,15 +426,15 @@ def merge_opensearch_record(
         merge_dialog.destroy()
 
     if response == Gtk.ResponseType.OK:
-        return True, _("Successfully merged OpenSearch record.")
+        return True, _("Successfully merged Open Archives record.")
     return False, ""
 
 
-def ask_opensearch_parameters(
+def ask_openarchives_parameters(
     parent: Any, default_query: str = ""
 ) -> dict[str, Any] | None:
-    """Prompt the user with the OpenSearch search dialog."""
-    dialog = OpenSearchSearchDialog(parent=parent, default_query=default_query)
+    """Prompt the user with the Open Archives search dialog."""
+    dialog = OpenArchivesSearchDialog(parent=parent, default_query=default_query)
     response = dialog.run()
     params = (
         dialog.get_query_parameters()
@@ -445,17 +445,19 @@ def ask_opensearch_parameters(
     return params
 
 
-def load_opensearch_gwizard(db: Any, params: dict[str, Any]) -> Any:
-    """Initialize and run connect and load steps for OpenSearchGWizard."""
-    gwizard = OpenSearchGWizard(db)
+def load_openarchives_gwizard(db: Any, params: dict[str, Any]) -> Any:
+    """Initialize and run connect and load steps for OpenArchivesGWizard."""
+    gwizard = OpenArchivesGWizard(db)
     if not gwizard.run_step("connect", **params):
-        raise ValueError(str(_("Could not configure connection to OpenSearch.")))
+        raise ValueError(str(_("Could not configure connection to Open Archives.")))
     gwizard.run_step("load")
     return gwizard
 
 
-def run_gwizard_opensearch_flow(uistate: Any, dbstate: Any, parent: Any = None) -> bool:
-    """Run the interactive GWizard OpenSearch merge flow."""
+def run_gwizard_openarchives_flow(
+    uistate: Any, dbstate: Any, parent: Any = None
+) -> bool:
+    """Run the interactive GWizard Open Archives merge flow."""
     if parent is None:
         try:
             parent = uistate.window
@@ -468,7 +470,7 @@ def run_gwizard_opensearch_flow(uistate: Any, dbstate: Any, parent: Any = None) 
     except Exception:
         active_handle = None
 
-    dialog = OpenSearchSearchDialog(
+    dialog = OpenArchivesSearchDialog(
         uistate=uistate,
         dbstate=dbstate,
         target_handle=active_handle,

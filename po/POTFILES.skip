@@ -40,12 +40,12 @@ gramps/gen/gwizard/gwizard_filemerge_ancestrylinks.py
 gramps/gen/gwizard/gwizard_filemerge_blankcites.py
 gramps/gen/gwizard/gwizard_filemerge_deathcheck.py
 gramps/gen/gwizard/gwizard_filemerge_sources.py
+gramps/gen/gwizard/gwizardopenarchivesmatch.py
+gramps/gen/gwizard/gwizardopenarchivesnorm.py
 gramps/gen/gwizard/gwizardgenealogieonlinematch.py
 gramps/gen/gwizard/gwizardgenealogieonlinenorm.py
 gramps/gen/gwizard/gwizardantenatimatch.py
 gramps/gen/gwizard/gwizardantenatinorm.py
-gramps/gen/gwizard/gwizardopensearchmatch.py
-gramps/gen/gwizard/gwizardopensearchnorm.py
 gramps/gen/gwizard/gwizardcanadianamatch.py
 gramps/gen/gwizard/gwizardcanadiananorm.py
 gramps/gen/gwizard/gwizardwikidatamatch.py
@@ -917,9 +917,9 @@ gramps/test/test/test_util_test.py
 gramps/gui/glade/gramps.glade
 gramps/plugins/tool/check.glade
 gramps/plugins/tool/removespaces.glade
+gramps/plugins/tool/gwizardopenarchivesprovenance.py
 gramps/plugins/tool/gwizardgenealogieonlineprovenance.py
 gramps/plugins/tool/gwizardantenatiprovenance.py
-gramps/plugins/tool/gwizardopensearchprovenance.py
 gramps/plugins/tool/gwizardcanadianaprovenance.py
 gramps/plugins/tool/gwizardwikitreeprovenance.py
 gramps/plugins/tool/test/gwizard_gtk_fakes.py

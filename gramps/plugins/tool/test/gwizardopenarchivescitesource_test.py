@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for OpenSearch citation adapter."""
+"""Unit tests for Open Archives citation adapter."""
 
 from __future__ import annotations
 import unittest
@@ -26,20 +26,20 @@ from unittest.mock import Mock
 
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
-from gramps.gen.gwizard.gwizardopensearch import OPENSEARCH_SOURCE_TITLE
+from gramps.gen.gwizard.gwizardopenarchives import OPENARCHIVES_SOURCE_TITLE
 from gramps.gen.lib import Citation, Source, SrcAttribute
-from gramps.plugins.tool.gwizardopensearchcitesource import (
-    OpenSearchCitationSource,
+from gramps.plugins.tool.gwizardopenarchivescitesource import (
+    OpenArchivesCitationSource,
     load_on_reg,
 )
 
 
-class TestOpenSearchCitationSource(unittest.TestCase):
-    """Test OpenSearch citation scanning and identification."""
+class TestOpenArchivesCitationSource(unittest.TestCase):
+    """Test Open Archives citation scanning and identification."""
 
     def setUp(self) -> None:
         """Set up test citation source."""
-        self.adapter = OpenSearchCitationSource()
+        self.adapter = OpenArchivesCitationSource()
         self.db = make_database("sqlite")
         self.db.load(":memory:")
 
@@ -58,16 +58,16 @@ class TestOpenSearchCitationSource(unittest.TestCase):
         return citation
 
     def test_load_on_reg(self) -> None:
-        """Verify load_on_reg registers OpenSearch citation source."""
+        """Verify load_on_reg registers Open Archives citation source."""
         adapters = load_on_reg(None, None, None)
         self.assertEqual(len(adapters), 1)
-        self.assertEqual(adapters[0].source_id, "opensearch")
+        self.assertEqual(adapters[0].source_id, "openarchives")
 
     def test_record_keys(self) -> None:
         """Test the records a citation cites are found, and only those."""
         url = "https://www.openarchieven.nl/elo:7dc7b95c/en"
         for page, title, keys in (
-            ("elo:7dc7b95c", OPENSEARCH_SOURCE_TITLE, ["elo:7dc7b95c"]),
+            ("elo:7dc7b95c", OPENARCHIVES_SOURCE_TITLE, ["elo:7dc7b95c"]),
             (url, "Civil registration", ["elo:7dc7b95c"]),
             ("film:123", "Family Bible", []),
         ):

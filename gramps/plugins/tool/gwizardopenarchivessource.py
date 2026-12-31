@@ -19,7 +19,7 @@
 #
 
 """
-OpenSearch as a record source for the GWizard Multi-Archive Record Scan.
+Open Archives as a record source for the GWizard Multi-Archive Record Scan.
 """
 
 from __future__ import annotations
@@ -59,14 +59,14 @@ SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
 
 # ------------------------------------------------------------
 #
-# OpenSearchSource
+# OpenArchivesSource
 #
 # ------------------------------------------------------------
-class OpenSearchSource(RecordSource):
-    """Search OpenSearch repositories for the people in the Family Tree."""
+class OpenArchivesSource(RecordSource):
+    """Search Open Archives repositories for the people in the Family Tree."""
 
-    source_id = "opensearch"
-    title = "OpenSearch"
+    source_id = "openarchives"
+    title = "Open Archives"
     min_interval = 0.5
     has_links = True
     searches_other_names = True
@@ -82,11 +82,11 @@ class OpenSearchSource(RecordSource):
         self._client = client
 
     def client(self) -> Any:
-        """Return the OpenSearch API client."""
+        """Return the Open Archives API client."""
         if self._client is None:
-            from gramps.gen.gwizard.gwizardopensearch import OpenSearchInterface
+            from gramps.gen.gwizard.gwizardopenarchives import OpenArchivesInterface
 
-            self._client = OpenSearchInterface()
+            self._client = OpenArchivesInterface()
         return self._client
 
     def available(self) -> tuple[bool, str]:
@@ -96,16 +96,16 @@ class OpenSearchSource(RecordSource):
         return True, ""
 
     def linked_key(self, db: Any, person: Any) -> str:
-        """Return the OpenSearch ID stored on the person, if any."""
-        from gramps.gen.gwizard.gwizardopensearch import get_opensearch_id
+        """Return the Open Archives ID stored on the person, if any."""
+        from gramps.gen.gwizard.gwizardopenarchives import get_openarchives_id
 
-        return get_opensearch_id(person) or ""
+        return get_openarchives_id(person) or ""
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search OpenSearch for matches against the RecordQuery."""
-        from gramps.gen.gwizard.gwizardopensearchnorm import build_search_plan
-        from gramps.gen.gwizard.gwizardopensearchmatch import (
-            score_opensearch_record,
+        """Search Open Archives for matches against the RecordQuery."""
+        from gramps.gen.gwizard.gwizardopenarchivesnorm import build_search_plan
+        from gramps.gen.gwizard.gwizardopenarchivesmatch import (
+            score_openarchives_record,
         )
 
         plan = build_search_plan(query)
@@ -126,7 +126,7 @@ class OpenSearchSource(RecordSource):
         best: dict[str, tuple[float, SourceMatch]] = {}
         for rec in results:
             match = self.to_match(rec)
-            score = score_opensearch_record(rec, query).score
+            score = score_openarchives_record(rec, query).score
             if match.key not in best or score > best[match.key][0]:
                 best[match.key] = (score, match)
         return [match for _score, match in best.values()]
@@ -134,7 +134,7 @@ class OpenSearchSource(RecordSource):
     @staticmethod
     def to_match(rec: dict[str, Any]) -> SourceMatch:
         """Convert an Open Archives record to a SourceMatch."""
-        from gramps.gen.gwizard.gwizardopensearchmatch import (
+        from gramps.gen.gwizard.gwizardopenarchivesmatch import (
             candidate_from_record,
             record_key,
         )
@@ -161,9 +161,9 @@ class OpenSearchSource(RecordSource):
         match: SourceMatch,
         parent: Any = None,
     ) -> bool:
-        """Load the record and open the OpenSearch merge window."""
-        from gramps.gui.gwizard.gwizardopensearchlauncher import (
-            merge_opensearch_record,
+        """Load the record and open the Open Archives merge window."""
+        from gramps.gui.gwizard.gwizardopenarchiveslauncher import (
+            merge_openarchives_record,
         )
 
         merged, message = False, ""
@@ -174,7 +174,7 @@ class OpenSearchSource(RecordSource):
         except RuntimeError as err:
             message = str(err)
         else:
-            merged, message = merge_opensearch_record(
+            merged, message = merge_openarchives_record(
                 dbstate,
                 rec,
                 person_handle,
@@ -183,15 +183,15 @@ class OpenSearchSource(RecordSource):
         if not merged and message:
             from gramps.gui.dialog import ErrorDialog
 
-            ErrorDialog(_("GWizard OpenSearch Merge"), message, parent=parent)
+            ErrorDialog(_("GWizard Open Archives Merge"), message, parent=parent)
         return merged
 
     def _cited_person(
         self, dbstate: Any, person_handle: PersonHandle, key: str
     ) -> dict[str, Any]:
         """Fetch a record and return the person on it most like this one."""
-        from gramps.gen.gwizard.gwizardopensearchmatch import (
-            score_opensearch_record,
+        from gramps.gen.gwizard.gwizardopenarchivesmatch import (
+            score_openarchives_record,
         )
 
         records = self.client().get_record(key)
@@ -202,7 +202,7 @@ class OpenSearchSource(RecordSource):
             given=str(name.get_first_name() or ""),
             surnames=[str(gwizard_base.surname_text(name) or "")],
         )
-        return max(records, key=lambda rec: score_opensearch_record(rec, query).score)
+        return max(records, key=lambda rec: score_openarchives_record(rec, query).score)
 
     def open_search(
         self,
@@ -211,12 +211,12 @@ class OpenSearchSource(RecordSource):
         person_handle: PersonHandle,
         parent: Any = None,
     ) -> bool:
-        """Open the OpenSearch search window for this person."""
-        from gramps.gui.gwizard.gwizardopensearchlauncher import (
-            OpenSearchSearchDialog,
+        """Open the Open Archives search window for this person."""
+        from gramps.gui.gwizard.gwizardopenarchiveslauncher import (
+            OpenArchivesSearchDialog,
         )
 
-        dialog = OpenSearchSearchDialog(
+        dialog = OpenArchivesSearchDialog(
             uistate=uistate,
             dbstate=dbstate,
             target_handle=person_handle,
@@ -231,6 +231,6 @@ class OpenSearchSource(RecordSource):
 
 def load_on_reg(
     _dbstate: Any = None, _uistate: Any = None, _mgr: Any = None
-) -> list[OpenSearchSource]:
-    """Provide the OpenSearch record source to the Record Scan on plugin registration."""
-    return [OpenSearchSource()]
+) -> list[OpenArchivesSource]:
+    """Provide the Open Archives record source to the Record Scan on plugin registration."""
+    return [OpenArchivesSource()]

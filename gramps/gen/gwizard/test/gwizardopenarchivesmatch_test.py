@@ -18,22 +18,22 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for scoring OpenSearch records against target persons."""
+"""Tests for scoring Open Archives records against target persons."""
 
 import unittest
 
 from gramps.gen.gwizard.gwizard_base import RecordQuery
-from ..gwizardopensearchmatch import (
+from ..gwizardopenarchivesmatch import (
     candidate_from_record,
     extract_years,
     match_text,
     parse_name_parts,
     record_key,
-    score_opensearch_record,
+    score_openarchives_record,
 )
 
 
-class TestOpenSearchMatch(unittest.TestCase):
+class TestOpenArchivesMatch(unittest.TestCase):
     """Test candidate conversion and scoring."""
 
     def test_extract_years(self) -> None:
@@ -46,7 +46,7 @@ class TestOpenSearchMatch(unittest.TestCase):
         self.assertIsNone(extract_years(""))
 
     def test_candidate_from_record(self) -> None:
-        """Test parsing an OpenSearch record dict into a RecordCandidate."""
+        """Test parsing an Open Archives record dict into a RecordCandidate."""
         rec = {
             "personname": "Jacobus Bavelaar",
             "relationtype": "Child",
@@ -109,6 +109,6 @@ class TestOpenSearchMatch(unittest.TestCase):
             surnames=["Bavelaar"],
             birth_year=1862,
         )
-        score = score_opensearch_record(rec, query)
+        score = score_openarchives_record(rec, query)
         self.assertGreaterEqual(score.score, 80.0)
         self.assertIn("%", match_text(score))

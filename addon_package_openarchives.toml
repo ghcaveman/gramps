@@ -1,4 +1,4 @@
-# GWizard OpenSearch Merge addon -- built by package_addon.py (from gramps_devutil).
+# GWizard Open Archives Merge addon -- built by package_addon.py (from gramps_devutil).
 # See addon_package.example.toml in gramps_devutil for every option.
 #
 # Depends on the GWizard File Merge addon, which is built from the
@@ -8,42 +8,42 @@
 # merge gwizard_citationfix into this one before a release so they stay in
 # step.
 
-package = "GWizardOpenSearchMerge"
+package = "GWizardOpenArchivesMerge"
 
 # The branch this config is built from; package_addon.py picks it by this.
-branch = "gwizard_opensearch_merge"
+branch = "gwizard_openarchives_merge"
 
 [registration]
-id = "gwizardopensearch"
-name = "GWizard OpenSearch Merge"
-description = "Family Tree Processing Tool to search OpenSearch and Open Archives records and compare/merge data side-by-side with the open Family Tree."
-fname = "gwizardopensearchmerge.py"
-toolclass = "GWizardOpenSearchMerge"
-optionclass = "GWizardOpenSearchMergeOptions"
+id = "gwizardopenarchives"
+name = "GWizard Open Archives Merge"
+description = "Family Tree Processing Tool to search Open Archives records and compare/merge data side-by-side with the open Family Tree."
+fname = "gwizardopenarchivesmerge.py"
+toolclass = "GWizardOpenArchivesMerge"
+optionclass = "GWizardOpenArchivesMergeOptions"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
-help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardOpenSearchMerge_Tool"
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardOpenArchivesMerge_Tool"
 gramps_versions = ["5.2.0", "6.2"]
 
 [files]
 modules = [
-    "gramps/gen/gwizard/gwizardopensearch.py",
-    "gramps/gen/gwizard/gwizardopensearchmatch.py",
-    "gramps/gen/gwizard/gwizardopensearchnorm.py",
-    "gramps/gui/gwizard/gwizardopensearchlauncher.py",
-    "gramps/gui/gwizard/gwizardopensearchmergedialog.py",
-    "gramps/plugins/tool/gwizardopensearchmerge.py",
-    "gramps/plugins/tool/gwizardopensearchprovenance.py",
-    "gramps/plugins/tool/gwizardopensearchsource.py",
-    "gramps/plugins/tool/gwizardopensearchcitesource.py",
+    "gramps/gen/gwizard/gwizardopenarchives.py",
+    "gramps/gen/gwizard/gwizardopenarchivesmatch.py",
+    "gramps/gen/gwizard/gwizardopenarchivesnorm.py",
+    "gramps/gui/gwizard/gwizardopenarchiveslauncher.py",
+    "gramps/gui/gwizard/gwizardopenarchivesmergedialog.py",
+    "gramps/plugins/tool/gwizardopenarchivesmerge.py",
+    "gramps/plugins/tool/gwizardopenarchivesprovenance.py",
+    "gramps/plugins/tool/gwizardopenarchivessource.py",
+    "gramps/plugins/tool/gwizardopenarchivescitesource.py",
     "gramps/plugins/tool/gwizard_filemerge_citescan.py",
     "gramps/plugins/tool/gwizard_filemerge_scan.py",
     "gramps/plugins/tool/gwizard_filemerge_toolutil.py",
 ]
 tests = [
-    "gramps/gen/gwizard/test/gwizardopensearch*_test.py",
-    "gramps/gui/gwizard/test/gwizardopensearch*_test.py",
-    "gramps/plugins/tool/test/gwizardopensearch*_test.py",
+    "gramps/gen/gwizard/test/gwizardopenarchives*_test.py",
+    "gramps/gui/gwizard/test/gwizardopenarchives*_test.py",
+    "gramps/plugins/tool/test/gwizardopenarchives*_test.py",
     "gramps/plugins/tool/test/gwizard_filemerge_scan_test.py",
 ]
 
@@ -51,7 +51,7 @@ tests = [
 [[extra_registrations]]
 id = "gwizardrecordscan"
 name = "Multi-Archive Record Scan"
-description = "Check every person in the Family Tree against the installed GWizard record sources (OpenSearch, WikiTree, NARA, ...), count the likely matches at three match levels, and open a merge window for a match."
+description = "Check every person in the Family Tree against the installed GWizard record sources (Open Archives, WikiTree, NARA, ...), count the likely matches at three match levels, and open a merge window for a match."
 fname = "gwizard_filemerge_scan.py"
 toolclass = "GWizardRecordScan"
 optionclass = "GWizardRecordScanOptions"
@@ -60,14 +60,14 @@ authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
 gramps_versions = ["5.2.0", "6.2"]
 
-# The OpenSearch record source: a GENERAL plugin, loaded at start-up, that
-# lets the Multi-Archive Record Scan search OpenSearch.
+# The Open Archives record source: a GENERAL plugin, loaded at start-up, that
+# lets the Multi-Archive Record Scan search Open Archives.
 [[extra_registrations]]
 type = "GENERAL"
-id = "gwizardopensearchsource"
-name = "GWizard OpenSearch record source"
-description = "Lets the GWizard Multi-Archive Record Scan search OpenSearch."
-fname = "gwizardopensearchsource.py"
+id = "gwizardopenarchivessource"
+name = "GWizard Open Archives record source"
+description = "Lets the GWizard Multi-Archive Record Scan search Open Archives."
+fname = "gwizardopenarchivessource.py"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 category = "GWizardRecordSource"
@@ -87,13 +87,13 @@ authors_email = ["gocaveman@gmail.com"]
 help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool"
 gramps_versions = ["5.2.0", "6.2"]
 
-# OpenSearch's side of the Multi-Archive Citation Scan.
+# Open Archives's side of the Multi-Archive Citation Scan.
 [[extra_registrations]]
 type = "GENERAL"
-id = "gwizardopensearchcitesource"
-name = "GWizard OpenSearch citation source"
-description = "Lets the GWizard Multi-Archive Citation Scan read citations of OpenSearch records and open a cited record."
-fname = "gwizardopensearchcitesource.py"
+id = "gwizardopenarchivescitesource"
+name = "GWizard Open Archives citation source"
+description = "Lets the GWizard Multi-Archive Citation Scan read citations of Open Archives records and open a cited record."
+fname = "gwizardopenarchivescitesource.py"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
 category = "GWizardCitationSource"

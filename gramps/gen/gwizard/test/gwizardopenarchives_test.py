@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for OpenSearch GWizard core implementation."""
+"""Tests for Open Archives GWizard core implementation."""
 
 import unittest
 from unittest.mock import MagicMock, patch
@@ -29,14 +29,14 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSourceNoAnswer,
     RecordSourceThrottled,
 )
-from ..gwizardopensearch import (
-    OPENSEARCH_ID_ATTRIBUTE,
-    OpenSearchGWizard,
-    OpenSearchInterface,
-    extract_opensearch_id,
-    get_opensearch_id,
-    is_opensearch_id,
-    opensearch_date_to_gramps,
+from ..gwizardopenarchives import (
+    OPENARCHIVES_ID_ATTRIBUTE,
+    OpenArchivesGWizard,
+    OpenArchivesInterface,
+    extract_openarchives_id,
+    get_openarchives_id,
+    is_openarchives_id,
+    openarchives_date_to_gramps,
     records_from_a2a,
 )
 
@@ -76,8 +76,8 @@ A2A_RECORD = {
 }
 
 
-class TestOpenSearchCore(unittest.TestCase):
-    """Test core OpenSearch client and GWizard merge engine."""
+class TestOpenArchivesCore(unittest.TestCase):
+    """Test core Open Archives client and GWizard merge engine."""
 
     def setUp(self) -> None:
         """Set up in-memory target database."""
@@ -90,36 +90,36 @@ class TestOpenSearchCore(unittest.TestCase):
 
     def test_id_functions(self) -> None:
         """Test identifier verification and extraction."""
-        self.assertTrue(is_opensearch_id("elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911"))
-        self.assertTrue(is_opensearch_id("7dc7b95c-07a2-4fe8-85c0-e4c48a455911"))
-        self.assertFalse(is_opensearch_id("not an id"))
+        self.assertTrue(is_openarchives_id("elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911"))
+        self.assertTrue(is_openarchives_id("7dc7b95c-07a2-4fe8-85c0-e4c48a455911"))
+        self.assertFalse(is_openarchives_id("not an id"))
 
         url = "https://www.openarchieven.nl/elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911/en"
         self.assertEqual(
-            extract_opensearch_id(url),
+            extract_openarchives_id(url),
             "elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911",
         )
 
         person = Person()
         attr = Attribute()
-        attr.set_type(AttributeType(OPENSEARCH_ID_ATTRIBUTE))
+        attr.set_type(AttributeType(OPENARCHIVES_ID_ATTRIBUTE))
         attr.set_value("elo:12345")
         person.add_attribute(attr)
-        self.assertEqual(get_opensearch_id(person), "elo:12345")
+        self.assertEqual(get_openarchives_id(person), "elo:12345")
 
     def test_date_conversion(self) -> None:
         """Test converting dictionary and string dates to Gramps Date."""
-        d1 = opensearch_date_to_gramps({"year": 1882, "month": 5, "day": 12})
+        d1 = openarchives_date_to_gramps({"year": 1882, "month": 5, "day": 12})
         self.assertEqual(d1.get_year(), 1882)
         self.assertEqual(d1.get_month(), 5)
         self.assertEqual(d1.get_day(), 12)
 
-        d2 = opensearch_date_to_gramps("1905")
+        d2 = openarchives_date_to_gramps("1905")
         self.assertEqual(d2.get_year(), 1905)
 
     @patch("requests.get")
     def test_interface_search(self, mock_get: MagicMock) -> None:
-        """Test OpenSearchInterface search_person with mock response."""
+        """Test OpenArchivesInterface search_person with mock response."""
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -135,7 +135,7 @@ class TestOpenSearchCore(unittest.TestCase):
         }
         mock_get.return_value = mock_response
 
-        client = OpenSearchInterface()
+        client = OpenArchivesInterface()
         results = client.search_person(given_name="Jacobus", surname="Bavelaar")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["personname"], "Jacobus Bavelaar")
@@ -145,7 +145,7 @@ class TestOpenSearchCore(unittest.TestCase):
         """Test the filters are sent by the names version 1.0 of the API has."""
         mock_get.return_value = MagicMock(status_code=200)
         mock_get.return_value.json.return_value = {"response": {"docs": []}}
-        client = OpenSearchInterface()
+        client = OpenArchivesInterface()
         client.search_person("Jan", "Smit", archive=" ELO ", source_type="DTB Dopen")
         params = mock_get.call_args.kwargs["params"]
         self.assertEqual(params["archive"], "elo")
@@ -158,7 +158,7 @@ class TestOpenSearchCore(unittest.TestCase):
     @patch("requests.get")
     def test_failed_search_raises(self, mock_get: MagicMock) -> None:
         """Test a site that does not answer is not "nothing found"."""
-        client = OpenSearchInterface()
+        client = OpenArchivesInterface()
         mock_get.return_value = MagicMock(status_code=429, headers={})
         with self.assertRaises(RecordSourceThrottled):
             client.search_person("Jan", "Smit")
@@ -176,7 +176,7 @@ class TestOpenSearchCore(unittest.TestCase):
         """Test a record is asked for with its archive and read per person."""
         mock_get.return_value = MagicMock(status_code=200)
         mock_get.return_value.json.return_value = [A2A_RECORD]
-        client = OpenSearchInterface()
+        client = OpenArchivesInterface()
         child, father = client.get_record("gld:1833")
         params = mock_get.call_args.kwargs["params"]
         self.assertEqual((params["archive"], params["identifier"]), ("gld", "1833"))
@@ -189,7 +189,7 @@ class TestOpenSearchCore(unittest.TestCase):
 
     def test_father_is_not_born_with_child(self) -> None:
         """Test only the child on a birth record gets the birth."""
-        gwizard = OpenSearchGWizard(self.db)
+        gwizard = OpenArchivesGWizard(self.db)
         records = records_from_a2a(A2A_RECORD, "gld:1833")
         gwizard.run_step("connect", records_data=records)
         types = [
@@ -201,7 +201,7 @@ class TestOpenSearchCore(unittest.TestCase):
         self.assertNotEqual(types[1], "Birth")
 
     def test_gwizard_load(self) -> None:
-        """Test OpenSearchGWizard loading records into transient database."""
+        """Test OpenArchivesGWizard loading records into transient database."""
         records = [
             {
                 "personname": "Jacobus Bavelaar",
@@ -215,7 +215,7 @@ class TestOpenSearchCore(unittest.TestCase):
             }
         ]
 
-        gwizard = OpenSearchGWizard(self.db)
+        gwizard = OpenArchivesGWizard(self.db)
         connected = gwizard.run_step("connect", records_data=records)
         self.assertTrue(connected)
 
@@ -232,4 +232,4 @@ class TestOpenSearchCore(unittest.TestCase):
         loaded_person = people[0]
         self.assertEqual(loaded_person.get_primary_name().get_first_name(), "Jacobus")
         self.assertEqual(loaded_person.get_primary_name().get_surname(), "Bavelaar")
-        self.assertEqual(get_opensearch_id(loaded_person), "elo:7dc7b95c")
+        self.assertEqual(get_openarchives_id(loaded_person), "elo:7dc7b95c")

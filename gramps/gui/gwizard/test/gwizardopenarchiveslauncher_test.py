@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for GWizard OpenSearch launcher and merge dialogs."""
+"""Unit tests for GWizard Open Archives launcher and merge dialogs."""
 
 from __future__ import annotations
 import sys
@@ -72,11 +72,11 @@ class DummyDialog:
 
 
 # Imported from the launcher by setUpModule, once GTK is stubbed.
-ask_opensearch_parameters: Any
-load_opensearch_gwizard: Any
-merge_opensearch_record: Any
-run_gwizard_opensearch_flow: Any
-OpenSearchSearchDialog: Any
+ask_openarchives_parameters: Any
+load_openarchives_gwizard: Any
+merge_openarchives_record: Any
+run_gwizard_openarchives_flow: Any
+OpenArchivesSearchDialog: Any
 
 _SAVED_MODULES: dict[str, Any] = {}
 _STUB_MODULES: dict[str, Any] = {}
@@ -120,9 +120,9 @@ def _uses_gtk(name: str) -> bool:
 
 def setUpModule() -> None:
     """Set up GTK stubbing before importing launcher."""
-    global ask_opensearch_parameters, load_opensearch_gwizard
-    global merge_opensearch_record, run_gwizard_opensearch_flow
-    global OpenSearchSearchDialog
+    global ask_openarchives_parameters, load_openarchives_gwizard
+    global merge_openarchives_record, run_gwizard_openarchives_flow
+    global OpenArchivesSearchDialog
 
     _SAVED_MODULES.clear()
     _SAVED_MODULES.update(sys.modules)
@@ -130,13 +130,13 @@ def setUpModule() -> None:
         del sys.modules[name]
     sys.modules.update(_STUB_MODULES)
 
-    from gramps.gui.gwizard import gwizardopensearchlauncher as launcher
+    from gramps.gui.gwizard import gwizardopenarchiveslauncher as launcher
 
-    ask_opensearch_parameters = launcher.ask_opensearch_parameters
-    load_opensearch_gwizard = launcher.load_opensearch_gwizard
-    merge_opensearch_record = launcher.merge_opensearch_record
-    run_gwizard_opensearch_flow = launcher.run_gwizard_opensearch_flow
-    OpenSearchSearchDialog = launcher.OpenSearchSearchDialog
+    ask_openarchives_parameters = launcher.ask_openarchives_parameters
+    load_openarchives_gwizard = launcher.load_openarchives_gwizard
+    merge_openarchives_record = launcher.merge_openarchives_record
+    run_gwizard_openarchives_flow = launcher.run_gwizard_openarchives_flow
+    OpenArchivesSearchDialog = launcher.OpenArchivesSearchDialog
 
 
 def tearDownModule() -> None:
@@ -146,11 +146,11 @@ def tearDownModule() -> None:
     _SAVED_MODULES.clear()
 
 
-class TestOpenSearchLauncher(unittest.TestCase):
-    """Test OpenSearch launcher and flow functions."""
+class TestOpenArchivesLauncher(unittest.TestCase):
+    """Test Open Archives launcher and flow functions."""
 
-    def test_load_opensearch_gwizard(self) -> None:
-        """Test load_opensearch_gwizard executes connect and load steps."""
+    def test_load_openarchives_gwizard(self) -> None:
+        """Test load_openarchives_gwizard executes connect and load steps."""
         from gramps.gen.db.utils import make_database
 
         db = make_database("sqlite")
@@ -164,7 +164,7 @@ class TestOpenSearchLauncher(unittest.TestCase):
                     "identifier": "elo:123",
                 }
             ]
-            gwizard = load_opensearch_gwizard(db, {"records_data": records})
+            gwizard = load_openarchives_gwizard(db, {"records_data": records})
             self.assertIsNotNone(gwizard)
             self.assertIsNotNone(gwizard.incoming_db)
             self.assertEqual(gwizard.incoming_db.get_number_of_people(), 1)
@@ -172,8 +172,8 @@ class TestOpenSearchLauncher(unittest.TestCase):
             db.close()
 
     def test_search_dialog_query_parameters(self) -> None:
-        """Test extracting query parameters from OpenSearchSearchDialog."""
-        dialog = OpenSearchSearchDialog(default_query="Bavelaar")
+        """Test extracting query parameters from OpenArchivesSearchDialog."""
+        dialog = OpenArchivesSearchDialog(default_query="Bavelaar")
         dialog.entry_given.get_text = Mock(return_value="Jacobus")
         dialog.entry_surn.get_text = Mock(return_value="Bavelaar")
         dialog.entry_byear.get_text = Mock(return_value="1862")
@@ -187,7 +187,7 @@ class TestOpenSearchLauncher(unittest.TestCase):
 
     def test_failed_search_is_reported(self) -> None:
         """Verify a failed search says so, not an empty list."""
-        dialog = OpenSearchSearchDialog(default_query="Smit")
+        dialog = OpenArchivesSearchDialog(default_query="Smit")
         for entry in (dialog.entry_given, dialog.entry_surn):
             entry.get_text = Mock(return_value="Smit")
         for name in ("entry_query", "entry_place", "entry_byear", "entry_dyear"):
@@ -195,14 +195,16 @@ class TestOpenSearchLauncher(unittest.TestCase):
                 getattr(dialog, name).get_text = Mock(return_value="")
         dialog.client = Mock()
         dialog.client.search_person.side_effect = RuntimeError("too many requests")
-        with patch("gramps.gui.gwizard.gwizardopensearchlauncher.show_error") as shown:
+        with patch(
+            "gramps.gui.gwizard.gwizardopenarchiveslauncher.show_error"
+        ) as shown:
             dialog.cb_search()
         shown.assert_called_once_with("too many requests", dialog)
         self.assertEqual(dialog.records, [])
 
     def test_search_passes_filters(self) -> None:
         """Verify the archive and record type chosen limit the search."""
-        dialog = OpenSearchSearchDialog(default_query="Smit")
+        dialog = OpenArchivesSearchDialog(default_query="Smit")
         for name in ("given", "surn", "byear", "dyear", "partner"):
             getattr(dialog, f"entry_{name}").get_text = Mock(return_value="Smit")
         dialog.entry_archive.get_text = Mock(return_value="elo")
@@ -224,9 +226,9 @@ class TestOpenSearchLauncher(unittest.TestCase):
         row = dialog.store.append.call_args.args[0]
         self.assertEqual((row[3], row[6]), ("Baptism (Father)", "Archive A (elo)"))
 
-    @patch("gramps.gui.gwizard.gwizardopensearchmergedialog.OpenSearchMergeDialog")
-    def test_merge_opensearch_record(self, mock_dialog_cls: MagicMock) -> None:
-        """Test merge_opensearch_record runs the merge dialog."""
+    @patch("gramps.gui.gwizard.gwizardopenarchivesmergedialog.OpenArchivesMergeDialog")
+    def test_merge_openarchives_record(self, mock_dialog_cls: MagicMock) -> None:
+        """Test merge_openarchives_record runs the merge dialog."""
         mock_instance = MagicMock()
         mock_instance.run.return_value = 1  # Gtk.ResponseType.OK
         mock_dialog_cls.return_value = mock_instance
@@ -245,7 +247,7 @@ class TestOpenSearchLauncher(unittest.TestCase):
                 "eventdate": {"year": 1862},
                 "identifier": "elo:123",
             }
-            ok, msg = merge_opensearch_record(dbstate, record, None)
+            ok, msg = merge_openarchives_record(dbstate, record, None)
             self.assertTrue(ok)
             mock_dialog_cls.assert_called_once()
         finally:

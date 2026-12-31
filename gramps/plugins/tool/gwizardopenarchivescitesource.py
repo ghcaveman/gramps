@@ -19,7 +19,7 @@
 #
 
 """
-OpenSearch citation source adapter for the GWizard Multi-Archive Citation Scan.
+Open Archives citation source adapter for the GWizard Multi-Archive Citation Scan.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     citation_source_title,
     citation_text,
 )
-from gramps.gen.gwizard.gwizardopensearch import OPENSEARCH_SOURCE_TITLE
+from gramps.gen.gwizard.gwizardopenarchives import OPENARCHIVES_SOURCE_TITLE
 from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
@@ -59,7 +59,7 @@ _OPENARCH_URL_RE = re.compile(
 def cited_records(db: Any, citation: Citation) -> list[str]:
     """
     Return the Open Archives records ("archive:identifier") a citation cites:
-    its page when it cites the shared OpenSearch source, and any Open
+    its page when it cites the shared Open Archives source, and any Open
     Archives address in its page, notes or attributes.
     """
     found: list[str] = []
@@ -67,7 +67,7 @@ def cited_records(db: Any, citation: Citation) -> list[str]:
         m.group(1) for m in _OPENARCH_URL_RE.finditer(citation_text(db, citation))
     ]
     page = str(citation.get_page() or "").strip()
-    if citation_source_title(db, citation).strip() == OPENSEARCH_SOURCE_TITLE:
+    if citation_source_title(db, citation).strip() == OPENARCHIVES_SOURCE_TITLE:
         if "://" not in page:
             values.insert(0, page)
     for key in values:
@@ -78,13 +78,13 @@ def cited_records(db: Any, citation: Citation) -> list[str]:
 
 # ------------------------------------------------------------
 #
-# OpenSearchCitationSource
+# OpenArchivesCitationSource
 #
 # ------------------------------------------------------------
-class OpenSearchCitationSource(CitationSource):
-    """Citation adapter identifying OpenSearch and OpenArch references."""
+class OpenArchivesCitationSource(CitationSource):
+    """Citation adapter identifying Open Archives references."""
 
-    source_id = "opensearch"
+    source_id = "openarchives"
 
     def record_keys(self, db: Any, citation: Citation) -> list[str]:
         """Return the Open Archives records the citation cites."""
@@ -98,12 +98,12 @@ class OpenSearchCitationSource(CitationSource):
         key: str,
         parent: Any = None,
     ) -> bool:
-        """Open the cited record in the OpenSearch merge window."""
+        """Open the cited record in the Open Archives merge window."""
         if not person_handle:
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(
-                _("GWizard OpenSearch Merge"),
+                _("GWizard Open Archives Merge"),
                 _("This citation is not attached to a person."),
                 parent=parent,
             )
@@ -111,16 +111,16 @@ class OpenSearchCitationSource(CitationSource):
 
         from gramps.gen.gwizard.gwizard_base import RecordCandidate
         from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
-        from gramps.plugins.tool.gwizardopensearchsource import OpenSearchSource
+        from gramps.plugins.tool.gwizardopenarchivessource import OpenArchivesSource
 
         match = SourceMatch(key=key, label=key, candidate=RecordCandidate())
-        return OpenSearchSource().open_merge(
+        return OpenArchivesSource().open_merge(
             dbstate, uistate, person_handle, match, parent=parent
         )
 
 
 def load_on_reg(
     _dbstate: Any = None, _uistate: Any = None, _mgr: Any = None
-) -> list[OpenSearchCitationSource]:
-    """Provide the OpenSearch citation adapter on plugin registration."""
-    return [OpenSearchCitationSource()]
+) -> list[OpenArchivesCitationSource]:
+    """Provide the Open Archives citation adapter on plugin registration."""
+    return [OpenArchivesCitationSource()]
