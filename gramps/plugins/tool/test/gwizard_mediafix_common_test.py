@@ -30,6 +30,7 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
@@ -388,36 +389,55 @@ class ReportsApplyErrorsTest(unittest.TestCase):
 #
 # ------------------------------------------------------------
 class ShowResultTest(unittest.TestCase):
-    """A step's result window is wide, scrolls and fits on the monitor."""
+    """A step's result window fits its text, scrolls and stays on the monitor."""
 
-    def size_on(self, width: int, height: int) -> tuple[int, int]:
-        """Return the size used on a monitor with this much free space."""
-        with patch.object(gc, "Gdk") as gdk:
+    def size_of(self, length: int, area: tuple[int, int] = (1920, 1040)) -> Any:
+        """
+        Return the size given to a text.
+
+        :param length: Width of the text on one line, in pixels.
+        :param area: Free space on the monitor.
+        """
+
+        def text_size(_label: Any, width: int) -> tuple[int, int]:
+            """Wrap the text into lines 20 pixels high."""
+            return min(length, width), 20 * -(-length // width)
+
+        with (
+            patch.object(gc, "Gdk") as gdk,
+            patch.object(gc, "_text_size", side_effect=text_size),
+        ):
             monitor = gdk.Display.get_default().get_monitor_at_window.return_value
             monitor.get_workarea.return_value = SimpleNamespace(
-                width=width, height=height
+                width=area[0], height=area[1]
             )
-            return gc.result_dialog_size(MagicMock())
+            return gc.result_text_size(MagicMock(), MagicMock())
 
-    def test_large_monitor(self) -> None:
-        """The full size is used when there is room."""
-        self.assertEqual(self.size_on(1920, 1040), (1360, 600))
+    def test_short_message_gets_a_small_window(self) -> None:
+        """One line, or a short paragraph, gets a small window."""
+        self.assertEqual(self.size_of(200), (320, 20))
+        self.assertEqual(self.size_of(1500), (560, 60))
+
+    def test_long_list_gets_a_wide_window(self) -> None:
+        """A list of files gets the full size, and scrolls."""
+        self.assertEqual(self.size_of(100000), (1360, 600))
+
+    def test_medium_list_is_no_taller_than_its_text(self) -> None:
+        """A list that needs the width but not the height has no empty space."""
+        self.assertEqual(self.size_of(13600), (1360, 200))
 
     def test_small_monitor(self) -> None:
         """On a small monitor the window is kept inside it."""
-        width, height = self.size_on(1280, 680)
-        self.assertLess(width, 1280)
-        self.assertLess(height, 680)
-
-    def test_no_parent(self) -> None:
-        """Without a parent window the full size is used."""
-        self.assertEqual(gc.result_dialog_size(None), (1360, 600))
+        self.assertEqual(self.size_of(100000, (1280, 680)), (1152, 476))
 
     def test_text_is_inside_a_scrolled_window(self) -> None:
         """All of the text is in the scrolling part, and can be copied."""
         text = "\n".join("file %d" % number for number in range(200))
         scrolled = Gtk.ScrolledWindow()
-        with patch.object(gc.Gtk, "ScrolledWindow", return_value=scrolled):
+        with (
+            patch.object(gc.Gtk, "ScrolledWindow", return_value=scrolled),
+            patch.object(gc, "_text_size", return_value=(300, 4000)),
+        ):
             gc.show_result("Done", text)
         (label,) = scrolled.children
         self.assertEqual(label.text, text)
