@@ -75,7 +75,6 @@ REPOS=(
     # as a parent of goatgramps/core below.
     "$DEV/gramps_gwizard_filemerge_plugin/gramps_gwizard_filemerge|gwizard_filemerge|"
     "$DEV/gramps_gwizard_mediafix_plugin/gramps_gwizard_mediafix|gwizard_mediafix|gwizard_filemerge"
-    # (the folder really is spelled "medifix")
     "$DEV/gramps_medifix_dataentry|mediafix_dataentry|gwizard_mediafix"
     "$DEV/gramps_gwizard_citationfix_plugin/gramps_gwizard_citationfix|gwizard_citationfix|gwizard_mediafix"
     "$DEV/gramps_citationfix_dataentry|citation_dataentry|gwizard_citationfix"
