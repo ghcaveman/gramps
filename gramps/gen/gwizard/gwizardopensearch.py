@@ -97,6 +97,18 @@ _ = glocale.translation.gettext
 OPENSEARCH_REPOSITORY_NAME = "Open Archives / OpenSearch"
 OPENSEARCH_SOURCE_TITLE = "OpenSearch Genealogical Records"
 OPENSEARCH_ID_ATTRIBUTE = "OpenSearch ID"
+
+# The kinds of record a search can be limited to: Open Archives' names for
+# them, which are Dutch whatever language is asked for, and ours.
+SOURCE_TYPES = (
+    ("BS Geboorte", _("Civil registration births")),
+    ("BS Huwelijk", _("Civil registration marriages")),
+    ("BS Overlijden", _("Civil registration deaths")),
+    ("DTB Dopen", _("Church records baptisms")),
+    ("DTB Trouwen", _("Church records marriages")),
+    ("DTB Begraven", _("Church records burials")),
+    ("Bevolkingsregister", _("Population registers")),
+)
 GENEALOGIE_ONLINE_SOURCE_TITLE = "Genealogie Online"
 
 _ID_REGEX = re.compile(r"^[a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+$|^[0-9a-fA-F-]{36}$")
@@ -291,11 +303,17 @@ class OpenSearchInterface:
         partner_surname: str = "",
         limit: int = 10,
         timeout: int = 30,
+        archive: str = "",
+        source_type: str = "",
     ) -> list[dict[str, Any]]:
         """
         Search for persons across the OpenSearch repository. Raises the
         search_failure error when the site does not answer properly, so that
         a failed search is never taken for "nothing found".
+
+        :param archive: The code of the only archive to search, such as "elo".
+        :param source_type: The only kind of record to search, by its Dutch
+            name (see SOURCE_TYPES).
         """
         name_parts = []
         if given_name:
@@ -315,6 +333,12 @@ class OpenSearchInterface:
             "number_show": max(1, min(limit, 100)),
             "lang": "en",
         }
+        # Version 1.0 of the API calls this "archive"; it ignores the
+        # "archive_code" of version 1.1 and searches every archive.
+        if archive.strip():
+            params["archive"] = archive.strip().lower()
+        if source_type:
+            params["sourcetype"] = source_type
 
         data = self._get_json(self.base_url, params, timeout)
         if isinstance(data, dict):

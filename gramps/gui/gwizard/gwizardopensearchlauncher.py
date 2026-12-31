@@ -49,6 +49,7 @@ from gi.repository import Pango
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
 from gramps.gen.gwizard.gwizardopensearch import (
+    SOURCE_TYPES,
     OpenSearchGWizard,
     OpenSearchInterface,
     extract_opensearch_id,
@@ -182,10 +183,33 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         self.entry_partner = Gtk.Entry()
         grid.attach(self.entry_partner, 1, 2, 1, 1)
 
+        # Record Type
+        lbl_type = Gtk.Label(label=_("Record Type:"), xalign=0.0)
+        grid.attach(lbl_type, 2, 2, 1, 1)
+        self.combo_type = Gtk.ComboBoxText()
+        self.combo_type.append("", _("All"))
+        for source_type, label in SOURCE_TYPES:
+            self.combo_type.append(source_type, label)
+        self.combo_type.set_active(0)
+        grid.attach(self.combo_type, 3, 2, 1, 1)
+
+        # Archive
+        lbl_archive = Gtk.Label(label=_("Archive Code:"), xalign=0.0)
+        grid.attach(lbl_archive, 0, 3, 1, 1)
+        self.entry_archive = Gtk.Entry()
+        self.entry_archive.set_tooltip_text(
+            _(
+                "Search one archive only, by its code: the one in brackets "
+                "after its name in the results, such as elo. Leave it empty to "
+                "search them all."
+            )
+        )
+        grid.attach(self.entry_archive, 1, 3, 1, 1)
+
         # Search Button
         btn_search = Gtk.Button(label=_("Search"))
         btn_search.connect("clicked", self.cb_search)
-        grid.attach(btn_search, 3, 2, 1, 1)
+        grid.attach(btn_search, 3, 3, 1, 1)
 
         content.pack_start(grid, False, False, 0)
 
@@ -198,7 +222,7 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         cols = [
             (_("Match"), 1),
             (_("Name"), 2),
-            (_("Event"), 3),
+            (_("Event / Role"), 3),
             (_("Date"), 4),
             (_("Place"), 5),
             (_("Source"), 6),
@@ -243,6 +267,8 @@ class OpenSearchSearchDialog(Gtk.Dialog):
                 death_year=dyear,
                 partner_surname=partner_surn,
                 limit=50,
+                archive=self.entry_archive.get_text().strip(),
+                source_type=self.combo_type.get_active_id() or "",
             )
         except RuntimeError as err:
             show_error(str(err), self)
@@ -264,6 +290,8 @@ class OpenSearchSearchDialog(Gtk.Dialog):
                 name = f"{rec.get('first_name', '')} {rec.get('surname', '')}".strip()
 
             event = str(rec.get("eventtype") or rec.get("sourcetype") or "")
+            if rec.get("relationtype"):
+                event = f"{event} ({rec['relationtype']})"
             date_val = rec.get("eventdate") or rec.get("birth_date") or ""
             date_str = str(
                 date_val.get("year") if isinstance(date_val, dict) else date_val
@@ -273,6 +301,8 @@ class OpenSearchSearchDialog(Gtk.Dialog):
                 ", ".join(place_val) if isinstance(place_val, list) else str(place_val)
             )
             source_str = str(rec.get("archive") or rec.get("archive_org") or "")
+            if rec.get("archive_code"):
+                source_str = f"{source_str} ({rec['archive_code']})".strip()
 
             self.store.append(
                 [idx, match_str, name, event, date_str, place_str, source_str]
