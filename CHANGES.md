@@ -329,6 +329,18 @@ User-visible features
   citation, `OpenSearch ID` and link to the record, to choose what to copy.
   * **Setup.** None: Open Archives needs no API key, account or sign-in.
 
+* **GWizard Portale Antenati Merge tool.** Add records from Portale
+  Antenati, the Italian State Archives' civil registration records, to a
+  person. The site can only be searched in a web browser: **Search in
+  Browser** opens its name search with the person's surname, given name, year
+  and record type filled in. Paste the link of the record you find (it has
+  `ark:/12657/` in it) and choose **Add Record**, then **Merge** opens it in
+  the File Merge window with its event, citation, `Antenati ARK` and link, to
+  choose what to copy. The Multi-Archive scans do not search Antenati, but
+  **Open Search...** opens this window, and citations of Antenati records are
+  recognised.
+  * **Setup.** None: Portale Antenati needs no API key, account or sign-in.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -410,8 +422,8 @@ User-visible features
   FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
   Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard
-  OpenSearch Merge, Multi-Archive Record Scan, then Multi-Archive Citation
-  Scan.
+  OpenSearch Merge, GWizard Portale Antenati Merge, Multi-Archive Record
+  Scan, then Multi-Archive Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
