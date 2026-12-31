@@ -69,7 +69,9 @@ Some clean-up happens along the way:
 
 - problems in repositories, sources, citations and notes, with examples
 - people and vital events that have no citation
-- media problems, including images that seem to be on the wrong citation
+- media problems, including images that seem to be on the wrong citation, with the person and the IDs to look up
+- sources that mix kinds of record, such as death records under "Marriage Records"
+- a death record image attached to deaths of different years
 - an overall health score out of 100
 - a suggested order of fixes
 

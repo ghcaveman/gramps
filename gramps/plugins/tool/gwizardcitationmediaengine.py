@@ -34,6 +34,7 @@ from __future__ import annotations
 import os
 import re
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,7 +45,8 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbWriteBase
-from gramps.gen.lib import MediaRef
+from gramps.gen.display.name import displayer as name_displayer
+from gramps.gen.lib import EventRoleType, EventType, MediaRef
 from gramps.gen.types import (
     CitationGrampsID,
     CitationHandle,
@@ -1120,6 +1122,134 @@ def audit_existing_citation_media_links(db: DbReadBase) -> list[dict[str, Any]]:
                 )
 
     return issues
+
+
+def citation_people(db: DbReadBase, citation_handle: str) -> list[str]:
+    """Return the names and IDs of the people that a citation is for."""
+    people: dict[str, None] = {}
+
+    def add_users(handle: str) -> None:
+        """Add the people of the records that use this object."""
+        for class_name, user in db.find_backlink_handles(
+            handle, ["Person", "Family", "Event"]
+        ):
+            if class_name == "Event":
+                add_users(user)
+            elif class_name == "Person":
+                people[user] = None
+            else:
+                family = db.get_family_from_handle(user)
+                for parent in (family.get_father_handle(), family.get_mother_handle()):
+                    if parent:
+                        people[parent] = None
+
+    add_users(citation_handle)
+    names = []
+    for handle in people:
+        person = db.get_person_from_handle(PersonHandle(handle))
+        names.append(f"{name_displayer.display(person)} ({person.get_gramps_id()})")
+    return sorted(names)
+
+
+def find_mixed_sources(db: DbReadBase) -> list[dict[str, Any]]:
+    """
+    Find sources that hold citations of another kind of record, such as death
+    records under "Marriage Records". It happens when two sources of one
+    publisher are merged. A single odd citation is left to the image check.
+    """
+    found: dict[SourceHandle, Counter[str]] = {}
+    for citation in db.iter_citations():
+        handle = citation.get_reference_handle()
+        if not handle:
+            continue
+        kinds = set(detect_categories(db.get_source_from_handle(handle).get_title()))
+        # Every kind that goes with the title rules the citation out.
+        other = set.intersection(
+            *(INCOMPATIBLE_CATEGORIES.get(kind, set()) for kind in kinds or {""})
+        )
+        if not other:
+            continue
+        # The name of the office is not the kind of its records.
+        page = re.sub(r"(?i)bureau of the census", " ", citation.get_page())
+        texts = [page]
+        for ref in citation.get_media_list():
+            media = db.get_media_from_handle(ref.ref)
+            name = os.path.basename(media.get_path().replace("\\", "/"))
+            texts.append(f"{os.path.splitext(name)[0]} {media.get_description()}")
+        for text in texts:
+            named = detect_categories(text)
+            if named and not kinds.intersection(named) and named[0] in other:
+                found.setdefault(handle, Counter())[named[0]] += 1
+                break
+            if kinds.intersection(named):
+                break
+
+    rows = []
+    for handle, counts in found.items():
+        kind, number = counts.most_common(1)[0]
+        if number < 2:
+            continue
+        source = db.get_source_from_handle(handle)
+        rows.append(
+            {
+                "source_handle": handle,
+                "source_id": source.get_gramps_id(),
+                "title": source.get_title(),
+                "kind": kind,
+                "number": number,
+            }
+        )
+    return sorted(rows, key=lambda row: (-row["number"], row["source_id"]))
+
+
+# Not a gravestone, an obituary or an index page, which can name several people.
+_SHARED_BY_NATURE_RE = re.compile(
+    r"(?i)index|obituar|grave|headstone|tombstone|cemetery|memorial|funeral|burial"
+)
+
+
+def find_shared_death_images(db: DbReadBase) -> list[dict[str, Any]]:
+    """Find death record images attached to deaths of different years."""
+    deaths: dict[MediaHandle, dict[PersonHandle, int]] = {}
+    for person in db.iter_people():
+        for event_ref in person.get_event_ref_list():
+            if event_ref.get_role() != EventRoleType.PRIMARY:
+                continue
+            event = db.get_event_from_handle(event_ref.ref)
+            year = event.get_date_object().get_year()
+            if event.get_type() != EventType.DEATH or not year:
+                continue
+            refs = list(event.get_media_list())
+            for handle in event.get_citation_list():
+                refs += db.get_citation_from_handle(handle).get_media_list()
+            for ref in refs:
+                deaths.setdefault(ref.ref, {})[person.get_handle()] = year
+
+    rows = []
+    for media_handle, years in deaths.items():
+        # Dates a year apart can be two estimates of one death.
+        if len(years) < 2 or max(years.values()) - min(years.values()) < 2:
+            continue
+        media = db.get_media_from_handle(media_handle)
+        name = os.path.basename(media.get_path().replace("\\", "/"))
+        text = f"{name} {media.get_description()}"
+        if "death" not in detect_categories(text) or _SHARED_BY_NATURE_RE.search(text):
+            continue
+        people = []
+        for handle, year in sorted(years.items(), key=lambda item: item[1]):
+            person = db.get_person_from_handle(handle)
+            people.append(
+                f"{name_displayer.display(person)} ({person.get_gramps_id()}), {year}"
+            )
+        rows.append(
+            {
+                "media_handle": media_handle,
+                "media_id": media.get_gramps_id(),
+                "media_name": name,
+                "people": people,
+            }
+        )
+    return sorted(rows, key=lambda row: str(row["media_id"]))
 
 
 # -------------------------------------------------------------------------
