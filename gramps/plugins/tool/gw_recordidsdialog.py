@@ -28,6 +28,7 @@ link, or a link but no ID, and to add what is missing.
 #
 # -------------------------------------------------------------------------
 from __future__ import annotations
+import logging
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -44,7 +45,9 @@ from gi.repository import Gtk
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbTxn
-from gramps.gui.dialog import OkDialog
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RateLimiter
+from gramps.gui.dialog import ErrorDialog, OkDialog
+from gramps.gui.utils import ProgressMeter
 from gramps.plugins.tool.gwizard_mediafix_common import (
     HeaderLabel,
     SelectableLabel,
@@ -55,12 +58,16 @@ from gramps.plugins.tool.gwizardcitationrecordids import (
     LinkNotes,
     apply_record_id,
     build_record_id_rows,
+    check_person_row,
+    lookup_source,
     record_id_counts,
     record_id_summary,
+    rows_to_check,
 )
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
+LOG = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------
@@ -90,18 +97,18 @@ class RecordIdsDialog(Gtk.Dialog):
         self.row_targets: list[dict[str, Any]] = []
         self.set_default_size(1400, 520)
 
-        n_hints = sum(1 for row in self.rows if not row["conflict"])
-        self.accept_button = Gtk.Button(
-            label=_("Accept hints ({number_of})").format(number_of=n_hints)
-        )
-        self.accept_button.set_sensitive(n_hints > 0)
+        self.accept_button = Gtk.Button()
         self.accept_button.connect("clicked", self.cb_accept_hints)
         self.add_action_widget(self.accept_button, Gtk.ResponseType.NONE)
 
         self.apply_button = Gtk.Button(label=str(_("Apply")))
-        self.apply_button.set_sensitive(n_hints > 0)
         self.apply_button.connect("clicked", self.cb_apply)
         self.add_action_widget(self.apply_button, Gtk.ResponseType.NONE)
+
+        self.check_button = Gtk.Button()
+        self.check_button.connect("clicked", self.cb_check_ids)
+        self.add_action_widget(self.check_button, Gtk.ResponseType.NONE)
+        self.update_buttons()
 
         self.add_button(str(_("_Close")), Gtk.ResponseType.CLOSE)
 
@@ -156,7 +163,8 @@ class RecordIdsDialog(Gtk.Dialog):
                     "Press 'Accept hints' to fill in the suggested IDs and links, "
                     "edit any as needed, then press 'Apply'. A citation's link is "
                     "added as a note. An imported _FSLINK or _AMTID event is "
-                    "removed once the person has its ID and link."
+                    "removed once the person has its ID and link. A person "
+                    "with two FamilySearch IDs can be checked with FamilySearch."
                 )
             )
         )
@@ -218,6 +226,82 @@ class RecordIdsDialog(Gtk.Dialog):
         scrolled.add(grid)
         return scrolled
 
+    def update_buttons(self) -> None:
+        """Set the button labels and which can be pressed, from the rows."""
+        hints = sum(1 for row in self.rows if not row["conflict"])
+        self.accept_button.set_label(
+            str(_("Accept hints ({number_of})").format(number_of=hints))
+        )
+        self.accept_button.set_sensitive(hints > 0)
+        self.apply_button.set_sensitive(
+            hints > 0 or any(row["choices"] for row in self.rows)
+        )
+        unchecked = [row for row in rows_to_check(self.rows) if not row["choices"]]
+        self.check_button.set_label(
+            str(
+                _("Check with FamilySearch ({number_of})").format(
+                    number_of=len(unchecked)
+                )
+            )
+        )
+        self.check_button.set_sensitive(bool(unchecked))
+        self.check_button.set_tooltip_text(
+            str(
+                _(
+                    "Ask FamilySearch about people with two different IDs: one may "
+                    "have been merged into the other"
+                )
+            )
+        )
+
+    def cb_check_ids(self, _button: Gtk.Button) -> None:
+        """Look up the IDs that differ, and show which were merged."""
+        targets = [
+            target
+            for target in self.row_targets
+            if rows_to_check([target["entry"]]) and not target["entry"]["choices"]
+        ]
+        if not targets:
+            return
+        source = lookup_source(targets[0]["entry"]["kind"])
+        if source is None:
+            problem = str(
+                _("This needs the GWizard FamilySearch Merge tool, which is missing.")
+            )
+        else:
+            ready, problem = source.available()
+            if ready:
+                problem = self._check_targets(targets, source)
+        self.update_buttons()
+        if problem:
+            ErrorDialog(
+                str(_("Could not check with FamilySearch")), problem, parent=self
+            )
+
+    def _check_targets(self, targets: list[dict[str, Any]], source: Any) -> str:
+        """Check each row and show the answer; return what went wrong, if anything."""
+        limiter = RateLimiter(source.min_interval)
+        title = str(_("Checking with FamilySearch"))
+        meter = ProgressMeter(title, can_cancel=True, parent=self)
+        try:
+            meter.set_pass(title, len(targets))
+            for target in targets:
+                if meter.get_cancelled():
+                    break
+                entry = target["entry"]
+                check_person_row(entry, source, limiter.wait)
+                target["hint_label"].set_text(entry["hint_text"])
+                # The link follows the ID, so only the ID can be edited.
+                target["id_entry"].set_sensitive(bool(entry["choices"]))
+                meter.step()
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            # A site reports a lost sign-in or a refusal in its error text.
+            LOG.warning("FamilySearch ID check stopped", exc_info=True)
+            return str(err) or type(err).__name__
+        finally:
+            meter.close()
+        return ""
+
     def cb_accept_hints(self, _button: Gtk.Button) -> None:
         """Fill in the suggested IDs and links; typed text is kept."""
         filled = 0
@@ -250,6 +334,7 @@ class RecordIdsDialog(Gtk.Dialog):
     def cb_apply(self, _button: Gtk.Button) -> None:
         """Add the IDs and links in the boxes to the people and citations."""
         applied = []
+        wrong = []
         notes = LinkNotes(self.dbstate.db)
         with DbTxn(_("Record IDs and Links"), self.dbstate.db) as trans:
             for target in self.row_targets:
@@ -263,6 +348,14 @@ class RecordIdsDialog(Gtk.Dialog):
                     remove_events=target["remove_events"],
                 ):
                     applied.append(target)
+                elif target["entry"]["choices"] and target["id_entry"].get_text():
+                    wrong.append(target)
+        for target in wrong:
+            target["hint_label"].set_text(
+                str(_("Type one of these IDs: {ids}")).format(
+                    ids=", ".join(target["entry"]["choices"])
+                )
+            )
         if not applied:
             OkDialog(
                 str(_("Nothing to apply")),
@@ -278,7 +371,9 @@ class RecordIdsDialog(Gtk.Dialog):
         for target in applied:
             target["id_entry"].set_text("")
             target["link_entry"].set_text("")
-            target["entry"].update(suggested_id="", suggested_link="", events=[])
+            target["entry"].update(
+                suggested_id="", suggested_link="", events=[], choices=[], ids=[]
+            )
             target["remove_events"] = False
             target["hint_label"].set_text(str(_("Done")))
         OkDialog(
