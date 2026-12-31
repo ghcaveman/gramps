@@ -40,9 +40,19 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
+    CitationItem,
     CitationSource,
     citation_source_title,
     citation_text,
+    has_connection,
+)
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    ROUTE_MAYBE,
+    ROUTE_NO,
+    ROUTE_YES,
+    TYPE_CHURCH,
+    TYPE_TREE,
+    TYPE_VITAL,
 )
 from gramps.gen.gwizard.gwizardopenarchives import OPENARCHIVES_SOURCE_TITLE
 from gramps.gen.lib import Citation
@@ -53,6 +63,30 @@ LOG = logging.getLogger(__name__)
 
 _OPENARCH_URL_RE = re.compile(
     r"(?:openarchieven|openarch)\.nl/([a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+)", re.IGNORECASE
+)
+
+# Where the archives are. "Holland" and "Belgium" are American towns too.
+_COUNTRIES = frozenset({"netherlands", "the netherlands", "nederland"})
+_REGIONS = (
+    frozenset("""holland belgium belgië belgique belgie flanders vlaanderen wallonia nl
+    noord-holland zuid-holland noord-brabant drenthe flevoland friesland fryslân
+    gelderland groningen limburg overijssel utrecht zeeland antwerpen antwerp
+    oost-vlaanderen west-vlaanderen vlaams-brabant""".split())
+    | {
+        "north holland",
+        "south holland",
+        "north brabant",
+        "east flanders",
+        "west flanders",
+        "flemish brabant",
+    }
+)
+# "Dutch" and "Holland" are left out: the Pennsylvania Dutch, a surname.
+_TEXT_RE = re.compile(
+    r"\b(?:netherlands|nederlandse?|belgium|belgian|belgië|belgique|flanders"
+    r"|vlaanderen|(?:noord|zuid)-holland|noord-brabant|gelderland|friesland"
+    r"|groningen|overijssel)\b",
+    re.IGNORECASE,
 )
 
 
@@ -89,6 +123,21 @@ class OpenArchivesCitationSource(CitationSource):
     def record_keys(self, db: Any, citation: Citation) -> list[str]:
         """Return the Open Archives records the citation cites."""
         return cited_records(db, citation)
+
+    def route(self, item: CitationItem) -> str | None:
+        """
+        Only citations, or people, with a Dutch or Belgian connection are
+        worth a search: the archives are all there.
+        """
+        if item.record_keys.get(self.source_id):
+            return ROUTE_YES
+        if item.record_type == TYPE_TREE or not has_connection(
+            item, _COUNTRIES, _REGIONS, _TEXT_RE
+        ):
+            return ROUTE_NO
+        if item.record_type in (TYPE_VITAL, TYPE_CHURCH):
+            return ROUTE_YES
+        return ROUTE_MAYBE
 
     def open_record(
         self,

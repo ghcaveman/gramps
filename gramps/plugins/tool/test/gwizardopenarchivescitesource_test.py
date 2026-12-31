@@ -26,8 +26,18 @@ from unittest.mock import Mock
 
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizard_filemerge_citationscan import CitationItem
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    ROUTE_MAYBE,
+    ROUTE_NO,
+    ROUTE_YES,
+    TYPE_CENSUS,
+    TYPE_CHURCH,
+    TYPE_TREE,
+)
 from gramps.gen.gwizard.gwizardopenarchives import OPENARCHIVES_SOURCE_TITLE
 from gramps.gen.lib import Citation, Source, SrcAttribute
+from gramps.gen.types import CitationGrampsID, CitationHandle
 from gramps.plugins.tool.gwizardopenarchivescitesource import (
     OpenArchivesCitationSource,
     load_on_reg,
@@ -83,3 +93,24 @@ class TestOpenArchivesCitationSource(unittest.TestCase):
         attr.set_value("https://www.openarchieven.nl/elo:7dc7b95c/en")
         citation.add_attribute(attr)
         self.assertEqual(self.adapter.record_keys(self.db, citation), ["elo:7dc7b95c"])
+
+    def test_route(self) -> None:
+        """Only the citations this archive may help with are searched for."""
+        for places, title, kind, level in (
+            (["Leiden, Zuid-Holland, Netherlands"], "", TYPE_CHURCH, ROUTE_YES),
+            (["Leiden, Zuid-Holland"], "", TYPE_CENSUS, ROUTE_MAYBE),
+            (["Virginia, Free State, Nederland"], "", TYPE_CENSUS, ROUTE_MAYBE),
+            ([], "Belgium, Births, 1800-1900", TYPE_CENSUS, ROUTE_MAYBE),
+            (["Holland, Ottawa, Michigan, USA"], "", TYPE_CHURCH, ROUTE_NO),
+            (["Reading, Pennsylvania"], "Dutch Reformed", TYPE_CHURCH, ROUTE_NO),
+            (["Leiden, Netherlands"], "", TYPE_TREE, ROUTE_NO),
+            ([], "", TYPE_CENSUS, ROUTE_NO),
+        ):
+            with self.subTest(places=places, title=title, kind=kind):
+                item = CitationItem(CitationHandle("c"), CitationGrampsID("C1"))
+                item.places = places
+                item.source_title = title
+                item.record_type = kind
+                self.assertEqual(self.adapter.route(item), level)
+                item.record_keys = {self.adapter.source_id: ["x"]}
+                self.assertEqual(self.adapter.route(item), ROUTE_YES)
