@@ -111,6 +111,9 @@ from gramps.plugins.tool.gw_fixmediareferencesdialog import (
 
 _DLG = "gramps.plugins.tool.gw_fixmediareferencesdialog.OkDialog"
 _MF_DLG = "gramps.plugins.tool.gwizardmediafix.OkDialog"
+# The wide, scrolling window that shows what a step did
+_RESULT = "gramps.plugins.tool.gw_fixmediareferencesdialog.show_result"
+_MF_RESULT = "gramps.plugins.tool.gwizardmediafix.show_result"
 
 
 def setUpModule() -> None:
@@ -866,7 +869,7 @@ class ImportNoteRowsTest(_NotedMediaTestCase):
         targets = self.note_targets(dlg)
         self.assertEqual(len(targets), 1)
         self.assertEqual(targets[0]["group"]["keeper"]["handle"], m_h)
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assertEqual(self.db.get_media_from_handle(m_h).get_note_list(), [])
@@ -880,7 +883,7 @@ class ImportNoteRowsTest(_NotedMediaTestCase):
         dlg = FixMediaReferencesDialog(dbstate=self.dbstate)
         types = sorted(t["group"]["type"] for t in dlg.row_targets)
         self.assertEqual(types, ["import_notes", "unreferenced"])
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         message = ok_dialog.call_args[0][1]
@@ -1144,7 +1147,7 @@ class IdenticalDestinationTest(_DbTestCase):
     def consolidate(self) -> str:
         """Accept the hints and apply; return the result message."""
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=self.dbstate)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         return ok_dialog.call_args[0][1]
@@ -1263,7 +1266,7 @@ class AutoChecksumTest(_DbTestCase):
         """Step 3."""
         self.add_media("orphan.jpg", "Bare orphan")
         dlg = FixMediaReferencesDialog(dbstate=self.dbstate)
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
@@ -1280,7 +1283,7 @@ class AutoChecksumTest(_DbTestCase):
                 target["entry"].get("handles") or [target["entry"].get("handle")]
             ):
                 target["path_entry"].set_text(row["suggested_path"])
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
 
@@ -1291,7 +1294,7 @@ class AutoChecksumTest(_DbTestCase):
         dlg = mf.FindMissingMediaDialog(dbstate=self.dbstate)
         target = next(t for t in dlg.row_targets if t["entry"].get("handle") == h_lost)
         target["path_entry"].set_text(found)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
 
@@ -1333,7 +1336,7 @@ class BasePathChangeTest(_DbTestCase):
         """Type a new base path into a dialog and press Apply."""
         dlg.path_entry.set_text(new_base)
         dlg.cb_set_mediapath()
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.last_message = ok_dialog.call_args[0][1]
 
@@ -1474,7 +1477,8 @@ class SmallFixesTest(_DbTestCase):
                 "gramps.plugins.tool.gw_fixmediareferencesdialog.MergeMediaQuery",
                 side_effect=RuntimeError("merge refused"),
             ),
-            patch(_DLG) as ok_dialog,
+            patch(_DLG),
+            patch(_RESULT) as ok_dialog,
         ):
             dlg.cb_apply(MagicMock())
         title, body = ok_dialog.call_args[0][:2]
@@ -1679,7 +1683,7 @@ class MoveLogUndoTest(_DbTestCase):
         handle = self.add_media(src, "Copy me")
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=self.dbstate)
         dlg.radio_copy.set_active(True)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assertIn("Undo last file moves", ok_dialog.call_args[0][1])
@@ -1727,7 +1731,8 @@ class MoveLogUndoTest(_DbTestCase):
         question.return_value.run.return_value = True
         with (
             patch("gramps.plugins.tool.gwizardmediafix.QuestionDialog2", question),
-            patch(_MF_DLG) as ok_dialog,
+            patch(_MF_DLG),
+            patch(_MF_RESULT) as ok_dialog,
         ):
             tool.cb_button(MagicMock(), "undo_moves")
         question.assert_called_once()
