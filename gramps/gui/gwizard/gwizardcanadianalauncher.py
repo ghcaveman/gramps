@@ -230,7 +230,13 @@ class CanadianaSearchDialog(Gtk.Dialog):
         if not q:
             return
 
-        self.records = self.client.search_records(query=q, limit=50)
+        self.store.clear()
+        self.records = []
+        try:
+            self.records = self.client.search_records(query=q, limit=50)
+        except RuntimeError as err:
+            show_error(str(err), self)
+            return
 
         query = RecordQuery(
             given=given,
@@ -238,11 +244,9 @@ class CanadianaSearchDialog(Gtk.Dialog):
             places=[place] if place else [],
         )
 
-        self.store.clear()
         for idx, rec in enumerate(self.records):
             score = score_canadiana_record(rec, query)
             match_str = f"{int(score.score)}%"
-
             title = str(rec.get("title") or "")
             ident = str(rec.get("identifier") or "")
             img_count = str(rec.get("image_count") or "")
@@ -251,10 +255,15 @@ class CanadianaSearchDialog(Gtk.Dialog):
             self.store.append([idx, match_str, title, ident, img_count, src])
 
     def cb_response(self, _dialog: Any, response_id: int) -> None:
-        """Handle response buttons."""
+        """
+        Run Merge and Save as CSV without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self._do_merge()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             self._do_save_csv()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
             self.destroy()
@@ -274,19 +283,24 @@ class CanadianaSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merge_canadiana_record(
+        merged, message = merge_canadiana_record(
             self.dbstate,
             rec,
             self.target_handle,
             parent=self,
         )
+        if not merged and message:
+            show_error(message, self)
 
     def _do_save_csv(self) -> None:
         """Export the current search results table as a CSV file."""
-        surn = self.entry_surn.get_text().strip() or "canadiana"
         db = self.dbstate.db if self.dbstate else None
-        filename = results_csv_name("Canadiana", db, self.target_handle)
-        save_tree_as_csv(self.treeview, self, filename)
+        save_tree_as_csv(
+            self.treeview,
+            _("Save Canadiana Results as CSV"),
+            results_csv_name("canadiana", db, self.target_handle),
+            parent=self,
+        )
 
     def get_query_parameters(self) -> dict[str, Any]:
         """Return dictionary of query inputs."""
@@ -303,6 +317,22 @@ class CanadianaSearchDialog(Gtk.Dialog):
 # Merge and Flow Helpers
 #
 # ------------------------------------------------------------
+def show_error(message: str, parent: Any = None) -> None:
+    """Show why a search or merge could not be done."""
+    from gramps.gui.dialog import ErrorDialog
+
+    ErrorDialog(_("GWizard Canadiana Merge"), message, parent=parent)
+
+
+def target_names(db: Any, target_handle: PersonHandle | None) -> tuple[str, str]:
+    """Return the target person's (given names, surname), '' without one."""
+    person = db.get_person_from_handle(target_handle) if target_handle else None
+    if person is None:
+        return "", ""
+    name = person.get_primary_name()
+    return str(name.get_first_name() or ""), str(surname_text(name) or "")
+
+
 def merge_canadiana_record(
     dbstate: Any,
     record: dict[str, Any],
@@ -317,7 +347,12 @@ def merge_canadiana_record(
         return False, _("No open database available for merge.")
 
     gwizard = CanadianaGWizard(db)
-    if not gwizard.run_step("connect", records_data=[record]):
+    # A reel's title names no person: the incoming person takes the target's
+    # name, so the merge window has no name difference to offer.
+    given, surname = target_names(db, target_handle)
+    if not gwizard.run_step(
+        "connect", records_data=[record], given_name=given, surname=surname
+    ):
         return False, _("Could not configure Canadiana connection.")
     gwizard.run_step("load")
 

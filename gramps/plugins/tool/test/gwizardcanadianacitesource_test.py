@@ -23,7 +23,10 @@
 from __future__ import annotations
 import unittest
 
-from gramps.gen.lib import Attribute, AttributeType, Citation, Source
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardcanadiana import CANADIANA_SOURCE_TITLE
+from gramps.gen.lib import Citation, Source, SrcAttribute
 from gramps.plugins.tool.gwizardcanadianacitesource import (
     CanadianaCitationSource,
     load_on_reg,
@@ -36,6 +39,22 @@ class TestCanadianaCitationSource(unittest.TestCase):
     def setUp(self) -> None:
         """Set up test citation source."""
         self.adapter = CanadianaCitationSource()
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _citation(self, page: str, title: str) -> Citation:
+        """Return a citation of a new source with this title."""
+        source = Source()
+        source.set_title(title)
+        citation = Citation()
+        citation.set_page(page)
+        with DbTxn("Add source", self.db) as trans:
+            citation.set_reference_handle(self.db.add_source(source, trans))
+        return citation
 
     def test_load_on_reg(self) -> None:
         """Verify load_on_reg registers Canadiana citation source."""
@@ -43,28 +62,25 @@ class TestCanadianaCitationSource(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertEqual(adapters[0].source_id, "canadiana")
 
-    def test_find_key_from_page(self) -> None:
-        """Verify extracting Canadiana reel identifier from citation page field."""
-        citation = Citation()
-        citation.set_page("lac_reel_c4217")
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "lac_reel_c4217")
+    def test_record_keys(self) -> None:
+        """Verify the reels a citation cites are found, and only those."""
+        url = "https://heritage.canadiana.ca/view/oocihm.lac_reel_c4217/1"
+        for page, title, keys in (
+            ("C-4217", CANADIANA_SOURCE_TITLE, ["C-4217"]),
+            ("lac_reel_c4217", CANADIANA_SOURCE_TITLE, ["C-4217"]),
+            (url, CANADIANA_SOURCE_TITLE, ["C-4217"]),
+            (url, "Parish registers", ["C-4217"]),
+            ("P123", "Family Bible", []),
+        ):
+            with self.subTest(page=page, title=title):
+                citation = self._citation(page, title)
+                self.assertEqual(self.adapter.record_keys(self.db, citation), keys)
 
-    def test_find_key_from_url_attribute(self) -> None:
-        """Verify extracting identifier from URL attribute."""
-        citation = Citation()
-        attr = Attribute()
-        attr.set_type(AttributeType("URL"))
+    def test_record_keys_from_attribute(self) -> None:
+        """Verify an address in an attribute is found."""
+        citation = self._citation("p. 4", "Parish registers")
+        attr = SrcAttribute()
+        attr.set_type("URL")
         attr.set_value("https://heritage.canadiana.ca/view/oocihm.lac_reel_c4217/1")
         citation.add_attribute(attr)
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "oocihm.lac_reel_c4217")
-
-    def test_find_key_from_canadiana_source_title(self) -> None:
-        """Verify recognizing Canadiana citation via source title."""
-        citation = Citation()
-        citation.set_page("reel-12345")
-        source = Source()
-        source.set_title("Canadiana / Héritage Microfilm Collection")
-        key = self.adapter.find_key(citation, source)
-        self.assertEqual(key, "reel-12345")
+        self.assertEqual(self.adapter.record_keys(self.db, citation), ["C-4217"])

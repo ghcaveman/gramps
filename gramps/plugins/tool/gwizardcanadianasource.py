@@ -65,12 +65,15 @@ class CanadianaSource(RecordSource):
 
     source_id = "canadiana"
     title = "Canadiana"
-    min_interval = 0.5
+    # The site's robots.txt asks for ten seconds between requests.
+    min_interval = 10.0
     has_links = True
     searches_other_names = True
     search_limit = 20
     date_spread = 5
     tiers = SCAN_TIERS
+    # 1: a reel's title no longer counts as a person's name.
+    results_version = 1
 
     def __init__(self, client: Any = None) -> None:
         """Initialize with client or None."""
@@ -128,7 +131,7 @@ class CanadianaSource(RecordSource):
                 seen_keys.add(key)
 
             title = str(rec.get("title") or "")
-            candidate = candidate_from_record(rec)
+            candidate = candidate_from_record(rec, query)
             url = str(rec.get("url") or "")
 
             match = SourceMatch(
@@ -167,6 +170,30 @@ class CanadianaSource(RecordSource):
 
             ErrorDialog(_("GWizard Canadiana Merge"), message, parent=parent)
         return merged
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+    ) -> bool:
+        """Open the Canadiana search window for this person."""
+        from gramps.gui.gwizard.gwizardcanadianalauncher import (
+            CanadianaSearchDialog,
+        )
+
+        dialog = CanadianaSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(

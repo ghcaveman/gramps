@@ -29,6 +29,7 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import datetime
 import html
 import logging
 import os
@@ -112,6 +113,15 @@ def get_canadiana_id(person: Person) -> str | None:
             if val:
                 return val
     return None
+
+
+def retry_until(response: Any) -> datetime.datetime | None:
+    """Return when the site's Retry-After header (in seconds) says to ask again."""
+    text = str(response.headers.get("Retry-After") or "").strip()
+    if not text.isdigit():
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now + datetime.timedelta(seconds=int(text))
 
 
 # ------------------------------------------------------------
@@ -232,7 +242,11 @@ class CanadianaInterface:
         limit: int = 10,
         timeout: int = 30,
     ) -> list[dict[str, Any]]:
-        """Search Canadiana / Héritage collections by query text."""
+        """
+        Search Canadiana / Héritage collections by query text. Raises the
+        search_failure error when the site does not answer properly, so that
+        a failed search is never taken for "nothing found".
+        """
         import requests
 
         clean_q = (query or "").strip()
@@ -248,14 +262,15 @@ class CanadianaInterface:
                 timeout=timeout,
                 verify=self.verify_ssl,
             )
-            if response.status_code == 200:
-                results = self.parse_search_html(response.text)
-                return results[:limit]
         except Exception as err:
             LOG.warning("Canadiana search failed: %s", err)
-            search_failure("canadiana", err=err)
-
-        return []
+            raise search_failure("Canadiana", err=err) from err
+        if response.status_code != 200:
+            LOG.warning("Canadiana search failed: HTTP %s", response.status_code)
+            raise search_failure(
+                "Canadiana", response.status_code, until=retry_until(response)
+            )
+        return self.parse_search_html(response.text)[:limit]
 
     def get_item_images(
         self,
@@ -386,17 +401,8 @@ class CanadianaGWizard(GedGWizard):
                 surn = rec.get("surname") or self.context.get("surname", "")
                 title = rec.get("title", "")
 
-                if not given and not surn and title:
-                    # Parse title for possible names
-                    parts = title.split(":", 1)
-                    core = parts[0].strip()
-                    tokens = core.split()
-                    if len(tokens) > 1:
-                        given = tokens[0]
-                        surn = " ".join(tokens[1:])
-                    else:
-                        surn = core
-
+                # A reel's title ("Militia rolls : 1812") is not a person's
+                # name, so without a name the person is left unnamed.
                 name_obj.set_first_name(str(given).strip())
                 if surn:
                     s_obj = Surname()
@@ -406,7 +412,7 @@ class CanadianaGWizard(GedGWizard):
 
                 # Event
                 event = Event()
-                event.set_type(EventType(EventType.CUSTOM))
+                event.set_type(EventType((EventType.CUSTOM, _("Archive record"))))
                 event.set_description(str(title or _("Canadiana Archival Record")))
 
                 years = extract_years_from_text(f"{title} {rec.get('description', '')}")

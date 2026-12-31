@@ -47,6 +47,7 @@ from gramps.gen.gwizard.gwizard_base import (
     score_record,
     sounds_alike,
 )
+from gramps.gen.gwizard.gwizardcanadiananorm import strip_accents
 
 Candidate = RecordCandidate
 MatchQuery = RecordQuery
@@ -64,6 +65,12 @@ __all__ = [
     "score_canadiana_record",
     "sounds_alike",
 ]
+
+# What a surname and a given name found in a title are worth, out of 100: the
+# weights the shared scoring gives them, with nothing for the years a reel
+# covers, as those are not a person's birth or death.
+TITLE_SURNAME_SCORE = 35.0
+TITLE_GIVEN_SCORE = 30.0
 
 _YEAR_RANGE_RE = re.compile(r"\b(\d{4})\s*[-–—to]+\s*(\d{4})\b", re.IGNORECASE)
 _YEAR_SINGLE_RE = re.compile(r"\b(1[6-9]\d{2}|20[0-2]\d)\b")
@@ -94,39 +101,75 @@ def extract_years_from_text(text: str) -> tuple[int, int] | None:
     return None
 
 
-def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
-    """Construct a RecordCandidate from a Canadiana record dictionary."""
-    given_name = str(record.get("given_name") or record.get("first_name") or "").strip()
-    surnames: list[str] = []
+def _record_names(record: dict[str, Any]) -> tuple[str, str]:
+    """Return the (given name, surname) fields of a record, '' when missing."""
+    given = str(record.get("given_name") or record.get("first_name") or "").strip()
+    surname = str(record.get("surname") or record.get("last_name") or "").strip()
+    return given, surname
 
-    surn = str(record.get("surname") or record.get("last_name") or "").strip()
-    if surn:
-        surnames.append(surn)
 
-    # Extract names from title if not explicitly broken out
+def _title_has(title: str, name: str) -> bool:
+    """Return whether a title has a name as whole words, whatever the accents."""
+    wanted = strip_accents(name or "").casefold().strip()
+    if not wanted:
+        return False
+    text = strip_accents(title).casefold()
+    return re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", text) is not None
+
+
+def title_names(record: dict[str, Any], query: RecordQuery) -> tuple[str, str]:
+    """
+    Return the person's (given name, surname) where the record's title has
+    them, '' for each it does not. A given name counts only beside the
+    surname.
+    """
     title = str(record.get("title") or "")
-    if not surn:
-        # Check for typical record titles like "Paroisse de Saint-Denis - Registre..."
-        # or person names
-        words = [w.strip() for w in title.split() if w.strip()]
-        if words:
-            surnames.append(words[0])
+    surname = next((name for name in query.surnames if _title_has(title, name)), "")
+    if not surname:
+        return "", ""
+    givens = [query.given, *query.other_givens]
+    return next((name for name in givens if _title_has(title, name)), ""), surname
 
-    years = extract_years_from_text(
-        f"{title} {record.get('description', '')} {record.get('date', '')}"
-    )
 
-    return RecordCandidate(
-        given=given_name,
-        surnames=surnames,
-        birth_years=years,
-    )
+def candidate_from_record(
+    record: dict[str, Any], query: RecordQuery | None = None
+) -> RecordCandidate:
+    """
+    Construct a RecordCandidate from a Canadiana record dictionary.
+
+    Most records are whole reels, described only by a title. Such a record
+    names a person only when its title has both the given name and the surname
+    of ``query``; otherwise the candidate is empty and matches nobody.
+    """
+    given, surname = _record_names(record)
+    if given or surname:
+        return RecordCandidate(
+            given=given,
+            surnames=[surname] if surname else [],
+            birth_years=extract_years_from_text(
+                f"{record.get('title') or ''} {record.get('description', '')} "
+                f"{record.get('date', '')}"
+            ),
+        )
+    if query is not None:
+        given, surname = title_names(record, query)
+        if given and surname:
+            return RecordCandidate(given=given, surnames=[surname])
+    return RecordCandidate()
 
 
 def score_canadiana_record(record: dict[str, Any], query: RecordQuery) -> RecordScore:
-    """Score a Canadiana record against a target person RecordQuery."""
-    candidate = candidate_from_record(record)
-    return score_record(query, candidate)
+    """
+    Score a Canadiana record against a target person RecordQuery. A record
+    known only by its title earns points for the names found in it, so it
+    never reaches the score of a record of the person.
+    """
+    if any(_record_names(record)):
+        return score_record(query, candidate_from_record(record))
+    given, surname = title_names(record, query)
+    points = TITLE_SURNAME_SCORE if surname else 0.0
+    points += TITLE_GIVEN_SCORE if given else 0.0
+    return RecordScore(points, False)
 
 
 def match_text(score: RecordScore) -> str:

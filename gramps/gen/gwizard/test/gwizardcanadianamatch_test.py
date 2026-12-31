@@ -60,6 +60,22 @@ class TestCanadianaMatch(unittest.TestCase):
         self.assertIn("Tremblay", cand.surnames)
         self.assertEqual(cand.birth_years, (1810, 1880))
 
+    def test_title_only_record(self) -> None:
+        """Verify a title is judged by the person's names, not its first word."""
+        query = RecordQuery(given="Joseph", surnames=["Tremblay"], birth_year=1850)
+        for title, points, names in (
+            ("Tremblay family papers", 35.0, []),
+            ("Fonds Joseph Trémblay : 1850", 65.0, ["Tremblay"]),
+            ("Paroisse de Saint-Denis : Registres 1850", 0.0, []),
+            ("Tremblayville census 1851", 0.0, []),
+        ):
+            with self.subTest(title=title):
+                record = {"title": title}
+                self.assertEqual(score_canadiana_record(record, query).score, points)
+                candidate = candidate_from_record(record, query)
+                self.assertEqual(candidate.surnames, names)
+                self.assertIsNone(candidate.birth_years)
+
     def test_score_record(self) -> None:
         """Verify scoring a record against a query."""
         rec = {

@@ -30,6 +30,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
+import re
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -41,15 +42,49 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
+    citation_source_title,
+    citation_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
-from gramps.gen.gwizard.gwizardcanadiana import extract_canadiana_id
-from gramps.gen.lib import Citation, Source
+from gramps.gen.gwizard.gwizardcanadiana import CANADIANA_SOURCE_TITLE
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+_URL_RE = re.compile(r"canadiana\.ca/view/([a-zA-Z0-9_.-]+)", re.IGNORECASE)
+_REEL_RE = re.compile(r"^(?:oocihm\.)?lac_reel_([a-z]+)(\d+)$", re.IGNORECASE)
+
+
+def reel_key(value: str) -> str:
+    """
+    Return a reel ID the way search results give it ("C-4217" for
+    "oocihm.lac_reel_c4217"), so that a cited reel is recognised among them.
+    Any other ID is returned as it is.
+    """
+    text = (value or "").strip()
+    match = _REEL_RE.match(text)
+    return f"{match.group(1).upper()}-{match.group(2)}" if match else text
+
+
+def cited_records(db: Any, citation: Citation) -> list[str]:
+    """
+    Return the reel IDs a citation cites: its page when it cites the shared
+    Canadiana source, and any canadiana.ca address in its page, notes or
+    attributes. A bare page such as "C-12" of another source is not one.
+    """
+    found: list[str] = []
+    values = [m.group(1) for m in _URL_RE.finditer(citation_text(db, citation))]
+    page = str(citation.get_page() or "").strip()
+    if citation_source_title(db, citation).strip() == CANADIANA_SOURCE_TITLE:
+        if "://" not in page:
+            values.insert(0, page)
+    for value in values:
+        key = reel_key(value)
+        if key and key not in found:
+            found.append(key)
+    return found
 
 
 # ------------------------------------------------------------
@@ -61,56 +96,10 @@ class CanadianaCitationSource(CitationSource):
     """Citation adapter identifying Canadiana and Héritage references."""
 
     source_id = "canadiana"
-    title = "Canadiana"
 
-    def __init__(self, client: Any = None) -> None:
-        """Initialize the Canadiana citation source."""
-        self._client = client
-
-    def client(self) -> Any:
-        """Return the Canadiana API client."""
-        if self._client is None:
-            from gramps.gen.gwizard.gwizardcanadiana import CanadianaInterface
-
-            self._client = CanadianaInterface()
-        return self._client
-
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract a Canadiana/Héritage identifier from a citation or source."""
-        page = str(citation.get_page() or "").strip()
-        key = extract_canadiana_id(page)
-        if key:
-            return key
-
-        if source:
-            stitle = str(source.get_title() or "")
-            if (
-                "canadiana" in stitle.lower()
-                or "héritage" in stitle.lower()
-                or "heritage" in stitle.lower()
-            ):
-                if page:
-                    return page
-
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_canadiana_id(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
-            return []
-        return []
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """Return the Canadiana reel IDs the citation cites."""
+        return cited_records(db, citation)
 
     def open_record(
         self,
@@ -134,7 +123,7 @@ class CanadianaCitationSource(CitationSource):
         from gramps.plugins.tool.gwizardcanadianasource import CanadianaSource
 
         match = SourceMatch(key=key, label=key, candidate=RecordCandidate())
-        return CanadianaSource(client=self.client()).open_merge(
+        return CanadianaSource().open_merge(
             dbstate, uistate, person_handle, match, parent=parent
         )
 

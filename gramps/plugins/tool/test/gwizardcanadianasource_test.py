@@ -93,3 +93,16 @@ class TestCanadianaSource(unittest.TestCase):
             )
             self.assertTrue(ok)
             mock_launcher.merge_canadiana_record.assert_called_once()
+
+    def test_open_search(self) -> None:
+        """Verify open_search runs the search window for the person."""
+        mock_launcher = Mock()
+        with patch.dict(
+            "sys.modules",
+            {"gramps.gui.gwizard.gwizardcanadianalauncher": mock_launcher},
+        ):
+            self.assertTrue(self.source.open_search(Mock(), Mock(), PersonHandle("h1")))
+        dialog = mock_launcher.CanadianaSearchDialog
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "h1")
+        dialog.return_value.run.assert_called_once()
+        dialog.return_value.destroy.assert_called_once()

@@ -25,6 +25,10 @@ from unittest.mock import MagicMock, patch
 
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
+)
 from ..gwizardcanadiana import (
     CANADIANA_ID_ATTRIBUTE,
     CanadianaGWizard,
@@ -106,6 +110,29 @@ class TestCanadianaCore(unittest.TestCase):
         results = client.search_records("Military")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["identifier"], "C-4217")
+
+    @patch("requests.get")
+    def test_failed_search_raises(self, mock_get: MagicMock) -> None:
+        """Verify a site that does not answer is not "nothing found"."""
+        client = CanadianaInterface()
+        mock_get.return_value = MagicMock(status_code=429, headers={"Retry-After": "9"})
+        with self.assertRaises(RecordSourceThrottled) as caught:
+            client.search_records("Military")
+        self.assertIsNotNone(caught.exception.retry_after)
+        mock_get.return_value = MagicMock(status_code=503, headers={})
+        with self.assertRaises(RecordSourceNoAnswer):
+            client.search_records("Military")
+        mock_get.side_effect = ConnectionError("down")
+        with self.assertRaises(RecordSourceNoAnswer):
+            client.search_records("Military")
+
+    def test_title_is_not_a_name(self) -> None:
+        """Verify a reel's title does not become the person's name."""
+        records = [{"title": "Militia rolls : 1812", "identifier": "C-4217"}]
+        gwizard = CanadianaGWizard(self.db)
+        gwizard.run_step("connect", records_data=records)
+        name = gwizard.run_step("load")[0].get_primary_name()
+        self.assertEqual((name.get_first_name(), name.get_surname()), ("", ""))
 
     def test_gwizard_load(self) -> None:
         """Verify CanadianaGWizard loading records into in-memory transient database."""

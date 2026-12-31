@@ -71,6 +71,13 @@ class DummyDialog:
         pass
 
 
+# Imported from the launcher by setUpModule, once GTK is stubbed.
+ask_canadiana_parameters: Any
+load_canadiana_gwizard: Any
+merge_canadiana_record: Any
+run_gwizard_canadiana_flow: Any
+CanadianaSearchDialog: Any
+
 _SAVED_MODULES: dict[str, Any] = {}
 _STUB_MODULES: dict[str, Any] = {}
 
@@ -175,6 +182,21 @@ class TestCanadianaLauncher(unittest.TestCase):
         self.assertEqual(params["given_name"], "Joseph")
         self.assertEqual(params["surname"], "Tremblay")
         self.assertEqual(params["place"], "Kamouraska")
+
+    def test_failed_search_is_reported(self) -> None:
+        """Verify a failed search says so, not an empty list."""
+        dialog = CanadianaSearchDialog(default_query="Smit")
+        for entry in (dialog.entry_given, dialog.entry_surn):
+            entry.get_text = Mock(return_value="Smit")
+        for name in ("entry_query", "entry_place", "entry_byear", "entry_dyear"):
+            if hasattr(dialog, name):
+                getattr(dialog, name).get_text = Mock(return_value="")
+        dialog.client = Mock()
+        dialog.client.search_records.side_effect = RuntimeError("too many requests")
+        with patch("gramps.gui.gwizard.gwizardcanadianalauncher.show_error") as shown:
+            dialog.cb_search()
+        shown.assert_called_once_with("too many requests", dialog)
+        self.assertEqual(dialog.records, [])
 
     @patch("gramps.gui.gwizard.gwizardcanadianamergedialog.CanadianaMergeDialog")
     def test_merge_canadiana_record(self, mock_dialog_cls: MagicMock) -> None:
