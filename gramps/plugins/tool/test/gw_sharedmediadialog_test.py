@@ -82,6 +82,7 @@ from gramps.plugins.tool.gwizardcitationsharedmedia import (
     auto_shared_images,
     build_shared_image_rows,
     could_be_same,
+    detach_images,
 )
 
 SPRINGFIELD = "Springfield, Sangamon, Illinois, USA"
@@ -289,6 +290,50 @@ class RowsTest(SharedImagesBase):
         text = "\n".join(report._format_shared_images(stats))
         self.assertIn("image of another place: 1", text)
         self.assertIn("Smith, Peter", text)
+
+
+# ------------------------------------------------------------
+#
+# DeathRecordTest
+#
+# ------------------------------------------------------------
+class DeathRecordTest(SharedImagesBase):
+    """One certificate on the deaths of several people."""
+
+    def setUp(self) -> None:
+        """Make the image a death certificate."""
+        super().setUp()
+        with DbTxn("certificate", self.db) as trans:
+            media = self.db.get_media_from_handle(self.image)
+            media.set_path("Ohio_Death_Certificates.jpg")
+            media.set_description("Ohio, Death Certificates")
+            self.db.commit_media(media, trans)
+
+    def test_listed_but_never_suggested(self) -> None:
+        """Both deaths are listed, with or without details, for the user."""
+        self.person("John", "", self.citation("No. 7"), EventType.DEATH, 1904)
+        self.person("Mary", "", kind=EventType.DEATH, year=1930)
+        rows = build_shared_image_rows(self.db)
+        self.assertEqual([row["where"] for row in rows], ["Died 1904", "Died 1930"])
+        self.assertFalse(any(row["suggested"] for row in rows))
+        self.assertEqual(auto_shared_images(self.db), 0)
+        stats = {"shared_image_rows": rows}
+        self.assertEqual(GWizardCitationReport._format_shared_images(stats), [])
+
+    def test_detach_from_one(self) -> None:
+        """The person ticked loses the image everywhere, the other keeps it."""
+        john = self.person("John", "", self.citation("No. 7"), EventType.DEATH, 1904)
+        mary = self.person("Mary", "", kind=EventType.DEATH, year=1930)
+        (row,) = [r for r in build_shared_image_rows(self.db) if r["person"] == john]
+        self.assertEqual(detach_images(self.db, [row]), 1)
+        self.assertEqual((self.images(john), self.images(mary)), (0, 2))
+        self.assertEqual(build_shared_image_rows(self.db), [])
+
+    def test_one_death_is_no_problem(self) -> None:
+        """A son's certificate may be cited for his father's birth."""
+        self.person("John", "", kind=EventType.BIRTH, year=1830)
+        self.person("George", "", kind=EventType.DEATH, year=1930)
+        self.assertEqual(build_shared_image_rows(self.db), [])
 
 
 # ------------------------------------------------------------
