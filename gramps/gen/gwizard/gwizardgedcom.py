@@ -120,6 +120,7 @@ from .gwizard_filemerge_media import (
     mark_incoming,
     same_media,
     target_path,
+    title_media,
 )
 
 # -------------------------------------------------------------------------
@@ -702,6 +703,7 @@ class GedGWizard(GWizardBase):
             raise RuntimeError(_("Failed to import GEDCOM file."))
         self._tidy_source_titles(source_db)
         link_ancestry_people(source_db)
+        title_media(source_db)
 
         # Media paths in the incoming file are read from where it came from.
         mark_incoming(source_db, gedcom_path)
