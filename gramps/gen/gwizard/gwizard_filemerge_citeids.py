@@ -38,7 +38,7 @@ Record identifiers
 attributes, source title and the paths and descriptions of its images:
 FamilySearch ARKs and tree person IDs, NARA NAIDs, Chronicling America
 pages, Internet Archive items, DPLA and Europeana items, WikiTree and Geni
-profiles, Wikidata entities, Find a Grave memorials, VA burials, and Ancestry
+profiles, Wikidata entities, Find a Grave memorials, VA burials, USGenWeb pages, and Ancestry
 collection/record numbers and tree people. An identifier of an installed
 record source is a record the citation already cites, so it can be opened (or
 fetched) directly instead of searched for.
@@ -70,6 +70,7 @@ import ntpath
 import re
 from dataclasses import dataclass
 from typing import Iterable
+from urllib.parse import urlparse
 
 # -------------------------------------------------------------------------
 #
@@ -150,6 +151,7 @@ ID_GENI = "geni"
 ID_FINDAGRAVE = "findagrave"
 ID_BILLIONGRAVES = "billiongraves"
 ID_VA_BURIAL = "va_burial"
+ID_USGENWEB = "usgenweb"
 ID_ANCESTRY = "ancestry"
 ID_ANCESTRY_PERSON = "ancestry_person"
 ID_WIKIDATA = "wikidata"
@@ -169,6 +171,7 @@ ID_SOURCES: dict[str, str] = {
     ID_FINDAGRAVE: "familysearch",
     ID_BILLIONGRAVES: "familysearch",
     ID_VA_BURIAL: "vaopendata",
+    ID_USGENWEB: "usgenweb",
     ID_ANCESTRY: "",
     ID_ANCESTRY_PERSON: "",
     ID_WIKIDATA: "wikidata",
@@ -190,6 +193,7 @@ CITED_KINDS = frozenset(
         ID_GENI,
         ID_WIKIDATA,
         ID_VA_BURIAL,
+        ID_USGENWEB,
     }
 )
 
@@ -237,6 +241,7 @@ class RecordId:
             ID_FINDAGRAVE: _("Find a Grave memorial"),
             ID_BILLIONGRAVES: _("BillionGraves record"),
             ID_VA_BURIAL: _("VA burial record"),
+            ID_USGENWEB: _("USGenWeb record"),
             ID_ANCESTRY: _("Ancestry record"),
             ID_ANCESTRY_PERSON: _("Ancestry tree person"),
             ID_WIKIDATA: _("Wikidata entity"),
@@ -323,6 +328,16 @@ _BILLIONGRAVES_RE = (
 _VA_BURIAL_RE = (
     re.compile(r"data\.va\.gov/[^\s\"'<>]*[?&]decedent_id=(\d{1,12})\b", re.I),
     re.compile(r"\bDecedent\s+ID\s*[:#]?\s*(\d{1,12})\b", re.I),
+)
+_USGENWEB_RE = (
+    re.compile(
+        r"https?://(?:[a-zA-Z0-9_-]+\.)?(?:usgenweb|pagenweb|wvgenweb|ohgenweb|ilgenweb|mogenweb|ksgenweb|mngenweb)\.org/[^\s\"'<>]+",
+        re.I,
+    ),
+    re.compile(
+        r"\bUSGenWeb\s*(?:ID|#|Record)?\s*[:#]?\s*(usgw:[^\s\"'<>]+|[\w-]+:[\w-]+)",
+        re.I,
+    ),
 )
 # Ancestry writes the two numbers of a record in either order, so they are
 # named: "db" is the collection (dbid), "rec" the record in it.
@@ -437,6 +452,16 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             ident = match.group(1)
             url = "https://www." + _ATTRIBUTE_KINDS["vadecedentid"][1] % ident
             _add(found, RecordId(ID_VA_BURIAL, ident, ident, url, where))
+    for regex in _USGENWEB_RE:
+        for match in regex.finditer(text):
+            if match.groups():
+                ident = "usgw:" + match.group(1).removeprefix("usgw:").strip(".,;")
+                url = ""
+            else:
+                url = match.group(0).strip(".,;")
+                parts = urlparse(url)
+                ident = f"usgw:{(parts.netloc + parts.path).strip('/')}"
+            _add(found, RecordId(ID_USGENWEB, ident, ident, url, where))
     for regex in _ANCESTRY_RE:
         for match in regex.finditer(text):
             named = match.groupdict()
@@ -499,6 +524,7 @@ ATTRIBUTE_NAMES: dict[str, str] = {
     ID_FINDAGRAVE: "Find a Grave ID",
     ID_BILLIONGRAVES: "BillionGraves ID",
     ID_VA_BURIAL: "VA Decedent ID",
+    ID_USGENWEB: "USGenWeb ID",
     ID_ANCESTRY: "_APID",
     ID_ANCESTRY_PERSON: "_AMTID",
     ID_WIKIDATA: "Wikidata ID",
@@ -531,6 +557,7 @@ _ATTRIBUTE_KINDS: dict[str, tuple[str, str]] = {
         ID_VA_BURIAL,
         "data.va.gov/resource/3u66-fxug.json?decedent_id=%s",
     ),
+    "usgenwebid": (ID_USGENWEB, "USGenWeb ID: %s"),
     "apid": (ID_ANCESTRY, "%s"),
     "amtid": (ID_ANCESTRY_PERSON, "%s"),
     "wikidataid": (ID_WIKIDATA, "wikidata.org/wiki/%s"),
@@ -897,6 +924,7 @@ _ID_TYPES: dict[str, str] = {
     ID_FINDAGRAVE: TYPE_CEMETERY,
     ID_BILLIONGRAVES: TYPE_CEMETERY,
     ID_VA_BURIAL: TYPE_CEMETERY,
+    ID_USGENWEB: TYPE_CEMETERY,
     ID_ANCESTRY_PERSON: TYPE_TREE,
 }
 
@@ -1012,6 +1040,7 @@ ROUTES: dict[str, dict[str, str]] = {
     },
     TYPE_CEMETERY: {
         "vaopendata": ROUTE_YES,
+        "usgenweb": ROUTE_YES,
         "familysearch": ROUTE_MAYBE,
         "wikitree": ROUTE_MAYBE,
         "geni": ROUTE_MAYBE,
