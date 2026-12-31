@@ -338,11 +338,13 @@ class EventPairingTest(unittest.TestCase):
             ("Reno", "Reno", False),
         ):
             with self.subTest(first=first, second=second):
-                places = [
-                    db.get_place_from_handle(self._place(db, (name,)))
-                    for db, name in ((self.tree, first), (self.incoming, second))
-                ]
-                self.assertIs(places_agree(*places, self.tree, self.incoming), expected)
+                one = self.tree.get_place_from_handle(self._place(self.tree, (first,)))
+                two = self.incoming.get_place_from_handle(
+                    self._place(self.incoming, (second,))
+                )
+                self.assertIs(
+                    places_agree(one, two, self.tree, self.incoming), expected
+                )
 
     def test_nested_place_is_not_more_specific(self) -> None:
         """Coordinates do not make a state more detailed than a city in it."""
