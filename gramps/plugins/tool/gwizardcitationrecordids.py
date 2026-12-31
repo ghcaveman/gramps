@@ -113,10 +113,6 @@ PERSON_LINKS: dict[str, str] = {
 # The event a GEDCOM import makes of a FamilySearch profile's address.
 FS_LINK_EVENT = "_FSLINK"
 
-# The archive merge (its RecordSource.source_id) that can say what became of
-# a person's ID on its site.
-LOOKUP_SOURCES: dict[str, str] = {ID_FS_PERSON: "familysearch"}
-
 # A web address within a text, with or without its "https://".
 _ADDRESS_RE = re.compile(r"\S+\.\S+/\S*")
 
@@ -460,25 +456,32 @@ def record_id_counts(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
 # Asking a site which ID is right
 #
 # ------------------------------------------------------------
-def rows_to_check(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return the rows of people whose IDs differ and whose site can be asked."""
+def id_checkers() -> dict[str, RecordSource]:
+    """
+    Return the installed archive merge that can say what became of an ID, by
+    kind of ID. Each archive merge names its kinds (RecordSource.checks_ids).
+    """
+    checkers: dict[str, RecordSource] = {}
+    for source in discover_sources():
+        # An archive merge made for an older File Merge does not have it.
+        for kind in getattr(source, "checks_ids", ()):
+            checkers.setdefault(kind, source)
+    return checkers
+
+
+def rows_to_check(
+    rows: Iterable[dict[str, Any]], checkers: dict[str, RecordSource]
+) -> list[dict[str, Any]]:
+    """Return the unchecked rows of people whose IDs differ and can be checked."""
     return [
         row
         for row in rows
         if row["conflict"]
         and row["object_type"] == PERSON
-        and row["kind"] in LOOKUP_SOURCES
+        and row["kind"] in checkers
         and len(row["ids"]) > 1
+        and not row["choices"]
     ]
-
-
-def lookup_source(kind: str) -> RecordSource | None:
-    """Return the installed archive merge that can look up this kind of ID."""
-    wanted = LOOKUP_SOURCES.get(kind)
-    for source in discover_sources() if wanted else ():
-        if source.source_id == wanted:
-            return source
-    return None
 
 
 def check_person_row(

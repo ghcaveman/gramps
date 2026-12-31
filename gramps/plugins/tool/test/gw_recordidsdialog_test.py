@@ -59,6 +59,7 @@ def tearDownModule() -> None:
 from gramps.gen.db import DbTxn
 from gramps.gen.db.generic import DbWriteBase
 from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_FS_PERSON, ID_WIKITREE
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSourceNoAccess
 from gramps.gen.lib import (
     Attribute,
@@ -465,6 +466,7 @@ class CitationsTest(RecordIdsBase):
 class FakeSource:
     """An archive merge that knows what each ID became; no network."""
 
+    title = "Archive"
     min_interval = 0.0
 
     def __init__(
@@ -475,6 +477,8 @@ class FakeSource:
         self.problem = problem
         self.error = error
         self.updated: list[str] = []
+        self.source_id = "archive"
+        self.checks_ids: tuple[str, ...] = (ID_FS_PERSON,)
 
     def available(self) -> tuple[bool, str]:
         """Return whether the site can be asked, and why not."""
@@ -505,9 +509,13 @@ class FakeSource:
 class DialogTest(RecordIdsBase):
     """The review window."""
 
-    def _dialog(self) -> RecordIdsDialog:
-        """Open the dialog on the test database."""
-        return RecordIdsDialog(dbstate=SimpleNamespace(db=self.db))
+    def _dialog(self, *sources: Any) -> RecordIdsDialog:
+        """Open the dialog on the test database, with these archive merges."""
+        with patch(
+            "gramps.plugins.tool.gwizardcitationrecordids.discover_sources",
+            return_value=list(sources),
+        ):
+            return RecordIdsDialog(dbstate=SimpleNamespace(db=self.db))
 
     @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
     def test_accept_and_apply(self, _ok: MagicMock) -> None:
@@ -539,11 +547,10 @@ class DialogTest(RecordIdsBase):
         dialog.cb_apply(MagicMock())
         self.assertEqual(self.person_state(handle)[1], [FS_PAGE + "?lang=en"])
 
-    def _check(self, dialog: RecordIdsDialog, source: Any) -> MagicMock:
-        """Press the check button with this archive merge installed."""
+    def _check(self, dialog: RecordIdsDialog) -> MagicMock:
+        """Press the check button."""
         module = "gramps.plugins.tool.gw_recordidsdialog."
         with (
-            patch(module + "lookup_source", return_value=source),
             patch(module + "ProgressMeter") as meter,
             patch(module + "ErrorDialog") as error,
         ):
@@ -562,11 +569,12 @@ class DialogTest(RecordIdsBase):
             self.person((("_FSFTID", "LZZZ-999"), ("FamilySearch ID", "KWQS-BBZ"))),
         ]
         before = [self.person_state(handle) for handle in people]
-        dialog = self._dialog()
-        self.assertTrue(dialog.check_button._sensitive)
-        self.assertFalse(dialog.accept_button._sensitive)
         source = FakeSource(survivor)
-        self._check(dialog, source).assert_not_called()
+        dialog = self._dialog(source)
+        self.assertTrue(dialog.check_button._sensitive)
+        self.assertEqual(dialog.check_button.get_label(), "Check with Archive (3)")
+        self.assertFalse(dialog.accept_button._sensitive)
+        self._check(dialog).assert_not_called()
         self.assertEqual([self.person_state(handle) for handle in people], before)
         self.assertFalse(dialog.check_button._sensitive)
         dialog.cb_accept_hints(MagicMock())
@@ -586,10 +594,10 @@ class DialogTest(RecordIdsBase):
         """IDs that were not merged wait for the user to type one of them."""
         handle = self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
         before = self.person_state(handle)
-        dialog = self._dialog()
-        self._check(
-            dialog, FakeSource({"KWQS-BBZ": "KWQS-BBZ", "LZZZ-999": "LZZZ-999"})
+        dialog = self._dialog(
+            FakeSource({"KWQS-BBZ": "KWQS-BBZ", "LZZZ-999": "LZZZ-999"})
         )
+        self._check(dialog)
         target = dialog.row_targets[0]
         self.assertIn("John Smith [KWQS-BBZ]", target["hint_label"].get_text())
         dialog.cb_accept_hints(MagicMock())
@@ -612,8 +620,8 @@ class DialogTest(RecordIdsBase):
             with self.subTest(survivor=survivor):
                 handle = self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
                 before = self.person_state(handle)
-                dialog = self._dialog()
-                self._check(dialog, FakeSource(survivor))
+                dialog = self._dialog(FakeSource(survivor))
+                self._check(dialog)
                 self.assertTrue(dialog.rows[0]["conflict"])
                 self.assertIn("KWQS-BBZ: deleted", dialog.rows[0]["hint_text"])
                 dialog.cb_accept_hints(MagicMock())
@@ -621,19 +629,46 @@ class DialogTest(RecordIdsBase):
                 self.assertEqual(self.person_state(handle), before)
 
     def test_cannot_check(self) -> None:
-        """Signed out, refused or not installed: the reason is shown."""
+        """Signed out or refused: the reason is shown, with the site's name."""
         self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
         for source, reason in (
-            (None, "GWizard FamilySearch Merge"),
             (FakeSource({}, problem="Sign in first"), "Sign in first"),
             (FakeSource({}, error="Too many requests"), "Too many requests"),
         ):
             with self.subTest(reason=reason):
-                dialog = self._dialog()
-                error = self._check(dialog, source)
-                self.assertIn(reason, error.call_args.args[1])
+                dialog = self._dialog(source)
+                error = self._check(dialog)
+                self.assertEqual(error.call_args.args[1], f"Archive: {reason}")
                 self.assertTrue(dialog.check_button._sensitive)
                 self.assertTrue(dialog.rows[0]["conflict"])
+
+    def test_no_archive_can_check(self) -> None:
+        """Without an archive merge that checks this kind, nothing is asked."""
+        self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        other = FakeSource({}, error="must not be asked")
+        other.checks_ids = (ID_WIKITREE,)
+        older = SimpleNamespace(source_id="older", title="Older")
+        dialog = self._dialog(other, older)
+        self.assertFalse(dialog.check_button._sensitive)
+        self._check(dialog).assert_not_called()
+
+    def test_two_sites(self) -> None:
+        """Each site is asked about its own IDs; one failing stops no other."""
+        self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        self.person(
+            (("WikiTree ID", "Smith-1"),), ("https://www.wikitree.com/wiki/Smith-2",)
+        )
+        first = FakeSource({}, problem="Sign in first")
+        second = FakeSource({"Smith-1": "Smith-2", "Smith-2": "Smith-2"})
+        second.source_id, second.title = "second", "Second"
+        second.checks_ids = (ID_WIKITREE,)
+        dialog = self._dialog(first, second)
+        self.assertEqual(dialog.check_button.get_label(), "Check online (2)")
+        self._check(dialog).assert_called_once()
+        self.assertEqual(
+            {row["kind"]: row["suggested_id"] for row in dialog.rows},
+            {ID_FS_PERSON: "", ID_WIKITREE: "Smith-2"},
+        )
 
     @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
     def test_event_waits_for_accept(self, _ok: MagicMock) -> None:

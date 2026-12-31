@@ -59,7 +59,7 @@ from gramps.plugins.tool.gwizardcitationrecordids import (
     apply_record_id,
     build_record_id_rows,
     check_person_row,
-    lookup_source,
+    id_checkers,
     record_id_counts,
     record_id_summary,
     rows_to_check,
@@ -95,6 +95,7 @@ class RecordIdsDialog(Gtk.Dialog):
         self.dbstate = dbstate
         self.rows = build_record_id_rows(dbstate.db)
         self.row_targets: list[dict[str, Any]] = []
+        self.checkers = id_checkers()
         self.set_default_size(1400, 520)
 
         self.accept_button = Gtk.Button()
@@ -164,7 +165,7 @@ class RecordIdsDialog(Gtk.Dialog):
                     "edit any as needed, then press 'Apply'. A citation's link is "
                     "added as a note. An imported _FSLINK or _AMTID event is "
                     "removed once the person has its ID and link. A person "
-                    "with two FamilySearch IDs can be checked with FamilySearch."
+                    "with two different IDs of one site can be checked with that site."
                 )
             )
         )
@@ -236,52 +237,52 @@ class RecordIdsDialog(Gtk.Dialog):
         self.apply_button.set_sensitive(
             hints > 0 or any(row["choices"] for row in self.rows)
         )
-        unchecked = [row for row in rows_to_check(self.rows) if not row["choices"]]
+        unchecked = rows_to_check(self.rows, self.checkers)
+        sites = {self.checkers[row["kind"]].title for row in unchecked}
+        label = _("Check with {site} ({number_of})")
+        if len(sites) != 1:
+            label = _("Check online ({number_of})")
         self.check_button.set_label(
-            str(
-                _("Check with FamilySearch ({number_of})").format(
-                    number_of=len(unchecked)
-                )
-            )
+            str(label).format(site="".join(sites), number_of=len(unchecked))
         )
         self.check_button.set_sensitive(bool(unchecked))
         self.check_button.set_tooltip_text(
             str(
                 _(
-                    "Ask FamilySearch about people with two different IDs: one may "
-                    "have been merged into the other"
+                    "Ask the site about people with two different IDs: one may have "
+                    "been merged into the other. Needs the GWizard merge tool of "
+                    "that site, if it has one that can check."
                 )
             )
         )
 
     def cb_check_ids(self, _button: Gtk.Button) -> None:
         """Look up the IDs that differ, and show which were merged."""
-        targets = [
-            target
-            for target in self.row_targets
-            if rows_to_check([target["entry"]]) and not target["entry"]["choices"]
-        ]
-        if not targets:
-            return
-        source = lookup_source(targets[0]["entry"]["kind"])
-        if source is None:
-            problem = str(
-                _("This needs the GWizard FamilySearch Merge tool, which is missing.")
-            )
-        else:
+        by_site: dict[str, list[dict[str, Any]]] = {}
+        for target in self.row_targets:
+            if rows_to_check([target["entry"]], self.checkers):
+                source = self.checkers[target["entry"]["kind"]]
+                by_site.setdefault(source.source_id, []).append(target)
+        problems = []
+        for targets in by_site.values():
+            source = self.checkers[targets[0]["entry"]["kind"]]
             ready, problem = source.available()
             if ready:
                 problem = self._check_targets(targets, source)
+            if problem:
+                problems.append(f"{source.title}: {problem}")
         self.update_buttons()
-        if problem:
+        if problems:
             ErrorDialog(
-                str(_("Could not check with FamilySearch")), problem, parent=self
+                str(_("Could not check every ID")),
+                "\n\n".join(problems),
+                parent=self,
             )
 
     def _check_targets(self, targets: list[dict[str, Any]], source: Any) -> str:
         """Check each row and show the answer; return what went wrong, if anything."""
         limiter = RateLimiter(source.min_interval)
-        title = str(_("Checking with FamilySearch"))
+        title = str(_("Checking with {site}")).format(site=source.title)
         meter = ProgressMeter(title, can_cancel=True, parent=self)
         try:
             meter.set_pass(title, len(targets))
@@ -296,7 +297,7 @@ class RecordIdsDialog(Gtk.Dialog):
                 meter.step()
         except Exception as err:  # pylint: disable=broad-exception-caught
             # A site reports a lost sign-in or a refusal in its error text.
-            LOG.warning("FamilySearch ID check stopped", exc_info=True)
+            LOG.warning("%s ID check stopped", source.title, exc_info=True)
             return str(err) or type(err).__name__
         finally:
             meter.close()
