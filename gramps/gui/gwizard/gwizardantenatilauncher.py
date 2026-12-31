@@ -143,8 +143,12 @@ class AntenatiSearchDialog(Gtk.Dialog):
                 birth_ref = person.get_birth_ref()
                 if birth_ref:
                     ev = self.dbstate.db.get_event_from_handle(birth_ref.ref)
-                    if ev and ev.get_date() and ev.get_date().get_year() > 0:
-                        def_anno = str(ev.get_date().get_year())
+                    if (
+                        ev
+                        and ev.get_date_object()
+                        and ev.get_date_object().get_year() > 0
+                    ):
+                        def_anno = str(ev.get_date_object().get_year())
                     if ev and ev.get_place_handle():
                         pl = self.dbstate.db.get_place_from_handle(
                             ev.get_place_handle()

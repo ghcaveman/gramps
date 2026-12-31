@@ -366,5 +366,5 @@ class AntenatiGWizard(GedGWizard):
         return event
 
     def _apply(self, **kwargs: Any) -> bool:
-        """Apply selected merge differences to target database."""
-        return True
+        """Apply the resolutions, with the record's ID when its row is chosen."""
+        return self.apply_with_id("antenati_ark", ANTENATI_ID_ATTRIBUTE, **kwargs)
