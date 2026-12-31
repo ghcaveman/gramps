@@ -320,14 +320,15 @@ User-visible features
   * **Setup.** None: the search needs no API key, account or sign-in. The
     Multi-Archive scans wait ten seconds between searches, as the site asks.
 
-* **GWizard OpenSearch Merge tool.** Search Open Archives
+* **GWizard Open Archives Merge tool.** Search Open Archives
   (openarchieven.nl), which indexes records from Dutch and Belgian
   archives, by given name, surname and partner's surname, in one archive or
   one type of record (such as church baptisms) if you choose. Birth and death
   years are used to score the results, and an event's date counts only for
   the person it happened to, not for a parent or witness on the record.
   **Merge** opens the record in the File Merge window, with its event,
-  citation, `OpenSearch ID` and link to the record, to choose what to copy.
+  citation, `Open Archives ID` and link to the record, to choose what to
+  copy.
   * **Setup.** None: Open Archives needs no API key, account or sign-in.
 
 * **GWizard Portale Antenati Merge tool.** Add records from Portale
@@ -441,10 +442,9 @@ User-visible features
   Citation Fix, GWizard WikiTree Merge, GWizard NARA Merge, GWizard
   FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
-  Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard
-  OpenSearch Merge, GWizard Portale Antenati Merge, GWizard
-  Genealogie Online Merge, Multi-Archive Record Scan, then Multi-Archive
-  Citation Scan.
+  Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard Open
+  Archives Merge, GWizard Portale Antenati Merge, GWizard Genealogie Online
+  Merge, Multi-Archive Record Scan, then Multi-Archive Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
