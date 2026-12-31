@@ -362,6 +362,30 @@ User-visible features
     and restart Gramps. The Multi-Archive scans skip Genealogie Online while
     no token is set.
 
+* **GWizard VA Nationwide Gravesite Locator Merge tool.** Search the U.S.
+  Department of Veterans Affairs' burial records: veterans, and the wives,
+  husbands and children buried with them, in national, state and military
+  cemeteries, and veterans in private ones whose grave has a government
+  marker. Search by last name (several at once, such as a maiden and a married
+  name), first name, birth and death year (two years either way) and state, or
+  by decedent ID. **Merge** opens the record in the File Merge window with its
+  birth, death, burial plot and cemetery, citation, `VA Decedent ID` and link,
+  to choose what to copy. A family member's record names the veteran, whose
+  service is shown in the results but is not given to the family member.
+  * **Setup.** None: the VA's open data (data.va.gov) needs no API key, account
+    or sign-in. A CSV or JSON copy downloaded from there can be searched
+    instead of the site.
+
+* **GWizard USGenWeb Cemetery Inscriptions Merge tool.** Search a cemetery
+  transcription on a USGenWeb county site for a person by surname and given
+  name. Paste the address of the cemetery's page into **Direct Page URL**;
+  the page must list its burials in a table. **Compare / Merge** opens the
+  selected burial in the File Merge window with its birth, death, burial,
+  citation, `USGenWeb ID` and link, to choose what to copy. State and county
+  alone open the county's own cemetery page, which on most sites only links
+  to the transcriptions, so the Multi-Archive scans find few records.
+  * **Setup.** None: USGenWeb needs no API key, account or sign-in.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -444,7 +468,9 @@ User-visible features
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
   Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard Open
   Archives Merge, GWizard Portale Antenati Merge, GWizard Genealogie Online
-  Merge, Multi-Archive Record Scan, then Multi-Archive Citation Scan.
+  Merge, GWizard VA Nationwide Gravesite Locator Merge, GWizard USGenWeb
+  Cemetery Inscriptions Merge, Multi-Archive Record Scan, then Multi-Archive
+  Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
