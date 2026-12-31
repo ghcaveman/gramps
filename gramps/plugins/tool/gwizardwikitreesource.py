@@ -63,6 +63,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_WIKITREE
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     MERGED_FROM,
     RecordSource,
+    RecordSourceNoAccess,
     SourceMatch,
 )
 from gramps.gen.types import PersonHandle
@@ -319,6 +320,10 @@ class WikiTreeSource(RecordSource):
         profile = self.client().get_person(key, raise_errors=True)
         if not profile:
             return None
+        if not profile.get("Name"):
+            # Only a user number: there is a profile, but nothing to show or
+            # link to.
+            raise RecordSourceNoAccess(_("WikiTree does not show profile %s.") % key)
         self.fill_parents([profile])
         match = self.to_match(profile)
         if _is_other_id(key, match.key):

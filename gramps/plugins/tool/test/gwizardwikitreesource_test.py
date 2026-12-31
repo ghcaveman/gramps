@@ -50,6 +50,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     MERGED_FROM,
     STATUS_ERROR,
     STATUS_LINKED,
+    RecordSourceNoAccess,
     RecordSourceNoAnswer,
     RecordSourceThrottled,
     ScanItem,
@@ -466,7 +467,8 @@ class TestMergedProfiles(unittest.TestCase):
     def test_lookup(self) -> None:
         """Redirects are followed, and only another profile counts as merged."""
         response = Mock(status_code=200)
-        response.json.return_value = [{"status": 0, "person": dict(FRANKLIN)}]
+        found = dict(FRANKLIN, redirectedFrom=3609)
+        response.json.return_value = [{"status": 0, "person": found}]
         for asked, merged_from in (
             ("Franklin-27", "Franklin-27"),
             ("Franklin-1", None),
@@ -483,6 +485,14 @@ class TestMergedProfiles(unittest.TestCase):
                 self.assertEqual(match.key, "Franklin-1")
                 self.assertEqual(match.data.get(MERGED_FROM), merged_from)
                 self.assertEqual("merged from" in match.label, bool(merged_from))
+
+    def test_reply_without_a_name(self) -> None:
+        """A bare user number is a hidden profile, not the surviving one."""
+        response = Mock(status_code=200)
+        response.json.return_value = [{"status": 0, "person": {"Id": 3609}}]
+        with patch("requests.get", return_value=response):
+            with self.assertRaises(RecordSourceNoAccess):
+                self.source.lookup("Franklin-27")
 
     def test_scan_offers_the_update(self) -> None:
         """The Multi-Archive Record Scan sees the out-of-date link."""
