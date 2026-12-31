@@ -234,6 +234,7 @@ AUTO_STEP_LAYERS = (
     "unpack_citations",
     "citation_attributes",
     "record_ids",
+    "shared_media",
     "link_citation_media",
     "notes",
 )
@@ -332,6 +333,13 @@ def run_auto_layer(layer: str, db: DbWriteBase) -> str:
         )
 
         return record_id_summary(auto_record_ids(db))
+    if layer == "shared_media":
+        from gramps.plugins.tool.gwizardcitationsharedmedia import (
+            auto_shared_images,
+            shared_image_summary,
+        )
+
+        return shared_image_summary(auto_shared_images(db))
     if layer == "link_citation_media":
         from gramps.plugins.tool.gw_linkcitationmediadialog import (
             auto_link_citation_media,
@@ -581,6 +589,25 @@ def find_items_needing_review(db: DbReadBase) -> list[str]:
     except Exception as error:
         failed(label, error)
 
+    label = str(_("Check Shared Images"))
+    try:
+        from gramps.plugins.tool.gwizardcitationsharedmedia import (
+            build_shared_image_rows,
+        )
+
+        add(
+            label,
+            len([row for row in build_shared_image_rows(db) if not row["suggested"]]),
+            str(
+                _(
+                    "people share an image with someone in another place: look "
+                    "at the image to see whose it is."
+                )
+            ),
+        )
+    except Exception as error:
+        failed(label, error)
+
     label = str(_("Link Citation Media"))
     try:
         from gramps.plugins.tool.gw_linkcitationmediadialog import (
@@ -637,6 +664,7 @@ def get_button_specs() -> list[tuple[str, str, bool]]:
         ("unpack_citations", str(_("Unpack Conflated Citation")), True),
         ("citation_attributes", str(_("Citation Attributes")), True),
         ("record_ids", str(_("Record IDs and Links")), True),
+        ("shared_media", str(_("Check Shared Images")), True),
         ("link_citation_media", str(_("Link Citation Media")), True),
         ("fix_notes", str(_("Fix Notes")), True),
         ("auto_all", str(_("Accept all hints")), True),
@@ -795,6 +823,16 @@ def get_fix_layer_specs() -> list[tuple[str, str, str]]:
             ),
         ),
         (
+            "shared_media",
+            str(_("Check Shared Images")),
+            str(
+                _(
+                    "Find images shared by citations without details, and detach "
+                    "them from the people they are not of."
+                )
+            ),
+        ),
+        (
             "link_citation_media",
             str(_("Link Citation Media")),
             str(
@@ -943,6 +981,8 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
             self.cb_fix_layer("citation_attributes")
         elif key == "record_ids":
             self.cb_fix_layer("record_ids")
+        elif key == "shared_media":
+            self.cb_fix_layer("shared_media")
         elif key == "link_citation_media":
             self.cb_fix_layer("link_citation_media")
         elif key == "fix_notes":
@@ -1020,6 +1060,16 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                 transient_for=self.window,
             ).show_dialog()
             return
+        if layer == "shared_media":
+            from gramps.plugins.tool.gw_sharedmediadialog import SharedMediaDialog
+
+            SharedMediaDialog(
+                title=title,
+                dbstate=self.dbstate,
+                description=get_fix_description("shared_media"),
+                transient_for=self.window,
+            ).show_dialog()
+            return
         if layer == "link_citation_media":
             from gramps.plugins.tool.gw_linkcitationmediadialog import (
                 GWLinkCitationMediaDialog,
@@ -1072,13 +1122,16 @@ class GWizardCitationFix(tool.Tool, ManagedWindow):
                     "online record a person or citation names, without changing "
                     "any already there, and remove imported _FSLINK and _AMTID "
                     "events that only repeat them.\n"
-                    "8. Link Citation Media: link safe documentary scans from "
+                    "8. Check Shared Images: where citations without details "
+                    "share an image, detach it from people who were in another "
+                    "place than it shows.\n"
+                    "9. Link Citation Media: link safe documentary scans from "
                     "galleries and sources to citations.\n"
-                    "9. Fix Notes: delete import debris and empty notes, list each "
+                    "10. Fix Notes: delete import debris and empty notes, list each "
                     "note only once per record, trim whitespace, and merge "
                     "citations that this makes identical.\n\n"
                     "Each step is one transaction: Edit > Undo reverses one step at a "
-                    "time (up to 9 undos)."
+                    "time (up to 10 undos)."
                 )
             ),
             str(_("_Accept all")),
