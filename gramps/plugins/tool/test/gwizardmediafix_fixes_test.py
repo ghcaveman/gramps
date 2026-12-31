@@ -977,6 +977,46 @@ class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
         self.preview = confirm.call_args[0][1]
         return report.call_args[1]["report_text"]
 
+    def test_path_description_fixed(self) -> None:
+        """A path as the description gives way to a title and a proper name."""
+        old = "I00000_Smith_Anna-C_Users_me_Tree_media_41152.jpg"
+        with open(os.path.join(self.base, old), "w", encoding="utf-8") as handle:
+            handle.write("a census page")
+        with DbTxn("media", self.db) as trans:
+            media = Media()
+            media.set_path(old)
+            media.set_description("C:/Users/me/Tree_media/41152_00028.jpg")
+            self.db.add_media(media, trans)
+            source = Source()
+            source.set_title("1900 Example Census")
+            self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source.handle)
+            ref = MediaRef()
+            ref.set_reference_handle(media.handle)
+            citation.add_media_reference(ref)
+            self.db.add_citation(citation, trans)
+            person = Person()
+            name = Name()
+            name.set_first_name("Anna")
+            sur = Surname()
+            sur.set_surname("Smith")
+            name.add_surname(sur)
+            person.set_primary_name(name)
+            person.add_citation(citation.handle)
+            self.db.add_person(person, trans)
+        self.db.set_mediapath(self.base)
+        summary = self.run_accept_all()
+        self.assertIn("descriptions corrected: 1", summary)
+        stored = self.db.get_media_from_handle(media.handle)
+        self.assertEqual(stored.get_description(), "1900 Example Census")
+        self.assertTrue(
+            stored.get_path().endswith("_Smith_Anna-Example_Census-1900.jpg")
+        )
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.base, os.path.basename(stored.get_path())))
+        )
+
     def test_names_and_notes_fixed(self) -> None:
         """Misspelled names are corrected and leftover import notes deleted."""
         self.touch("MediaBase", "anna.jpg")
@@ -989,9 +1029,11 @@ class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
 
         summary = self.run_accept_all()
 
-        self.assertIn("use the linked person's name (1)", self.preview)
+        self.assertIn("correct descriptions (1)", self.preview)
         self.assertIn("delete leftover import notes (2 records)", self.preview)
-        self.assertIn("names corrected: 1; leftover import notes deleted: 3", summary)
+        self.assertIn(
+            "descriptions corrected: 1; leftover import notes deleted: 3", summary
+        )
         self.assertEqual(
             self.db.get_media_from_handle(h_name).get_description(),
             "Smith, Anna - 1900Census",
