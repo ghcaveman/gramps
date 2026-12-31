@@ -322,7 +322,8 @@ User-visible features
 
 * **GWizard OpenSearch Merge tool.** Search Open Archives
   (openarchieven.nl), which indexes records from Dutch and Belgian
-  archives, by given name, surname and partner's surname. Birth and death
+  archives, by given name, surname and partner's surname, in one archive or
+  one type of record (such as church baptisms) if you choose. Birth and death
   years are used to score the results, and an event's date counts only for
   the person it happened to, not for a parent or witness on the record.
   **Merge** opens the record in the File Merge window, with its event,
