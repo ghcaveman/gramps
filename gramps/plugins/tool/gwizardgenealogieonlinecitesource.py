@@ -41,9 +41,15 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
+    CitationItem,
     CitationSource,
     citation_source_title,
     citation_text,
+)
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    ROUTE_NO,
+    ROUTE_YES,
+    TYPE_TREE,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.gwizard.gwizardgenealogieonline import (
@@ -92,6 +98,12 @@ class GenealogieOnlineCitationSource(CitationSource):
     def record_keys(self, db: Any, citation: Citation) -> list[str]:
         """Return the Genealogie Online IDs the citation cites."""
         return cited_records(db, citation)
+
+    def route(self, item: CitationItem) -> str | None:
+        """Family trees only: the site is searched for nothing else."""
+        if item.record_keys.get(self.source_id) or item.record_type == TYPE_TREE:
+            return ROUTE_YES
+        return ROUTE_NO
 
     def open_record(
         self,

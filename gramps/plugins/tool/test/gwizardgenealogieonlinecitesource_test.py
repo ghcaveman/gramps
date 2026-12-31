@@ -25,10 +25,18 @@ import unittest
 
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizard_filemerge_citationscan import CitationItem
+from gramps.gen.gwizard.gwizard_filemerge_citeids import (
+    ROUTE_NO,
+    ROUTE_YES,
+    TYPE_CENSUS,
+    TYPE_TREE,
+)
 from gramps.gen.gwizard.gwizardgenealogieonline import (
     GENEALOGIEONLINE_SOURCE_TITLE,
 )
 from gramps.gen.lib import Citation, Source, SrcAttribute
+from gramps.gen.types import CitationGrampsID, CitationHandle
 from gramps.plugins.tool.gwizardgenealogieonlinecitesource import (
     GenealogieOnlineCitationSource,
     load_on_reg,
@@ -86,3 +94,18 @@ class TestGenealogieOnlineCitationSource(unittest.TestCase):
         attr.set_value("https://www.genealogieonline.nl/tree-a/I123.php")
         citation.add_attribute(attr)
         self.assertEqual(self.adapter.record_keys(self.db, citation), ["tree-a/I123"])
+
+    def test_route(self) -> None:
+        """Only the citations this archive may help with are searched for."""
+        for places, title, kind, level in (
+            (["Leiden, Netherlands"], "", TYPE_TREE, ROUTE_YES),
+            (["Leiden, Netherlands"], "", TYPE_CENSUS, ROUTE_NO),
+        ):
+            with self.subTest(places=places, title=title, kind=kind):
+                item = CitationItem(CitationHandle("c"), CitationGrampsID("C1"))
+                item.places = places
+                item.source_title = title
+                item.record_type = kind
+                self.assertEqual(self.adapter.route(item), level)
+                item.record_keys = {self.adapter.source_id: ["x"]}
+                self.assertEqual(self.adapter.route(item), ROUTE_YES)
