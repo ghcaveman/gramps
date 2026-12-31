@@ -246,6 +246,14 @@ class ExtractIdsTest(unittest.TestCase):
     def test_usgenweb_id(self) -> None:
         """A USGenWeb record's own number is kept as it is written."""
         for text, key in (
+            (
+                "http://belmont.ohgenweb.org/cemeteries/farmington.html",
+                "usgw:belmont.ohgenweb.org/cemeteries/farmington.html",
+            ),
+            (
+                "https://www.wvgw.net/marshall/cemetery/a.htm",
+                "usgw:www.wvgw.net/marshall/cemetery/a.htm",
+            ),
             ("USGenWeb ID: usgw:0a1b2c3d4e5f", "usgw:0a1b2c3d4e5f"),
             ("USGenWeb Record: lancaster:cem12", "usgw:lancaster:cem12"),
         ):
