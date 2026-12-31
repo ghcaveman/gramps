@@ -341,6 +341,25 @@ User-visible features
   recognised.
   * **Setup.** None: Portale Antenati needs no API key, account or sign-in.
 
+* **GWizard Genealogie Online Merge tool.** Find people in the family trees
+  you have published on Genealogie Online (genealogieonline.nl) and merge
+  them into the Family Tree. Choose one of your trees, search it by surname
+  and given name, and **Merge** opens the best match in the File Merge
+  window with its birth, death, citation, `Genealogie Online ID` and link, to
+  choose what to copy. The site's API gives access only to your own trees:
+  it does not search the ones other people have published. Needs an access
+  token in the `GENEALOGIEONLINE_ACCESS_TOKEN` environment variable.
+  * **Getting a token.** Genealogie Online gives access to approved
+    applications only. Ask Coret Genealogie (<genealogie@coret.org>) to
+    approve yours, then follow <https://api.genealogieonline.nl> to sign in
+    and get a token. The default `basic` scope is enough. Keep the token and
+    the client secret private.
+  * **Setting the token.** Set `GENEALOGIEONLINE_ACCESS_TOKEN` the same way
+    as `NARA_API_KEY` above, then restart Gramps. Tokens expire after an
+    hour: when the site refuses one the tool says so; get a new one, set it
+    and restart Gramps. The Multi-Archive scans skip Genealogie Online while
+    no token is set.
+
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
   with a group of columns for each installed GWizard record source
   (WikiTree, NARA, FamilySearch, ...), and searches those sources for
@@ -422,8 +441,9 @@ User-visible features
   FamilySearch Merge, GWizard Internet Archive Merge, GWizard Library of
   Congress Merge, GWizard DPLA Merge, GWizard Europeana Merge, GWizard Geni
   Merge, GWizard Wikidata Merge, GWizard Canadiana Merge, GWizard
-  OpenSearch Merge, GWizard Portale Antenati Merge, Multi-Archive Record
-  Scan, then Multi-Archive Citation Scan.
+  OpenSearch Merge, GWizard Portale Antenati Merge, GWizard
+  Genealogie Online Merge, Multi-Archive Record Scan, then Multi-Archive
+  Citation Scan.
 
 * **Extra columns in the main views.** New columns, which can be turned on
   in Configure View:
