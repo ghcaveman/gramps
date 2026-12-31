@@ -27,7 +27,9 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import importlib
 import os
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
@@ -59,6 +61,15 @@ class TestUSGenWebMergeTool(unittest.TestCase):
         self.assertIn('fname="gwizardusgenwebsource.py"', content)
         self.assertIn('id="gwizardusgenwebcitesource"', content)
         self.assertIn('fname="gwizardusgenwebcitesource.py"', content)
+
+    @unittest.skipUnless(_HAS_GTK, "GTK not available")
+    def test_loads_as_top_level_module(self) -> None:
+        """Gramps imports plugin files by bare name, not as a package."""
+        tool_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with patch.object(sys, "path", [tool_dir] + sys.path):
+            module = importlib.import_module("gwizardusgenwebmerge")
+        self.assertTrue(hasattr(module, "GWizardUSGenWebMerge"))
+        self.assertTrue(hasattr(module, "GWizardUSGenWebMergeOptions"))
 
     @unittest.skipUnless(_HAS_GTK, "GTK not available")
     def test_options_init(self) -> None:

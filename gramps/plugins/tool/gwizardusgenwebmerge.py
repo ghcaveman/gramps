@@ -24,15 +24,36 @@ from __future__ import annotations
 
 # -------------------------------------------------------------------------
 #
+# Standard Python modules
+#
+# -------------------------------------------------------------------------
+import os
+import sys
+
+# Gramps loads plugin files as top-level modules, so a relative import fails.
+_ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
+if _ADDON_DIR not in sys.path:
+    sys.path.insert(0, _ADDON_DIR)
+
+# -------------------------------------------------------------------------
+#
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from .gwizardusgenweb import (
-    GWizardUSGenWeb,
-    GWizardUSGenWebOptions,
-    GWizardUSGenWebMerge,
-    GWizardUSGenWebMergeOptions,
-)
+try:
+    from gwizardusgenweb import (  # type: ignore[import-not-found]
+        GWizardUSGenWeb,
+        GWizardUSGenWebOptions,
+        GWizardUSGenWebMerge,
+        GWizardUSGenWebMergeOptions,
+    )
+except ImportError:
+    from gramps.plugins.tool.gwizardusgenweb import (
+        GWizardUSGenWeb,
+        GWizardUSGenWebOptions,
+        GWizardUSGenWebMerge,
+        GWizardUSGenWebMergeOptions,
+    )
 
 __all__ = [
     "GWizardUSGenWeb",

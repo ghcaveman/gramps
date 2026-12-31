@@ -68,6 +68,7 @@ class TestUSGenWebSource(unittest.TestCase):
             given="John",
             surnames=["Smith"],
             birth_year=1845,
+            places=["Paradise, Lancaster, Pennsylvania, USA"],
         )
 
     def test_load_on_reg(self) -> None:
@@ -84,6 +85,34 @@ class TestUSGenWebSource(unittest.TestCase):
         self.assertEqual(match.key, "usgw:lancaster:123")
         self.assertIn("SMITH", match.label)
         self.assertEqual(match.candidate.given, "John P.")
+
+    def test_search_counties(self) -> None:
+        """Each known county of the person's places is searched, others not."""
+        query = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            places=[
+                "New Martinsville, Wetzel, West Virginia, USA",
+                "Belmont County, Ohio",
+                "Pittsburgh, Pennsylvania",
+                "Austin, Travis, Texas",
+            ],
+        )
+        self.source.search(query)
+        calls = self.client.search_county_records.call_args_list
+        self.assertEqual(
+            [(c.kwargs["state"], c.kwargs["county"]) for c in calls],
+            [("WV", "Wetzel"), ("OH", "Belmont")],
+        )
+        self.client.search_county_records.reset_mock()
+        self.assertEqual(self.source.search(RecordQuery(surnames=["Smith"])), [])
+        self.client.search_county_records.assert_not_called()
+
+    def test_failed_county(self) -> None:
+        """A county that does not open is reported, unless another one did."""
+        self.client.search_county_records.side_effect = RuntimeError("no site")
+        with self.assertRaises(RuntimeError):
+            self.source.search(self.query)
 
     def test_linked_key(self) -> None:
         """Verify reading stored USGenWeb ID attribute."""

@@ -43,12 +43,17 @@ from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     RecordSource,
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
     SourceMatch,
 )
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+# The counties of one person's places that are searched, at most.
+MAX_COUNTIES = 3
 
 SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
     gwizard_base.RECORD_TIERS
@@ -98,6 +103,7 @@ class USGenWebSource(RecordSource):
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """Search USGenWeb for matches against the RecordQuery."""
+        from gramps.gen.gwizard.gwizardusgenweb import COUNTY_HOME_PATTERNS
         from gramps.gen.gwizard.gwizardusgenwebnorm import build_search_plan
         from gramps.gen.gwizard.gwizardusgenwebmatch import (
             candidate_from_record,
@@ -107,14 +113,28 @@ class USGenWebSource(RecordSource):
         if plan.skip or not plan.surname:
             return []
 
-        results = self.client().search_county_records(
-            surname=plan.surname,
-            given_name=plan.given_name,
-            state=plan.state,
-            county=plan.county,
-            url=plan.url,
-            limit=self.search_limit,
-        )
+        # Only the states whose county sites' addresses are known are searched.
+        results: list[dict[str, Any]] = []
+        failure: RuntimeError | None = None
+        searched = False
+        counties = [c for c in plan.counties if c[0] in COUNTY_HOME_PATTERNS]
+        for state, county in counties[:MAX_COUNTIES]:
+            try:
+                results += self.client().search_county_records(
+                    surname=plan.surname,
+                    given_name=plan.given_name,
+                    state=state,
+                    county=county,
+                    limit=self.search_limit,
+                )
+                searched = True
+            except (RecordSourceThrottled, RecordSourceNoAnswer):
+                raise
+            except RuntimeError as err:
+                LOG.warning("%s", err)
+                failure = err
+        if failure is not None and not searched:
+            raise failure
 
         matches: list[SourceMatch] = []
         seen_keys: set[str] = set()

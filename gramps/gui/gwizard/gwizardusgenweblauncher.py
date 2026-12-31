@@ -30,7 +30,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
-import os
+import threading
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -64,6 +64,7 @@ from gramps.gen.gwizard.gwizardusgenwebnorm import (
     normalize_state,
 )
 from gramps.gen.types import PersonHandle
+from gramps.gui.dialog import ErrorDialog
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     results_csv_name,
     save_tree_as_csv,
@@ -106,6 +107,9 @@ class USGenWebSearchDialog(Gtk.Dialog):
         self.target_handle = target_handle
         self.client = USGenWebInterface()
         self.records: list[dict[str, Any]] = []
+        self._stop = threading.Event()
+        self._searching = False
+        self._closing = False
 
         self.set_default_size(950, 600)
         self._build_ui(default_query)
@@ -168,15 +172,26 @@ class USGenWebSearchDialog(Gtk.Dialog):
         grid.attach(self.entry_county, 3, 1, 1, 1)
 
         # Row 2: Direct County Cemetery URL (Optional)
-        lbl_url = Gtk.Label(label=_("Direct Page URL (optional):"), xalign=0.0)
+        lbl_url = Gtk.Label(
+            label=_("Cemetery page or list address (optional):"), xalign=0.0
+        )
         grid.attach(lbl_url, 0, 2, 1, 1)
         self.entry_url = Gtk.Entry()
         grid.attach(self.entry_url, 1, 2, 3, 1)
 
         # Search Button
-        btn_search = Gtk.Button(label=_("Search / Fetch"))
-        btn_search.connect("clicked", self.cb_search)
-        grid.attach(btn_search, 3, 3, 1, 1)
+        self.status_label = Gtk.Label(xalign=0.0)
+        grid.attach(self.status_label, 0, 3, 3, 1)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        buttons.set_halign(Gtk.Align.END)
+        self.btn_stop = Gtk.Button(label=_("Stop"))
+        self.btn_stop.set_sensitive(False)
+        self.btn_stop.connect("clicked", self.cb_stop)
+        buttons.pack_start(self.btn_stop, False, False, 0)
+        self.btn_search = Gtk.Button(label=_("Search"))
+        self.btn_search.connect("clicked", self.cb_search)
+        buttons.pack_start(self.btn_search, False, False, 0)
+        grid.attach(buttons, 3, 3, 1, 1)
 
         content.pack_start(grid, False, False, 0)
 
@@ -222,17 +237,25 @@ class USGenWebSearchDialog(Gtk.Dialog):
         county = clean_county_name(self.entry_county.get_text().strip())
         url = self.entry_url.get_text().strip()
 
-        if not surn and not url and not county:
+        if self._searching:
+            return
+        if not url and not (state and county):
+            self.status_label.set_text(
+                _("Fill in a state and county, or the address of a page.")
+            )
             return
 
-        self.records = self.client.search_county_records(
-            surname=surn,
-            given_name=given,
-            state=state,
-            county=county,
-            url=url,
-            limit=50,
-        )
+        if not self._run_search(
+            {
+                "surname": surn,
+                "given_name": given,
+                "state": state,
+                "county": county,
+                "url": url,
+                "limit": 200,
+            }
+        ):
+            return
 
         query = RecordQuery(
             given=given,
@@ -260,6 +283,82 @@ class USGenWebSearchDialog(Gtk.Dialog):
                 [idx, match_str, name_disp, b_date, d_date, cem, co, st, inscr]
             )
 
+    def _run_search(self, params: dict[str, Any]) -> bool:
+        """
+        Search on a worker thread, as reading a county's pages for the first
+        time takes minutes, while the window shows progress and can stop it.
+        Return False if there is nothing to list or the window was closed.
+        """
+        found: list[dict[str, Any]] = []
+        errors: list[Exception] = []
+        counts = [0, 0, 0]
+        self._stop = threading.Event()
+
+        def progress(pages: int, known: int, burials: int) -> bool:
+            """Note how far the search is (called on the worker thread)."""
+            counts[:] = [pages, known, burials]
+            return not self._stop.is_set()
+
+        def work() -> None:
+            """Run the search on the worker thread."""
+            try:
+                found.extend(
+                    self.client.search_county_records(progress=progress, **params)
+                )
+            except Exception as err:
+                errors.append(err)
+
+        self._searching = True
+        self.records = []
+        self.store.clear()
+        self.btn_search.set_sensitive(False)
+        self.btn_stop.set_sensitive(True)
+        self.status_label.set_text(_("Opening the county's site..."))
+        worker = threading.Thread(target=work, name="gwizard-usgenweb", daemon=True)
+        worker.start()
+        while worker.is_alive():
+            if counts[0] and not self._stop.is_set():
+                self.status_label.set_text(
+                    _(
+                        "Reading cemetery pages: {pages} of {known} so far, "
+                        "{burials} burials"
+                    ).format(pages=counts[0], known=counts[1], burials=counts[2])
+                )
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            worker.join(0.05)
+        self._searching = False
+        if self._closing:
+            return False
+        self.btn_search.set_sensitive(True)
+        self.btn_stop.set_sensitive(False)
+        if errors:
+            self.status_label.set_text("")
+            LOG.warning("USGenWeb search failed: %s", errors[0])
+            ErrorDialog(_("USGenWeb search failed"), str(errors[0]), parent=self)
+            return False
+        self.records = found
+        left = self.client.pages_left(
+            state=params["state"], county=params["county"], url=params["url"]
+        )
+        status = ngettext(
+            "{number_of} burial found.", "{number_of} burials found.", len(found)
+        ).format(number_of=len(found))
+        if left:
+            status += " " + ngettext(
+                "{number_of} page was not read; search again to go on.",
+                "{number_of} pages were not read; search again to go on.",
+                left,
+            ).format(number_of=left)
+        self.status_label.set_text(status)
+        return True
+
+    def cb_stop(self, _widget: Any = None) -> None:
+        """Stop the search after the page it is reading."""
+        self._stop.set()
+        self.btn_stop.set_sensitive(False)
+        self.status_label.set_text(_("Stopping..."))
+
     def cb_response(self, _dialog: Any, response_id: int) -> None:
         """Handle dialog response buttons."""
         if response_id == RESPONSE_MERGE:
@@ -267,7 +366,8 @@ class USGenWebSearchDialog(Gtk.Dialog):
         elif response_id == RESPONSE_SAVE_CSV:
             self._do_save_csv()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
-            self.destroy()
+            self._closing = True
+            self._stop.set()
 
     def _get_selected_record(self) -> dict[str, Any] | None:
         """Return the dictionary of the selected record."""
@@ -410,7 +510,9 @@ def run_gwizard_usgenweb_flow(uistate: Any, dbstate: Any, parent: Any = None) ->
         parent=parent,
     )
     try:
-        dialog.run()
+        # Merging a record or saving the list leaves the window open.
+        while dialog.run() in (RESPONSE_MERGE, RESPONSE_SAVE_CSV):
+            pass
     finally:
         dialog.destroy()
     return True

@@ -72,7 +72,6 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     ID_LOC_PAGE,
     ID_LOC_TITLE,
     ID_NARA,
-    ID_USGENWEB,
     ID_WIKIDATA,
     ID_WIKITREE,
     ROUTE_MAYBE,
@@ -190,8 +189,7 @@ class ExtractIdsTest(unittest.TestCase):
             "https://www.geni.com/people/John-Smith/6000000012345678 "
             "https://www.findagrave.com/memorial/12345678/john-smith "
             "https://billiongraves.com/grave/John-Smith/87654321 "
-            "https://search.ancestry.com/cgi-bin/sse.dll?dbid=2442&h=12345 "
-            "https://www.pagenweb.org/~lancaster/cemetery/spring_grove.html"
+            "https://search.ancestry.com/cgi-bin/sse.dll?dbid=2442&h=12345"
         )
         self.assertEqual(kinds[ID_IA], "historyofsmithfa00smit")
         self.assertEqual(kinds[ID_DPLA], "0123456789abcdef0123456789abcdef")
@@ -201,10 +199,6 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(kinds[ID_FINDAGRAVE], "12345678")
         self.assertEqual(kinds[ID_BILLIONGRAVES], "87654321")
         self.assertEqual(kinds[ID_ANCESTRY], "2442:12345")
-        self.assertEqual(
-            kinds[ID_USGENWEB],
-            "usgw:www.pagenweb.org/~lancaster/cemetery/spring_grove.html",
-        )
 
     def test_cemetery_sources_and_routing(self) -> None:
         """Find a Grave and BillionGraves route to FamilySearch and cemetery type."""

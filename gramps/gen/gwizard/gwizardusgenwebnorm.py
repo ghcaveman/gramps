@@ -29,7 +29,7 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 # -------------------------------------------------------------------------
@@ -66,7 +66,7 @@ def normalize_state(value: str) -> str:
     if val in STATE_POSTAL_CODES:
         return STATE_POSTAL_CODES[val]
     for k, v in STATE_POSTAL_CODES.items():
-        if k in val:
+        if re.search(rf"\b{k}\b", val):
             return v
     return val
 
@@ -95,6 +95,24 @@ class USGenWebSearchPlan:
     death_year: int | None = None
     url: str = ""
     skip: bool = False
+    # Every (state, county) the person's places name, the first one above.
+    counties: list[tuple[str, str]] = field(default_factory=list)
+
+
+def county_of_place(title: str) -> tuple[str, str] | None:
+    """
+    Return the (state, county) in a place's title, such as "New Martinsville,
+    Wetzel, West Virginia, USA" or "Belmont County, Ohio", or None.
+    """
+    parts = [part.strip() for part in title.split(",") if part.strip()]
+    for idx, part in enumerate(parts):
+        code = STATE_POSTAL_CODES.get(part.upper())
+        if code is None and part in STATE_POSTAL_CODES.values():
+            code = part
+        # With one name before the state, only "County" says it is not a town.
+        if code and (idx > 1 or idx == 1 and re.search(r"\bcounty$", parts[0], re.I)):
+            return code, clean_county_name(parts[idx - 1])
+    return None
 
 
 def build_search_plan(query: RecordQuery) -> USGenWebSearchPlan:
@@ -124,6 +142,16 @@ def build_search_plan(query: RecordQuery) -> USGenWebSearchPlan:
             if m:
                 county_name = clean_county_name(m.group(1))
 
+    counties: list[tuple[str, str]] = []
+    for place in places:
+        found = county_of_place(str(place))
+        if found and found not in counties:
+            counties.append(found)
+    if counties:
+        state_code, county_name = counties[0]
+    elif state_code and county_name:
+        counties.append((state_code, county_name))
+
     return USGenWebSearchPlan(
         surname=surname,
         given_name=given,
@@ -132,4 +160,5 @@ def build_search_plan(query: RecordQuery) -> USGenWebSearchPlan:
         birth_year=by,
         death_year=dy,
         skip=False,
+        counties=counties,
     )
