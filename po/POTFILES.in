@@ -917,6 +917,7 @@ gramps/plugins/tool/gw_repoconsolidatedialog.py
 gramps/plugins/tool/gw_repomergedialog.py
 gramps/plugins/tool/gw_sharedmediadialog.py
 gramps/plugins/tool/gw_sourcesfixdialog.py
+gramps/plugins/tool/gw_splitsourcedialog.py
 gramps/plugins/tool/gw_unpackcitationsdialog.py
 gramps/plugins/tool/gw_unpacksourcesdialog.py
 gramps/plugins/tool/gwizardcitationfix.py
@@ -926,6 +927,7 @@ gramps/plugins/tool/gwizardcitationrepairengine.py
 gramps/plugins/tool/gwizardcitationreport.py
 gramps/plugins/tool/gwizardcitationshared.py
 gramps/plugins/tool/gwizardcitationsharedmedia.py
+gramps/plugins/tool/gwizardcitationsplitsource.py
 gramps/plugins/tool/mergecitations.glade
 gramps/plugins/tool/mergecitations.py
 gramps/plugins/tool/notrelated.glade
