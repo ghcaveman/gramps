@@ -589,6 +589,140 @@ register(
 
 # ------------------------------------------------------------------------
 #
+# GWizard Genealogie Online Merge
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardgenealogieonline",
+    name=_("GWizard Genealogie Online Merge"),
+    description=_(
+        "Family Tree Processing Tool to sync and merge Genealogie Online "
+        "user publications and compare data side-by-side with the open Family Tree."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizardgenealogieonlinemerge.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardGenealogieOnlineMerge",
+    optionclass="GWizardGenealogieOnlineMergeOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardGenealogieOnlineMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Genealogie Online record source (for the GWizard Multi-Archive Record Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenealogieonlinesource",
+    name=_("GWizard Genealogie Online record source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Record Scan search Genealogie Online."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenealogieonlinesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardRecordSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Multi-Archive Record Scan
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardrecordscan",
+    name=_("Multi-Archive Record Scan"),
+    description=_(
+        "Check every person in the Family Tree against the installed GWizard "
+        "record sources (Genealogie Online, WikiTree, NARA, ...), count the likely matches at "
+        "three match levels, and open a merge window for a match."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_scan.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardRecordScan",
+    optionclass="GWizardRecordScanOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Multi-Archive Citation Scan
+#
+# ------------------------------------------------------------------------
+
+register(
+    TOOL,
+    id="gwizardcitescan",
+    name=_("Multi-Archive Citation Scan"),
+    description=_(
+        "List every citation in the Family Tree from the most work needed "
+        "to the least (missing page, date, image, repository, ...), with "
+        "the person it is about and the confidence of records the installed "
+        "GWizard record sources found that could improve it."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    audience=EXPERT,
+    fname="gwizard_filemerge_citescan.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category=TOOL_DBPROC,
+    toolclass="GWizardCitationScan",
+    optionclass="GWizardCitationScanOptions",
+    tool_modes=[TOOL_MODE_GUI],
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardFileMerge_Tool",
+)
+
+# ------------------------------------------------------------------------
+#
+# GWizard Genealogie Online citation source (for the GWizard Multi-Archive Citation Scan)
+#
+# ------------------------------------------------------------------------
+
+register(
+    GENERAL,
+    id="gwizardgenealogieonlinecitesource",
+    name=_("GWizard Genealogie Online citation source"),
+    description=_(
+        "Lets the GWizard Multi-Archive Citation Scan read citations of "
+        "Genealogie Online publications and open a cited record."
+    ),
+    version="0.0.1",
+    gramps_target_version=MODULE_VERSION,
+    status=EXPERIMENTAL,
+    fname="gwizardgenealogieonlinecitesource.py",
+    authors=["Kevin White"],
+    authors_email=["gocaveman@gmail.com"],
+    category="GWizardCitationSource",
+    load_on_reg=True,
+)
+
+# ------------------------------------------------------------------------
+#
 # Find database Loop
 #
 # ------------------------------------------------------------------------
