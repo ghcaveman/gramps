@@ -541,7 +541,7 @@ def store_wikitree_id(person: Any, wt_id: str) -> bool:
 
     for url in person.get_url_list():
         path = url.get_path() if hasattr(url, "get_path") else getattr(url, "path", "")
-        if wt_id.lower() in (path or "").lower():
+        if extract_wikitree_id(path).casefold() == wt_id.casefold():
             return changed
     wt_url = Url()
     wt_url.set_path(f"https://www.wikitree.com/wiki/{wt_id}")
@@ -549,6 +549,28 @@ def store_wikitree_id(person: Any, wt_id: str) -> bool:
     wt_url.set_description(_("WikiTree Profile"))
     person.add_url(wt_url)
     return True
+
+
+def replace_wikitree_id(person: Any, old_id: str, new_id: str) -> None:
+    """
+    Record a WikiTree ID on a person in place of another one, which its
+    links to that profile then no longer name.
+
+    :param person: Gramps Person to update (not committed here).
+    """
+    urls = []
+    linked = False
+    for url in person.get_url_list():
+        found = extract_wikitree_id(url.get_path()).casefold()
+        if found in (old_id.casefold(), new_id.casefold()):
+            if linked:
+                continue
+            linked = True
+            if found != new_id.casefold():
+                url.set_path(f"https://www.wikitree.com/wiki/{new_id}")
+        urls.append(url)
+    person.set_url_list(urls)
+    store_wikitree_id(person, new_id)
 
 
 _DEFAULT_FIELDS = (
@@ -736,7 +758,10 @@ class WikiTreeInterface:
         raise_errors: bool = False,
     ) -> dict[str, Any] | None:
         """
-        Fetch profile details for a single WikiTree ID or key.
+        Fetch profile details for a single WikiTree ID or key. An ID that
+        WikiTree now sends on to another (a merged profile, or one whose
+        birth surname was corrected) gives that other profile, whose "Name"
+        is then not the ID asked for.
 
         :param key: WikiTree ID (e.g. 'Franklin-1' or integer ID).
         :param fields: Comma-separated list of profile fields to retrieve.
@@ -748,10 +773,11 @@ class WikiTreeInterface:
         """
         import requests
 
-        params = {
+        params: dict[str, str | int] = {
             "action": "getPerson",
             "key": key,
             "fields": fields,
+            "resolveRedirect": 1,
             "appId": self.app_id,
         }
         try:

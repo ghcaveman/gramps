@@ -34,6 +34,9 @@ from unittest.mock import Mock, patch
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.db import DbTxn
+from gramps.gen.db.generic import DbWriteBase
+from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import (
     TIER_GMSB,
     TIER_GMSB_BOTH_PARENTS,
@@ -42,19 +45,22 @@ from gramps.gen.gwizard.gwizard_base import (
     TIER_GSB,
     RecordQuery,
 )
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_WIKITREE
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    MERGED_FROM,
     STATUS_ERROR,
     STATUS_LINKED,
     RecordSourceNoAnswer,
     RecordSourceThrottled,
     ScanItem,
+    merged_links,
     scan_item,
     score_matches,
     tier_cell,
 )
 from gramps.gen.gwizard.gwizardwikitree import WikiTreeInterface
 from gramps.gen.types import PersonGrampsID, PersonHandle
-from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.lib import Attribute, AttributeType, Person, Url
 from gramps.plugins.tool.gwizardwikitreesource import WikiTreeSource, load_on_reg
 
 FRANKLIN = {
@@ -92,6 +98,7 @@ class WikiTreeSourceTest(unittest.TestCase):
         sources = load_on_reg(None, None, None)
         self.assertEqual([s.source_id for s in sources], ["wikitree"])
         self.assertTrue(sources[0].has_links)
+        self.assertEqual(sources[0].checks_ids, (ID_WIKITREE,))
 
     def _first_names(self) -> list[tuple[str, str]]:
         """(first_name, birth_date) of each search made."""
@@ -414,6 +421,111 @@ class WikiTreeParentsTest(unittest.TestCase):
         match = self.source.lookup("Smith-501")
         assert match is not None
         self.assertEqual(match.candidate.father_given, "John")
+
+
+# ------------------------------------------------------------
+#
+# TestMergedProfiles
+#
+# ------------------------------------------------------------
+class TestMergedProfiles(unittest.TestCase):
+    """An ID that WikiTree sends on to another profile."""
+
+    def setUp(self) -> None:
+        """Open an in-memory database."""
+        self.db: DbWriteBase = make_database("sqlite")
+        self.db.load(":memory:")
+        self.source = WikiTreeSource()
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _person(self, wt_id: str, *links: str) -> PersonHandle:
+        """Add a person with this WikiTree ID and links to these profiles."""
+        person = Person()
+        attr = Attribute()
+        attr.set_type("WikiTree ID")
+        attr.set_value(wt_id)
+        person.add_attribute(attr)
+        for link in links:
+            url = Url()
+            url.set_path("https://www.wikitree.com/wiki/" + link)
+            person.add_url(url)
+        with DbTxn("person", self.db) as trans:
+            return self.db.add_person(person, trans)
+
+    def _ids(self, handle: PersonHandle) -> tuple[list[str], list[str]]:
+        """Return the ID attributes and the profiles linked."""
+        person = self.db.get_person_from_handle(handle)
+        return (
+            [attr.get_value() for attr in person.get_attribute_list()],
+            [url.get_path().rpartition("/")[2] for url in person.get_url_list()],
+        )
+
+    def test_lookup(self) -> None:
+        """Redirects are followed, and only another profile counts as merged."""
+        response = Mock(status_code=200)
+        response.json.return_value = [{"status": 0, "person": dict(FRANKLIN)}]
+        for asked, merged_from in (
+            ("Franklin-27", "Franklin-27"),
+            ("Franklin-1", None),
+            ("franklin-1", None),
+            ("388", None),
+        ):
+            with (
+                self.subTest(asked=asked),
+                patch("requests.get", return_value=response) as get,
+            ):
+                match = self.source.lookup(asked)
+                assert match is not None
+                self.assertEqual(get.call_args.kwargs["params"]["resolveRedirect"], 1)
+                self.assertEqual(match.key, "Franklin-1")
+                self.assertEqual(match.data.get(MERGED_FROM), merged_from)
+                self.assertEqual("merged from" in match.label, bool(merged_from))
+
+    def test_scan_offers_the_update(self) -> None:
+        """The Multi-Archive Record Scan sees the out-of-date link."""
+        client = Mock()
+        client.get_person.return_value = dict(FRANKLIN)
+        item = ScanItem(
+            handle=PersonHandle("h1"),
+            gramps_id=PersonGrampsID("I1"),
+            surname="Franklin",
+            given="Benjamin",
+            birth_year=1706,
+            death_year=1790,
+            change=0,
+            query=RecordQuery(given="Benjamin", surnames=["Franklin"]),
+            links={"wikitree": "Franklin-27"},
+        )
+        scan = scan_item(WikiTreeSource(client=client), item)
+        self.assertEqual(
+            [match.key for _scan, match in merged_links([scan])], ["Franklin-1"]
+        )
+
+    def test_update_link(self) -> None:
+        """ID and link both move to the surviving profile, each once."""
+        for links in ((), ("Franklin-10",), ("Franklin-10", "Franklin-1")):
+            with self.subTest(links=links):
+                handle = self._person("Franklin-10", *links)
+                before = self._ids(handle)
+                self.assertTrue(self.source.update_link(self.db, handle, "Franklin-1"))
+                self.assertEqual(self._ids(handle), (["Franklin-1"], ["Franklin-1"]))
+                self.assertFalse(self.source.update_link(self.db, handle, "Franklin-1"))
+                self.assertFalse(self.source.update_link(self.db, handle, "nonsense"))
+                self.db.undo()
+                self.assertEqual(self._ids(handle), before)
+
+    def test_update_link_in_a_transaction(self) -> None:
+        """Within the caller's transaction, one undo reverses everything."""
+        handles = [self._person("Franklin-10"), self._person("Franklin-11")]
+        before = [self._ids(handle) for handle in handles]
+        with DbTxn("both", self.db):
+            for handle in handles:
+                self.source.update_link(self.db, handle, "Franklin-1")
+        self.db.undo()
+        self.assertEqual([self._ids(handle) for handle in handles], before)
 
 
 # ------------------------------------------------------------

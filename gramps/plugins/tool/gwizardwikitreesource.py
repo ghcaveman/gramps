@@ -56,9 +56,12 @@ for _path in (
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.db import DbTxn
 from gramps.gen.gwizard import gwizard_base
 from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_WIKITREE
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    MERGED_FROM,
     RecordSource,
     SourceMatch,
 )
@@ -92,6 +95,14 @@ SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
 )
 
 
+def _is_other_id(asked: str, found: str) -> bool:
+    """Return whether WikiTree answered with another profile than asked for."""
+    from gramps.gen.gwizard.gwizardwikitree import is_wikitree_id
+
+    ids = [text.strip().replace(" ", "_").casefold() for text in (asked, found)]
+    return all(is_wikitree_id(text) for text in ids) and ids[0] != ids[1]
+
+
 # ------------------------------------------------------------
 #
 # WikiTreeSource
@@ -111,6 +122,8 @@ class WikiTreeSource(RecordSource):
     # Birth-year difference allowed in the dateless fallback search.
     fallback_year_spread = 10
     tiers = SCAN_TIERS
+    # lookup() gives the surviving profile of a merged one.
+    checks_ids = (ID_WIKITREE,)
 
     def __init__(self, client: Any = None) -> None:
         """Use ``client`` (a WikiTreeInterface) or create one when needed."""
@@ -135,6 +148,35 @@ class WikiTreeSource(RecordSource):
         from gramps.gen.gwizard.gwizardwikitree import get_wikitree_id
 
         return get_wikitree_id(person)
+
+    def update_link(self, db: Any, person_handle: PersonHandle, key: str) -> bool:
+        """
+        Point the person's WikiTree ID and link at another profile (the one
+        their linked profile was merged into). Return True when changed.
+        """
+        from gramps.gen.gwizard.gwizardwikitree import (
+            extract_wikitree_id,
+            get_wikitree_id,
+            replace_wikitree_id,
+        )
+
+        new_id = extract_wikitree_id(key)
+        person = db.get_person_from_handle(person_handle) if new_id else None
+        if person is None:
+            return False
+        old_id = get_wikitree_id(person)
+        if old_id == new_id:
+            return False
+        replace_wikitree_id(person, old_id, new_id)
+        # An open transaction with nothing in it yet is false: compare to None.
+        if db.transaction is not None:
+            # Part of the caller's change, so one undo reverses both.
+            db.commit_person(person, db.transaction)
+        else:
+            with DbTxn(_("Update WikiTree link"), db) as trans:
+                db.commit_person(person, trans)
+        LOG.info("WikiTree link of %s: %s -> %s", person_handle, old_id, new_id)
+        return True
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """
@@ -269,12 +311,20 @@ class WikiTreeSource(RecordSource):
         return kept
 
     def lookup(self, key: str) -> SourceMatch | None:
-        """Return the profile the person is linked to."""
+        """
+        Return the profile the person is linked to. A profile merged into
+        another gives the surviving one, labelled "merged from" the ID asked
+        for (see MERGED_FROM).
+        """
         profile = self.client().get_person(key, raise_errors=True)
         if not profile:
             return None
         self.fill_parents([profile])
-        return self.to_match(profile)
+        match = self.to_match(profile)
+        if _is_other_id(key, match.key):
+            match.data[MERGED_FROM] = key
+            match.label += " " + _("(merged from %s)") % key
+        return match
 
     def fill_parents(self, profiles: list[Any]) -> None:
         """
