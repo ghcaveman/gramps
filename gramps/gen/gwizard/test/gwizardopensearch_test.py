@@ -25,6 +25,10 @@ from unittest.mock import MagicMock, patch
 
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSourceNoAnswer,
+    RecordSourceThrottled,
+)
 from ..gwizardopensearch import (
     OPENSEARCH_ID_ATTRIBUTE,
     OpenSearchGWizard,
@@ -33,7 +37,43 @@ from ..gwizardopensearch import (
     get_opensearch_id,
     is_opensearch_id,
     opensearch_date_to_gramps,
+    records_from_a2a,
 )
+
+# The shape of Open Archives' "show" answer, with invented people.
+A2A_RECORD = {
+    "a2a_Person": [
+        {
+            "pid": "Person1",
+            "a2a_PersonName": {
+                "a2a_PersonNameFirstName": {"a2a_PersonNameFirstName": "Anna"},
+                "a2a_PersonNamePrefixLastName": {"a2a_PersonNamePrefixLastName": "de"},
+                "a2a_PersonNameLastName": {"a2a_PersonNameLastName": "Smit"},
+            },
+        },
+        {
+            "pid": "Person2",
+            "a2a_PersonName": {
+                "a2a_PersonNameFirstName": {"a2a_PersonNameFirstName": "Jan"},
+                "a2a_PersonNameLastName": {"a2a_PersonNameLastName": "Smit"},
+            },
+        },
+    ],
+    "a2a_Event": {
+        "eid": "Event1",
+        "a2a_EventType": {"a2a_EventType": "Birth"},
+        "a2a_EventDate": {
+            "a2a_Year": {"a2a_Year": "1864"},
+            "a2a_Month": {"a2a_Month": "11"},
+            "a2a_Day": {"a2a_Day": "13"},
+        },
+        "a2a_EventPlace": {"a2a_Place": {"a2a_Place": "Leiden"}},
+    },
+    "a2a_RelationEP": [
+        {"a2a_PersonKeyRef": "Person1", "a2a_RelationType": "Child"},
+        {"a2a_PersonKeyRef": "Person2", "a2a_RelationType": "Father"},
+    ],
+}
 
 
 class TestOpenSearchCore(unittest.TestCase):
@@ -99,6 +139,51 @@ class TestOpenSearchCore(unittest.TestCase):
         results = client.search_person(given_name="Jacobus", surname="Bavelaar")
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["personname"], "Jacobus Bavelaar")
+
+    @patch("requests.get")
+    def test_failed_search_raises(self, mock_get: MagicMock) -> None:
+        """Test a site that does not answer is not "nothing found"."""
+        client = OpenSearchInterface()
+        mock_get.return_value = MagicMock(status_code=429, headers={})
+        with self.assertRaises(RecordSourceThrottled):
+            client.search_person("Jan", "Smit")
+        mock_get.return_value = MagicMock(status_code=503, headers={})
+        with self.assertRaises(RecordSourceNoAnswer):
+            client.search_person("Jan", "Smit")
+        answer = MagicMock(status_code=200)
+        answer.json.return_value = {"error_code": 1, "error_description": "Bad name"}
+        mock_get.return_value = answer
+        with self.assertRaisesRegex(RuntimeError, "Bad name"):
+            client.search_person("Jan", "Smit")
+
+    @patch("requests.get")
+    def test_get_record(self, mock_get: MagicMock) -> None:
+        """Test a record is asked for with its archive and read per person."""
+        mock_get.return_value = MagicMock(status_code=200)
+        mock_get.return_value.json.return_value = [A2A_RECORD]
+        client = OpenSearchInterface()
+        child, father = client.get_record("gld:1833")
+        params = mock_get.call_args.kwargs["params"]
+        self.assertEqual((params["archive"], params["identifier"]), ("gld", "1833"))
+        self.assertEqual((child["first_name"], child["surname"]), ("Anna", "de Smit"))
+        self.assertEqual(child["eventdate"]["year"], "1864")
+        self.assertEqual(child["eventplace"], "Leiden")
+        self.assertEqual(father["relationtype"], "Father")
+        with self.assertRaises(RuntimeError):
+            client.get_record("1833")
+
+    def test_father_is_not_born_with_child(self) -> None:
+        """Test only the child on a birth record gets the birth."""
+        gwizard = OpenSearchGWizard(self.db)
+        records = records_from_a2a(A2A_RECORD, "gld:1833")
+        gwizard.run_step("connect", records_data=records)
+        types = [
+            str(gwizard.incoming_db.get_event_from_handle(ref.ref).get_type())
+            for person in gwizard.run_step("load")
+            for ref in person.get_event_ref_list()
+        ]
+        self.assertEqual(types[0], "Birth")
+        self.assertNotEqual(types[1], "Birth")
 
     def test_gwizard_load(self) -> None:
         """Test OpenSearchGWizard loading records into transient database."""

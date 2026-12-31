@@ -24,7 +24,10 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock
 
-from gramps.gen.lib import Attribute, AttributeType, Citation, Source
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardopensearch import OPENSEARCH_SOURCE_TITLE
+from gramps.gen.lib import Citation, Source, SrcAttribute
 from gramps.plugins.tool.gwizardopensearchcitesource import (
     OpenSearchCitationSource,
     load_on_reg,
@@ -37,6 +40,22 @@ class TestOpenSearchCitationSource(unittest.TestCase):
     def setUp(self) -> None:
         """Set up test citation source."""
         self.adapter = OpenSearchCitationSource()
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def _citation(self, page: str, title: str) -> Citation:
+        """Return a citation of a new source with this title."""
+        source = Source()
+        source.set_title(title)
+        citation = Citation()
+        citation.set_page(page)
+        with DbTxn("Add source", self.db) as trans:
+            citation.set_reference_handle(self.db.add_source(source, trans))
+        return citation
 
     def test_load_on_reg(self) -> None:
         """Verify load_on_reg registers OpenSearch citation source."""
@@ -44,28 +63,23 @@ class TestOpenSearchCitationSource(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertEqual(adapters[0].source_id, "opensearch")
 
-    def test_find_key_from_page(self) -> None:
-        """Test extracting OpenSearch identifier from citation page field."""
-        citation = Citation()
-        citation.set_page("elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911")
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "elo:7dc7b95c-07a2-4fe8-85c0-e4c48a455911")
+    def test_record_keys(self) -> None:
+        """Test the records a citation cites are found, and only those."""
+        url = "https://www.openarchieven.nl/elo:7dc7b95c/en"
+        for page, title, keys in (
+            ("elo:7dc7b95c", OPENSEARCH_SOURCE_TITLE, ["elo:7dc7b95c"]),
+            (url, "Civil registration", ["elo:7dc7b95c"]),
+            ("film:123", "Family Bible", []),
+        ):
+            with self.subTest(page=page, title=title):
+                citation = self._citation(page, title)
+                self.assertEqual(self.adapter.record_keys(self.db, citation), keys)
 
-    def test_find_key_from_url_attribute(self) -> None:
-        """Test extracting identifier from URL attribute."""
-        citation = Citation()
-        attr = Attribute()
-        attr.set_type(AttributeType("URL"))
+    def test_record_keys_from_attribute(self) -> None:
+        """Test an address in an attribute is found."""
+        citation = self._citation("p. 4", "Civil registration")
+        attr = SrcAttribute()
+        attr.set_type("URL")
         attr.set_value("https://www.openarchieven.nl/elo:7dc7b95c/en")
         citation.add_attribute(attr)
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "elo:7dc7b95c")
-
-    def test_find_key_from_opensearch_source_title(self) -> None:
-        """Test recognizing OpenSearch citation via source title."""
-        citation = Citation()
-        citation.set_page("record-12345")
-        source = Source()
-        source.set_title("OpenSearch Records")
-        key = self.adapter.find_key(citation, source)
-        self.assertEqual(key, "record-12345")
+        self.assertEqual(self.adapter.record_keys(self.db, citation), ["elo:7dc7b95c"])

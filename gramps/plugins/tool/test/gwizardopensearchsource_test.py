@@ -24,8 +24,9 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
-from gramps.gen.gwizard.gwizard_base import RecordQuery
-from gramps.gen.lib import Attribute, AttributeType, Person
+from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
+from gramps.gen.lib import Attribute, AttributeType, Name, Person, Surname
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardopensearchsource import (
     OpenSearchSource,
@@ -86,7 +87,7 @@ class TestOpenSearchSource(unittest.TestCase):
         self.assertEqual(self.source.linked_key(None, person), "elo:12345")
 
     def test_open_merge(self) -> None:
-        """Verify open_merge fetches the record and delegates to launcher."""
+        """Verify open_merge hands the search result to the launcher."""
         mock_launcher = Mock()
         mock_launcher.merge_opensearch_record.return_value = (True, "Merged")
         match = self.source.search(self.query)[0]
@@ -99,3 +100,54 @@ class TestOpenSearchSource(unittest.TestCase):
             )
             self.assertTrue(ok)
             mock_launcher.merge_opensearch_record.assert_called_once()
+        self.client.get_record.assert_not_called()
+
+    def test_open_cited_record(self) -> None:
+        """Verify a cited record is fetched and the right person picked."""
+        father = {"first_name": "Jan", "surname": "Smit"}
+        child = {"first_name": "Anna", "surname": "Smit"}
+        self.client.get_record.return_value = [child, father]
+        name = Name()
+        name.set_first_name("Jan")
+        surname = Surname()
+        surname.set_surname("Smit")
+        name.add_surname(surname)
+        dbstate = Mock()
+        dbstate.db.get_person_from_handle.return_value.get_primary_name.return_value = (
+            name
+        )
+        match = SourceMatch("gld:1833", "gld:1833", RecordCandidate())
+        mock_launcher = Mock()
+        mock_launcher.merge_opensearch_record.return_value = (True, "Merged")
+        with patch.dict(
+            "sys.modules",
+            {"gramps.gui.gwizard.gwizardopensearchlauncher": mock_launcher},
+        ):
+            self.source.open_merge(dbstate, Mock(), PersonHandle("h1"), match)
+        self.client.get_record.assert_called_once_with("gld:1833")
+        merged = mock_launcher.merge_opensearch_record.call_args.args[1]
+        self.assertIs(merged, father)
+
+    def test_search_keeps_best_person_of_a_record(self) -> None:
+        """Verify of two people on a record the one searched for is kept."""
+        record = {"identifier": "1833", "archive_code": "gld"}
+        self.client.search_person.return_value = [
+            {**record, "personname": "Pieter Smit"},
+            {**record, "personname": "Jacobus Bavelaar"},
+        ]
+        (match,) = self.source.search(self.query)
+        self.assertEqual(match.key, "gld:1833")
+        self.assertEqual(match.candidate.given, "Jacobus")
+
+    def test_open_search(self) -> None:
+        """Verify open_search runs the search window for the person."""
+        mock_launcher = Mock()
+        with patch.dict(
+            "sys.modules",
+            {"gramps.gui.gwizard.gwizardopensearchlauncher": mock_launcher},
+        ):
+            self.assertTrue(self.source.open_search(Mock(), Mock(), PersonHandle("h1")))
+        dialog = mock_launcher.OpenSearchSearchDialog
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "h1")
+        dialog.return_value.run.assert_called_once()
+        dialog.return_value.destroy.assert_called_once()

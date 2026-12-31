@@ -73,6 +73,9 @@ class OpenSearchSource(RecordSource):
     search_limit = 20
     date_spread = 2
     tiers = SCAN_TIERS
+    # 1: keys name the archive, and an event's date counts as a birth or
+    # death only when it is the person's own.
+    results_version = 1
 
     def __init__(self, client: Any = None) -> None:
         """Initialize with client or None."""
@@ -102,7 +105,6 @@ class OpenSearchSource(RecordSource):
         """Search OpenSearch for matches against the RecordQuery."""
         from gramps.gen.gwizard.gwizardopensearchnorm import build_search_plan
         from gramps.gen.gwizard.gwizardopensearchmatch import (
-            candidate_from_record,
             score_opensearch_record,
         )
 
@@ -120,35 +122,36 @@ class OpenSearchSource(RecordSource):
             limit=self.search_limit,
         )
 
-        matches: list[SourceMatch] = []
-        seen_keys: set[str] = set()
-
+        # A record can name several people: keep the one most like the person.
+        best: dict[str, tuple[float, SourceMatch]] = {}
         for rec in results:
-            key = str(rec.get("identifier") or rec.get("pid") or rec.get("url") or "")
-            if key and key in seen_keys:
-                continue
-            if key:
-                seen_keys.add(key)
+            match = self.to_match(rec)
+            score = score_opensearch_record(rec, query).score
+            if match.key not in best or score > best[match.key][0]:
+                best[match.key] = (score, match)
+        return [match for _score, match in best.values()]
 
-            name = str(rec.get("personname") or rec.get("name") or "")
-            if not name:
-                name = f"{rec.get('first_name', '')} {rec.get('surname', '')}".strip()
-            ev_date = rec.get("eventdate") or rec.get("birth_date") or ""
-            year_val = ev_date.get("year") if isinstance(ev_date, dict) else ev_date
-            url = str(rec.get("url") or "")
+    @staticmethod
+    def to_match(rec: dict[str, Any]) -> SourceMatch:
+        """Convert an Open Archives record to a SourceMatch."""
+        from gramps.gen.gwizard.gwizardopensearchmatch import (
+            candidate_from_record,
+            record_key,
+        )
 
-            candidate = candidate_from_record(rec)
-            label = f"{name} ({year_val})" if year_val else name
-            match = SourceMatch(
-                key=key,
-                label=label,
-                candidate=candidate,
-                url=url,
-                data=rec,
-            )
-            matches.append(match)
-
-        return matches
+        name = str(rec.get("personname") or rec.get("name") or "")
+        if not name:
+            name = f"{rec.get('first_name', '')} {rec.get('surname', '')}".strip()
+        ev_date = rec.get("eventdate") or rec.get("birth_date") or ""
+        year_val = ev_date.get("year") if isinstance(ev_date, dict) else ev_date
+        url = str(rec.get("url") or "")
+        return SourceMatch(
+            key=record_key(rec) or url,
+            label=f"{name} ({year_val})" if year_val else name,
+            candidate=candidate_from_record(rec),
+            url=url,
+            data=rec,
+        )
 
     def open_merge(
         self,
@@ -163,21 +166,67 @@ class OpenSearchSource(RecordSource):
             merge_opensearch_record,
         )
 
-        rec = self.client().get_record(match.key)
-        if not rec:
-            rec = match.data or {"identifier": match.key}
-
-        merged, message = merge_opensearch_record(
-            dbstate,
-            rec,
-            person_handle,
-            parent=parent,
-        )
+        merged, message = False, ""
+        try:
+            # A search result has all the merge needs; a cited record is known
+            # only by its key.
+            rec = match.data or self._cited_person(dbstate, person_handle, match.key)
+        except RuntimeError as err:
+            message = str(err)
+        else:
+            merged, message = merge_opensearch_record(
+                dbstate,
+                rec,
+                person_handle,
+                parent=parent,
+            )
         if not merged and message:
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(_("GWizard OpenSearch Merge"), message, parent=parent)
         return merged
+
+    def _cited_person(
+        self, dbstate: Any, person_handle: PersonHandle, key: str
+    ) -> dict[str, Any]:
+        """Fetch a record and return the person on it most like this one."""
+        from gramps.gen.gwizard.gwizardopensearchmatch import (
+            score_opensearch_record,
+        )
+
+        records = self.client().get_record(key)
+        if not records:
+            raise RuntimeError(_("Open Archives has no record %s.") % key)
+        name = dbstate.db.get_person_from_handle(person_handle).get_primary_name()
+        query = RecordQuery(
+            given=str(name.get_first_name() or ""),
+            surnames=[str(gwizard_base.surname_text(name) or "")],
+        )
+        return max(records, key=lambda rec: score_opensearch_record(rec, query).score)
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+    ) -> bool:
+        """Open the OpenSearch search window for this person."""
+        from gramps.gui.gwizard.gwizardopensearchlauncher import (
+            OpenSearchSearchDialog,
+        )
+
+        dialog = OpenSearchSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(

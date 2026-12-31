@@ -233,14 +233,20 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         byear = int(byear_str) if byear_str.isdigit() else None
         dyear = int(dyear_str) if dyear_str.isdigit() else None
 
-        self.records = self.client.search_person(
-            given_name=given,
-            surname=surn,
-            birth_year=byear,
-            death_year=dyear,
-            partner_surname=partner_surn,
-            limit=50,
-        )
+        self.store.clear()
+        self.records = []
+        try:
+            self.records = self.client.search_person(
+                given_name=given,
+                surname=surn,
+                birth_year=byear,
+                death_year=dyear,
+                partner_surname=partner_surn,
+                limit=50,
+            )
+        except RuntimeError as err:
+            show_error(str(err), self)
+            return
 
         query = RecordQuery(
             given=given,
@@ -249,7 +255,6 @@ class OpenSearchSearchDialog(Gtk.Dialog):
             death_year=dyear,
         )
 
-        self.store.clear()
         for idx, rec in enumerate(self.records):
             score = score_opensearch_record(rec, query)
             match_str = f"{int(score.score)}%"
@@ -274,10 +279,15 @@ class OpenSearchSearchDialog(Gtk.Dialog):
             )
 
     def cb_response(self, _dialog: Any, response_id: int) -> None:
-        """Handle response buttons."""
+        """
+        Run Merge and Save as CSV without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self._do_merge()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             self._do_save_csv()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
             self.destroy()
@@ -297,19 +307,24 @@ class OpenSearchSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merge_opensearch_record(
+        merged, message = merge_opensearch_record(
             self.dbstate,
             rec,
             self.target_handle,
             parent=self,
         )
+        if not merged and message:
+            show_error(message, self)
 
     def _do_save_csv(self) -> None:
         """Export the current search results table as a CSV file."""
-        surn = self.entry_surn.get_text().strip() or "opensearch"
         db = self.dbstate.db if self.dbstate else None
-        filename = results_csv_name("OpenSearch", db, self.target_handle)
-        save_tree_as_csv(self.treeview, self, filename)
+        save_tree_as_csv(
+            self.treeview,
+            _("Save OpenSearch Results as CSV"),
+            results_csv_name("opensearch", db, self.target_handle),
+            parent=self,
+        )
 
     def get_query_parameters(self) -> dict[str, Any]:
         """Return dictionary of query inputs."""
@@ -327,6 +342,13 @@ class OpenSearchSearchDialog(Gtk.Dialog):
 # Merge and Flow Helpers
 #
 # ------------------------------------------------------------
+def show_error(message: str, parent: Any = None) -> None:
+    """Show why a search or merge could not be done."""
+    from gramps.gui.dialog import ErrorDialog
+
+    ErrorDialog(_("GWizard OpenSearch Merge"), message, parent=parent)
+
+
 def merge_opensearch_record(
     dbstate: Any,
     record: dict[str, Any],

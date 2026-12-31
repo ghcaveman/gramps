@@ -71,6 +71,13 @@ class DummyDialog:
         pass
 
 
+# Imported from the launcher by setUpModule, once GTK is stubbed.
+ask_opensearch_parameters: Any
+load_opensearch_gwizard: Any
+merge_opensearch_record: Any
+run_gwizard_opensearch_flow: Any
+OpenSearchSearchDialog: Any
+
 _SAVED_MODULES: dict[str, Any] = {}
 _STUB_MODULES: dict[str, Any] = {}
 
@@ -177,6 +184,21 @@ class TestOpenSearchLauncher(unittest.TestCase):
         self.assertEqual(params["surname"], "Bavelaar")
         self.assertEqual(params["birth_year"], "1862")
         self.assertEqual(params["query"], "Bavelaar")
+
+    def test_failed_search_is_reported(self) -> None:
+        """Verify a failed search says so, not an empty list."""
+        dialog = OpenSearchSearchDialog(default_query="Smit")
+        for entry in (dialog.entry_given, dialog.entry_surn):
+            entry.get_text = Mock(return_value="Smit")
+        for name in ("entry_query", "entry_place", "entry_byear", "entry_dyear"):
+            if hasattr(dialog, name):
+                getattr(dialog, name).get_text = Mock(return_value="")
+        dialog.client = Mock()
+        dialog.client.search_person.side_effect = RuntimeError("too many requests")
+        with patch("gramps.gui.gwizard.gwizardopensearchlauncher.show_error") as shown:
+            dialog.cb_search()
+        shown.assert_called_once_with("too many requests", dialog)
+        self.assertEqual(dialog.records, [])
 
     @patch("gramps.gui.gwizard.gwizardopensearchmergedialog.OpenSearchMergeDialog")
     def test_merge_opensearch_record(self, mock_dialog_cls: MagicMock) -> None:

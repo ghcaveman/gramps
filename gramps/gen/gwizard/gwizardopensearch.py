@@ -31,6 +31,7 @@ from __future__ import annotations
 # -------------------------------------------------------------------------
 import base64
 import copy
+import datetime
 import hashlib
 import json
 import logging
@@ -83,6 +84,12 @@ from gramps.gen.lib.date import Today
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from .gwizard_filemerge_recordscan import search_failure
 from .gwizardgedcom import GedGWizard
+from .gwizardopensearchmatch import (
+    event_kind,
+    is_principal,
+    parse_name_parts,
+    record_key,
+)
 
 LOG = logging.getLogger(__name__)
 _ = glocale.translation.gettext
@@ -162,9 +169,82 @@ def opensearch_date_to_gramps(value: Any) -> Date:
     return date
 
 
+def retry_until(response: Any) -> datetime.datetime | None:
+    """Return when the site's Retry-After header (in seconds) says to ask again."""
+    text = str(response.headers.get("Retry-After") or "").strip()
+    if not text.isdigit():
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return now + datetime.timedelta(seconds=int(text))
+
+
+def a2a_text(value: Any) -> str:
+    """Return the text of an A2A value, which may be wrapped in objects."""
+    while isinstance(value, (dict, list)):
+        if not value:
+            return ""
+        value = value[0] if isinstance(value, list) else next(iter(value.values()))
+    return str(value if value is not None else "").strip()
+
+
+def a2a_list(value: Any) -> list[dict[str, Any]]:
+    """Return an A2A value as a list: a single item is not in one."""
+    items = value if isinstance(value, list) else [value]
+    return [item for item in items if isinstance(item, dict)]
+
+
+def records_from_a2a(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """
+    Return one record per person on an A2A record (what Open Archives' "show"
+    gives), in the form its search results have.
+
+    :param key: The record's "archive:identifier".
+    """
+    event = next(iter(a2a_list(data.get("a2a_Event"))), {})
+    raw_date = next(iter(a2a_list(event.get("a2a_EventDate"))), {})
+    date = {
+        part: a2a_text(raw_date.get(f"a2a_{part.capitalize()}"))
+        for part in ("year", "month", "day")
+    }
+    place = next(iter(a2a_list(event.get("a2a_EventPlace"))), {})
+    roles = {
+        a2a_text(relation.get("a2a_PersonKeyRef") or relation.get("PersonKeyRef")): (
+            a2a_text(relation.get("a2a_RelationType"))
+        )
+        for relation in a2a_list(data.get("a2a_RelationEP"))
+    }
+    records = []
+    for person in a2a_list(data.get("a2a_Person")):
+        name = next(iter(a2a_list(person.get("a2a_PersonName"))), {})
+        surname = " ".join(
+            part
+            for part in (
+                a2a_text(name.get("a2a_PersonNamePrefixLastName")),
+                a2a_text(name.get("a2a_PersonNameLastName")),
+            )
+            if part
+        )
+        pid = a2a_text(person.get("pid"))
+        records.append(
+            {
+                "pid": pid,
+                "identifier": key,
+                "first_name": a2a_text(name.get("a2a_PersonNameFirstName")),
+                "surname": surname,
+                "relationtype": roles.get(pid, ""),
+                "eventtype": a2a_text(event.get("a2a_EventType")),
+                "eventdate": date if date["year"] else None,
+                "eventplace": a2a_text(place.get("a2a_Place")),
+                "url": f"https://www.openarchieven.nl/{key}",
+            }
+        )
+    return records
+
+
 # ------------------------------------------------------------
 #
 # OpenSearchInterface
+#
 #
 # ------------------------------------------------------------
 class OpenSearchInterface:
@@ -213,10 +293,10 @@ class OpenSearchInterface:
         timeout: int = 30,
     ) -> list[dict[str, Any]]:
         """
-        Search for persons across the OpenSearch repository.
+        Search for persons across the OpenSearch repository. Raises the
+        search_failure error when the site does not answer properly, so that
+        a failed search is never taken for "nothing found".
         """
-        import requests
-
         name_parts = []
         if given_name:
             name_parts.append(given_name.strip())
@@ -236,67 +316,58 @@ class OpenSearchInterface:
             "lang": "en",
         }
 
-        try:
-            response = requests.get(
-                self.base_url,
-                params=params,
-                headers=self.headers,
-                timeout=timeout,
-                verify=self.verify_ssl,
-            )
-            if response.status_code == 200:
-                data = response.json()
-                if isinstance(data, dict):
-                    resp = data.get("response", {})
-                    docs = resp.get("docs", [])
-                    return [d for d in docs if isinstance(d, dict)]
-                if isinstance(data, list):
-                    return [d for d in data if isinstance(d, dict)]
-        except Exception as err:
-            LOG.warning("OpenSearch query failed: %s", err)
-            search_failure("opensearch", err=err)
+        data = self._get_json(self.base_url, params, timeout)
+        if isinstance(data, dict):
+            data = (data.get("response") or {}).get("docs") or []
+        return [doc for doc in data if isinstance(doc, dict)]
 
-        return []
-
-    def get_record(
-        self,
-        identifier: str,
-        archive_code: str = "",
-        timeout: int = 30,
-    ) -> dict[str, Any] | None:
-        """Fetch detailed record information for a given identifier."""
+    def _get_json(self, url: str, params: dict[str, Any], timeout: int) -> Any:
+        """Return a request's JSON answer, or raise a search_failure error."""
         import requests
 
-        archive = archive_code
-        ident = identifier
-        if ":" in identifier and not archive:
-            parts = identifier.split(":", 1)
-            archive = parts[0]
-            ident = parts[1]
-
-        params = {
-            "archive": archive,
-            "identifier": ident,
-            "lang": "en",
-        }
         try:
             response = requests.get(
-                self.show_url,
+                url,
                 params=params,
                 headers=self.headers,
                 timeout=timeout,
                 verify=self.verify_ssl,
             )
-            if response.status_code == 200:
-                data = response.json()
-                if isinstance(data, list) and data:
-                    return data[0]
-                if isinstance(data, dict):
-                    return data
         except Exception as err:
-            LOG.warning("OpenSearch get_record failed: %s", err)
+            LOG.warning("Open Archives request failed: %s", err)
+            raise search_failure("Open Archives", err=err) from err
+        if response.status_code != 200:
+            LOG.warning("Open Archives request failed: HTTP %s", response.status_code)
+            raise search_failure(
+                "Open Archives", response.status_code, until=retry_until(response)
+            )
+        try:
+            data = response.json()
+        except ValueError as err:
+            raise search_failure("Open Archives", err=err) from err
+        if isinstance(data, dict) and data.get("error_description"):
+            raise search_failure(
+                "Open Archives", message=str(data["error_description"])
+            )
+        return data
 
-        return None
+    def get_record(self, key: str, timeout: int = 30) -> list[dict[str, Any]]:
+        """
+        Fetch a record by its "archive:identifier" key: one entry per person
+        on it, in the form search results have. Raises when the key has no
+        archive or the site does not answer properly.
+        """
+        archive, _sep, ident = key.partition(":")
+        if not (archive and ident):
+            raise search_failure(
+                "Open Archives",
+                message=_("%s does not say which archive the record is in.") % key,
+            )
+        params = {"archive": archive, "identifier": ident, "lang": "en"}
+        data = self._get_json(self.show_url, params, timeout)
+        return [
+            record for item in a2a_list(data) for record in records_from_a2a(item, key)
+        ]
 
 
 # ------------------------------------------------------------
@@ -394,17 +465,7 @@ class OpenSearchGWizard(GedGWizard):
                 surn = rec.get("surname") or rec.get("family") or ""
 
                 if not given and not surn and person_name:
-                    if "," in person_name:
-                        parts = person_name.split(",", 1)
-                        surn = parts[0].strip()
-                        given = parts[1].strip()
-                    else:
-                        parts = person_name.split()
-                        if len(parts) > 1:
-                            given = " ".join(parts[:-1])
-                            surn = parts[-1]
-                        else:
-                            given = person_name
+                    given, surn = parse_name_parts(str(person_name))
 
                 name_obj.set_first_name(str(given).strip())
                 if surn:
@@ -414,25 +475,31 @@ class OpenSearchGWizard(GedGWizard):
                 person.set_primary_name(name_obj)
 
                 # Events
-                event_type_str = str(rec.get("eventtype") or "").strip().lower()
                 event_date_val = rec.get("eventdate") or rec.get("birth_date")
                 event_place_val = rec.get("eventplace") or rec.get("birth_place")
 
                 event = Event()
-                if "birth" in event_type_str or "geboorte" in event_type_str:
-                    event.set_type(EventType(EventType.BIRTH))
-                elif "death" in event_type_str or "overlijden" in event_type_str:
-                    event.set_type(EventType(EventType.DEATH))
-                elif "marriage" in event_type_str or "huwelijk" in event_type_str:
-                    event.set_type(EventType(EventType.MARRIAGE))
-                elif "baptism" in event_type_str or "doop" in event_type_str:
-                    event.set_type(EventType(EventType.BAPTISM))
-                elif "burial" in event_type_str or "begrafenis" in event_type_str:
-                    event.set_type(EventType(EventType.BURIAL))
-                else:
-                    event.set_type(EventType(EventType.CUSTOM))
-                    if rec.get("eventtype"):
-                        event.set_description(str(rec.get("eventtype")))
+                kind = event_kind(rec)
+                event_type = {
+                    "birth": EventType.BIRTH,
+                    "death": EventType.DEATH,
+                    "marriage": EventType.MARRIAGE,
+                    "baptism": EventType.BAPTISM,
+                    "burial": EventType.BURIAL,
+                }.get(kind, EventType.CUSTOM)
+                if not is_principal(rec):
+                    # A father on a birth record was not born that day.
+                    event_type = EventType.CUSTOM
+                event.set_type(EventType(event_type))
+                if event_type == EventType.CUSTOM:
+                    event.set_type(EventType((event_type, _("Archive record"))))
+                    event.set_description(
+                        " - ".join(
+                            str(rec[part])
+                            for part in ("eventtype", "relationtype")
+                            if rec.get(part)
+                        )
+                    )
 
                 if event_date_val:
                     event.set_date_object(opensearch_date_to_gramps(event_date_val))
@@ -457,7 +524,7 @@ class OpenSearchGWizard(GedGWizard):
                 person.add_event_ref(eref)
 
                 # Citation
-                ident = str(rec.get("identifier") or rec.get("pid") or "")
+                ident = record_key(rec)
                 rec_url = str(rec.get("url") or "")
                 if ident or rec_url:
                     citation = Citation()

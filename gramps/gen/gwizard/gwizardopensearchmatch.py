@@ -61,11 +61,76 @@ __all__ = [
     "jaro_winkler",
     "match_text",
     "name_similarity",
+    "event_kind",
+    "is_principal",
+    "record_key",
     "score_opensearch_record",
     "sounds_alike",
 ]
 
 _YEAR = re.compile(r"(\d{4})")
+
+# The kinds of event Open Archives names, in English and Dutch.
+_EVENT_WORDS = (
+    ("birth", ("birth", "geboorte")),
+    ("death", ("death", "overlijden")),
+    ("marriage", ("marriage", "huwelijk")),
+    ("baptism", ("baptism", "doop")),
+    ("burial", ("burial", "begrafenis", "begraven")),
+)
+# Whom each kind of event is about. Anyone else on the record (a father, a
+# mother, a witness) is only named on it: the event is not theirs.
+_PRINCIPALS = {
+    "birth": {"child", "kind"},
+    "baptism": {"child", "kind", "baptized", "dopeling"},
+    "death": {"deceased", "overledene"},
+    "burial": {"deceased", "overledene", "buried", "begravene"},
+    "marriage": {"bride", "groom", "bruid", "bruidegom"},
+}
+# Words that start a Dutch surname ("Jan van der Berg").
+_SURNAME_PARTICLES = {
+    "van",
+    "de",
+    "den",
+    "der",
+    "het",
+    "'t",
+    "ter",
+    "te",
+    "ten",
+    "in",
+    "op",
+}
+
+
+def event_kind(record: dict[str, Any]) -> str:
+    """Return the record's kind of event: a key of _PRINCIPALS, or ''."""
+    text = str(record.get("eventtype") or "").casefold()
+    for kind, words in _EVENT_WORDS:
+        if any(word in text for word in words):
+            return kind
+    return ""
+
+
+def is_principal(record: dict[str, Any]) -> bool:
+    """
+    Return whether the record's event is this person's own, rather than, say,
+    their child's birth. A record that gives no role counts as their own.
+    """
+    role = str(record.get("relationtype") or "").strip().casefold()
+    return not role or role in _PRINCIPALS.get(event_kind(record), set())
+
+
+def record_key(record: dict[str, Any]) -> str:
+    """
+    Return the "archive:identifier" key Open Archives needs to show a record
+    again. Search results give the two parts separately.
+    """
+    ident = str(record.get("identifier") or "").strip()
+    archive = str(record.get("archive_code") or "").strip()
+    if ident and archive and ":" not in ident:
+        return f"{archive}:{ident}"
+    return ident or str(record.get("pid") or "").strip()
 
 
 def extract_years(value: Any) -> tuple[int, int] | None:
@@ -102,7 +167,10 @@ def parse_name_parts(raw_name: str) -> tuple[str, str]:
     parts = text.split()
     if len(parts) == 1:
         return parts[0], ""
-    return " ".join(parts[:-1]), parts[-1]
+    start = len(parts) - 1
+    while start > 0 and parts[start - 1].casefold() in _SURNAME_PARTICLES:
+        start -= 1
+    return " ".join(parts[:start]), " ".join(parts[start:])
 
 
 def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
@@ -133,15 +201,21 @@ def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
         if extra and extra not in surnames:
             surnames.append(extra)
 
-    # Dates
+    # Dates. The event's date is the person's birth or death only when the
+    # event is one, and is their own.
+    kind = event_kind(record) if is_principal(record) else ""
+    event_date = record.get("eventdate")
     birth_years = extract_years(
         record.get("birth_date")
         or record.get("birth_year")
-        or record.get("eventdate")
         or record.get("birth")
+        or (event_date if kind in ("birth", "baptism") else None)
     )
     death_years = extract_years(
-        record.get("death_date") or record.get("death_year") or record.get("death")
+        record.get("death_date")
+        or record.get("death_year")
+        or record.get("death")
+        or (event_date if kind in ("death", "burial") else None)
     )
 
     return RecordCandidate(

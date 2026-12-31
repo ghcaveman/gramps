@@ -41,20 +41,39 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
     citation_source_title,
-    make_issue,
+    citation_text,
 )
-from gramps.gen.gwizard.gwizardopensearch import extract_opensearch_id
-from gramps.gen.lib import Citation, Source
+from gramps.gen.gwizard.gwizardopensearch import OPENSEARCH_SOURCE_TITLE
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
 
 _OPENARCH_URL_RE = re.compile(
-    r"openarchieven\.nl/([a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+)", re.IGNORECASE
+    r"(?:openarchieven|openarch)\.nl/([a-zA-Z0-9_-]+:[a-zA-Z0-9_-]+)", re.IGNORECASE
 )
+
+
+def cited_records(db: Any, citation: Citation) -> list[str]:
+    """
+    Return the Open Archives records ("archive:identifier") a citation cites:
+    its page when it cites the shared OpenSearch source, and any Open
+    Archives address in its page, notes or attributes.
+    """
+    found: list[str] = []
+    values = [
+        m.group(1) for m in _OPENARCH_URL_RE.finditer(citation_text(db, citation))
+    ]
+    page = str(citation.get_page() or "").strip()
+    if citation_source_title(db, citation).strip() == OPENSEARCH_SOURCE_TITLE:
+        if "://" not in page:
+            values.insert(0, page)
+    for key in values:
+        if key and key not in found:
+            found.append(key)
+    return found
 
 
 # ------------------------------------------------------------
@@ -66,55 +85,10 @@ class OpenSearchCitationSource(CitationSource):
     """Citation adapter identifying OpenSearch and OpenArch references."""
 
     source_id = "opensearch"
-    title = "OpenSearch"
 
-    def __init__(self, client: Any = None) -> None:
-        """Initialize the OpenSearch citation source."""
-        self._client = client
-
-    def client(self) -> Any:
-        """Return the OpenSearch API client."""
-        if self._client is None:
-            from gramps.gen.gwizard.gwizardopensearch import OpenSearchInterface
-
-            self._client = OpenSearchInterface()
-        return self._client
-
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract an OpenSearch identifier from a citation or source."""
-        # 1. Citation page field
-        page = str(citation.get_page() or "").strip()
-        key = extract_opensearch_id(page)
-        if key:
-            return key
-
-        # 2. Check source title
-        if source:
-            stitle = str(source.get_title() or "")
-            if "opensearch" in stitle.lower() or "open arch" in stitle.lower():
-                if page:
-                    return page
-
-        # 3. Check citation URL attributes or notes
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_opensearch_id(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
-            return []
-        return []
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """Return the Open Archives records the citation cites."""
+        return cited_records(db, citation)
 
     def open_record(
         self,
@@ -140,7 +114,7 @@ class OpenSearchCitationSource(CitationSource):
         from gramps.plugins.tool.gwizardopensearchsource import OpenSearchSource
 
         match = SourceMatch(key=key, label=key, candidate=RecordCandidate())
-        return OpenSearchSource(client=self.client()).open_merge(
+        return OpenSearchSource().open_merge(
             dbstate, uistate, person_handle, match, parent=parent
         )
 
