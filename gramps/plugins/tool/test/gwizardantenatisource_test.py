@@ -18,13 +18,14 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for Portail Antenati as a GWizard Multi-Archive Record Scan source."""
+"""Unit tests for Portale Antenati as a GWizard Multi-Archive Record Scan source."""
 
 from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
-from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardantenatisource import (
@@ -32,24 +33,13 @@ from gramps.plugins.tool.gwizardantenatisource import (
     load_on_reg,
 )
 
-SAMPLE_REC = {
-    "title": "Rossi Giuseppe - Nascita 1875",
-    "identifier": "ark:/12648/ws93j2",
-    "nome": "Giuseppe",
-    "cognome": "Rossi",
-    "anno": 1875,
-    "url": "https://antenati.cultura.gov.it/ark:/12648/ws93j2",
-}
-
 
 class TestAntenatiSource(unittest.TestCase):
     """Test Antenati RecordSource adapter."""
 
     def setUp(self) -> None:
         """Set up mock client and source."""
-        self.client = Mock()
-        self.client.search_records.return_value = [SAMPLE_REC]
-        self.source = AntenatiSource(client=self.client)
+        self.source = AntenatiSource()
         self.query = RecordQuery(
             given="Giuseppe",
             surnames=["Rossi"],
@@ -62,29 +52,41 @@ class TestAntenatiSource(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0].source_id, "antenati")
 
-    def test_search(self) -> None:
-        """Verify search maps records to SourceMatch instances."""
-        matches = self.source.search(self.query)
-        self.assertEqual(len(matches), 1)
-        match = matches[0]
-        self.assertEqual(match.key, "ark:/12648/ws93j2")
-        self.assertIn("Rossi", match.label)
-        self.assertEqual(match.candidate.given, "Giuseppe")
+    def test_never_claims_a_search(self) -> None:
+        """Verify the scans are told Antenati cannot be searched from here."""
+        available, reason = self.source.available()
+        self.assertFalse(available)
+        self.assertIn("browser", reason)
+        with self.assertRaises(RuntimeError):
+            self.source.search(self.query)
+
+    def test_open_search(self) -> None:
+        """Verify open_search runs the search window for the person."""
+        mock_launcher = Mock()
+        with patch.dict(
+            "sys.modules",
+            {"gramps.gui.gwizard.gwizardantenatilauncher": mock_launcher},
+        ):
+            self.assertTrue(self.source.open_search(Mock(), Mock(), PersonHandle("h1")))
+        dialog = mock_launcher.AntenatiSearchDialog
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "h1")
+        dialog.return_value.run.assert_called_once()
 
     def test_linked_key(self) -> None:
         """Verify reading stored Antenati ARK attribute."""
         person = Person()
         attr = Attribute()
         attr.set_type(AttributeType("Antenati ARK"))
-        attr.set_value("ark:/12648/ws93j2")
+        attr.set_value("ark:/12657/ws93j2")
         person.add_attribute(attr)
-        self.assertEqual(self.source.linked_key(None, person), "ark:/12648/ws93j2")
+        self.assertEqual(self.source.linked_key(None, person), "ark:/12657/ws93j2")
 
     def test_open_merge(self) -> None:
         """Verify open_merge delegates to launcher."""
         mock_launcher = Mock()
         mock_launcher.merge_antenati_record.return_value = (True, "Merged")
-        match = self.source.search(self.query)[0]
+        key = "ark:/12657/an_ua1"
+        match = SourceMatch(key, key, RecordCandidate())
         with patch.dict(
             "sys.modules",
             {"gramps.gui.gwizard.gwizardantenatilauncher": mock_launcher},
@@ -94,3 +96,5 @@ class TestAntenatiSource(unittest.TestCase):
             )
             self.assertTrue(ok)
             mock_launcher.merge_antenati_record.assert_called_once()
+        record = mock_launcher.merge_antenati_record.call_args.args[1]
+        self.assertEqual(record["identifier"], key)

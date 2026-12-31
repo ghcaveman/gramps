@@ -19,7 +19,7 @@
 #
 
 """
-Merge dialog for the GWizard Portail Antenati Merge flow.
+Merge dialog for the GWizard Portale Antenati Merge flow.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ ARK_KEY = "antenati_ark"
 # ------------------------------------------------------------
 class AntenatiMergeDialog(GWizardMergeDialog):
     """
-    GWizardMergeDialog with a Portail Antenati heading and ARK identifier row.
+    GWizardMergeDialog with a Portale Antenati heading and ARK identifier row.
     """
 
     def _populate_fields(self) -> None:
@@ -101,7 +101,7 @@ class AntenatiMergeDialog(GWizardMergeDialog):
         heading.set_xalign(0.5)
         heading.set_halign(Gtk.Align.FILL)
         heading.set_hexpand(True)
-        heading.set_markup("<b>%s</b>" % GLib.markup_escape_text(_("Portail Antenati")))
+        heading.set_markup("<b>%s</b>" % GLib.markup_escape_text(_("Portale Antenati")))
         grid.attach(heading, 0, self._row_index, 3, 1)
         self._row_index += 1
         grid.attach(

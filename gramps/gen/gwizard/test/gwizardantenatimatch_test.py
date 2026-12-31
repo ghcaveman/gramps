@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for scoring Portail Antenati records against target persons."""
+"""Tests for scoring Portale Antenati records against target persons."""
 
 import unittest
 
@@ -50,6 +50,7 @@ class TestAntenatiMatch(unittest.TestCase):
             "nome": "Giuseppe",
             "cognome": "Rossi",
             "anno": 1875,
+            "tipologia": "Nascita",
             "ark": "ark:/12648/ws93j2",
         }
         cand = candidate_from_record(rec)
@@ -57,12 +58,26 @@ class TestAntenatiMatch(unittest.TestCase):
         self.assertIn("Rossi", cand.surnames)
         self.assertEqual(cand.birth_years, (1875, 1875))
 
+    def test_year_of_other_records(self) -> None:
+        """Verify a year is a birth or death only on a record of one."""
+        for kind, birth, death in (
+            ("nascita", (1875, 1875), None),
+            ("morte", None, (1875, 1875)),
+            ("matrimonio", None, None),
+            ("", None, None),
+        ):
+            with self.subTest(kind=kind):
+                candidate = candidate_from_record({"anno": 1875, "tipologia": kind})
+                self.assertEqual(candidate.birth_years, birth)
+                self.assertEqual(candidate.death_years, death)
+
     def test_score_record(self) -> None:
         """Verify scoring a record against a query."""
         rec = {
             "nome": "Giuseppe",
             "cognome": "Rossi",
             "anno": 1875,
+            "tipologia": "Nascita",
         }
         query = RecordQuery(
             given="Giuseppe",

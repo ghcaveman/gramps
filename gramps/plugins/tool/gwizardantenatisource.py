@@ -19,7 +19,7 @@
 #
 
 """
-Portail Antenati as a record source for the GWizard Multi-Archive Record Scan.
+Portale Antenati as a record source for the GWizard Multi-Archive Record Scan.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from __future__ import annotations
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
-import importlib.util
 import logging
 from typing import Any
 
@@ -61,34 +60,22 @@ SCAN_TIERS = tuple(getattr(gwizard_base, "PARENT_TIERS", ())) + tuple(
 #
 # ------------------------------------------------------------
 class AntenatiSource(RecordSource):
-    """Search Portail Antenati for people in the Family Tree."""
+    """
+    Portale Antenati in the Multi-Archive scans. Antenati can only be searched
+    in a web browser, so the scans do not search it; its search window can be
+    opened from them, and cited records can be opened and merged.
+    """
 
     source_id = "antenati"
-    title = "Portail Antenati"
-    min_interval = 0.5
+    title = "Portale Antenati"
     has_links = True
-    searches_other_names = True
-    search_limit = 20
-    date_spread = 5
     tiers = SCAN_TIERS
 
-    def __init__(self, client: Any = None) -> None:
-        """Initialize with client or None."""
-        self._client = client
-
-    def client(self) -> Any:
-        """Return the Antenati API client."""
-        if self._client is None:
-            from gramps.gen.gwizard.gwizardantenati import AntenatiInterface
-
-            self._client = AntenatiInterface()
-        return self._client
-
     def available(self) -> tuple[bool, str]:
-        """Check availability of required dependencies."""
-        if importlib.util.find_spec("requests") is None:
-            return False, _("The Python package 'requests' is not installed.")
-        return True, ""
+        """Return that the site cannot be searched from here, and why."""
+        from gramps.gen.gwizard.gwizardantenati import NO_SEARCH_TEXT
+
+        return False, NO_SEARCH_TEXT
 
     def linked_key(self, db: Any, person: Any) -> str:
         """Return the Antenati ARK stored on the person, if any."""
@@ -97,48 +84,10 @@ class AntenatiSource(RecordSource):
         return get_antenati_ark(person) or ""
 
     def search(self, query: RecordQuery) -> list[SourceMatch]:
-        """Search Antenati for matches against the RecordQuery."""
-        from gramps.gen.gwizard.gwizardantenatinorm import build_search_plan
-        from gramps.gen.gwizard.gwizardantenatimatch import (
-            candidate_from_record,
-        )
+        """Raise: no search was made, which is not "nothing found"."""
+        from gramps.gen.gwizard.gwizardantenati import NO_SEARCH_TEXT
 
-        plan = build_search_plan(query)
-        if plan.skip or not plan.surnames:
-            return []
-
-        primary_surname = plan.surnames[0]
-        results = self.client().search_records(
-            cognome=primary_surname,
-            nome=plan.nome,
-            anno=plan.anno,
-            limit=self.search_limit,
-        )
-
-        matches: list[SourceMatch] = []
-        seen_keys: set[str] = set()
-
-        for rec in results:
-            key = str(rec.get("identifier") or rec.get("ark") or rec.get("url") or "")
-            if key and key in seen_keys:
-                continue
-            if key:
-                seen_keys.add(key)
-
-            title = str(rec.get("title") or "")
-            candidate = candidate_from_record(rec)
-            url = str(rec.get("url") or "")
-
-            match = SourceMatch(
-                key=key,
-                label=title or key,
-                candidate=candidate,
-                url=url,
-                data=rec,
-            )
-            matches.append(match)
-
-        return matches
+        raise RuntimeError(NO_SEARCH_TEXT)
 
     def open_merge(
         self,
@@ -149,22 +98,51 @@ class AntenatiSource(RecordSource):
         parent: Any = None,
     ) -> bool:
         """Load the record and open the Antenati merge window."""
+        from gramps.gen.gwizard.gwizardantenati import record_from_link
         from gramps.gui.gwizard.gwizardantenatilauncher import (
             merge_antenati_record,
         )
 
-        rec = match.data or {"identifier": match.key}
-        merged, message = merge_antenati_record(
-            dbstate,
-            rec,
-            person_handle,
-            parent=parent,
-        )
+        try:
+            rec = match.data or record_from_link(match.key)
+        except ValueError as err:
+            merged, message = False, str(err)
+        else:
+            merged, message = merge_antenati_record(
+                dbstate,
+                rec,
+                person_handle,
+                parent=parent,
+            )
         if not merged and message:
             from gramps.gui.dialog import ErrorDialog
 
-            ErrorDialog(_("GWizard Portail Antenati Merge"), message, parent=parent)
+            ErrorDialog(_("GWizard Portale Antenati Merge"), message, parent=parent)
         return merged
+
+    def open_search(
+        self,
+        dbstate: Any,
+        uistate: Any,
+        person_handle: PersonHandle,
+        parent: Any = None,
+    ) -> bool:
+        """Open the Antenati search window for this person."""
+        from gramps.gui.gwizard.gwizardantenatilauncher import (
+            AntenatiSearchDialog,
+        )
+
+        dialog = AntenatiSearchDialog(
+            uistate=uistate,
+            dbstate=dbstate,
+            target_handle=person_handle,
+            parent=parent,
+        )
+        try:
+            dialog.run()
+        finally:
+            dialog.destroy()
+        return True
 
 
 def load_on_reg(

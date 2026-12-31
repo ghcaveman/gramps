@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for Portail Antenati query normalization helpers."""
+"""Tests for Portale Antenati query normalization helpers."""
 
 import unittest
 

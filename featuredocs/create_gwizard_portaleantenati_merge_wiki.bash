@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 
 # ---------------------------------------------------------------------------
-# create_gramps_portailantenati_merge_wiki.bash -- wiki build script for GWizard Portail Antenati Merge
+# create_gwizard_portaleantenati_merge_wiki.bash -- wiki build script for GWizard Portale Antenati Merge
 # ---------------------------------------------------------------------------
 
 set -euo pipefail
 
 # ---- Feature values ------------------------------------------------------
-FEATURE="gramps_portailantenati_merge"
+FEATURE="gwizard_portaleantenati_merge"
 
 # Name shown in the wiki page's infobox and intro.
-PLUGIN_DISPLAY_NAME="GWizard Portail Antenati Merge"
+PLUGIN_DISPLAY_NAME="GWizard Portale Antenati Merge"
 
 # Branch the feature was started from.
 PARENT_BRANCH="gwizard_citationfix"

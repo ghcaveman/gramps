@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tests for Portail Antenati GWizard core implementation."""
+"""Tests for Portale Antenati GWizard core implementation."""
 
 import unittest
 
@@ -32,6 +32,7 @@ from ..gwizardantenati import (
     extract_antenati_ark,
     get_antenati_ark,
     is_antenati_ark,
+    record_from_link,
 )
 
 
@@ -49,21 +50,21 @@ class TestAntenatiCore(unittest.TestCase):
 
     def test_ark_functions(self) -> None:
         """Verify ARK checking and extraction."""
-        self.assertTrue(is_antenati_ark("ark:/12648/ws93j2"))
+        self.assertTrue(is_antenati_ark("ark:/12657/ws93j2"))
         self.assertTrue(
-            is_antenati_ark("https://antenati.cultura.gov.it/ark:/12648/ws93j2")
+            is_antenati_ark("https://antenati.cultura.gov.it/ark:/12657/ws93j2")
         )
         self.assertFalse(is_antenati_ark("not an ark"))
 
-        url = "https://antenati.cultura.gov.it/ark:/12648/ws93j2"
-        self.assertEqual(extract_antenati_ark(url), "ark:/12648/ws93j2")
+        url = "https://antenati.cultura.gov.it/ark:/12657/ws93j2"
+        self.assertEqual(extract_antenati_ark(url), "ark:/12657/ws93j2")
 
         person = Person()
         attr = Attribute()
         attr.set_type(AttributeType(ANTENATI_ID_ATTRIBUTE))
-        attr.set_value("ark:/12648/ws93j2")
+        attr.set_value("ark:/12657/ws93j2")
         person.add_attribute(attr)
-        self.assertEqual(get_antenati_ark(person), "ark:/12648/ws93j2")
+        self.assertEqual(get_antenati_ark(person), "ark:/12657/ws93j2")
 
     def test_date_conversion(self) -> None:
         """Verify converting date strings to Gramps Date."""
@@ -86,14 +87,37 @@ class TestAntenatiCore(unittest.TestCase):
         self.assertIn("tipologia=nascita", url)
         self.assertIn("comune=Palermo", url)
 
-    def test_iiif_manifest_url(self) -> None:
-        """Verify IIIF manifest URL construction."""
-        client = AntenatiInterface()
-        manifest_url = client.get_iiif_manifest_url("ark:/12648/ws93j2")
-        self.assertEqual(
-            manifest_url,
-            "https://antenati.cultura.gov.it/ark:/12648/ws93j2/manifest",
-        )
+    def test_real_links(self) -> None:
+        """Verify register and page links are read, and other archives' are not."""
+        base = "https://antenati.cultura.gov.it/ark:/12657/an_ua19944535"
+        ark = "ark:/12657/an_ua19944535"
+        for link, expected in (
+            (base, ark),
+            (f"{base}/w9DWR8x", f"{ark}/w9DWR8x"),
+            (f"{base}/?lang=en", ark),
+            (f"{base}/manifest", ark),
+            ("https://www.familysearch.org/ark:/61903/1:1:ABCD", None),
+        ):
+            with self.subTest(link=link):
+                self.assertEqual(extract_antenati_ark(link), expected)
+
+    def test_record_from_link(self) -> None:
+        """Verify a record needs a real link: a search is not a record."""
+        record = record_from_link("ark:/12657/an_ua1", "Rossi", "Giuseppe", 1875)
+        self.assertEqual(record["identifier"], "ark:/12657/an_ua1")
+        self.assertTrue(record["url"].endswith("/ark:/12657/an_ua1"))
+        for link in ("", "search:Rossi_Giuseppe", AntenatiInterface.BASE_URL):
+            with self.subTest(link=link), self.assertRaises(ValueError):
+                record_from_link(link, "Rossi", "Giuseppe", 1875)
+
+    def test_cited_record_has_no_invented_event(self) -> None:
+        """Verify a record known only by its link brings no event."""
+        gwizard = AntenatiGWizard(self.db)
+        records = [record_from_link("ark:/12657/an_ua1")]
+        gwizard.run_step("connect", records_data=records, nome="Anna", cognome="Rossi")
+        person = gwizard.run_step("load")[0]
+        self.assertEqual(person.get_event_ref_list(), [])
+        self.assertEqual(person.get_primary_name().get_first_name(), "Anna")
 
     def test_gwizard_load(self) -> None:
         """Verify AntenatiGWizard loading records into transient database."""
@@ -105,8 +129,8 @@ class TestAntenatiCore(unittest.TestCase):
                 "anno": 1875,
                 "tipologia": "Nascita",
                 "comune": "Palermo",
-                "identifier": "ark:/12648/ws93j2",
-                "url": "https://antenati.cultura.gov.it/ark:/12648/ws93j2",
+                "identifier": "ark:/12657/ws93j2",
+                "url": "https://antenati.cultura.gov.it/ark:/12657/ws93j2",
             }
         ]
 
@@ -128,4 +152,4 @@ class TestAntenatiCore(unittest.TestCase):
         p = people[0]
         self.assertEqual(p.get_primary_name().get_first_name(), "Giuseppe")
         self.assertEqual(p.get_primary_name().get_surname(), "Rossi")
-        self.assertEqual(get_antenati_ark(p), "ark:/12648/ws93j2")
+        self.assertEqual(get_antenati_ark(p), "ark:/12657/ws93j2")

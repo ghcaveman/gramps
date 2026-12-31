@@ -18,12 +18,13 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for Portail Antenati citation adapter."""
+"""Unit tests for Portale Antenati citation adapter."""
 
 from __future__ import annotations
 import unittest
 
-from gramps.gen.lib import Attribute, AttributeType, Citation, Source
+from gramps.gen.db.utils import make_database
+from gramps.gen.lib import Citation, SrcAttribute
 from gramps.plugins.tool.gwizardantenaticitesource import (
     AntenatiCitationSource,
     load_on_reg,
@@ -36,6 +37,12 @@ class TestAntenatiCitationSource(unittest.TestCase):
     def setUp(self) -> None:
         """Set up test citation source."""
         self.adapter = AntenatiCitationSource()
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
 
     def test_load_on_reg(self) -> None:
         """Verify load_on_reg registers Antenati citation source."""
@@ -43,28 +50,27 @@ class TestAntenatiCitationSource(unittest.TestCase):
         self.assertEqual(len(adapters), 1)
         self.assertEqual(adapters[0].source_id, "antenati")
 
-    def test_find_key_from_page(self) -> None:
-        """Verify extracting Antenati ARK identifier from citation page field."""
-        citation = Citation()
-        citation.set_page("ark:/12648/ws93j2")
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "ark:/12648/ws93j2")
+    def test_record_keys(self) -> None:
+        """Verify Antenati ARKs are found in the page, and only those."""
+        base = "https://antenati.cultura.gov.it/ark:/12657"
+        for page, keys in (
+            ("ark:/12657/an_ua1", ["ark:/12657/an_ua1"]),
+            (f"n. 12, {base}/an_ua1/w9DWR8x", ["ark:/12657/an_ua1/w9DWR8x"]),
+            ("https://www.familysearch.org/ark:/61903/1:1:ABCD", []),
+            ("p. 12", []),
+        ):
+            with self.subTest(page=page):
+                citation = Citation()
+                citation.set_page(page)
+                self.assertEqual(self.adapter.record_keys(self.db, citation), keys)
 
-    def test_find_key_from_url_attribute(self) -> None:
-        """Verify extracting identifier from URL attribute."""
+    def test_record_keys_from_attribute(self) -> None:
+        """Verify an address in an attribute is found."""
         citation = Citation()
-        attr = Attribute()
-        attr.set_type(AttributeType("URL"))
-        attr.set_value("https://antenati.cultura.gov.it/ark:/12648/ws93j2")
+        attr = SrcAttribute()
+        attr.set_type("URL")
+        attr.set_value("https://antenati.cultura.gov.it/ark:/12657/an_ua1")
         citation.add_attribute(attr)
-        key = self.adapter.find_key(citation, None)
-        self.assertEqual(key, "ark:/12648/ws93j2")
-
-    def test_find_key_from_antenati_source_title(self) -> None:
-        """Verify recognizing Antenati citation via source title."""
-        citation = Citation()
-        citation.set_page("ark:/12648/ws93j2")
-        source = Source()
-        source.set_title("Portale Antenati - Registri dello Stato Civile")
-        key = self.adapter.find_key(citation, source)
-        self.assertEqual(key, "ark:/12648/ws93j2")
+        self.assertEqual(
+            self.adapter.record_keys(self.db, citation), ["ark:/12657/an_ua1"]
+        )

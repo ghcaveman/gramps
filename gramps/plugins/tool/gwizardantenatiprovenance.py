@@ -19,7 +19,7 @@
 #
 
 """
-Provenance handling for the GWizard Portail Antenati merge.
+Provenance handling for the GWizard Portale Antenati merge.
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Normalization helpers for Portail Antenati and Italian vital record searches."""
+"""Normalization helpers for Portale Antenati and Italian vital record searches."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ _ITALIAN_GIVEN_VARIANTS: dict[str, list[str]] = {
 # ------------------------------------------------------------
 @dataclass
 class AntenatiSearchPlan:
-    """Thread-safe normalized search plan for Portail Antenati queries."""
+    """Thread-safe normalized search plan for Portale Antenati queries."""
 
     cognome: str = ""
     nome: str = ""

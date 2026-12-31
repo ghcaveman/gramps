@@ -589,16 +589,16 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard Portail Antenati Merge
+# GWizard Portale Antenati Merge
 #
 # ------------------------------------------------------------------------
 
 register(
     TOOL,
     id="gwizardantenati",
-    name=_("GWizard Portail Antenati Merge"),
+    name=_("GWizard Portale Antenati Merge"),
     description=_(
-        "Family Tree Processing Tool to search Portail Antenati Italian vital "
+        "Family Tree Processing Tool to search Portale Antenati Italian vital "
         "records and compare/merge data side-by-side with the open Family Tree."
     ),
     version="0.0.1",
@@ -612,21 +612,21 @@ register(
     toolclass="GWizardAntenatiMerge",
     optionclass="GWizardAntenatiMergeOptions",
     tool_modes=[TOOL_MODE_GUI],
-    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardPortailAntenatiMerge_Tool",
+    help_url="https://gramps-project.org/wiki/index.php/Addon:GWizardPortaleAntenatiMerge_Tool",
 )
 
 # ------------------------------------------------------------------------
 #
-# GWizard Portail Antenati record source (for the GWizard Multi-Archive Record Scan)
+# GWizard Portale Antenati record source (for the GWizard Multi-Archive Record Scan)
 #
 # ------------------------------------------------------------------------
 
 register(
     GENERAL,
     id="gwizardantenatisource",
-    name=_("GWizard Portail Antenati record source"),
+    name=_("GWizard Portale Antenati record source"),
     description=_(
-        "Lets the GWizard Multi-Archive Record Scan search Portail Antenati."
+        "Lets the GWizard Multi-Archive Record Scan search Portale Antenati."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,
@@ -699,17 +699,17 @@ register(
 
 # ------------------------------------------------------------------------
 #
-# GWizard Portail Antenati citation source (for the GWizard Multi-Archive Citation Scan)
+# GWizard Portale Antenati citation source (for the GWizard Multi-Archive Citation Scan)
 #
 # ------------------------------------------------------------------------
 
 register(
     GENERAL,
     id="gwizardantenaticitesource",
-    name=_("GWizard Portail Antenati citation source"),
+    name=_("GWizard Portale Antenati citation source"),
     description=_(
         "Lets the GWizard Multi-Archive Citation Scan read citations of "
-        "Portail Antenati records and open a cited record."
+        "Portale Antenati records and open a cited record."
     ),
     version="0.0.1",
     gramps_target_version=MODULE_VERSION,

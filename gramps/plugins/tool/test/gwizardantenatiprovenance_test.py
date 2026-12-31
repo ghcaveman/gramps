@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for Portail Antenati provenance helper."""
+"""Unit tests for Portale Antenati provenance helper."""
 
 from __future__ import annotations
 import unittest

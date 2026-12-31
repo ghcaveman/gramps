@@ -1,4 +1,4 @@
-# GWizard Portail Antenati Merge addon -- built by package_addon.py (from gramps_devutil).
+# GWizard Portale Antenati Merge addon -- built by package_addon.py (from gramps_devutil).
 # See addon_package.example.toml in gramps_devutil for every option.
 #
 # Depends on the GWizard File Merge addon, which is built from the
@@ -8,21 +8,21 @@
 # merge gwizard_citationfix into this one before a release so they stay in
 # step.
 
-package = "GWizardPortailAntenatiMerge"
+package = "GWizardPortaleAntenatiMerge"
 
 # The branch this config is built from; package_addon.py picks it by this.
-branch = "gramps_portailantenati_merge"
+branch = "gwizard_portaleantenati_merge"
 
 [registration]
 id = "gwizardantenati"
-name = "GWizard Portail Antenati Merge"
-description = "Family Tree Processing Tool to search Portail Antenati Italian civil registration records and compare/merge archival data side-by-side with the open Family Tree."
+name = "GWizard Portale Antenati Merge"
+description = "Family Tree Processing Tool to search Portale Antenati Italian civil registration records and compare/merge archival data side-by-side with the open Family Tree."
 fname = "gwizardantenatimerge.py"
 toolclass = "GWizardAntenatiMerge"
 optionclass = "GWizardAntenatiMergeOptions"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
-help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardPortailAntenatiMerge_Tool"
+help_url = "https://gramps-project.org/wiki/index.php/Addon:GWizardPortaleAntenatiMerge_Tool"
 gramps_versions = ["5.2.0", "6.2"]
 
 [files]
@@ -65,8 +65,8 @@ gramps_versions = ["5.2.0", "6.2"]
 [[extra_registrations]]
 type = "GENERAL"
 id = "gwizardantenatisource"
-name = "GWizard Portail Antenati record source"
-description = "Lets the GWizard Multi-Archive Record Scan search Portail Antenati."
+name = "GWizard Portale Antenati record source"
+description = "Lets the GWizard Multi-Archive Record Scan search Portale Antenati."
 fname = "gwizardantenatisource.py"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]
@@ -91,8 +91,8 @@ gramps_versions = ["5.2.0", "6.2"]
 [[extra_registrations]]
 type = "GENERAL"
 id = "gwizardantenaticitesource"
-name = "GWizard Portail Antenati citation source"
-description = "Lets the GWizard Multi-Archive Citation Scan read citations of Portail Antenati records and open a cited record."
+name = "GWizard Portale Antenati citation source"
+description = "Lets the GWizard Multi-Archive Citation Scan read citations of Portale Antenati records and open a cited record."
 fname = "gwizardantenaticitesource.py"
 authors = ["Kevin White"]
 authors_email = ["gocaveman@gmail.com"]

@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for GWizard Portail Antenati Merge tool registration."""
+"""Unit tests for GWizard Portale Antenati Merge tool registration."""
 
 from __future__ import annotations
 import os

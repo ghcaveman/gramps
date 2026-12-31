@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Tools/Family Tree Processing/GWizard Portail Antenati Merge."""
+"""Tools/Family Tree Processing/GWizard Portale Antenati Merge."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class GWizardAntenatiMergeOptions(tool.ToolOptions):
 # ------------------------------------------------------------
 class GWizardAntenatiMerge(tool.Tool):
     """
-    Launch the GWizard Portail Antenati Merge flow.
+    Launch the GWizard Portale Antenati Merge flow.
     """
 
     def __init__(
@@ -93,6 +93,6 @@ class GWizardAntenatiMerge(tool.Tool):
             addon_module="gwizardantenatilauncher",
             core_module="gramps.gui.gwizard.gwizardantenatilauncher",
             func_name="run_gwizard_antenati_flow",
-            title=_("GWizard Portail Antenati Merge"),
+            title=_("GWizard Portale Antenati Merge"),
             check_media_path=True,
         )

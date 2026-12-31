@@ -19,7 +19,7 @@
 #
 
 """
-Score how closely a Portail Antenati record matches the target person.
+Score how closely a Portale Antenati record matches the target person.
 """
 
 from __future__ import annotations
@@ -61,11 +61,25 @@ __all__ = [
     "jaro_winkler",
     "match_text",
     "name_similarity",
+    "record_kind",
     "score_antenati_record",
     "sounds_alike",
 ]
 
 _YEAR_RE = re.compile(r"\b(1[7-9]\d{2}|20[0-2]\d)\b")
+
+
+def record_kind(record: dict[str, Any]) -> str:
+    """Return "birth", "marriage" or "death" for a record's type, or ''."""
+    text = str(record.get("tipologia") or "").casefold()
+    for kind, words in (
+        ("birth", ("nascita", "nati", "birth")),
+        ("marriage", ("matrimoni", "marriage")),
+        ("death", ("morte", "morti", "death")),
+    ):
+        if any(word in text for word in words):
+            return kind
+    return ""
 
 
 def extract_year_from_record(record: dict[str, Any]) -> tuple[int, int] | None:
@@ -92,7 +106,7 @@ def extract_year_from_record(record: dict[str, Any]) -> tuple[int, int] | None:
 
 
 def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
-    """Construct a RecordCandidate from a Portail Antenati record dictionary."""
+    """Construct a RecordCandidate from a Portale Antenati record dictionary."""
     given_name = str(
         record.get("nome") or record.get("given_name") or record.get("first_name") or ""
     ).strip()
@@ -104,12 +118,15 @@ def candidate_from_record(record: dict[str, Any]) -> RecordCandidate:
     if surn:
         surnames.append(surn)
 
+    # A record's year is a birth or death year only when it is a record of one.
     years = extract_year_from_record(record)
+    kind = record_kind(record)
 
     return RecordCandidate(
         given=given_name,
         surnames=surnames,
-        birth_years=years,
+        birth_years=years if kind == "birth" else None,
+        death_years=years if kind == "death" else None,
     )
 
 

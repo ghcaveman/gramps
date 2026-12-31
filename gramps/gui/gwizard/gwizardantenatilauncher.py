@@ -19,7 +19,7 @@
 #
 
 """
-Launcher and search dialog for the GWizard Portail Antenati Merge flow.
+Launcher and search dialog for the GWizard Portale Antenati Merge flow.
 """
 
 from __future__ import annotations
@@ -50,11 +50,9 @@ from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
 from gramps.gen.gwizard.gwizardantenati import (
     AntenatiGWizard,
     AntenatiInterface,
-    extract_antenati_ark,
-    get_antenati_ark,
+    record_from_link,
 )
 from gramps.gen.gwizard.gwizardantenatimatch import (
-    MatchQuery,
     match_text,
     score_antenati_record,
 )
@@ -63,6 +61,7 @@ from gramps.gen.gwizard.gwizardantenatinorm import (
     expand_italian_surname_variants,
 )
 from gramps.gen.types import PersonHandle
+from gramps.gui.display import display_url
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     results_csv_name,
     save_tree_as_csv,
@@ -84,7 +83,10 @@ RESPONSE_BROWSE = 3
 # ------------------------------------------------------------
 class AntenatiSearchDialog(Gtk.Dialog):
     """
-    Search dialog for Portail Antenati (Italian State Archives).
+    Search dialog for Portale Antenati (Italian State Archives).
+
+    Antenati can only be searched in a web browser: Search opens it there with
+    the names entered here, and a record found there is added by its link.
     """
 
     def __init__(
@@ -97,7 +99,7 @@ class AntenatiSearchDialog(Gtk.Dialog):
     ) -> None:
         """Initialize the Antenati search dialog."""
         super().__init__(
-            title=_("GWizard Portail Antenati Merge"),
+            title=_("GWizard Portale Antenati Merge"),
             transient_for=parent,
             flags=Gtk.DialogFlags.DESTROY_WITH_PARENT,
         )
@@ -190,9 +192,30 @@ class AntenatiSearchDialog(Gtk.Dialog):
         grid.attach(self.combo_tipo, 1, 2, 1, 1)
 
         # Search Button
-        btn_search = Gtk.Button(label=_("Search"))
+        btn_search = Gtk.Button(label=_("Search in Browser"))
         btn_search.connect("clicked", self.cb_search)
         grid.attach(btn_search, 3, 2, 1, 1)
+
+        # The record found in the browser
+        lbl_link = Gtk.Label(label=_("Link of the record found:"), xalign=0.0)
+        grid.attach(lbl_link, 0, 3, 1, 1)
+        self.entry_link = Gtk.Entry()
+        self.entry_link.set_hexpand(True)
+        grid.attach(self.entry_link, 1, 3, 2, 1)
+        btn_add = Gtk.Button(label=_("Add Record"))
+        btn_add.connect("clicked", self.cb_add)
+        grid.attach(btn_add, 3, 3, 1, 1)
+
+        lbl_help = Gtk.Label(
+            label=_(
+                "Search opens Portale Antenati in your browser. When you find the "
+                "record, correct the fields above to what it says, paste its link "
+                "and choose Add Record, then Merge."
+            ),
+            xalign=0.0,
+        )
+        lbl_help.set_line_wrap(True)
+        grid.attach(lbl_help, 0, 4, 4, 1)
 
         content.pack_start(grid, False, False, 0)
 
@@ -229,56 +252,74 @@ class AntenatiSearchDialog(Gtk.Dialog):
         self.connect("response", self.cb_response)
         content.show_all()
 
+    def _year(self) -> int | None:
+        """Return the year entered, or None."""
+        text = self.entry_anno.get_text().strip()
+        return int(text) if text.isdigit() else None
+
+    def _record_type(self) -> str:
+        """Return Antenati's word for the record type chosen, '' for all."""
+        index = self.combo_tipo.get_active()
+        types = ("nascita", "matrimonio", "morte")
+        return types[index] if 0 <= index < len(types) else ""
+
     def cb_search(self, _widget: Any = None) -> None:
-        """Execute the search query against Portail Antenati."""
-        cognome = self.entry_surn.get_text().strip()
-        nome = self.entry_given.get_text().strip()
-        anno_str = self.entry_anno.get_text().strip()
-        comune = self.entry_comune.get_text().strip()
-        anno = int(anno_str) if anno_str.isdigit() else None
-
-        tipo_text = self.combo_tipo.get_active_text() or ""
-        tipologia = "nascita"
-        if "matrimonio" in tipo_text.lower():
-            tipologia = "matrimonio"
-        elif "morte" in tipo_text.lower():
-            tipologia = "morte"
-
-        self.records = self.client.search_records(
-            cognome=cognome,
-            nome=nome,
-            anno=anno,
-            tipologia=tipologia,
-            limit=50,
+        """Open the search in the web browser."""
+        display_url(
+            self.client.build_search_url(
+                cognome=self.entry_surn.get_text(),
+                nome=self.entry_given.get_text(),
+                anno=self._year(),
+                tipologia=self._record_type(),
+                comune=self.entry_comune.get_text(),
+            )
         )
 
-        query = RecordQuery(
-            given=nome,
-            surnames=[cognome] if cognome else [],
-            birth_year=anno,
-            places=[comune] if comune else [],
+    def cb_add(self, _widget: Any = None) -> None:
+        """Add the record whose link was pasted to the list, and select it."""
+        try:
+            record = record_from_link(
+                self.entry_link.get_text(),
+                cognome=self.entry_surn.get_text().strip(),
+                nome=self.entry_given.get_text().strip(),
+                anno=self._year(),
+                tipologia=self._record_type(),
+                comune=self.entry_comune.get_text().strip(),
+            )
+        except ValueError as err:
+            show_error(str(err), self)
+            return
+        self.records.append(record)
+        query = target_query(
+            self.dbstate.db if self.dbstate else None, self.target_handle
         )
-
-        self.store.clear()
-        for idx, rec in enumerate(self.records):
-            score = score_antenati_record(rec, query)
-            match_str = f"{int(score.score)}%"
-
-            title = str(rec.get("title") or "")
-            tipo = str(rec.get("tipologia") or "")
-            yr = str(rec.get("anno") or "")
-            com = str(rec.get("comune") or "")
-            ark = str(rec.get("identifier") or rec.get("ark") or "")
-
-            self.store.append([idx, match_str, title, tipo, yr, com, ark])
+        match = match_text(score_antenati_record(record, query)) if query else ""
+        tree_iter = self.store.append(
+            [
+                len(self.records) - 1,
+                match,
+                record["title"],
+                record["tipologia"],
+                str(record["anno"] or ""),
+                record["comune"],
+                record["identifier"],
+            ]
+        )
+        self.treeview.get_selection().select_iter(tree_iter)
 
     def cb_response(self, _dialog: Any, response_id: int) -> None:
-        """Handle response buttons."""
+        """
+        Run the other buttons without closing the window
+        (Gtk.Dialog.run() returns on any other response).
+        """
         if response_id == RESPONSE_MERGE:
+            self.stop_emission_by_name("response")
             self._do_merge()
         elif response_id == RESPONSE_SAVE_CSV:
+            self.stop_emission_by_name("response")
             self._do_save_csv()
         elif response_id == RESPONSE_BROWSE:
+            self.stop_emission_by_name("response")
             self._do_browse()
         elif response_id in (Gtk.ResponseType.CLOSE, Gtk.ResponseType.DELETE_EVENT):
             self.destroy()
@@ -298,38 +339,32 @@ class AntenatiSearchDialog(Gtk.Dialog):
         rec = self._get_selected_record()
         if not rec:
             return
-        merge_antenati_record(
+        merged, message = merge_antenati_record(
             self.dbstate,
             rec,
             self.target_handle,
             parent=self,
         )
+        if not merged and message:
+            show_error(message, self)
 
     def _do_save_csv(self) -> None:
         """Export the current search results table as a CSV file."""
-        surn = self.entry_surn.get_text().strip() or "antenati"
         db = self.dbstate.db if self.dbstate else None
-        filename = results_csv_name("Antenati", db, self.target_handle)
-        save_tree_as_csv(self.treeview, self, filename)
+        save_tree_as_csv(
+            self.treeview,
+            _("Save Portale Antenati Results as CSV"),
+            results_csv_name("antenati", db, self.target_handle),
+            parent=self,
+        )
 
     def _do_browse(self) -> None:
-        """Open the Portale Antenati search in an external browser."""
-        import webbrowser
-
+        """Open the selected record in the web browser, or the search."""
         rec = self._get_selected_record()
-        if rec and rec.get("url"):
-            webbrowser.open(rec["url"])
+        if rec:
+            display_url(rec["url"])
         else:
-            url = self.client.build_search_url(
-                cognome=self.entry_surn.get_text().strip(),
-                nome=self.entry_given.get_text().strip(),
-                anno=(
-                    int(self.entry_anno.get_text().strip())
-                    if self.entry_anno.get_text().strip().isdigit()
-                    else None
-                ),
-            )
-            webbrowser.open(url)
+            self.cb_search()
 
     def get_query_parameters(self) -> dict[str, Any]:
         """Return dictionary of query inputs."""
@@ -347,6 +382,34 @@ class AntenatiSearchDialog(Gtk.Dialog):
 # Merge and Flow Helpers
 #
 # ------------------------------------------------------------
+def show_error(message: str, parent: Any = None) -> None:
+    """Show why a record could not be added or merged."""
+    from gramps.gui.dialog import ErrorDialog
+
+    ErrorDialog(_("GWizard Portale Antenati Merge"), message, parent=parent)
+
+
+def _event_year(db: Any, ref: Any) -> int | None:
+    """Return the year of an event reference, or None."""
+    event = db.get_event_from_handle(ref.ref) if ref else None
+    return (event.get_date_object().get_year() or None) if event else None
+
+
+def target_query(db: Any, target_handle: PersonHandle | None) -> RecordQuery | None:
+    """Return the target person's name and years to score by, None without one."""
+    person = db.get_person_from_handle(target_handle) if db and target_handle else None
+    if person is None:
+        return None
+    name = person.get_primary_name()
+    surname = str(surname_text(name) or "")
+    return RecordQuery(
+        given=str(name.get_first_name() or ""),
+        surnames=[surname] if surname else [],
+        birth_year=_event_year(db, person.get_birth_ref()),
+        death_year=_event_year(db, person.get_death_ref()),
+    )
+
+
 def merge_antenati_record(
     dbstate: Any,
     record: dict[str, Any],
@@ -361,7 +424,15 @@ def merge_antenati_record(
         return False, _("No open database available for merge.")
 
     gwizard = AntenatiGWizard(db)
-    if not gwizard.run_step("connect", records_data=[record]):
+    # A cited record is known only by its link: the incoming person then takes
+    # the target's name, so the merge window has no name difference to offer.
+    query = target_query(db, target_handle) or RecordQuery()
+    if not gwizard.run_step(
+        "connect",
+        records_data=[record],
+        nome=query.given,
+        cognome=query.surnames[0] if query.surnames else "",
+    ):
         return False, _("Could not configure Antenati connection.")
     gwizard.run_step("load")
 
@@ -394,7 +465,7 @@ def merge_antenati_record(
         merge_dialog.destroy()
 
     if response == Gtk.ResponseType.OK:
-        return True, _("Successfully merged Portail Antenati record.")
+        return True, _("Successfully merged Portale Antenati record.")
     return False, ""
 
 
@@ -423,7 +494,7 @@ def load_antenati_gwizard(db: Any, params: dict[str, Any]) -> Any:
 
 
 def run_gwizard_antenati_flow(uistate: Any, dbstate: Any, parent: Any = None) -> bool:
-    """Run the interactive GWizard Portail Antenati merge flow."""
+    """Run the interactive GWizard Portale Antenati merge flow."""
     if parent is None:
         try:
             parent = uistate.window

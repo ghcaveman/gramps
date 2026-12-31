@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 #
 
-"""Unit tests for GWizard Portail Antenati launcher and merge dialogs."""
+"""Unit tests for GWizard Portale Antenati launcher and merge dialogs."""
 
 from __future__ import annotations
 import sys
@@ -70,6 +70,13 @@ class DummyDialog:
         """Stand-in for connect."""
         pass
 
+
+# Imported from the launcher by setUpModule, once GTK is stubbed.
+ask_antenati_parameters: Any
+load_antenati_gwizard: Any
+merge_antenati_record: Any
+run_gwizard_antenati_flow: Any
+AntenatiSearchDialog: Any
 
 _SAVED_MODULES: dict[str, Any] = {}
 _STUB_MODULES: dict[str, Any] = {}
@@ -155,7 +162,7 @@ class TestAntenatiLauncher(unittest.TestCase):
                     "title": "Rossi Giuseppe - Nascita",
                     "nome": "Giuseppe",
                     "cognome": "Rossi",
-                    "identifier": "ark:/12648/ws93j2",
+                    "identifier": "ark:/12657/ws93j2",
                 }
             ]
             gwizard = load_antenati_gwizard(db, {"records_data": records})
@@ -179,6 +186,41 @@ class TestAntenatiLauncher(unittest.TestCase):
         self.assertEqual(params["anno"], "1875")
         self.assertEqual(params["comune"], "Palermo")
 
+    def _dialog(self, link: str) -> Any:
+        """Return a search dialog filled in, with this link."""
+        dialog = AntenatiSearchDialog()
+        for entry, text in (
+            (dialog.entry_surn, "Rossi"),
+            (dialog.entry_given, "Giuseppe"),
+            (dialog.entry_anno, "1875"),
+            (dialog.entry_comune, "Palermo"),
+            (dialog.entry_link, link),
+        ):
+            entry.get_text = Mock(return_value=text)
+        dialog.combo_tipo.get_active = Mock(return_value=3)
+        return dialog
+
+    def test_search_opens_browser(self) -> None:
+        """Verify Search opens the site and adds no record of its own."""
+        dialog = self._dialog("")
+        with patch("gramps.gui.gwizard.gwizardantenatilauncher.display_url") as shown:
+            dialog.cb_search()
+        self.assertIn("cognome=Rossi", shown.call_args.args[0])
+        self.assertNotIn("tipologia", shown.call_args.args[0])
+        self.assertEqual(dialog.records, [])
+
+    def test_add_record(self) -> None:
+        """Verify only a real link adds a record."""
+        dialog = self._dialog("https://antenati.cultura.gov.it/")
+        with patch("gramps.gui.gwizard.gwizardantenatilauncher.show_error") as shown:
+            dialog.cb_add()
+        shown.assert_called_once()
+        self.assertEqual(dialog.records, [])
+        dialog = self._dialog("https://antenati.cultura.gov.it/ark:/12657/an_ua1")
+        dialog.cb_add()
+        self.assertEqual(dialog.records[0]["identifier"], "ark:/12657/an_ua1")
+        self.assertEqual(dialog.records[0]["tipologia"], "")
+
     @patch("gramps.gui.gwizard.gwizardantenatimergedialog.AntenatiMergeDialog")
     def test_merge_antenati_record(self, mock_dialog_cls: MagicMock) -> None:
         """Verify merge_antenati_record runs the merge dialog."""
@@ -198,7 +240,7 @@ class TestAntenatiLauncher(unittest.TestCase):
                 "title": "Rossi Giuseppe - Nascita",
                 "nome": "Giuseppe",
                 "cognome": "Rossi",
-                "identifier": "ark:/12648/ws93j2",
+                "identifier": "ark:/12657/ws93j2",
             }
             ok, msg = merge_antenati_record(dbstate, record, None)
             self.assertTrue(ok)

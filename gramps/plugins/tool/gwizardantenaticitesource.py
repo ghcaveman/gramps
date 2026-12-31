@@ -19,7 +19,7 @@
 #
 
 """
-Portail Antenati citation source adapter for the GWizard Multi-Archive Citation Scan.
+Portale Antenati citation source adapter for the GWizard Multi-Archive Citation Scan.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from __future__ import annotations
 #
 # -------------------------------------------------------------------------
 import logging
+import re
 from typing import Any
 
 # -------------------------------------------------------------------------
@@ -41,15 +42,27 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
+    citation_text,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.gwizard.gwizardantenati import extract_antenati_ark
-from gramps.gen.lib import Citation, Source
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
+
+
+def cited_records(db: Any, citation: Citation) -> list[str]:
+    """
+    Return the Antenati ARKs in a citation's page, notes and attributes.
+    """
+    found: list[str] = []
+    for word in re.split(r"[\s<>\"']+", citation_text(db, citation)):
+        ark = extract_antenati_ark(word)
+        if ark and ark not in found:
+            found.append(ark)
+    return found
 
 
 # ------------------------------------------------------------
@@ -58,55 +71,13 @@ LOG = logging.getLogger(__name__)
 #
 # ------------------------------------------------------------
 class AntenatiCitationSource(CitationSource):
-    """Citation adapter identifying Portail Antenati ARK references."""
+    """Citation adapter identifying Portale Antenati ARK references."""
 
     source_id = "antenati"
-    title = "Portail Antenati"
 
-    def __init__(self, client: Any = None) -> None:
-        """Initialize the Antenati citation source."""
-        self._client = client
-
-    def client(self) -> Any:
-        """Return the Antenati API client."""
-        if self._client is None:
-            from gramps.gen.gwizard.gwizardantenati import AntenatiInterface
-
-            self._client = AntenatiInterface()
-        return self._client
-
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract a Portail Antenati ARK identifier from a citation or source."""
-        page = str(citation.get_page() or "").strip()
-        key = extract_antenati_ark(page)
-        if key:
-            return key
-
-        if source:
-            stitle = str(source.get_title() or "")
-            if "antenati" in stitle.lower():
-                if page:
-                    return page
-
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_antenati_ark(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
-            return []
-        return []
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """Return the Antenati ARKs the citation cites."""
+        return cited_records(db, citation)
 
     def open_record(
         self,
@@ -121,7 +92,7 @@ class AntenatiCitationSource(CitationSource):
             from gramps.gui.dialog import ErrorDialog
 
             ErrorDialog(
-                _("GWizard Portail Antenati Merge"),
+                _("GWizard Portale Antenati Merge"),
                 _("This citation is not attached to a person."),
                 parent=parent,
             )
@@ -130,7 +101,7 @@ class AntenatiCitationSource(CitationSource):
         from gramps.plugins.tool.gwizardantenatisource import AntenatiSource
 
         match = SourceMatch(key=key, label=key, candidate=RecordCandidate())
-        return AntenatiSource(client=self.client()).open_merge(
+        return AntenatiSource().open_merge(
             dbstate, uistate, person_handle, match, parent=parent
         )
 
