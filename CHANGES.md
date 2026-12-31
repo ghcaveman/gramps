@@ -377,9 +377,10 @@ User-visible features
     instead of the site.
 
 * **GWizard USGenWeb Cemetery Inscriptions Merge tool.** Search the cemetery
-  transcriptions on a county's USGenWeb site by surname and given name. Fill
+  transcriptions on a county's USGenWeb site by surname (several at once, such
+  as a maiden and a married name) and given name. Fill
   in the state and county, and the tool opens the county's site, follows its
-  cemetery links and reads the burials from tables, lists and plain text. The
+  cemetery links (or its archives or records page to them) and reads the burials from tables, lists and plain text. The
   first search of a county can take a few minutes, as the pages are read one
   at a time; **Stop** keeps what was found, and searching again goes on from
   there. Later searches of the same county are quick until the window is
