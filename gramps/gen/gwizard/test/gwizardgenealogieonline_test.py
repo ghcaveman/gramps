@@ -24,6 +24,7 @@ import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, Date, Person
 from ..gwizard_filemerge_recordscan import (
@@ -188,3 +189,22 @@ class TestGenealogieOnlineCore(unittest.TestCase):
         self.assertEqual(p.get_primary_name().get_first_name(), "Jan")
         self.assertEqual(p.get_primary_name().get_surname(), "Coret")
         self.assertEqual(get_genealogieonline_id(p), "coret/I1")
+
+        # Merging saves what was chosen, and only that, in the tree.
+        with DbTxn("Add target person", self.db) as trans:
+            handle = self.db.add_person(Person(), trans)
+        for resolutions, saved in (
+            ({}, 0),
+            ({"goid": "source", "birth_event": "source"}, 1),
+        ):
+            self.assertTrue(
+                gwizard.run_step(
+                    "apply",
+                    source_person_handle=p.handle,
+                    target_person_handle=handle,
+                    resolutions=resolutions,
+                )
+            )
+            merged = self.db.get_person_from_handle(handle)
+            self.assertEqual(len(merged.get_event_ref_list()), saved)
+            self.assertEqual(bool(get_genealogieonline_id(merged)), bool(saved))
