@@ -2056,7 +2056,8 @@ class GWizardCitationReport:
                 "- "
                 + _(
                     "Sources that mix kinds of record (two sources may have been "
-                    "merged): {number_of}."
+                    "merged): {number_of}. Press 'Split mixed sources' in 'Fix "
+                    "Sources' to undo it."
                 ).format(number_of=len(mixed))
             )
         for row in mixed[:10]:
@@ -2083,7 +2084,7 @@ class GWizardCitationReport:
                 "- "
                 + _(
                     "Death record images attached to deaths of different years: "
-                    "{number_of}. Open the image to see whose it is."
+                    "{number_of}. Run 'Check Shared Images' to see whose it is."
                 ).format(number_of=len(deaths))
             )
         for row in deaths[:10]:
@@ -2101,7 +2102,8 @@ class GWizardCitationReport:
     @staticmethod
     def _format_shared_images(stats: dict[str, Any]) -> list[str]:
         """Format the people who share an image with somebody elsewhere."""
-        rows = stats.get("shared_image_rows", [])
+        # Shared death records are listed with the media problems.
+        rows = [row for row in stats.get("shared_image_rows", []) if not row["deaths"]]
         if not rows:
             return []
         suggested = sum(1 for row in rows if row["suggested"])
