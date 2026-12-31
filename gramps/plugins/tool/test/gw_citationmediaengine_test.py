@@ -280,6 +280,116 @@ class GWizardCitationMediaEngineTest(unittest.TestCase):
         self.assertEqual(c_id.year, "1900")
         self.assertIsNone(c_id.year_range)
 
+    def _conflicts(self, path: str, c_id: Any, desc: str = "") -> list[str]:
+        """Return the conflicts of an image with this path and a citation."""
+        media = Media()
+        media.set_path(path)
+        media.set_description(desc)
+        return compute_citation_media_compatibility(
+            extract_media_identity(media), c_id
+        ).conflicts
+
+    def test_year_is_not_a_range_or_a_film_number(self) -> None:
+        """The ends of a range and film numbers are not years."""
+        self.assertEqual(extract_year("City Directories, 1822-1995"), "")
+        self.assertEqual(extract_year("Files, Ca. 1949-Ca. 1949; Box 3"), "")
+        self.assertEqual(extract_year("Series Number: M1951"), "")
+        self.assertEqual(extract_year("Church Records, 1701-1975, 1891"), "1891")
+        self.assertEqual(extract_year("Smith_John_Census1940"), "1940")
+        self.assertEqual(
+            extract_year_range("Service Files, 1917-1919, 1934-1948"), (1917, 1948)
+        )
+
+    def test_image_named_after_its_collection(self) -> None:
+        """A collection's years and place are no year and surname of an image."""
+        title = "Lancaster, Pennsylvania, U.S., Church Records, 1750-2014"
+        with DbTxn("Create person", self.db) as trans:
+            src = Source()
+            src.set_title(title)
+            cit = Citation()
+            cit.set_reference_handle(self.db.add_source(src, trans))
+            c_handle = self.db.add_citation(cit, trans)
+            person = Person()
+            name = Name()
+            surname = Surname()
+            surname.set_surname("Smith")
+            name.add_surname(surname)
+            person.set_primary_name(name)
+            person.add_citation(c_handle)
+            self.db.add_person(person, trans)
+            event = Event()
+            event.set_type(EventType.RESIDENCE)
+            event.set_date_object(Date(1894, 0, 0))
+            event.add_citation(c_handle)
+            self.db.add_event(event, trans)
+        c_id = extract_citation_identity(
+            self.db, self.db.get_citation_from_handle(c_handle)
+        )
+        self.assertEqual(self._conflicts(f"{title}(3).jpg", c_id, title), [])
+        # Another family's image still conflicts.
+        self.assertEqual(len(self._conflicts("Jones_Mary-1894.jpg", c_id)), 1)
+
+    def _cited_for(self, title: str, event_type: Any, year: int) -> Any:
+        """Return the identity of a blank citation that an event of a year uses."""
+        with DbTxn("Create event", self.db) as trans:
+            src = Source()
+            src.set_title(title)
+            cit = Citation()
+            cit.set_reference_handle(self.db.add_source(src, trans))
+            c_handle = self.db.add_citation(cit, trans)
+            event = Event()
+            event.set_type(event_type)
+            event.set_date_object(Date(year, 0, 0))
+            event.add_citation(c_handle)
+            self.db.add_event(event, trans)
+        return extract_citation_identity(
+            self.db, self.db.get_citation_from_handle(c_handle)
+        )
+
+    def test_birth_year_is_not_the_year_of_a_later_record(self) -> None:
+        """A muster roll cited for a birth was not made in that year."""
+        rolls = self._cited_for("Muster Rolls, 1860-1869", EventType.BIRTH, 1835)
+        self.assertEqual(rolls.year, "")
+        self.assertEqual(self._conflicts("Muster_Rolls-1865.jpg", rolls), [])
+
+        births = self._cited_for("Birth Certificates, 1906-1913", EventType.BIRTH, 1876)
+        self.assertEqual(births.year, "1876")
+        self.assertEqual(len(self._conflicts("Birth_Certificates-1909.jpg", births)), 1)
+
+    def test_birth_year_does_not_make_another_census_match(self) -> None:
+        """A 1910 image is wrong for the 1940 census, even of a 1910 baby."""
+        c_id = self._cited_for(
+            "1940 United States Federal Census", EventType.BIRTH, 1910
+        )
+        self.assertEqual(
+            len(self._conflicts("1910 United States Federal Census.jpg", c_id)), 1
+        )
+
+    def test_date_of_an_online_tree_is_no_record_year(self) -> None:
+        """An online tree's citation is dated when it was looked at."""
+        for title, year in (("WikiTree - Smith-1", ""), ("Family Bible", "2026")):
+            with DbTxn("Create citation", self.db) as trans:
+                src = Source()
+                src.set_title(title)
+                cit = Citation()
+                cit.set_reference_handle(self.db.add_source(src, trans))
+                cit.set_date_object(Date(2026, 3, 1))
+                self.db.add_citation(cit, trans)
+            self.assertEqual(extract_citation_identity(self.db, cit).year, year)
+
+    def test_page_words_do_not_change_the_category(self) -> None:
+        """Veterans schedules kept by the Bureau of the Census are military."""
+        c_id = self._citation(
+            "1890 Veterans Schedules", "Records of the Bureau of the Census"
+        )
+        self.assertEqual(c_id.category, "military")
+        self.assertEqual(self._conflicts("Veterans_Schedules-1890.jpg", c_id), [])
+
+        marriages = self._citation("Ohio, Marriage Records, 1867-1952", "")
+        self.assertEqual(
+            len(self._conflicts("Ohio, Death Records, 1867-1952.jpg", marriages)), 1
+        )
+
     def test_extract_citation_identity(self) -> None:
         """extract_citation_identity extracts source metadata and backlinked person names."""
         with DbTxn("Create citation hierarchy", self.db) as trans:

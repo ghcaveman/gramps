@@ -1042,6 +1042,7 @@ gramps/plugins/tool/gw_notesfixdialog.py
 gramps/plugins/tool/gw_recordidsdialog.py
 gramps/plugins/tool/gw_repoconsolidatedialog.py
 gramps/plugins/tool/gw_repomergedialog.py
+gramps/plugins/tool/gw_sharedmediadialog.py
 gramps/plugins/tool/gw_sourcesfixdialog.py
 gramps/plugins/tool/gw_unpackcitationsdialog.py
 gramps/plugins/tool/gw_unpacksourcesdialog.py
@@ -1051,6 +1052,7 @@ gramps/plugins/tool/gwizardcitationrecordids.py
 gramps/plugins/tool/gwizardcitationrepairengine.py
 gramps/plugins/tool/gwizardcitationreport.py
 gramps/plugins/tool/gwizardcitationshared.py
+gramps/plugins/tool/gwizardcitationsharedmedia.py
 gramps/plugins/tool/mergecitations.glade
 gramps/plugins/tool/mergecitations.py
 gramps/plugins/tool/notrelated.glade
