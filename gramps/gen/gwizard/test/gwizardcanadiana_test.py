@@ -23,6 +23,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
@@ -166,3 +167,23 @@ class TestCanadianaCore(unittest.TestCase):
         self.assertEqual(p.get_primary_name().get_first_name(), "Joseph")
         self.assertEqual(p.get_primary_name().get_surname(), "Tremblay")
         self.assertEqual(get_canadiana_id(p), "lac_reel_c4217")
+
+        # Merging saves what was chosen, and only that, in the tree.
+        with DbTxn("Add target person", self.db) as trans:
+            handle = self.db.add_person(Person(), trans)
+        event = p.get_event_ref_list()[0].ref
+        for resolutions, saved in (
+            ({}, 0),
+            ({"canid": "source", f"event:{event}": "source"}, 1),
+        ):
+            self.assertTrue(
+                gwizard.run_step(
+                    "apply",
+                    source_person_handle=p.handle,
+                    target_person_handle=handle,
+                    resolutions=resolutions,
+                )
+            )
+            merged = self.db.get_person_from_handle(handle)
+            self.assertEqual(len(merged.get_event_ref_list()), saved)
+            self.assertEqual(bool(get_canadiana_id(merged)), bool(saved))
