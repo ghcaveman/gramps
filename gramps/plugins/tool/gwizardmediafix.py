@@ -80,6 +80,7 @@ try:
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         clean_path,
         is_absolute_path,
         path_key,
@@ -115,6 +116,7 @@ except (ImportError, ValueError):
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         clean_path,
         is_absolute_path,
         path_key,
@@ -184,8 +186,12 @@ from gramps.gen.gwizard.gwizard_filemerge_medianaming import (  # noqa: F401
     extract_year_and_clean_doctype,
     file_content_hash,
     format_standard_filename,
+    covers_years,
+    is_file_path,
+    media_title,
     person_year as get_person_year,
     person_other_names,
+    record_year,
 )
 
 try:
@@ -1792,6 +1798,10 @@ def _resolve_media_reference_context_uncached(
         context["unlinked"] = "1"
         return context
 
+    if is_file_path(context["desc"]):
+        context["desc"] = media_title(db, media)
+    own_year = context["year"]  # of the media's own date
+
     backlinks = _order_backlinks(
         db,
         list(db.find_backlink_handles(media_handle)),
@@ -2099,6 +2109,8 @@ def _resolve_media_reference_context_uncached(
     )
     if extracted_year:
         context["year"] = extracted_year
+    elif covers_years(context["desc"]):
+        context["year"] = own_year or record_year(db, media, context["desc"])
     # Empty when the description is only the person's name ("JohnSmith"):
     # the default document type below is used then.
     context["doc_type"] = clean_dt
@@ -2614,7 +2626,7 @@ def moves_failed_message(error: Exception, problems: list[str]) -> str:
         )
         % (error,)
         + "\n\n"
-        + "\n".join(problems[:10])
+        + "\n".join(problems)
     )
 
 
@@ -2713,7 +2725,7 @@ def build_accept_all_plan(
             else:
                 plan["keep_unref"].append((keeper["gramps_id"], group["raw_path"]))
 
-    # Step 2b: misspelled names (as Fix media references corrects them)
+    # Step 2b: descriptions to correct (as Fix media references corrects them)
     for group in find_name_fix_groups(db):
         if group["keeper"]["handle"] not in gone:
             plan["names"].append(
@@ -2909,7 +2921,7 @@ def format_plan(plan: dict[str, Any], limit: int = 6) -> str:
         )
     if plan.get("names"):
         section(
-            str(_("Fix media references: use the linked person's name (%d):"))
+            str(_("Fix media references: correct descriptions (%d):"))
             % len(plan["names"]),
             ["[%s] %s  ->  %s" % r for r in plan["names"]],
         )
@@ -4130,14 +4142,14 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
         if skipped:
             msg += "\n\n" + _("Skipped %(count)d (file not found):\n%(paths)s") % {
                 "count": len(skipped),
-                "paths": "\n".join(skipped[:10]),
+                "paths": "\n".join(skipped),
             }
         if extra:
             msg += "\n\n" + extra
         note = checksums_added_note(fill_missing_checksums(self.dbstate.db, self))
         if note:
             msg += "\n\n" + note
-        OkDialog(str(_("Media Paths Updated")), msg, parent=self)
+        show_result(str(_("Media Paths Updated")), msg, parent=self)
 
     def show_dialog(self) -> None:
         """Show the dialog and run it until it is closed."""
@@ -4737,7 +4749,7 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         except Exception as error:
             # The database is rolled back; put the files back to match it.
             LOG.exception("Consolidate failed: %s", error)
-            OkDialog(
+            show_result(
                 str(_("Media locations not consolidated")),
                 moves_failed_message(error, move_log.roll_back()),
                 parent=self,
@@ -4781,17 +4793,17 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
                 )
                 % len(renamed)
                 + "\n"
-                + "\n".join(renamed[:10])
+                + "\n".join(renamed)
             )
         summary += move_log_summary(move_log)
 
         if failures:
             summary += "\n\n" + str(_("Not changed (%d):")) % len(failures) + "\n"
-            summary += "\n".join(failures[:10])
+            summary += "\n".join(failures)
         note = checksums_added_note(fill_missing_checksums(db, self))
         if note:
             summary += "\n\n" + note
-        OkDialog(
+        show_result(
             str(_("Media Locations Consolidated")),
             summary,
             parent=self,
@@ -6146,8 +6158,8 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         }
         if problems:
             msg += "\n\n" + str(_("Needs review (%d):")) % len(problems)
-            msg += "\n" + "\n".join(problems[:15])
-        OkDialog(str(_("File moves undone")), msg, parent=self.window)
+            msg += "\n" + "\n".join(problems)
+        show_result(str(_("File moves undone")), msg, parent=self.window)
 
     def ask_for_base_path(self, db: DbWriteBase) -> bool:
         """
@@ -6220,7 +6232,8 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
             merged_count, deleted_count, ref_errors = self._auto_fix_references(db)
             prog.step()
 
-            # Misspelled names, before consolidation names the files.
+            # Misspelled names and file paths for descriptions, before
+            # consolidation names the files.
             # Uses the same code as Fix media references.
             for group in find_name_fix_groups(db):
                 try:
@@ -6304,7 +6317,7 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
             % missing_count,
             _(
                 "  • Fix media references: duplicate records merged: %(merged)d; "
-                "unreferenced image tags deleted: %(deleted)d; names corrected: "
+                "unreferenced image tags deleted: %(deleted)d; descriptions corrected: "
                 "%(names)d; leftover import notes deleted: %(notes)d."
             )
             % {

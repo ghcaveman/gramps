@@ -42,7 +42,7 @@ from typing import Any, Callable, TypeVar
 # GTK/Gnome modules
 #
 # -------------------------------------------------------------------------
-from gi.repository import Gtk
+from gi.repository import Gdk, Gtk, Pango
 
 # -------------------------------------------------------------------------
 #
@@ -184,6 +184,105 @@ class HeaderLabel(SelectableLabel):
             can_focus=False,
             **kwargs,
         )
+
+
+# ------------------------------------------------------------
+#
+# show_result
+#
+# ------------------------------------------------------------
+# A short message gets a small window, about the size of its text
+MIN_RESULT_WIDTH = 320  # room for the title
+SMALL_RESULT_WIDTH = 560
+SMALL_RESULT_HEIGHT = 260
+# A list of files gets a wide one: "[O0001] old name -> new name" on one line
+RESULT_WIDTH = 1360
+RESULT_HEIGHT = 600
+# Spare room around the text, so a message that fits gets no scroll bar
+RESULT_MARGIN = 8
+
+
+def _text_size(label: Gtk.Label, width: int) -> tuple[int, int]:
+    """
+    Return the pixel size of a label's text when wrapped to a width.
+
+    :param width: Widest the text may be, in pixels.
+    """
+    layout = label.create_pango_layout(label.get_text())
+    layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    layout.set_width(width * Pango.SCALE)
+    size = layout.get_pixel_size()
+    return size[0], size[1]
+
+
+def result_text_size(label: Gtk.Label, parent: Any) -> tuple[int, int]:
+    """
+    Return the size to give a result's text, kept inside the monitor.
+
+    Text that fits in the small size gets only the room it needs. Longer text
+    gets the wide size, and scrolls if it is taller than that.
+
+    :param label: The label holding the text.
+    :param parent: The window the dialog opens over (may be None).
+    """
+    max_width, max_height = RESULT_WIDTH, RESULT_HEIGHT
+    try:
+        monitor = Gdk.Display.get_default().get_monitor_at_window(parent.get_window())
+        area = monitor.get_workarea()  # leaves out the taskbar
+        # The rest is for the title bar, heading, button and borders.
+        max_width = min(max_width, area.width * 9 // 10)
+        max_height = min(max_height, area.height * 7 // 10)
+    except (AttributeError, TypeError):
+        pass  # No display, or the parent is not on screen
+    small_width = min(SMALL_RESULT_WIDTH, max_width)
+    width, height = _text_size(label, small_width)
+    if height <= min(SMALL_RESULT_HEIGHT, max_height):
+        return max(width, MIN_RESULT_WIDTH), height
+    return max_width, min(_text_size(label, max_width)[1], max_height)
+
+
+def show_result(title: str, text: str, parent: Any = None) -> None:
+    """
+    Show what a step did, in a window that fits its text.
+
+    Unlike Gramps' OkDialog, which grows with its text until its button is
+    below the bottom of the screen, a long list of files gets a wide window
+    that scrolls, so Close stays visible. The text can be selected and copied.
+
+    :param title: Window title and bold first line.
+    :param text: The result; may be many lines long.
+    """
+    dialog = Gtk.Dialog(
+        title=title,
+        transient_for=parent,
+        modal=True,
+        destroy_with_parent=True,
+    )
+    dialog.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+    dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+    content = dialog.get_content_area()
+    content.set_border_width(12)
+    content.set_spacing(6)
+    content.pack_start(HeaderLabel(title), False, False, 0)
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    details = SelectableLabel(label=text, can_focus=True)
+    details.set_valign(Gtk.Align.START)
+    scrolled.add(details)
+    content.pack_start(scrolled, True, True, 0)
+    content.show_all()
+    # Ask for the text's size to learn the window's, then lift the request so
+    # the window can still be made smaller.
+    width, height = result_text_size(details, parent)
+    scrolled.set_size_request(width + RESULT_MARGIN, height + RESULT_MARGIN)
+    window_size = dialog.get_preferred_size()[1]
+    scrolled.set_size_request(-1, -1)
+    dialog.set_default_size(window_size.width, window_size.height)
+    dialog.show_all()
+    # Otherwise the label has the focus and opens with all its text selected.
+    dialog.get_widget_for_response(Gtk.ResponseType.CLOSE).grab_focus()
+    dialog.run()
+    dialog.destroy()
 
 
 # ------------------------------------------------------------
