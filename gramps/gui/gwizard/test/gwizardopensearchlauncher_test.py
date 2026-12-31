@@ -200,6 +200,30 @@ class TestOpenSearchLauncher(unittest.TestCase):
         shown.assert_called_once_with("too many requests", dialog)
         self.assertEqual(dialog.records, [])
 
+    def test_search_passes_filters(self) -> None:
+        """Verify the archive and record type chosen limit the search."""
+        dialog = OpenSearchSearchDialog(default_query="Smit")
+        for name in ("given", "surn", "byear", "dyear", "partner"):
+            getattr(dialog, f"entry_{name}").get_text = Mock(return_value="Smit")
+        dialog.entry_archive.get_text = Mock(return_value="elo")
+        dialog.combo_type.get_active_id = Mock(return_value="DTB Dopen")
+        dialog.client = Mock()
+        dialog.client.search_person.return_value = [
+            {
+                "personname": "Jan Smit",
+                "eventtype": "Baptism",
+                "relationtype": "Father",
+                "archive": "Archive A",
+                "archive_code": "elo",
+            }
+        ]
+        dialog.store = Mock()
+        dialog.cb_search()
+        sent = dialog.client.search_person.call_args.kwargs
+        self.assertEqual((sent["archive"], sent["source_type"]), ("elo", "DTB Dopen"))
+        row = dialog.store.append.call_args.args[0]
+        self.assertEqual((row[3], row[6]), ("Baptism (Father)", "Archive A (elo)"))
+
     @patch("gramps.gui.gwizard.gwizardopensearchmergedialog.OpenSearchMergeDialog")
     def test_merge_opensearch_record(self, mock_dialog_cls: MagicMock) -> None:
         """Test merge_opensearch_record runs the merge dialog."""

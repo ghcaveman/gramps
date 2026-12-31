@@ -141,6 +141,21 @@ class TestOpenSearchCore(unittest.TestCase):
         self.assertEqual(results[0]["personname"], "Jacobus Bavelaar")
 
     @patch("requests.get")
+    def test_search_filters(self, mock_get: MagicMock) -> None:
+        """Test the filters are sent by the names version 1.0 of the API has."""
+        mock_get.return_value = MagicMock(status_code=200)
+        mock_get.return_value.json.return_value = {"response": {"docs": []}}
+        client = OpenSearchInterface()
+        client.search_person("Jan", "Smit", archive=" ELO ", source_type="DTB Dopen")
+        params = mock_get.call_args.kwargs["params"]
+        self.assertEqual(params["archive"], "elo")
+        self.assertEqual(params["sourcetype"], "DTB Dopen")
+        client.search_person("Jan", "Smit")
+        params = mock_get.call_args.kwargs["params"]
+        self.assertNotIn("archive", params)
+        self.assertNotIn("sourcetype", params)
+
+    @patch("requests.get")
     def test_failed_search_raises(self, mock_get: MagicMock) -> None:
         """Test a site that does not answer is not "nothing found"."""
         client = OpenSearchInterface()
