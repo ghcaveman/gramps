@@ -40,10 +40,15 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase
+from gramps.plugins.tool.gwizardcitationmediaengine import (
+    find_mixed_sources,
+    find_shared_death_images,
+)
 from gramps.plugins.tool.gwizardcitationrecordids import (
     build_record_id_rows,
     record_id_counts,
 )
+from gramps.plugins.tool.gwizardcitationsharedmedia import build_shared_image_rows
 from gramps.plugins.tool.gwizardcitationshared import (
     detect_title_elements,
     is_debris_text,
@@ -1383,6 +1388,7 @@ class GWizardCitationReport:
         try:
             from gramps.plugins.tool.gwizardcitationmediaengine import (
                 audit_existing_citation_media_links,
+                citation_people,
                 find_promotable_gallery_media,
                 find_unpackable_source_media,
             )
@@ -1397,12 +1403,13 @@ class GWizardCitationReport:
                 {
                     "citation_handle": s["citation_handle"],
                     "media_handle": s["media_handle"],
-                    "cit_display": s["citation_identity"].source_title
-                    + (
-                        " " + s["citation_identity"].page
-                        if s["citation_identity"].page
-                        else ""
-                    ),
+                    "citation_id": s["citation_identity"].gramps_id,
+                    "people": citation_people(db, s["citation_handle"]),
+                    "source_id": db.get_source_from_handle(
+                        s["citation_identity"].source_handle
+                    ).get_gramps_id(),
+                    "source_title": s["citation_identity"].source_title,
+                    "media_id": s["media_identity"].gramps_id,
                     "media_name": s["media_identity"].filename,
                     "conflicts": s["compatibility"].conflicts,
                 }
@@ -1413,6 +1420,11 @@ class GWizardCitationReport:
             stats["media_in_galleries_promotable"] = 0
             stats["media_on_sources_unpackable"] = 0
             stats["suspect_citation_media"] = []
+        try:
+            stats["mixed_sources"] = find_mixed_sources(db)
+            stats["shared_death_images"] = find_shared_death_images(db)
+        except Exception as exc:
+            self._errors.record("media: mixed sources and shared images", exc, None)
 
         # Events -------------------------------------------------------
         custom = 0
@@ -1432,6 +1444,10 @@ class GWizardCitationReport:
             stats["record_id_rows"] = build_record_id_rows(db)
         except Exception as exc:
             self._errors.record("record IDs and links", exc, None)
+        try:
+            stats["shared_image_rows"] = build_shared_image_rows(db)
+        except Exception as exc:
+            self._errors.record("media: shared images", exc, None)
 
         stats["scan_errors"] = self._errors.as_list()
         return stats
@@ -2027,6 +2043,90 @@ class GWizardCitationReport:
             lines.append(
                 "  ↳ "
                 + _("... and {number_of} more").format(number_of=len(conflicts) - 10)
+            )
+        return lines
+
+    @staticmethod
+    def _format_mixed_records(stats: dict[str, Any]) -> list[str]:
+        """Format sources that mix kinds of record, and shared death images."""
+        lines: list[str] = []
+        mixed = stats.get("mixed_sources", [])
+        if mixed:
+            lines.append(
+                "- "
+                + _(
+                    "Sources that mix kinds of record (two sources may have been "
+                    "merged): {number_of}."
+                ).format(number_of=len(mixed))
+            )
+        for row in mixed[:10]:
+            lines.append(
+                "  ⚠ "
+                + _(
+                    "{source_id} '{title}': {number_of} of its citations are "
+                    "{kind} records."
+                ).format(
+                    source_id=row["source_id"],
+                    title=row["title"],
+                    number_of=row["number"],
+                    kind=_(row["kind"]),
+                )
+            )
+        if len(mixed) > 10:
+            lines.append(
+                "  ↳ " + _("... and {number_of} more").format(number_of=len(mixed) - 10)
+            )
+
+        deaths = stats.get("shared_death_images", [])
+        if deaths:
+            lines.append(
+                "- "
+                + _(
+                    "Death record images attached to deaths of different years: "
+                    "{number_of}. Open the image to see whose it is."
+                ).format(number_of=len(deaths))
+            )
+        for row in deaths[:10]:
+            lines.append(
+                "  ⚠ %s '%s': %s"
+                % (row["media_id"], row["media_name"], "; ".join(row["people"]))
+            )
+        if len(deaths) > 10:
+            lines.append(
+                "  ↳ "
+                + _("... and {number_of} more").format(number_of=len(deaths) - 10)
+            )
+        return lines
+
+    @staticmethod
+    def _format_shared_images(stats: dict[str, Any]) -> list[str]:
+        """Format the people who share an image with somebody elsewhere."""
+        rows = stats.get("shared_image_rows", [])
+        if not rows:
+            return []
+        suggested = sum(1 for row in rows if row["suggested"])
+        lines = [
+            "",
+            _("SHARED IMAGES"),
+            _(
+                "People with an image of another place: {suggested}. People who "
+                "share an image and were in different places: {unsure}."
+            ).format(suggested=suggested, unsure=len(rows) - suggested),
+        ]
+        for row in rows[:10]:
+            lines.append(
+                "  ↳ %s (%s): %s (%s). %s"
+                % (
+                    row["media_title"][:80],
+                    row["media_id"],
+                    row["name"],
+                    row["gramps_id"],
+                    row["where"],
+                )
+            )
+        if len(rows) > 10:
+            lines.append(
+                "  ↳ " + _("... and {number_of} more").format(number_of=len(rows) - 10)
             )
         return lines
 
@@ -2695,6 +2795,7 @@ class GWizardCitationReport:
         lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
         lines.extend(self._format_record_ids(stats))
+        lines.extend(self._format_shared_images(stats))
         lines.extend(self._format_citation_detail_audit(stats))
         lines.extend(self._format_duplicate_marriages(stats))
         lines.extend(self._format_citation_linkage_integrity(stats))
@@ -2817,17 +2918,33 @@ class GWizardCitationReport:
                     len(suspect),
                 ).format(number_of=len(suspect))
             )
-            for item in suspect[:5]:
+            for item in suspect[:10]:
+                people = item.get("people", [])
+                names = "; ".join(people[:3]) or _("nobody")
+                if len(people) > 3:
+                    names += "; ..."
                 lines.append(
                     "  ⚠ "
                     + _(
-                        "Citation '{citation}' <-> Media '{media}': {conflicts}"
+                        "Citation {citation_id} for {people}, source {source_id} "
+                        "'{title}' <-> Media {media_id} '{media}': {conflicts}"
                     ).format(
-                        citation=item.get("cit_display"),
+                        citation_id=item.get("citation_id"),
+                        people=names,
+                        source_id=item.get("source_id"),
+                        title=item.get("source_title"),
+                        media_id=item.get("media_id"),
                         media=item.get("media_name"),
                         conflicts="; ".join(item.get("conflicts", [])),
                     )
                 )
+            if len(suspect) > 10:
+                lines.append(
+                    "  ↳ "
+                    + _("... and {number_of} more").format(number_of=len(suspect) - 10)
+                )
+
+        lines.extend(self._format_mixed_records(stats))
 
         dup_media = get("media_dup_basenames", {})
         if dup_media:
@@ -2869,6 +2986,10 @@ class GWizardCitationReport:
             _(
                 "Run 'Record IDs and Links' to give online records the link or "
                 "ID they lack."
+            ),
+            _(
+                "Run 'Check Shared Images' to detach images from people they "
+                "are not of."
             ),
             _(
                 "Run 'Link Citation Media' to link document scans that pass "
