@@ -331,7 +331,10 @@ _VA_BURIAL_RE = (
 )
 _USGENWEB_RE = (
     re.compile(
-        r"https?://(?:[a-zA-Z0-9_-]+\.)?(?:usgenweb|pagenweb|wvgenweb|ohgenweb|ilgenweb|mogenweb|ksgenweb|mngenweb)\.org/[^\s\"'<>]+",
+        r"https?://(?:[a-z0-9-]+\.)*(?:usgenweb\.org|pagenweb\.org|wvgenweb\.org|"
+        r"wvgw\.net|ohgenweb\.org|ilgenweb\.(?:org|net)|mogenweb\.org|"
+        r"ksgenweb\.org|mngenweb\.(?:org|net)|usgwarchives\.(?:net|org))"
+        r"/[^\s\"'<>]+",
         re.I,
     ),
     re.compile(
