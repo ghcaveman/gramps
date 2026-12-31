@@ -69,6 +69,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationItem,
     Issue,
     is_tree_source_title,
+    person_places,
 )
 from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     TYPE_CEMETERY,
@@ -453,6 +454,7 @@ class UncitedReader:
         self.db = db
         self._living: dict[str, bool] = {}
         self._cited: dict[str, list[CitationHandle]] = {}
+        self._places: dict[PersonHandle, list[str]] = {}
         self._citations: dict[str, tuple[str, str, str, int | None, str] | None] = {}
 
     # -- finding -------------------------------------------------------
@@ -601,6 +603,7 @@ class UncitedReader:
             if person is not None:
                 name = name_displayer.display(person) or person.get_gramps_id()
                 item.people.append((PersonHandle(str(handle)), str(name)))
+        item.places = person_places(self.db, item.person_handle, self._places)
         note = _("No citation supports this.")
         item.living = any(self.may_be_living(h) for h, _name in item.people)
         if not item.people:
