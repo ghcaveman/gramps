@@ -215,6 +215,9 @@ def _uses_gtk(name: str) -> bool:
 
 _SAVED_MODULES: dict[str, Any] = {}
 
+# How the names of the search terms for relatives start.
+RELATIVES = ("father", "mother", "spouse")
+
 _extract_person_search_defaults: Any = None
 FamilySearchSearchDialog: Any = None
 merge_familysearch_person: Any = None
@@ -332,6 +335,9 @@ class TestFamilySearchLauncher(unittest.TestCase):
                 "",
                 "100% (FamilySearch ID)",
                 101.0,
+                "",
+                "",
+                "",
             ]
         )
         # The search adds no buttons to the action bar.
@@ -371,7 +377,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
         rows = [call.args[0] for call in dlg.store.append.call_args_list]
         # The profile looked up by ID comes first, then the name results.
         self.assertEqual([row[0] for row in rows], ["ABRA-LNC", "WALT-SCH"])
-        self.assertEqual(rows[0][7:], ["100% (FamilySearch ID)", 101.0])
+        self.assertEqual(rows[0][7:9], ["100% (FamilySearch ID)", 101.0])
         self.assertEqual(
             rows[1][:7], ["WALT-SCH", "Walter Schmidt", "", "", "", "", ""]
         )
@@ -435,7 +441,7 @@ class TestFamilySearchLauncher(unittest.TestCase):
             ["WSCH-890", "AAAA-003", "AAAA-004", "AAAA-002", "AAAA-001"],
         )
         self.assertEqual(rows[0][7], "100% (FamilySearch ID)")
-        self.assertEqual(rows[1][7:], ["100%", 100.0])
+        self.assertEqual(rows[1][7:9], ["100%", 100.0])
         scores = [row[8] for row in rows]
         self.assertEqual(scores, sorted(scores, reverse=True))
         self.assertIn("best match first", dlg.status_label.set_text.call_args[0][0])
@@ -468,6 +474,86 @@ class TestFamilySearchLauncher(unittest.TestCase):
         self.assertEqual(titles[2], "Match")
         columns = [call.args[0] for call in dlg.tree_view.append_column.call_args_list]
         columns[2].set_sort_column_id.assert_called_once_with(8)
+
+    def test_relatives_are_searched_and_shown(self) -> None:
+        """Check checked relatives are sent, and break a tie between namesakes."""
+        client = MagicMock()
+        client.search_person.return_value = [
+            {
+                "fsid": "TEST-" + code,
+                "name": "Walter Schmidt",
+                "birth_date": "1890",
+                "parents": [
+                    {"name": father + " Schmidt", "given": father, "gender": "male"}
+                ],
+                "spouses": [{"name": "Ann Jones", "given": "Ann", "gender": "female"}],
+            }
+            for code, father in (("BAD", "Edward"), ("GOOD", "Peter"))
+        ]
+        dlg = self._henry_dialog(client)
+        dlg.fs_id_entry.get_text.return_value = ""
+        dlg.term_entries["father_given"].get_text.return_value = "Peter"
+        dlg.term_entries["mother_given"].get_text.return_value = "Mary"
+        dlg.term_checks["mother_given"].set_active(False)
+
+        dlg.cb_search()
+
+        sent = client.search_person.call_args.kwargs["relatives"]
+        self.assertEqual(sent["father_given"], "Peter")
+        self.assertEqual(sent["mother_given"], "")
+        rows = [call.args[0] for call in dlg.store.append.call_args_list]
+        self.assertEqual([row[0] for row in rows], ["TEST-GOOD", "TEST-BAD"])
+        self.assertEqual(rows[0][9:11], ["Peter Schmidt", "Ann Jones"])
+        self.assertEqual(rows[0][8], 100.0)
+
+    def test_relatives_filled_in_from_the_tree(self) -> None:
+        """Check the parents and spouse are read, and placeholders left out."""
+        from gramps.gen.lib import Family, Person
+
+        def person(given: str, surname: str) -> Person:
+            """Return a person with this name."""
+            found = Person()
+            found.set_handle(given)
+            found.get_primary_name().set_first_name(given)
+            found.get_primary_name().get_primary_surname().set_surname(surname)
+            return found
+
+        def family(handle: str, father: str, mother: str) -> Family:
+            """Return a family of these two."""
+            found = Family()
+            found.set_handle(handle)
+            found.set_father_handle(father)
+            found.set_mother_handle(mother)
+            return found
+
+        john = person("John", "Smith")
+        john.add_parent_family_handle("parents")
+        john.add_family_handle("marriage")
+        people = {
+            "John": john,
+            "Peter": person("Peter", "Smith"),
+            "Unknown": person("Unknown", "Unknown"),
+            "Mary": person("Mary", "Jones"),
+        }
+        families = {
+            "parents": family("parents", "Peter", "Unknown"),
+            "marriage": family("marriage", "John", "Mary"),
+        }
+        db = MagicMock()
+        db.get_person_from_handle.side_effect = people.get
+        db.get_family_from_handle.side_effect = families.get
+        defaults = _extract_person_search_defaults(db, john)
+        self.assertEqual(
+            {key: defaults[key] for key in defaults if key[:6] in RELATIVES},
+            {
+                "father_given": "Peter",
+                "father_surname": "Smith",
+                "mother_given": "",
+                "mother_surname": "",
+                "spouse_given": "Mary",
+                "spouse_surname": "Jones",
+            },
+        )
 
     def test_gender_is_searched_by_default(self) -> None:
         """Check gender is a search term by default."""
@@ -635,6 +721,82 @@ class TestFamilySearchLauncher(unittest.TestCase):
             ["connect", "load"],
         )
         dialog.destroy.assert_called_once_with()
+
+    def _merge_linked(
+        self, target: str | None, owners: list[str], answer: bool = False
+    ) -> tuple[Any, Any, Any]:
+        """
+        Merge TEST-111 into this target while these people are linked to it;
+        return the question, the merge dialog class and the wizard.
+        """
+        source_db = MagicMock()
+        source_db.iter_person_handles.return_value = ["source"]
+        gwizard = MagicMock()
+        gwizard.context = {"source_db": source_db}
+        launcher = "gramps.gui.gwizard.gwizardfslauncher."
+        with (
+            patch(launcher + "FamilySearchGWizard", return_value=gwizard),
+            patch(launcher + "FamilySearchMergeDialog") as dialog,
+            patch(launcher + "get_familysearch_id", return_value="TEST-111"),
+            patch(launcher + "linked_people", return_value={"TEST-111": owners}),
+            patch(launcher + "ask_copyable_question", return_value=answer) as ask,
+        ):
+            merge_familysearch_person(MagicMock(), "TEST-111", target)
+        return ask, dialog, gwizard
+
+    def test_merge_asks_when_linked_to_someone_else(self) -> None:
+        """Check nothing is downloaded or merged when the user says no."""
+        ask, dialog, gwizard = self._merge_linked("target", ["other"])
+        ask.assert_called_once()
+        gwizard.run_step.assert_not_called()
+        dialog.assert_not_called()
+
+        ask, dialog, _gwizard = self._merge_linked("target", ["other"], answer=True)
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "target")
+
+    def test_merge_does_not_ask_about_the_person_itself(self) -> None:
+        """Check merging a person's own profile again asks nothing."""
+        ask, dialog, _gwizard = self._merge_linked("target", ["target"])
+        ask.assert_not_called()
+        dialog.assert_called_once()
+
+    def test_merge_without_target_uses_the_linked_person(self) -> None:
+        """Check the person linked to the profile is chosen over a name match."""
+        ask, dialog, gwizard = self._merge_linked(None, ["linked"])
+        ask.assert_not_called()
+        gwizard.match.assert_not_called()
+        self.assertEqual(dialog.call_args.kwargs["target_handle"], "linked")
+
+    def test_results_show_who_is_linked(self) -> None:
+        """Check the Linked to column names the person, or says it is this one."""
+        client = MagicMock()
+        client.search_person.return_value = [
+            {"fsid": fsid, "name": "Walter Schmidt"}
+            for fsid in ("TEST-111", "TEST-222", "TEST-333")
+        ]
+        dbstate = MagicMock()
+        other = dbstate.db.get_person_from_handle.return_value
+        other.get_primary_name.return_value.get_name.return_value = "Schmidt, Walter"
+        other.get_gramps_id.return_value = "I0002"
+        with patch(
+            "gramps.gui.gwizard.gwizardfslauncher.linked_people",
+            return_value={"TEST-111": ["target"], "TEST-222": ["other"]},
+        ):
+            dlg = FamilySearchSearchDialog(
+                client=client, dbstate=dbstate, target_handle="target"
+            )
+            dlg.fs_id_entry.get_text.return_value = ""
+            dlg.surname_entry.get_text.return_value = "Schmidt"
+            dlg.cb_search()
+        rows = [call.args[0] for call in dlg.store.append.call_args_list]
+        self.assertEqual(
+            {row[0]: row[11] for row in rows},
+            {
+                "TEST-111": "This person",
+                "TEST-222": "Schmidt, Walter [I0002]",
+                "TEST-333": "",
+            },
+        )
 
     def test_merge_warns_about_missing_details(self) -> None:
         """Check a profile without all its notes and sources says so."""

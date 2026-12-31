@@ -125,6 +125,28 @@ class FamilySearchSourceTest(unittest.TestCase):
         self.assertEqual((kwargs["birth_date"], kwargs["death_date"]), ("1850", "1920"))
         self.assertEqual(kwargs["gender"], "male")
 
+    def test_search_sends_relatives(self) -> None:
+        """The parents and the first spouse go into the search."""
+        self.source.search(
+            RecordQuery(
+                given="John",
+                surnames=["Smith"],
+                father_first_name="Peter",
+                mother_first_name="Unknown",
+                spouses=[("Ann", "Jones"), ("Jane", "Brown")],
+            )
+        )
+        sent = self.mock_client.search_person.call_args.kwargs["relatives"]
+        self.assertEqual(
+            sent,
+            {
+                "father_given": "Peter",
+                "mother_given": "",
+                "spouse_given": "Ann",
+                "spouse_surname": "Jones",
+            },
+        )
+
     def test_search_leaves_unknown_parts_out(self) -> None:
         """Unknown years and gender are sent empty (left out of the search)."""
         self.source.search(RecordQuery(given="John", surnames=["Smith"]))

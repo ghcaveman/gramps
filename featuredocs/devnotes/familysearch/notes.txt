@@ -29,6 +29,8 @@ refused with HTTP 400):
     q.givenName, q.surname, q.sex
     q.birthLikeDate, q.birthLikePlace (dates sent as "+YYYY")
     q.deathLikeDate, q.deathLikePlace
+    q.fatherGivenName, q.fatherSurname, q.motherGivenName, q.motherSurname
+    q.spouseGivenName, q.spouseSurname
     q.miscKeyword
     count=<rows> (25 by default)
 

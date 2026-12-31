@@ -47,9 +47,16 @@ from gramps.gen.gwizard.gwizard_base import (
     RecordCandidate,
     RecordQuery,
     RecordScore,
+    parent_similarity,
     record_match_text,
     score_record,
+    sharpened,
     year_range,
+)
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    PLACEHOLDER_GIVENS,
+    is_surname,
+    split_given_names,
 )
 
 _ = glocale.translation.sgettext
@@ -58,8 +65,12 @@ __all__ = [
     "ID_MATCH_SORT_SCORE",
     "candidate_from_result",
     "id_match_text",
+    "known_given",
+    "known_surname",
     "match_text",
+    "relatives_text",
     "score_result",
+    "score_with_relatives",
 ]
 
 # The sort value of the profile looked up by its FamilySearch ID: above any
@@ -135,6 +146,34 @@ def _split_name(res: dict[str, Any]) -> tuple[list[str], str]:
     return words[:-1], words[-1]
 
 
+def known_given(given: str) -> str:
+    """Return given names without nicknames, or "" for one like "Unknown"."""
+    words, _nicknames = split_given_names(given)
+    if not words or words[0].strip(".,").casefold() in PLACEHOLDER_GIVENS:
+        return ""
+    return " ".join(words) if is_surname(words[0]) else ""
+
+
+def known_surname(surname: str) -> str:
+    """Return a surname, or "" for a placeholder such as "Unknown"."""
+    clean = " ".join(str(surname or "").split())
+    return clean if is_surname(clean) else ""
+
+
+def _parents(res: dict[str, Any], other_gender: str) -> list[str]:
+    """Return the given names of a result's parents not of this gender."""
+    return [
+        parent.get("given") or ""
+        for parent in res.get("parents") or []
+        if parent.get("gender") != other_gender
+    ]
+
+
+def relatives_text(res: dict[str, Any], kind: str) -> str:
+    """Return the names of a result's "parents" or "spouses" for a column."""
+    return "; ".join(relative["name"] for relative in res.get(kind) or [])
+
+
 def candidate_from_result(res: dict[str, Any]) -> RecordCandidate:
     """
     Return the matching parts of a FamilySearch search result: the name (the
@@ -158,6 +197,8 @@ def candidate_from_result(res: dict[str, Any]) -> RecordCandidate:
         birth_years=year_range(birth),
         death_years=year_range(death),
         gender=str(res.get("gender") or "").strip().casefold(),
+        father_given=next(iter(_parents(res, "female")), ""),
+        mother_given=next(iter(_parents(res, "male")), ""),
     )
 
 
@@ -172,6 +213,44 @@ def score_result(query: RecordQuery, res: dict[str, Any]) -> RecordScore:
     100. Only the parts both sides have count towards the score.
     """
     return score_record(query, candidate_from_result(res))
+
+
+# What each relative both sides have counts for, beside the 100 of the
+# person's own details (as a parent does at the scan's parent match levels).
+RELATIVE_WEIGHT = 15.0
+
+
+def score_with_relatives(query: RecordQuery, res: dict[str, Any]) -> RecordScore:
+    """
+    Return score_result with the father, mother and a spouse counted too,
+    each only when both sides have one. They are compared by first given
+    name: a woman may be under her maiden or her married surname.
+    """
+    result = score_result(query, res)
+    spouses = [spouse.get("given") or "" for spouse in res.get("spouses") or []]
+    pairs = [
+        ([query.father_first_name], _parents(res, "female")),
+        ([query.mother_first_name], _parents(res, "male")),
+        ([given for given, _surname in query.spouses], spouses),
+    ]
+    points = 0.0
+    compared = 0
+    for wanted, found in pairs:
+        wanted = [name for name in wanted if name.strip()]
+        found = [name for name in found if name.strip()]
+        if wanted and found:
+            compared += 1
+            points += max(
+                sharpened(parent_similarity(first, second))
+                for first in wanted
+                for second in found
+            )
+    if not compared:
+        return result
+    total = (result.score + RELATIVE_WEIGHT * points) / (
+        100.0 + RELATIVE_WEIGHT * compared
+    )
+    return RecordScore(round(total * 100.0, 1), result.compared_years)
 
 
 def match_text(result: RecordScore) -> str:

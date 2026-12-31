@@ -134,6 +134,16 @@ the comparison dialog, choose which incoming values to use and click **Apply**
 to commit the selected changes to the open family tree. Cancel leaves the tree
 unchanged.
 
+The names of the parents and first spouse are filled in from your tree and
+searched too. They help tell apart people with the same name: the results list
+each profile's parents and spouse, and **Match** counts those that both sides
+have. Untick a relative to leave it out of the search. A profile looked up by
+its ID alone is listed without relatives.
+
+**Linked to** shows who in your tree is already linked to a profile. If it is
+someone other than the person you are merging into, you are asked before
+anything is loaded: they may be the same person twice, or one link may be wrong.
+
 The FamilySearch profile is loaded into a temporary source database for
 comparison, with the notes and sources of the person and their spouses. If
 FamilySearch does not give all of them, a message says so before the

@@ -28,6 +28,7 @@ Unit tests for scoring FamilySearch search results (gwizardfsmatch.py).
 #
 # -------------------------------------------------------------------------
 import unittest
+from typing import Any
 
 # -------------------------------------------------------------------------
 #
@@ -40,8 +41,12 @@ from gramps.gen.gwizard.gwizardfsmatch import (
     _life_years,
     candidate_from_result,
     id_match_text,
+    known_given,
+    known_surname,
     match_text,
+    relatives_text,
     score_result,
+    score_with_relatives,
 )
 
 
@@ -123,6 +128,49 @@ class FamilySearchMatchTest(unittest.TestCase):
         cand = candidate_from_result({"name": "Smith", "given": "", "surname": "Smith"})
         self.assertEqual(cand.given, "")
         self.assertEqual(cand.surnames, ["Smith"])
+
+    def test_relatives_tell_namesakes_apart(self) -> None:
+        """Check the right parents outweigh a slightly closer birth year."""
+        query = RecordQuery(
+            given="John",
+            surnames=["Smith"],
+            birth_year=1850,
+            father_first_name="Peter William",
+            mother_first_name="Mary",
+            spouses=[("Ann", "Jones")],
+        )
+
+        def result(year: str, father: str, mother: str) -> dict[str, Any]:
+            """Return a John Smith with these parents."""
+            return {
+                "name": "John Smith",
+                "birth_date": year,
+                "parents": [
+                    {"name": father + " Smith", "given": father, "gender": "male"},
+                    {"name": mother + " Brown", "given": mother, "gender": "female"},
+                ],
+            }
+
+        right = result("1851", "Peter", "Mary")
+        wrong = result("1850", "Edward", "Susan")
+        self.assertGreater(
+            score_with_relatives(query, right).score,
+            score_with_relatives(query, wrong).score,
+        )
+        # Relatives only one side has are not counted.
+        alone = {"name": "John Smith", "birth_date": "1850"}
+        self.assertEqual(score_with_relatives(query, alone).score, 100.0)
+        self.assertEqual(relatives_text(right, "parents"), "Peter Smith; Mary Brown")
+        self.assertEqual(relatives_text(right, "spouses"), "")
+        cand = candidate_from_result(right)
+        self.assertEqual((cand.father_given, cand.mother_given), ("Peter", "Mary"))
+
+    def test_placeholder_names_are_not_searched(self) -> None:
+        """Check names standing for "not known" are left out."""
+        self.assertEqual(known_given("Unknown"), "")
+        self.assertEqual(known_given('John "Jack" Henry'), "John Henry")
+        self.assertEqual(known_surname("Unknown"), "")
+        self.assertEqual(known_surname("Van Dyke"), "Van Dyke")
 
     def test_exact_match_scores_100(self) -> None:
         """Check an exact match scores 100."""

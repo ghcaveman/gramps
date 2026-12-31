@@ -100,6 +100,7 @@ from gramps.gen.gwizard.gwizardfamilysearch import (
     extract_familysearch_id,
     get_familysearch_id,
     is_familysearch_id,
+    linked_people,
 )
 from gramps.gen.gwizard.gwizardfsprovenance import (
     ensure_provenance,
@@ -450,6 +451,19 @@ class TestFamilySearchDetails(unittest.TestCase):
         """Link John Smith to this FamilySearch ID."""
         fs_utilities.link_gramps_fs_id(self.db, self.target, fsid)
 
+    def test_linked_people(self) -> None:
+        """Check people are found by ID, both when two share one."""
+        self.assertEqual(linked_people(self.db), {})
+        self._link_target("TEST-999")
+        double = Person()
+        with DbTxn("Add double", self.db) as trans:
+            self.db.add_person(double, trans)
+        fs_utilities.link_gramps_fs_id(self.db, double, "TEST-999")
+        self.assertEqual(
+            {fsid: set(found) for fsid, found in linked_people(self.db).items()},
+            {"TEST-999": {self.target.handle, double.handle}},
+        )
+
     def test_other_id_is_kept(self) -> None:
         """Check a person linked elsewhere keeps the ID and gains no link."""
         self._link_target("TEST-999")
@@ -726,6 +740,57 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         )
         self.assertEqual(results[0]["given"], "Juan")
         self.assertEqual(results[0]["surname"], "García López")
+
+    def test_search_with_relatives(self) -> None:
+        """Check relatives are searched on, and read from the results."""
+
+        def person(fsid: str, name: str, gender: str) -> dict[str, Any]:
+            """Return a person as FamilySearch lists one in a result."""
+            return {"id": fsid, "display": {"name": name, "gender": gender}}
+
+        def link(kind: str, first: str, second: str) -> dict[str, Any]:
+            """Return a relationship between two of them."""
+            return {
+                "type": "http://gedcomx.org/" + kind,
+                "person1": {"resource": "#" + first, "resourceId": first},
+                "person2": {"resource": "#" + second},
+            }
+
+        gedcomx = {
+            # The person found is not always listed first.
+            "persons": [
+                person("TEST-MOM", "Mary Brown", "Female"),
+                person("TEST-111", "John Smith", "Male"),
+                person("TEST-DAD", "Peter Smith", "Male"),
+                person("TEST-WIF", "Ann Jones", "Female"),
+                person("TEST-SON", "James Smith", "Male"),
+            ],
+            "relationships": [
+                link("ParentChild", "TEST-MOM", "TEST-111"),
+                link("ParentChild", "TEST-DAD", "TEST-111"),
+                link("Couple", "TEST-111", "TEST-WIF"),
+                link("ParentChild", "TEST-111", "TEST-SON"),
+            ],
+        }
+        session = MagicMock()
+        session.get_url.return_value = {
+            "entries": [{"id": "TEST-111", "content": {"gedcomx": gedcomx}}]
+        }
+        results = FamilySearchInterface(session=session).search_person(
+            last_name="Smith",
+            relatives={"father_given": "Peter", "spouse_surname": "Jones"},
+        )
+        params = session.get_url.call_args.kwargs["params"]
+        self.assertEqual(params["q.fatherGivenName"], "Peter")
+        self.assertEqual(params["q.spouseSurname"], "Jones")
+        self.assertNotIn("q.motherGivenName", params)
+        found = results[0]
+        self.assertEqual((found["fsid"], found["name"]), ("TEST-111", "John Smith"))
+        self.assertEqual(
+            [parent["name"] for parent in found["parents"]],
+            ["Peter Smith", "Mary Brown"],
+        )
+        self.assertEqual([wife["name"] for wife in found["spouses"]], ["Ann Jones"])
 
     def test_interface_search_person_by_id(self) -> None:
         """Check a search by ID returns that person."""
