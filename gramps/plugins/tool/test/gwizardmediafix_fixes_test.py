@@ -111,6 +111,9 @@ from gramps.plugins.tool.gw_fixmediareferencesdialog import (
 
 _DLG = "gramps.plugins.tool.gw_fixmediareferencesdialog.OkDialog"
 _MF_DLG = "gramps.plugins.tool.gwizardmediafix.OkDialog"
+# The wide, scrolling window that shows what a step did
+_RESULT = "gramps.plugins.tool.gw_fixmediareferencesdialog.show_result"
+_MF_RESULT = "gramps.plugins.tool.gwizardmediafix.show_result"
 
 
 def setUpModule() -> None:
@@ -866,7 +869,7 @@ class ImportNoteRowsTest(_NotedMediaTestCase):
         targets = self.note_targets(dlg)
         self.assertEqual(len(targets), 1)
         self.assertEqual(targets[0]["group"]["keeper"]["handle"], m_h)
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assertEqual(self.db.get_media_from_handle(m_h).get_note_list(), [])
@@ -880,7 +883,7 @@ class ImportNoteRowsTest(_NotedMediaTestCase):
         dlg = FixMediaReferencesDialog(dbstate=self.dbstate)
         types = sorted(t["group"]["type"] for t in dlg.row_targets)
         self.assertEqual(types, ["import_notes", "unreferenced"])
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         message = ok_dialog.call_args[0][1]
@@ -974,6 +977,46 @@ class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
         self.preview = confirm.call_args[0][1]
         return report.call_args[1]["report_text"]
 
+    def test_path_description_fixed(self) -> None:
+        """A path as the description gives way to a title and a proper name."""
+        old = "I00000_Smith_Anna-C_Users_me_Tree_media_41152.jpg"
+        with open(os.path.join(self.base, old), "w", encoding="utf-8") as handle:
+            handle.write("a census page")
+        with DbTxn("media", self.db) as trans:
+            media = Media()
+            media.set_path(old)
+            media.set_description("C:/Users/me/Tree_media/41152_00028.jpg")
+            self.db.add_media(media, trans)
+            source = Source()
+            source.set_title("1900 Example Census")
+            self.db.add_source(source, trans)
+            citation = Citation()
+            citation.set_reference_handle(source.handle)
+            ref = MediaRef()
+            ref.set_reference_handle(media.handle)
+            citation.add_media_reference(ref)
+            self.db.add_citation(citation, trans)
+            person = Person()
+            name = Name()
+            name.set_first_name("Anna")
+            sur = Surname()
+            sur.set_surname("Smith")
+            name.add_surname(sur)
+            person.set_primary_name(name)
+            person.add_citation(citation.handle)
+            self.db.add_person(person, trans)
+        self.db.set_mediapath(self.base)
+        summary = self.run_accept_all()
+        self.assertIn("descriptions corrected: 1", summary)
+        stored = self.db.get_media_from_handle(media.handle)
+        self.assertEqual(stored.get_description(), "1900 Example Census")
+        self.assertTrue(
+            stored.get_path().endswith("_Smith_Anna-Example_Census-1900.jpg")
+        )
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.base, os.path.basename(stored.get_path())))
+        )
+
     def test_names_and_notes_fixed(self) -> None:
         """Misspelled names are corrected and leftover import notes deleted."""
         self.touch("MediaBase", "anna.jpg")
@@ -986,9 +1029,11 @@ class AcceptAllMatchesStepThreeTest(_NotedMediaTestCase):
 
         summary = self.run_accept_all()
 
-        self.assertIn("use the linked person's name (1)", self.preview)
+        self.assertIn("correct descriptions (1)", self.preview)
         self.assertIn("delete leftover import notes (2 records)", self.preview)
-        self.assertIn("names corrected: 1; leftover import notes deleted: 3", summary)
+        self.assertIn(
+            "descriptions corrected: 1; leftover import notes deleted: 3", summary
+        )
         self.assertEqual(
             self.db.get_media_from_handle(h_name).get_description(),
             "Smith, Anna - 1900Census",
@@ -1144,7 +1189,7 @@ class IdenticalDestinationTest(_DbTestCase):
     def consolidate(self) -> str:
         """Accept the hints and apply; return the result message."""
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=self.dbstate)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         return ok_dialog.call_args[0][1]
@@ -1263,7 +1308,7 @@ class AutoChecksumTest(_DbTestCase):
         """Step 3."""
         self.add_media("orphan.jpg", "Bare orphan")
         dlg = FixMediaReferencesDialog(dbstate=self.dbstate)
-        with patch(_DLG) as ok_dialog:
+        with patch(_DLG), patch(_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
@@ -1280,7 +1325,7 @@ class AutoChecksumTest(_DbTestCase):
                 target["entry"].get("handles") or [target["entry"].get("handle")]
             ):
                 target["path_entry"].set_text(row["suggested_path"])
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
 
@@ -1291,7 +1336,7 @@ class AutoChecksumTest(_DbTestCase):
         dlg = mf.FindMissingMediaDialog(dbstate=self.dbstate)
         target = next(t for t in dlg.row_targets if t["entry"].get("handle") == h_lost)
         target["path_entry"].set_text(found)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.assert_filled(ok_dialog.call_args[0][1])
 
@@ -1333,7 +1378,7 @@ class BasePathChangeTest(_DbTestCase):
         """Type a new base path into a dialog and press Apply."""
         dlg.path_entry.set_text(new_base)
         dlg.cb_set_mediapath()
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_apply(MagicMock())
         self.last_message = ok_dialog.call_args[0][1]
 
@@ -1474,7 +1519,8 @@ class SmallFixesTest(_DbTestCase):
                 "gramps.plugins.tool.gw_fixmediareferencesdialog.MergeMediaQuery",
                 side_effect=RuntimeError("merge refused"),
             ),
-            patch(_DLG) as ok_dialog,
+            patch(_DLG),
+            patch(_RESULT) as ok_dialog,
         ):
             dlg.cb_apply(MagicMock())
         title, body = ok_dialog.call_args[0][:2]
@@ -1679,7 +1725,7 @@ class MoveLogUndoTest(_DbTestCase):
         handle = self.add_media(src, "Copy me")
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=self.dbstate)
         dlg.radio_copy.set_active(True)
-        with patch(_MF_DLG) as ok_dialog:
+        with patch(_MF_DLG), patch(_MF_RESULT) as ok_dialog:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assertIn("Undo last file moves", ok_dialog.call_args[0][1])
@@ -1727,7 +1773,8 @@ class MoveLogUndoTest(_DbTestCase):
         question.return_value.run.return_value = True
         with (
             patch("gramps.plugins.tool.gwizardmediafix.QuestionDialog2", question),
-            patch(_MF_DLG) as ok_dialog,
+            patch(_MF_DLG),
+            patch(_MF_RESULT) as ok_dialog,
         ):
             tool.cb_button(MagicMock(), "undo_moves")
         question.assert_called_once()

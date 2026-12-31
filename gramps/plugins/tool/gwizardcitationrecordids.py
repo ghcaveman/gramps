@@ -21,12 +21,16 @@
 Record IDs and links: finds the online records that people and citations
 name (FamilySearch, Ancestry.com, and every site a GWizard archive merge
 reads) by an ID without a link, or by a link without an ID, and adds the
-missing half. No site is contacted.
+missing half. No site is contacted,
+except when the user asks to check IDs that differ (see check_person_row).
 
 A person's link goes on the Internet tab. A citation has no such tab, so its
 link goes in a citation note, which unlike an attribute survives a GEDCOM
-export. Nothing already in the tree is changed: an ID and a link that
-disagree are only reported.
+export. An ID and a link that disagree are only reported.
+
+Other programs store a person's page as a GEDCOM tag that Gramps imports as an
+event (``_FSLINK``, ``_AMTID``). Such an event is removed once the person has
+the same ID and link; nothing else already in the tree is changed.
 """
 
 # -------------------------------------------------------------------------
@@ -37,7 +41,7 @@ disagree are only reported.
 from __future__ import annotations
 import logging
 import re
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, NamedTuple
 
 # -------------------------------------------------------------------------
 #
@@ -67,9 +71,16 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     extract_ids,
     id_from_attribute,
 )
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    RecordSource,
+    RecordSourceNoAccess,
+    discover_sources,
+)
 from gramps.gen.lib import (
     Attribute,
     Citation,
+    Event,
+    EventRef,
     Note,
     NoteType,
     Person,
@@ -77,7 +88,7 @@ from gramps.gen.lib import (
     Url,
     UrlType,
 )
-from gramps.gen.types import CitationHandle, NoteHandle, PersonHandle
+from gramps.gen.types import CitationHandle, EventHandle, NoteHandle, PersonHandle
 from gramps.plugins.tool.gwizardcitationshared import note_text
 
 _ = glocale.translation.sgettext
@@ -99,8 +110,25 @@ PERSON_LINKS: dict[str, str] = {
     ID_BILLIONGRAVES: "BillionGraves record",
 }
 
+# The event a GEDCOM import makes of a FamilySearch profile's address.
+FS_LINK_EVENT = "_FSLINK"
+
 # A web address within a text, with or without its "https://".
 _ADDRESS_RE = re.compile(r"\S+\.\S+/\S*")
+
+
+# ------------------------------------------------------------
+#
+# LinkEvent
+#
+# ------------------------------------------------------------
+class LinkEvent(NamedTuple):
+    """An imported event that only names a person's page on a site."""
+
+    handle: EventHandle
+    name: str
+    rid: RecordId
+    removable: bool  # It holds nothing but the ID or address.
 
 
 # ------------------------------------------------------------
@@ -126,6 +154,11 @@ def _same(one: RecordId, two: RecordId) -> bool:
     if not one.url or not two.url:
         return True
     return attribute_value(one).casefold() == attribute_value(two).casefold()
+
+
+def _key(rid: RecordId) -> tuple[str, str]:
+    """Return what makes two identifiers the same, however written."""
+    return rid.kind, attribute_value(rid).casefold()
 
 
 def _usable(rids: Iterable[RecordId]) -> list[RecordId]:
@@ -182,28 +215,38 @@ def _compare(
     in_attributes: list[RecordId],
     in_links: list[RecordId],
     in_text: Iterable[RecordId] = (),
+    events: Iterable[LinkEvent] = (),
 ) -> list[dict[str, Any]]:
     """
     Compare the identifiers in an object's attributes, links and other text,
     and return a row for each site where something is missing or differs.
 
     :param names: The attribute to write each kind of identifier in.
+    :param events: The person's link events, removed once ID and link are there.
     """
+    events = list(events)
     attributes = _by_group(in_attributes)
     links = _by_group(in_links)
-    texts = _by_group(in_text)
+    texts = _by_group([*in_text, *(event.rid for event in events)])
     rows: list[dict[str, Any]] = []
     for group in dict.fromkeys([*attributes, *links, *texts]):
         attrs = attributes.get(group, [])
         linked = links.get(group, [])
         known = [*attrs, *linked, *texts.get(group, [])]
         first = known[0]
+        marked = [event for event in events if _group(event.rid) == group]
+        differing = [
+            event.name for event in marked if attrs and not _same(attrs[0], event.rid)
+        ]
         row = {
             "kind": first.kind,
             "attribute": names[first.kind],
             "found": _labels(_by_group(known)[group]),
             "suggested_id": "",
             "suggested_link": "",
+            "events": [event.handle for event in marked if event.removable],
+            "ids": [attribute_value(rid) for rid in _by_group(known)[group]],
+            "choices": [],
             "conflict": True,
         }
         if any(not _same(attrs[0], other) for other in attrs[1:]):
@@ -213,6 +256,11 @@ def _compare(
                 "The ID and the link name different records: open the record "
                 "and correct one"
             )
+        elif differing:
+            row["hint_text"] = _(
+                "The ID and the {event} event name different records: open the "
+                "person, correct the ID if it is wrong, and remove the event"
+            ).format(event=differing[0])
         elif not attrs and any(not _same(first, other) for other in known[1:]):
             row["hint_text"] = _(
                 "Names several records: open the record and add the ID of the "
@@ -232,6 +280,12 @@ def _compare(
                         name=names[first.kind]
                     )
                 )
+            if row["events"]:
+                hints.append(
+                    _(
+                        "The {event} event only repeats this (suggest removing it)"
+                    ).format(event=marked[0].name)
+                )
             if not hints:
                 continue
             row["hint_text"] = "\n".join(hints)
@@ -248,6 +302,9 @@ def _unreadable_rows(unreadable: list[tuple[str, str]]) -> list[dict[str, Any]]:
             "found": f"{name}: {value}",
             "suggested_id": "",
             "suggested_link": "",
+            "events": [],
+            "ids": [],
+            "choices": [],
             "hint_text": _("Not a valid ID: open the record and correct it"),
             "conflict": True,
         }
@@ -255,37 +312,75 @@ def _unreadable_rows(unreadable: list[tuple[str, str]]) -> list[dict[str, Any]]:
     ]
 
 
-def _ancestry_events(db: DbReadBase) -> dict[str, RecordId]:
+def _is_only_a_link(db: DbReadBase, event: Event, text: str) -> bool:
+    """Return whether an event is one person's and holds nothing but its text."""
+    return not (
+        len(text.split()) != 1
+        or event.get_place_handle()
+        or not event.get_date_object().is_empty()
+        or event.get_citation_list()
+        or event.get_note_list()
+        or event.get_media_list()
+        or event.get_attribute_list()
+        or event.get_tag_list()
+    ) and (len(list(db.find_backlink_handles(event.get_handle()))) == 1)
+
+
+def _is_plain(ref: EventRef) -> bool:
+    """Return whether a person's reference to an event holds nothing else."""
+    return not (
+        ref.get_note_list() or ref.get_citation_list() or ref.get_attribute_list()
+    )
+
+
+def _link_events(
+    db: DbReadBase, handles: Iterable[EventHandle] | None = None
+) -> dict[EventHandle, LinkEvent]:
     """
-    Return the Ancestry person each ``_AMTID`` event names, by event handle.
-    A GEDCOM import makes an event of that RootsMagic tag.
+    Return the events that name a person's page, by handle. A GEDCOM import
+    makes them of the ``_FSLINK`` and (RootsMagic) ``_AMTID`` tags.
+
+    :param handles: The events to read; all of them when left out.
     """
-    found: dict[str, RecordId] = {}
-    for event in db.iter_events():
+    found: dict[EventHandle, LinkEvent] = {}
+    events = (
+        db.iter_events()
+        if handles is None
+        else [db.get_event_from_handle(handle) for handle in handles]
+    )
+    for event in events:
         name = str(event.get_type())
-        if attribute_kind(name) == ID_ANCESTRY_PERSON:
-            rid = id_from_attribute(name, event.get_description())
-            if rid is not None:
-                found[event.get_handle()] = rid
+        text = str(event.get_description() or "").strip()
+        rid: RecordId | None = None
+        if name == FS_LINK_EVENT:
+            rids = [rid for rid in extract_ids(text) if rid.kind == ID_FS_PERSON]
+            rid = rids[0] if len(rids) == 1 else None
+        elif attribute_kind(name) == ID_ANCESTRY_PERSON:
+            rid = id_from_attribute(name, text)
+        if rid is not None:
+            handle = EventHandle(event.get_handle())
+            found[handle] = LinkEvent(
+                handle, name, rid, _is_only_a_link(db, event, text)
+            )
     return found
 
 
 def person_rows(
-    person: Person, events: dict[str, RecordId] | None = None
+    person: Person, events: dict[EventHandle, LinkEvent] | None = None
 ) -> list[dict[str, Any]]:
     """Return what a person's IDs and Internet links are missing."""
     named, unreadable = _named_ids(person, True)
     addresses = "\n".join(str(url.get_path() or "") for url in person.get_url_list())
     marked = [
-        rid
+        event._replace(removable=event.removable and _is_plain(ref))
         for ref in person.get_event_ref_list()
-        if (rid := (events or {}).get(ref.ref)) is not None
+        if (event := (events or {}).get(EventHandle(ref.ref))) is not None
     ]
     return _compare(
         PERSON_ATTRIBUTE_NAMES,
         [rid for rid in named if rid.kind in PERSON_LINKS],
         [rid for rid in extract_ids(addresses) if rid.kind in PERSON_LINKS],
-        marked,
+        events=marked,
     ) + _unreadable_rows(unreadable)
 
 
@@ -312,7 +407,7 @@ def build_record_id_rows(db: DbReadBase) -> list[dict[str, Any]]:
     or in conflict; the ones a person has to decide come first.
     """
     rows: list[dict[str, Any]] = []
-    events = _ancestry_events(db)
+    events = _link_events(db)
     for person in db.iter_people():
         for row in person_rows(person, events):
             row.update(
@@ -354,6 +449,92 @@ def record_id_counts(rows: Iterable[dict[str, Any]]) -> dict[str, int]:
         counts["no_link"] += bool(row["suggested_link"])
         counts["no_id"] += bool(row["suggested_id"])
     return counts
+
+
+# ------------------------------------------------------------
+#
+# Asking a site which ID is right
+#
+# ------------------------------------------------------------
+def id_checkers() -> dict[str, RecordSource]:
+    """
+    Return the installed archive merge that can say what became of an ID, by
+    kind of ID. Each archive merge names its kinds (RecordSource.checks_ids).
+    """
+    checkers: dict[str, RecordSource] = {}
+    for source in discover_sources():
+        # An archive merge made for an older File Merge does not have it.
+        for kind in getattr(source, "checks_ids", ()):
+            checkers.setdefault(kind, source)
+    return checkers
+
+
+def rows_to_check(
+    rows: Iterable[dict[str, Any]], checkers: dict[str, RecordSource]
+) -> list[dict[str, Any]]:
+    """Return the unchecked rows of people whose IDs differ and can be checked."""
+    return [
+        row
+        for row in rows
+        if row["conflict"]
+        and row["object_type"] == PERSON
+        and row["kind"] in checkers
+        and len(row["ids"]) > 1
+        and not row["choices"]
+    ]
+
+
+def check_person_row(
+    row: dict[str, Any], source: RecordSource, wait: Callable[[], None]
+) -> None:
+    """
+    Ask the site about each ID of a row, and update the row with the answer.
+    IDs that were merged into one record leave one suggestion; otherwise the
+    row stays in conflict, and ``choices`` lists the IDs the user can pick.
+    Errors that concern the whole site (not signed in) are raised.
+
+    :param wait: Called before each request, to space them out.
+    """
+    found: list[str] = []
+    lines: list[str] = []
+    labels: list[str] = []
+    gone = False
+    for value in row["ids"]:
+        wait()
+        try:
+            match = source.lookup(value)
+        except RecordSourceNoAccess:
+            if value not in found:
+                found.append(value)
+            lines.append(_("{id}: not shown to your account").format(id=value))
+            continue
+        if match is None:
+            gone = True
+            lines.append(_("{id}: deleted").format(id=value))
+            continue
+        if match.key.casefold() != value.casefold():
+            lines.append(
+                _("{id} was merged into {survivor}").format(
+                    id=value, survivor=match.key
+                )
+            )
+        if match.key not in found:
+            found.append(match.key)
+            labels.append(match.label)
+    row.update(choices=found, source=source)
+    if len(found) == 1 and not gone:
+        row["conflict"] = False
+        row["suggested_id"] = found[0]
+        lines.append(
+            _("Merged into one record (suggest keeping {id})").format(
+                id=row["suggested_id"]
+            )
+        )
+    elif found:
+        lines.append(_("Not merged: type the ID of the right person"))
+    else:
+        lines.append(_("No record is left: open the person and remove the IDs"))
+    row["hint_text"] = "\n".join(labels + lines)
 
 
 # ------------------------------------------------------------
@@ -407,6 +588,98 @@ def _add_attribute(obj: Any, attribute: Any, name: str, value: str) -> bool:
     return True
 
 
+def _remove_events(
+    db: DbWriteBase, trans: DbTxn, person: Person, row: dict[str, Any]
+) -> bool:
+    """
+    Remove a row's link events, once the person has the ID and link they name.
+    Return whether any was removed.
+    """
+    named, _unreadable = _named_ids(person, True)
+    ids = {_key(rid) for rid in named}
+    addresses = "\n".join(str(url.get_path() or "") for url in person.get_url_list())
+    ids &= {_key(rid) for rid in extract_ids(addresses)}
+    events = _link_events(db, row["events"])
+    done = [handle for handle, event in events.items() if _key(event.rid) in ids]
+    _drop_events(db, trans, person, done)
+    return bool(done)
+
+
+def _drop_events(
+    db: DbWriteBase, trans: DbTxn, person: Person, handles: list[EventHandle]
+) -> None:
+    """Remove events that only this person has."""
+    if not handles:
+        return
+    person.remove_handle_references("Event", handles)
+    db.commit_person(person, trans)
+    for handle in handles:
+        db.remove_event(handle, trans)
+
+
+def _keep_one_id(
+    db: DbWriteBase, trans: DbTxn, row: dict[str, Any], chosen: str
+) -> bool:
+    """
+    Make one of a checked row's choices the person's only ID for the site: in
+    the attributes and links that name any of the row's IDs, and by removing
+    their link events. Return whether it was one of the choices.
+    """
+    rid = id_from_attribute(row["attribute"], chosen, True)
+    if rid is None or rid.value not in row["choices"]:
+        return False
+    handle = PersonHandle(row["handle"])
+    # Lets the archive merge update what it remembers of the person's link.
+    row["source"].update_link(db, handle, rid.value)
+    person = db.get_person_from_handle(handle)
+    known = {value.casefold() for value in (*row["ids"], rid.value)}
+
+    attributes = []
+    names: set[str] = set()
+    for attr in person.get_attribute_list():
+        name = str(attr.get_type())
+        old = id_from_attribute(name, str(attr.get_value() or "").strip(), True)
+        if old and old.kind == rid.kind and old.value.casefold() in known:
+            if name in names:
+                continue
+            names.add(name)
+            attr.set_value(rid.value)
+        attributes.append(attr)
+    person.set_attribute_list(attributes)
+    if not names:
+        _add_attribute(person, Attribute(), row["attribute"], rid.value)
+
+    urls = []
+    linked = False
+    for url in person.get_url_list():
+        path = str(url.get_path() or "")
+        old_ids = [
+            old.value.casefold() for old in extract_ids(path) if old.kind == rid.kind
+        ]
+        if any(old in known for old in old_ids):
+            if linked:
+                continue
+            linked = True
+            if rid.value.casefold() not in old_ids:
+                url.set_path(rid.url)
+        urls.append(url)
+    person.set_url_list(urls)
+    if not linked:
+        _add_link(person, rid.kind, rid.url)
+    db.commit_person(person, trans)
+    _drop_events(db, trans, person, row["events"])
+    return True
+
+
+def _add_link(person: Person, kind: str, link: str) -> None:
+    """Add a site's page to a person's Internet links."""
+    url = Url()
+    url.set_type(UrlType.WEB_HOME)
+    url.set_path(link)
+    url.set_description(PERSON_LINKS.get(kind, ""))
+    person.add_url(url)
+
+
 def apply_record_id(
     db: DbWriteBase,
     trans: DbTxn,
@@ -414,16 +687,22 @@ def apply_record_id(
     record_id: str = "",
     link: str = "",
     notes: LinkNotes | None = None,
+    remove_events: bool = False,
 ) -> bool:
     """
     Add an ID and a link to the person or citation of a row; blanks are
-    skipped, and a row in conflict is left alone. The one implementation used
+    skipped, and a row in conflict is left alone. With ``remove_events``, also
+    remove the link events that then only repeat them. In a row checked with its
+    site, the ID replaces the others and the link follows it. The one implementation used
     by the dialog's Apply button and by Accept all hints. Return whether
-    anything was added.
+    anything was changed.
     """
     record_id = (record_id or "").strip()
     link = (link or "").strip()
-    if row["conflict"] or not (record_id or link):
+    if row["choices"]:
+        return bool(record_id) and _keep_one_id(db, trans, row, record_id)
+    remove_events = remove_events and bool(row["events"])
+    if row["conflict"] or not (record_id or link or remove_events):
         return False
     changed = False
     try:
@@ -434,14 +713,12 @@ def apply_record_id(
                     person, Attribute(), row["attribute"], record_id
                 )
             if link and all(url.get_path() != link for url in person.get_url_list()):
-                url = Url()
-                url.set_type(UrlType.WEB_HOME)
-                url.set_path(link)
-                url.set_description(PERSON_LINKS.get(row["kind"], ""))
-                person.add_url(url)
+                _add_link(person, row["kind"], link)
                 changed = True
             if changed:
                 db.commit_person(person, trans)
+            if remove_events:
+                changed = _remove_events(db, trans, person, row) or changed
             return changed
         citation = db.get_citation_from_handle(CitationHandle(row["handle"]))
     except HandleError:
@@ -467,7 +744,13 @@ def auto_record_ids(db: DbWriteBase) -> int:
     with DbTxn(_("Record IDs and Links"), db) as trans:
         return sum(
             apply_record_id(
-                db, trans, row, row["suggested_id"], row["suggested_link"], notes
+                db,
+                trans,
+                row,
+                row["suggested_id"],
+                row["suggested_link"],
+                notes,
+                remove_events=True,
             )
             for row in build_record_id_rows(db)
         )
@@ -476,8 +759,8 @@ def auto_record_ids(db: DbWriteBase) -> int:
 def record_id_summary(changed: int) -> str:
     """Return the result line for this step."""
     return ngettext(
-        "Added a missing ID or link for {number_of} online record.",
-        "Added missing IDs or links for {number_of} online records.",
+        "Completed the ID and link of {number_of} online record.",
+        "Completed the IDs and links of {number_of} online records.",
         changed,
     ).format(number_of=changed)
 

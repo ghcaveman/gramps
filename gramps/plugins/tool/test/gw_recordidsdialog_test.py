@@ -59,11 +59,14 @@ def tearDownModule() -> None:
 from gramps.gen.db import DbTxn
 from gramps.gen.db.generic import DbWriteBase
 from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizard_filemerge_citeids import ID_FS_PERSON, ID_WIKITREE
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import RecordSourceNoAccess
 from gramps.gen.lib import (
     Attribute,
     Citation,
     Event,
     EventRef,
+    EventType,
     Name,
     Note,
     NoteType,
@@ -114,6 +117,8 @@ class RecordIdsBase(unittest.TestCase):
         attributes: tuple[tuple[str, str], ...] = (),
         links: tuple[str, ...] = (),
         ancestry_event: str = "",
+        fs_event: str = "",
+        event_note: str = "",
     ) -> PersonHandle:
         """Add John Smith with these attributes and Internet links."""
         person = Person()
@@ -133,10 +138,14 @@ class RecordIdsBase(unittest.TestCase):
             url.set_path(path)
             person.add_url(url)
         with DbTxn("person", self.db) as trans:
-            if ancestry_event:
+            for kind, text in (("_AMTID", ancestry_event), ("_FSLINK", fs_event)):
+                if not text:
+                    continue
                 event = Event()
-                event.set_type("_AMTID")
-                event.set_description(ancestry_event)
+                event.set_type(kind)
+                event.set_description(text)
+                if event_note:
+                    event.add_note(self.db.add_note(Note(event_note), trans))
                 ref = EventRef()
                 ref.set_reference_handle(self.db.add_event(event, trans))
                 person.add_event_ref(ref)
@@ -242,6 +251,66 @@ class PeopleTest(RecordIdsBase):
             ),
         )
         self.assertEqual(build_record_id_rows(self.db), [])
+
+    def test_event_is_removed(self) -> None:
+        """A link event goes once its person has the ID and link; undo restores."""
+        fs_ids = (("_FSFTID", "KWQS-BBZ"),)
+        people = [
+            self.person(fs_ids, fs_event=FS_PAGE),
+            self.person(fs_event=FS_PAGE),
+            self.person(fs_ids, (FS_PAGE,), fs_event=FS_PAGE),
+            self.person(ancestry_event="111:1030:222"),
+        ]
+        self.assertEqual(auto_record_ids(self.db), 4)
+        self.assertEqual(self.db.get_number_of_events(), 0)
+        for handle in people:
+            person = self.db.get_person_from_handle(handle)
+            self.assertEqual(person.get_event_ref_list(), [])
+        for handle in people[:3]:
+            self.assertEqual(self.person_state(handle), ([fs_ids[0]], [FS_PAGE]))
+        self.assertEqual(build_record_id_rows(self.db), [])
+        self.db.undo()
+        self.assertEqual(self.db.get_number_of_events(), 4)
+
+    def test_event_removal_keeps_birth(self) -> None:
+        """Removing an event does not lose which event is the birth."""
+        handle = self.person((("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE)
+        with DbTxn("birth", self.db) as trans:
+            person = self.db.get_person_from_handle(handle)
+            birth = Event()
+            birth.set_type(EventType.BIRTH)
+            ref = EventRef()
+            ref.set_reference_handle(self.db.add_event(birth, trans))
+            person.set_birth_ref(ref)
+            self.db.commit_person(person, trans)
+        auto_record_ids(self.db)
+        kept = self.db.get_person_from_handle(handle).get_birth_ref()
+        self.assertEqual(kept.ref, ref.ref)
+
+    def test_event_with_more_is_kept(self) -> None:
+        """An event with a note of its own gives the link but stays."""
+        handle = self.person(
+            (("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE, event_note="Seen in 2020"
+        )
+        self.assertEqual(auto_record_ids(self.db), 1)
+        self.assertEqual(self.person_state(handle)[1], [FS_PAGE])
+        self.assertEqual(self.db.get_number_of_events(), 1)
+        self.assertEqual(build_record_id_rows(self.db), [])
+
+    def test_event_naming_another_record(self) -> None:
+        """An ID and an event that differ are only reported."""
+        for links in ((), (FS_PAGE.replace("KWQS-BBZ", "LZZZ-999"),)):
+            with self.subTest(links=links):
+                handle = self.person(
+                    (("_FSFTID", "LZZZ-999"),), links, fs_event=FS_PAGE
+                )
+                before = self.person_state(handle)
+                rows = build_record_id_rows(self.db)
+                self.assertTrue(all(row["conflict"] for row in rows))
+                self.assertIn("_FSLINK", rows[0]["hint_text"])
+                self.assertEqual(auto_record_ids(self.db), 0)
+                self.assertEqual(self.person_state(handle), before)
+        self.assertEqual(self.db.get_number_of_events(), 2)
 
     def test_two_ancestry_trees(self) -> None:
         """A person can be in two trees; that is no conflict."""
@@ -391,15 +460,62 @@ class CitationsTest(RecordIdsBase):
 
 # ------------------------------------------------------------
 #
+# FakeSource
+#
+# ------------------------------------------------------------
+class FakeSource:
+    """An archive merge that knows what each ID became; no network."""
+
+    title = "Archive"
+    min_interval = 0.0
+
+    def __init__(
+        self, survivor: dict[str, str], problem: str = "", error: str = ""
+    ) -> None:
+        """Set the surviving ID of each ID: "" for hidden, missing if deleted."""
+        self.survivor = survivor
+        self.problem = problem
+        self.error = error
+        self.updated: list[str] = []
+        self.source_id = "archive"
+        self.checks_ids: tuple[str, ...] = (ID_FS_PERSON,)
+
+    def available(self) -> tuple[bool, str]:
+        """Return whether the site can be asked, and why not."""
+        return not self.problem, self.problem
+
+    def lookup(self, key: str) -> Any:
+        """Return the surviving record of an ID."""
+        if self.error:
+            raise RuntimeError(self.error)
+        if key not in self.survivor:
+            return None
+        found = self.survivor[key]
+        if not found:
+            raise RecordSourceNoAccess("private")
+        return SimpleNamespace(key=found, label=f"John Smith [{found}]")
+
+    def update_link(self, _db: Any, _handle: PersonHandle, key: str) -> bool:
+        """Remember the call."""
+        self.updated.append(key)
+        return True
+
+
+# ------------------------------------------------------------
+#
 # DialogTest
 #
 # ------------------------------------------------------------
 class DialogTest(RecordIdsBase):
     """The review window."""
 
-    def _dialog(self) -> RecordIdsDialog:
-        """Open the dialog on the test database."""
-        return RecordIdsDialog(dbstate=SimpleNamespace(db=self.db))
+    def _dialog(self, *sources: Any) -> RecordIdsDialog:
+        """Open the dialog on the test database, with these archive merges."""
+        with patch(
+            "gramps.plugins.tool.gwizardcitationrecordids.discover_sources",
+            return_value=list(sources),
+        ):
+            return RecordIdsDialog(dbstate=SimpleNamespace(db=self.db))
 
     @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
     def test_accept_and_apply(self, _ok: MagicMock) -> None:
@@ -430,6 +546,150 @@ class DialogTest(RecordIdsBase):
         dialog.cb_accept_hints(MagicMock())
         dialog.cb_apply(MagicMock())
         self.assertEqual(self.person_state(handle)[1], [FS_PAGE + "?lang=en"])
+
+    def _check(self, dialog: RecordIdsDialog) -> MagicMock:
+        """Press the check button."""
+        module = "gramps.plugins.tool.gw_recordidsdialog."
+        with (
+            patch(module + "ProgressMeter") as meter,
+            patch(module + "ErrorDialog") as error,
+        ):
+            meter.return_value.get_cancelled.return_value = False
+            dialog.cb_check_ids(MagicMock())
+        return error
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_merged_on_the_site(self, _ok: MagicMock) -> None:
+        """The surviving ID replaces a merged one everywhere; one undo."""
+        old_page = FS_PAGE.replace("KWQS-BBZ", "LZZZ-999")
+        survivor = {"KWQS-BBZ": "KWQS-BBZ", "LZZZ-999": "KWQS-BBZ"}
+        people = [
+            self.person((("_FSFTID", "KWQS-BBZ"),), fs_event=old_page),
+            self.person((("_FSFTID", "LZZZ-999"),), (old_page,), fs_event=FS_PAGE),
+            self.person((("_FSFTID", "LZZZ-999"), ("FamilySearch ID", "KWQS-BBZ"))),
+        ]
+        before = [self.person_state(handle) for handle in people]
+        source = FakeSource(survivor)
+        dialog = self._dialog(source)
+        self.assertTrue(dialog.check_button._sensitive)
+        self.assertEqual(dialog.check_button.get_label(), "Check with Archive (3)")
+        self.assertFalse(dialog.accept_button._sensitive)
+        self._check(dialog).assert_not_called()
+        self.assertEqual([self.person_state(handle) for handle in people], before)
+        self.assertFalse(dialog.check_button._sensitive)
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        for handle in people:
+            attributes, links = self.person_state(handle)
+            self.assertEqual({value for _name, value in attributes}, {"KWQS-BBZ"})
+            self.assertEqual(links, [FS_PAGE])
+        self.assertEqual(self.db.get_number_of_events(), 0)
+        self.assertEqual(build_record_id_rows(self.db), [])
+        self.assertEqual(len(source.updated), 3)
+        self.db.undo()
+        self.assertEqual([self.person_state(handle) for handle in people], before)
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_two_people_on_the_site(self, _ok: MagicMock) -> None:
+        """IDs that were not merged wait for the user to type one of them."""
+        handle = self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        before = self.person_state(handle)
+        dialog = self._dialog(
+            FakeSource({"KWQS-BBZ": "KWQS-BBZ", "LZZZ-999": "LZZZ-999"})
+        )
+        self._check(dialog)
+        target = dialog.row_targets[0]
+        self.assertIn("John Smith [KWQS-BBZ]", target["hint_label"].get_text())
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.person_state(handle), before)
+        target["id_entry"].set_text("MMMM-XXX")
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.person_state(handle), before)
+        target["id_entry"].set_text("kwqs-bbz")
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(
+            self.person_state(handle), ([("_FSFTID", "KWQS-BBZ")], [FS_PAGE])
+        )
+        self.assertEqual(self.db.get_number_of_events(), 0)
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_deleted_or_hidden(self, _ok: MagicMock) -> None:
+        """A deleted or hidden record never decides which ID is right."""
+        for survivor in ({"LZZZ-999": "LZZZ-999"}, {"LZZZ-999": ""}, {}):
+            with self.subTest(survivor=survivor):
+                handle = self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+                before = self.person_state(handle)
+                dialog = self._dialog(FakeSource(survivor))
+                self._check(dialog)
+                self.assertTrue(dialog.rows[0]["conflict"])
+                self.assertIn("KWQS-BBZ: deleted", dialog.rows[0]["hint_text"])
+                dialog.cb_accept_hints(MagicMock())
+                dialog.cb_apply(MagicMock())
+                self.assertEqual(self.person_state(handle), before)
+
+    def test_cannot_check(self) -> None:
+        """Signed out or refused: the reason is shown, with the site's name."""
+        self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        for source, reason in (
+            (FakeSource({}, problem="Sign in first"), "Sign in first"),
+            (FakeSource({}, error="Too many requests"), "Too many requests"),
+        ):
+            with self.subTest(reason=reason):
+                dialog = self._dialog(source)
+                error = self._check(dialog)
+                self.assertEqual(error.call_args.args[1], f"Archive: {reason}")
+                self.assertTrue(dialog.check_button._sensitive)
+                self.assertTrue(dialog.rows[0]["conflict"])
+
+    def test_no_archive_can_check(self) -> None:
+        """Without an archive merge that checks this kind, nothing is asked."""
+        self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        other = FakeSource({}, error="must not be asked")
+        other.checks_ids = (ID_WIKITREE,)
+        older = SimpleNamespace(source_id="older", title="Older")
+        dialog = self._dialog(other, older)
+        self.assertFalse(dialog.check_button._sensitive)
+        self._check(dialog).assert_not_called()
+
+    def test_two_sites(self) -> None:
+        """Each site is asked about its own IDs; one failing stops no other."""
+        self.person((("_FSFTID", "LZZZ-999"),), fs_event=FS_PAGE)
+        self.person(
+            (("WikiTree ID", "Smith-1"),), ("https://www.wikitree.com/wiki/Smith-2",)
+        )
+        first = FakeSource({}, problem="Sign in first")
+        second = FakeSource({"Smith-1": "Smith-2", "Smith-2": "Smith-2"})
+        second.source_id, second.title = "second", "Second"
+        second.checks_ids = (ID_WIKITREE,)
+        dialog = self._dialog(first, second)
+        self.assertEqual(dialog.check_button.get_label(), "Check online (2)")
+        self._check(dialog).assert_called_once()
+        self.assertEqual(
+            {row["kind"]: row["suggested_id"] for row in dialog.rows},
+            {ID_FS_PERSON: "", ID_WIKITREE: "Smith-2"},
+        )
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_event_waits_for_accept(self, _ok: MagicMock) -> None:
+        """Apply removes an event only after Accept hints."""
+        self.person((("_FSFTID", "KWQS-BBZ"),), (FS_PAGE,), fs_event=FS_PAGE)
+        dialog = self._dialog()
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 1)
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 0)
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_event_stays_with_another_link(self, _ok: MagicMock) -> None:
+        """An event stays when the link typed is a different person's."""
+        self.person((("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE)
+        dialog = self._dialog()
+        dialog.row_targets[0]["link_entry"].set_text("https://example.com/smith")
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 1)
 
     def test_nothing_to_do(self) -> None:
         """A tree without IDs opens a window that says so."""

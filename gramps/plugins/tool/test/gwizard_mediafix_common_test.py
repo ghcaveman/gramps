@@ -29,7 +29,9 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -49,6 +51,7 @@ Gtk = fakes.install()
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Media, Tag
+from gramps.plugins.tool import gwizard_mediafix_common as gc
 from gramps.plugins.tool.gwizard_mediafix_common import (
     SelectableLabel,
     TableLabel,
@@ -378,6 +381,67 @@ class ReportsApplyErrorsTest(unittest.TestCase):
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps
 # tests need the real widgets.  setUpModule puts them back for this module.
+
+
+# ------------------------------------------------------------
+#
+# ShowResultTest
+#
+# ------------------------------------------------------------
+class ShowResultTest(unittest.TestCase):
+    """A step's result window fits its text, scrolls and stays on the monitor."""
+
+    def size_of(self, length: int, area: tuple[int, int] = (1920, 1040)) -> Any:
+        """
+        Return the size given to a text.
+
+        :param length: Width of the text on one line, in pixels.
+        :param area: Free space on the monitor.
+        """
+
+        def text_size(_label: Any, width: int) -> tuple[int, int]:
+            """Wrap the text into lines 20 pixels high."""
+            return min(length, width), 20 * -(-length // width)
+
+        with (
+            patch.object(gc, "Gdk") as gdk,
+            patch.object(gc, "_text_size", side_effect=text_size),
+        ):
+            monitor = gdk.Display.get_default().get_monitor_at_window.return_value
+            monitor.get_workarea.return_value = SimpleNamespace(
+                width=area[0], height=area[1]
+            )
+            return gc.result_text_size(MagicMock(), MagicMock())
+
+    def test_short_message_gets_a_small_window(self) -> None:
+        """One line, or a short paragraph, gets a small window."""
+        self.assertEqual(self.size_of(200), (320, 20))
+        self.assertEqual(self.size_of(1500), (560, 60))
+
+    def test_long_list_gets_a_wide_window(self) -> None:
+        """A list of files gets the full size, and scrolls."""
+        self.assertEqual(self.size_of(100000), (1360, 600))
+
+    def test_medium_list_is_no_taller_than_its_text(self) -> None:
+        """A list that needs the width but not the height has no empty space."""
+        self.assertEqual(self.size_of(13600), (1360, 200))
+
+    def test_small_monitor(self) -> None:
+        """On a small monitor the window is kept inside it."""
+        self.assertEqual(self.size_of(100000, (1280, 680)), (1152, 476))
+
+    def test_text_is_inside_a_scrolled_window(self) -> None:
+        """All of the text is in the scrolling part, and can be copied."""
+        text = "\n".join("file %d" % number for number in range(200))
+        scrolled = Gtk.ScrolledWindow()
+        with (
+            patch.object(gc.Gtk, "ScrolledWindow", return_value=scrolled),
+            patch.object(gc, "_text_size", return_value=(300, 4000)),
+        ):
+            gc.show_result("Done", text)
+        (label,) = scrolled.children
+        self.assertEqual(label.text, text)
+        self.assertTrue(label.selectable)
 
 
 # ------------------------------------------------------------
