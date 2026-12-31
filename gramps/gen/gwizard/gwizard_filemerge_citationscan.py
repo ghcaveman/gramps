@@ -113,6 +113,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
     PersonScan,
     RecordSource,
     SourceMatch,
+    _person_places_and_tags,
 )
 from gramps.gen.lib import Citation
 from gramps.gen.types import (
@@ -404,6 +405,8 @@ class CitationItem:
     # handles the citation refers to (its source, images, notes) that are
     # no longer in the Family Tree; Check and Repair removes them
     missing: list[str] = field(default_factory=list)
+    # the places of the first person's events and marriages, in full
+    places: list[str] = field(default_factory=list)
 
     @property
     def uncited(self) -> bool:
@@ -514,6 +517,87 @@ def citation_people(
         if person is not None:
             people.append((handle, _display_name(person)))
     return people
+
+
+def person_places(
+    db: Any, handle: PersonHandle, known: dict[PersonHandle, list[str]] | None = None
+) -> list[str]:
+    """
+    Return the full names of the places of a person's events and marriages.
+    ``known`` keeps the answers, since a person can have many citations.
+    """
+    if known is not None and handle in known:
+        return known[handle]
+    places: list[str] = []
+    try:
+        person = db.get_person_from_handle(handle) if handle else None
+        if person is not None:
+            owners = [person]
+            for family_handle in person.get_family_handle_list():
+                family = db.get_family_from_handle(family_handle)
+                if family is not None:
+                    owners.append(family)
+            for owner in owners:
+                places.extend(_person_places_and_tags(db, owner)[0])
+    except Exception:
+        LOG.warning("Could not read the places of %s", handle, exc_info=True)
+    places = list(dict.fromkeys(places))
+    if known is not None:
+        known[handle] = places
+    return places
+
+
+_US_PARTS = (
+    frozenset(
+        """alabama alaska arizona arkansas california colorado connecticut delaware
+    florida georgia hawaii idaho illinois indiana iowa kansas kentucky louisiana
+    maine maryland massachusetts michigan minnesota mississippi missouri montana
+    nebraska nevada ohio oklahoma oregon pennsylvania tennessee texas utah vermont
+    virginia washington wisconsin wyoming al ak az ar ca co ct de fl ga hi id il
+    in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri
+    sc sd tn tx ut vt va wa wv wi wy usa us""".split()
+    )
+    | {
+        "new hampshire",
+        "new jersey",
+        "new mexico",
+        "new york",
+        "north carolina",
+        "north dakota",
+        "rhode island",
+        "south carolina",
+        "south dakota",
+        "west virginia",
+        "united states",
+        "united states of america",
+    }
+)
+
+
+def has_connection(
+    item: CitationItem,
+    countries: frozenset[str],
+    regions: frozenset[str],
+    text: re.Pattern[str],
+) -> bool:
+    """
+    Return whether a citation, or the person it is about, has to do with a
+    part of the world, for an archive that covers only that part: a place of
+    the person is there, or the source title or page matches ``text``.
+
+    :param countries: Names (lower case) that settle it wherever they are
+        in a place's full name.
+    :param regions: Names (lower case) that American places also have, such
+        as Holland or Ontario; not counted for a place in the United States.
+    """
+    for place in item.places:
+        parts = {
+            " ".join(part.replace(".", "").split()).casefold()
+            for part in place.split(",")
+        }
+        if parts & countries or (parts & regions and not parts & _US_PARTS):
+            return True
+    return bool(text.search(f"{item.source_title}\n{item.page}"))
 
 
 def _is_web_path(path: str) -> bool:
@@ -661,6 +745,7 @@ def read_citation(
     handle: CitationHandle,
     adapters: Mapping[str, CitationSource] | None = None,
     media_base: str | None = None,
+    known_places: dict[PersonHandle, list[str]] | None = None,
 ) -> CitationItem | None:
     """Read one citation into a CitationItem (main thread only)."""
     citation = db.get_citation_from_handle(handle)
@@ -698,6 +783,7 @@ def read_citation(
     )
     if not item.people and not _is_cited_elsewhere(db, handle):
         item.issues.append(make_issue(NOT_USED, PART_CITATION))
+    item.places = person_places(db, item.person_handle, known_places)
     found_keys = cited_keys(ids)
     for source_id, adapter in (adapters or {}).items():
         try:
@@ -874,10 +960,11 @@ def build_citation_items(
     """
     base = _media_base(db)
     items: list[CitationItem] = []
+    known_places: dict[PersonHandle, list[str]] = {}
     for count, handle in enumerate(
         db.iter_citation_handles() if handles is None else handles, 1
     ):
-        item = read_citation(db, handle, adapters, base)
+        item = read_citation(db, handle, adapters, base, known_places)
         if item is not None:
             items.append(item)
         if progress is not None and count % 100 == 0:

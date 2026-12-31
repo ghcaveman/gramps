@@ -77,6 +77,8 @@ from gramps.gen.lib import (
     Family,
     Name,
     Person,
+    Place,
+    PlaceName,
     Source,
     Surname,
 )
@@ -147,6 +149,19 @@ class UncitedTest(unittest.TestCase):
     def _items(self) -> list[UncitedItem]:
         """Return every uncited fact in the tree."""
         return UncitedReader(self.db).build()
+
+    def test_places(self) -> None:
+        """An uncited fact has its person's places."""
+        place = Place()
+        name = PlaceName()
+        name.set_value("Leiden")
+        place.set_name(name)
+        ref = self._event("Birth", 1850)
+        event = self.db.get_event_from_handle(ref.ref)
+        event.set_place_handle(self.db.add_place(place, self.trans))
+        self.db.commit_event(event, self.trans)
+        self._person(ref)
+        self.assertEqual([item.places for item in self._items()], [["Leiden"]])
 
     def test_events(self) -> None:
         """Only events nobody cites are listed, and not a program's markers."""
