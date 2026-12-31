@@ -41,11 +41,10 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordCandidate
 from gramps.gen.gwizard.gwizard_filemerge_citationscan import (
     CitationSource,
-    Issue,
+    citation_source_title,
 )
 from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
-from gramps.gen.gwizard.gwizardusgenweb import extract_usgenweb_id
-from gramps.gen.lib import Citation, Source
+from gramps.gen.lib import Citation
 from gramps.gen.types import PersonHandle
 
 _ = glocale.translation.sgettext
@@ -61,7 +60,6 @@ class USGenWebCitationSource(CitationSource):
     """Citation adapter identifying USGenWeb cemetery references."""
 
     source_id = "usgenweb"
-    title = "USGenWeb"
 
     def __init__(self, client: Any = None) -> None:
         """Initialize the USGenWeb citation source."""
@@ -75,38 +73,18 @@ class USGenWebCitationSource(CitationSource):
             self._client = USGenWebInterface()
         return self._client
 
-    def find_key(self, citation: Citation, source: Source | None) -> str | None:
-        """Extract a USGenWeb identifier from a citation or source."""
+    def record_keys(self, db: Any, citation: Citation) -> list[str]:
+        """
+        Return the pages the citation cites that the shared reader does not
+        know as USGenWeb's: a county's site can be anywhere, so the source's
+        title says that it is one.
+        """
         page = str(citation.get_page() or "").strip()
-        key = extract_usgenweb_id(page)
-        if key:
-            return key
-
-        if source:
-            stitle = str(source.get_title() or "").lower()
-            if "usgenweb" in stitle or "genweb" in stitle:
-                if page:
-                    return page
-
-        for attr in citation.get_attribute_list():
-            val = str(attr.get_value() or "").strip()
-            key = extract_usgenweb_id(val)
-            if key:
-                return key
-
-        return None
-
-    def scan_citation(
-        self,
-        citation: Citation,
-        source: Source | None,
-        db: Any,
-    ) -> list[Issue]:
-        """Scan citation for issues."""
-        key = self.find_key(citation, source)
-        if not key:
+        if "usgenweb" not in citation_source_title(db, citation).casefold():
             return []
-        return []
+        if not page.startswith(("http://", "https://")):
+            return []
+        return [f"usgw:{page.split('://', 1)[1].strip('/')}"]
 
     def open_record(
         self,

@@ -35,7 +35,8 @@ from unittest.mock import Mock, patch
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.gwizard.gwizard_base import RecordQuery
+from gramps.gen.gwizard.gwizard_base import RecordCandidate, RecordQuery
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import SourceMatch
 from gramps.gen.lib import Attribute, AttributeType, Person
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardusgenwebsource import (
@@ -137,3 +138,17 @@ class TestUSGenWebSource(unittest.TestCase):
             )
             self.assertTrue(ok)
             mock_launcher.merge_usgenweb_record.assert_called_once()
+
+    def test_open_with_only_an_id(self) -> None:
+        """A cited page is opened in the search window, to pick the burial."""
+        launcher = Mock()
+        match = SourceMatch("usgw:a.ohgenweb.org/b.html", "x", RecordCandidate())
+        with patch.dict(
+            "sys.modules", {"gramps.gui.gwizard.gwizardusgenweblauncher": launcher}
+        ):
+            self.source.open_merge(Mock(), Mock(), PersonHandle("h1"), match)
+        launcher.merge_usgenweb_record.assert_not_called()
+        self.assertEqual(
+            launcher.USGenWebSearchDialog.call_args.kwargs["page_url"],
+            "http://a.ohgenweb.org/b.html",
+        )

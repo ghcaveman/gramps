@@ -125,7 +125,7 @@ class USGenWebMergeDialog(GWizardMergeDialog):
         )
         self._row_index += 1
 
-        differs = bool(left_id) != bool(right_id)
+        differs = left_id != right_id
         left_cell = create_diff_cell(
             self._format_diff_line(label, left_id, right_id, True, is_left=True),
             differs,
@@ -146,5 +146,4 @@ class USGenWebMergeDialog(GWizardMergeDialog):
         grid.attach(gap, 1, self._row_index, 1, 1)
         grid.attach(right_cell, 2, self._row_index, 1, 1)
 
-        self._row_labels[USGW_ID_KEY] = label
         self._row_index += 1

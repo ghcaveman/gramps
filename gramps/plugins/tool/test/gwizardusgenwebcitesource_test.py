@@ -35,7 +35,9 @@ from unittest.mock import Mock, patch
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.lib import Attribute, Citation, Source
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.lib import Citation, Source
 from gramps.gen.types import PersonHandle
 from gramps.plugins.tool.gwizardusgenwebcitesource import (
     USGenWebCitationSource,
@@ -56,22 +58,26 @@ class TestUSGenWebCitationSource(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0].source_id, "usgenweb")
 
-    def test_find_key(self) -> None:
-        """Verify extracting key from citation page, source, or attribute."""
-        cit = Citation()
-        cit.set_page("https://www.pagenweb.org/~lancaster/cemetery/spring_grove.html")
-        src = Source()
-        src.set_title("Lancaster County Cemetery Inscriptions (USGenWeb)")
-        self.assertEqual(
-            self.adapter.find_key(cit, src),
-            "usgw:www.pagenweb.org/~lancaster/cemetery/spring_grove.html",
-        )
-
-        cit2 = Citation()
-        attr = Attribute()
-        attr.set_value("usgw:allegheny:42")
-        cit2.add_attribute(attr)
-        self.assertEqual(self.adapter.find_key(cit2, src), "usgw:allegheny:42")
+    def test_record_keys(self) -> None:
+        """A page of a county's site that is not on one of the project's."""
+        db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        page = "http://chester.pa-roots.com/cem/a.htm"
+        with DbTxn("test", db) as trans:
+            for title, text, keys in (
+                ("Chester County, PA (USGenWeb)", page, ["usgw:" + page[7:]]),
+                ("Chester County, PA (USGenWeb)", "p. 4", []),
+                ("Family Bible", page, []),
+            ):
+                source = Source()
+                source.set_title(title)
+                db.add_source(source, trans)
+                citation = Citation()
+                citation.set_reference_handle(source.get_handle())
+                citation.set_page(text)
+                with self.subTest(title=title, text=text):
+                    self.assertEqual(self.adapter.record_keys(db, citation), keys)
 
     def test_open_record(self) -> None:
         """Verify open_record delegates to USGenWebSource.open_merge."""

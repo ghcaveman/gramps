@@ -118,7 +118,8 @@ def county_of_place(title: str) -> tuple[str, str] | None:
 def build_search_plan(query: RecordQuery) -> USGenWebSearchPlan:
     """Build a search plan from a RecordQuery for the Multi-Archive Record Scan."""
     surnames = getattr(query, "surnames", []) or []
-    surname = surnames[0].strip() if surnames else ""
+    # A wife is buried under her married name, which the query also lists.
+    surname = ",".join(name.strip() for name in surnames if name.strip())
     given = getattr(query, "given", "") or ""
 
     if not surname:

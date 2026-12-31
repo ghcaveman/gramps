@@ -29,6 +29,17 @@ from __future__ import annotations
 # -------------------------------------------------------------------------
 import logging
 import unittest
+from unittest.mock import Mock, patch
+
+# -------------------------------------------------------------------------
+#
+# Gramps modules
+#
+# -------------------------------------------------------------------------
+from gramps.gen.db import DbTxn
+from gramps.gen.db.utils import make_database
+from gramps.gen.gwizard.gwizardusgenweb import USGenWebGWizard
+from gramps.gen.lib import Person
 
 LOG = logging.getLogger(__name__)
 
@@ -61,3 +72,28 @@ class TestUSGenWebMergeDialog(unittest.TestCase):
         if not _HAS_GTK:
             self.skipTest("GTK not available in test environment")
         self.assertTrue(issubclass(USGenWebMergeDialog, Gtk.Dialog))
+
+    def test_window_opens(self) -> None:
+        """The window opens for a record, with a row for its ID."""
+        if not _HAS_GTK or not Gtk.init_check()[0]:
+            self.skipTest("No display for GTK")
+        # Loading the plugins can ask about libraries that are not installed.
+        with patch("gramps.gui.dialog.MessageHideDialog"):
+            db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        with DbTxn("Add person", db) as trans:
+            handle = db.add_person(Person(), trans)
+        gwizard = USGenWebGWizard(db)
+        record = {
+            "identifier": "usgw:0a1b2c3d4e5f",
+            "given_name": "John",
+            "surname": "Smith",
+        }
+        gwizard.run_step("connect", records_data=[record])
+        (person,) = gwizard.run_step("load")
+        dialog = USGenWebMergeDialog(
+            Mock(db=db), gwizard, person.get_handle(), handle, parent=None
+        )
+        self.addCleanup(dialog.destroy)
+        self.assertIn("usgenweb_id", dialog._key_buttons)
