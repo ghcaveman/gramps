@@ -291,7 +291,7 @@ class FailedMovesTest(_SafetyTestCase):
     def test_dialog_puts_files_back(self) -> None:
         """The Consolidate dialog reverses its moves and says so."""
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=_DbState(self.db))
-        with patch.object(mf, "OkDialog") as shown:
+        with patch.object(mf, "OkDialog"), patch.object(mf, "show_result") as shown:
             dlg.cb_accept_hints(MagicMock())
             with self.fail_commit(self.db, 2), self.assertLogs(mf.LOG, "ERROR"):
                 dlg.cb_apply(MagicMock())
@@ -397,12 +397,25 @@ class FolderRecordTest(_SafetyTestCase):
     def test_dialog_refuses_it(self) -> None:
         """The Consolidate dialog lists the record as not changed."""
         dlg = mf.ConsolidateMediaLocationDialog(dbstate=_DbState(self.db))
-        with patch.object(mf, "OkDialog") as shown:
+        with patch.object(mf, "OkDialog"), patch.object(mf, "show_result") as shown:
             dlg.cb_accept_hints(MagicMock())
             dlg.cb_apply(MagicMock())
         self.assertIn("not a file", shown.call_args[0][1])
         self.assertEqual(self.path_of(self.db, self.handle), self.album)
         self.assertTrue(os.path.isfile(self.inside))
+
+    def test_dialog_lists_every_failure(self) -> None:
+        """The result window scrolls, so a long list is not cut short."""
+        for number in range(14):
+            folder = os.path.join(self.old, "album%02d" % number)
+            os.makedirs(folder)
+            self.add(self.db, folder, "Person%02d" % number, "Jones")
+        dlg = mf.ConsolidateMediaLocationDialog(dbstate=_DbState(self.db))
+        with patch.object(mf, "OkDialog"), patch.object(mf, "show_result") as shown:
+            dlg.cb_accept_hints(MagicMock())
+            dlg.cb_apply(MagicMock())
+        for number in range(14):
+            self.assertIn("album%02d" % number, shown.call_args[0][1])
 
     def test_report_lists_records_without_a_file(self) -> None:
         """A folder or an empty path is not counted as a file on disk."""

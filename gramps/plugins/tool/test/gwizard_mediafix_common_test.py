@@ -29,7 +29,8 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -49,6 +50,7 @@ Gtk = fakes.install()
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Media, Tag
+from gramps.plugins.tool import gwizard_mediafix_common as gc
 from gramps.plugins.tool.gwizard_mediafix_common import (
     SelectableLabel,
     TableLabel,
@@ -378,6 +380,48 @@ class ReportsApplyErrorsTest(unittest.TestCase):
 # Test discovery imports every test module before running any, so take the
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps
 # tests need the real widgets.  setUpModule puts them back for this module.
+
+
+# ------------------------------------------------------------
+#
+# ShowResultTest
+#
+# ------------------------------------------------------------
+class ShowResultTest(unittest.TestCase):
+    """A step's result window is wide, scrolls and fits on the monitor."""
+
+    def size_on(self, width: int, height: int) -> tuple[int, int]:
+        """Return the size used on a monitor with this much free space."""
+        with patch.object(gc, "Gdk") as gdk:
+            monitor = gdk.Display.get_default().get_monitor_at_window.return_value
+            monitor.get_workarea.return_value = SimpleNamespace(
+                width=width, height=height
+            )
+            return gc.result_dialog_size(MagicMock())
+
+    def test_large_monitor(self) -> None:
+        """The full size is used when there is room."""
+        self.assertEqual(self.size_on(1920, 1040), (1360, 600))
+
+    def test_small_monitor(self) -> None:
+        """On a small monitor the window is kept inside it."""
+        width, height = self.size_on(1280, 680)
+        self.assertLess(width, 1280)
+        self.assertLess(height, 680)
+
+    def test_no_parent(self) -> None:
+        """Without a parent window the full size is used."""
+        self.assertEqual(gc.result_dialog_size(None), (1360, 600))
+
+    def test_text_is_inside_a_scrolled_window(self) -> None:
+        """All of the text is in the scrolling part, and can be copied."""
+        text = "\n".join("file %d" % number for number in range(200))
+        scrolled = Gtk.ScrolledWindow()
+        with patch.object(gc.Gtk, "ScrolledWindow", return_value=scrolled):
+            gc.show_result("Done", text)
+        (label,) = scrolled.children
+        self.assertEqual(label.text, text)
+        self.assertTrue(label.selectable)
 
 
 # ------------------------------------------------------------
