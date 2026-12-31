@@ -385,6 +385,7 @@ gramps/gen/gwizard/gwizardfamilysearch.py
 gramps/gen/gwizard/gwizardfsprovenance.py
 gramps/gen/gwizard/gwizardfsmatch.py
 gramps/gen/gwizard/gwizardgedcom.py
+gramps/gen/gwizard/gwizardusgenweb.py
 gramps/gen/gwizard/gwizardvaopendata.py
 gramps/gen/gwizard/gwizardopenarchives.py
 gramps/gen/gwizard/gwizardgenealogieonline.py
@@ -714,6 +715,8 @@ gramps/gui/gwizard/gwizard_filemerge_launcher.py
 gramps/gui/gwizard/gwizardfslauncher.py
 gramps/gui/gwizard/gwizardfsmergedialog.py
 gramps/gui/gwizard/gwizardmergedialog.py
+gramps/gui/gwizard/gwizardusgenweblauncher.py
+gramps/gui/gwizard/gwizardusgenwebmergedialog.py
 gramps/gui/gwizard/gwizardvaopendatalauncher.py
 gramps/gui/gwizard/gwizardvaopendatamergedialog.py
 gramps/gui/gwizard/gwizardopenarchiveslauncher.py
@@ -978,6 +981,10 @@ gramps/plugins/tool/gwizardfsmerge.py
 gramps/plugins/tool/gwizardfssource.py
 gramps/plugins/tool/gwizardfscitesource.py
 gramps/plugins/tool/gwizardmerge.py
+gramps/plugins/tool/gwizardusgenweb.py
+gramps/plugins/tool/gwizardusgenwebmerge.py
+gramps/plugins/tool/gwizardusgenwebsource.py
+gramps/plugins/tool/gwizardusgenwebcitesource.py
 gramps/plugins/tool/gwizardvaopendata.py
 gramps/plugins/tool/gwizardvaopendatamerge.py
 gramps/plugins/tool/gwizardvaopendatasource.py
