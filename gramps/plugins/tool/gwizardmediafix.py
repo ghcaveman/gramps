@@ -80,6 +80,7 @@ try:
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         clean_path,
         is_absolute_path,
         path_key,
@@ -115,6 +116,7 @@ except (ImportError, ValueError):
         TableLabel,
         HeaderLabel,
         create_table_grid,
+        show_result,
         clean_path,
         is_absolute_path,
         path_key,
@@ -2614,7 +2616,7 @@ def moves_failed_message(error: Exception, problems: list[str]) -> str:
         )
         % (error,)
         + "\n\n"
-        + "\n".join(problems[:10])
+        + "\n".join(problems)
     )
 
 
@@ -4130,14 +4132,14 @@ class FindMissingMediaDialog(PreviewRowsMixin, Gtk.Dialog):
         if skipped:
             msg += "\n\n" + _("Skipped %(count)d (file not found):\n%(paths)s") % {
                 "count": len(skipped),
-                "paths": "\n".join(skipped[:10]),
+                "paths": "\n".join(skipped),
             }
         if extra:
             msg += "\n\n" + extra
         note = checksums_added_note(fill_missing_checksums(self.dbstate.db, self))
         if note:
             msg += "\n\n" + note
-        OkDialog(str(_("Media Paths Updated")), msg, parent=self)
+        show_result(str(_("Media Paths Updated")), msg, parent=self)
 
     def show_dialog(self) -> None:
         """Show the dialog and run it until it is closed."""
@@ -4737,7 +4739,7 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
         except Exception as error:
             # The database is rolled back; put the files back to match it.
             LOG.exception("Consolidate failed: %s", error)
-            OkDialog(
+            show_result(
                 str(_("Media locations not consolidated")),
                 moves_failed_message(error, move_log.roll_back()),
                 parent=self,
@@ -4781,17 +4783,17 @@ class ConsolidateMediaLocationDialog(Gtk.Dialog):
                 )
                 % len(renamed)
                 + "\n"
-                + "\n".join(renamed[:10])
+                + "\n".join(renamed)
             )
         summary += move_log_summary(move_log)
 
         if failures:
             summary += "\n\n" + str(_("Not changed (%d):")) % len(failures) + "\n"
-            summary += "\n".join(failures[:10])
+            summary += "\n".join(failures)
         note = checksums_added_note(fill_missing_checksums(db, self))
         if note:
             summary += "\n\n" + note
-        OkDialog(
+        show_result(
             str(_("Media Locations Consolidated")),
             summary,
             parent=self,
@@ -6146,8 +6148,8 @@ class GWizardMediaFix(tool.Tool, ManagedWindow):
         }
         if problems:
             msg += "\n\n" + str(_("Needs review (%d):")) % len(problems)
-            msg += "\n" + "\n".join(problems[:15])
-        OkDialog(str(_("File moves undone")), msg, parent=self.window)
+            msg += "\n" + "\n".join(problems)
+        show_result(str(_("File moves undone")), msg, parent=self.window)
 
     def ask_for_base_path(self, db: DbWriteBase) -> bool:
         """
