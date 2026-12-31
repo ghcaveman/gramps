@@ -1,0 +1,228 @@
+#
+# Gramps - a GTK+/GNOME based genealogy program
+#
+# Copyright (C) 2026  Kevin White
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 2 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+#
+
+"""Unit tests for GWizard OpenSearch launcher and merge dialogs."""
+
+from __future__ import annotations
+import sys
+import unittest
+from typing import Any
+from unittest.mock import MagicMock, Mock, patch
+
+
+# -------------------------------------------------------------------------
+#
+# GTK stubbing for headless or non-GTK test environments
+#
+# -------------------------------------------------------------------------
+class DummyDialog:
+    """Stand-in for Gtk.Dialog."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Set up dummy dialog."""
+        self._content_area = MagicMock()
+        self.buttons: dict[int, Any] = {}
+
+    def get_content_area(self) -> Any:
+        """Stand-in for get_content_area."""
+        return self._content_area
+
+    def set_default_size(self, w: int, h: int) -> None:
+        """Stand-in for set_default_size."""
+        pass
+
+    def add_button(self, text: str, response: int) -> Any:
+        """Stand-in for add_button."""
+        btn = MagicMock()
+        self.buttons[response] = btn
+        return btn
+
+    def show_all(self) -> None:
+        """Stand-in for show_all."""
+        pass
+
+    def destroy(self) -> None:
+        """Stand-in for destroy."""
+        pass
+
+    def run(self) -> int:
+        """Stand-in for run."""
+        return 1
+
+    def connect(self, signal: str, callback: Any) -> None:
+        """Stand-in for connect."""
+        pass
+
+
+# Imported from the launcher by setUpModule, once GTK is stubbed.
+ask_opensearch_parameters: Any
+load_opensearch_gwizard: Any
+merge_opensearch_record: Any
+run_gwizard_opensearch_flow: Any
+OpenSearchSearchDialog: Any
+
+_SAVED_MODULES: dict[str, Any] = {}
+_STUB_MODULES: dict[str, Any] = {}
+
+_gi = MagicMock()
+_gi_repo = MagicMock()
+_glib = MagicMock()
+_glib.markup_escape_text = lambda s: str(s)
+_gi_repo.GLib = _glib
+
+_gtk = MagicMock()
+_gtk.Dialog = DummyDialog
+_gtk.Entry = lambda: MagicMock()
+_gtk.DialogFlags.DESTROY_WITH_PARENT = 1
+_gtk.DialogFlags.MODAL = 2
+_gtk.ResponseType.OK = 1
+_gtk.ResponseType.CANCEL = 2
+_gtk.ResponseType.CLOSE = 3
+_gtk.SelectionMode.SINGLE = 1
+_gtk.PolicyType.AUTOMATIC = 1
+
+_gi_repo.Gtk = _gtk
+_gi.repository = _gi_repo
+
+_STUB_MODULES.update(
+    {
+        "gi": _gi,
+        "gi.repository": _gi_repo,
+        "gi.repository.GLib": _glib,
+        "gi.repository.Gtk": _gtk,
+    }
+)
+
+
+def _uses_gtk(name: str) -> bool:
+    """Return True if module name imports GTK."""
+    if ".test." in name or name.endswith(".test"):
+        return False
+    return name.startswith("gi") or "gui" in name
+
+
+def setUpModule() -> None:
+    """Set up GTK stubbing before importing launcher."""
+    global ask_opensearch_parameters, load_opensearch_gwizard
+    global merge_opensearch_record, run_gwizard_opensearch_flow
+    global OpenSearchSearchDialog
+
+    _SAVED_MODULES.clear()
+    _SAVED_MODULES.update(sys.modules)
+    for name in [n for n in sys.modules if _uses_gtk(n)]:
+        del sys.modules[name]
+    sys.modules.update(_STUB_MODULES)
+
+    from gramps.gui.gwizard import gwizardopensearchlauncher as launcher
+
+    ask_opensearch_parameters = launcher.ask_opensearch_parameters
+    load_opensearch_gwizard = launcher.load_opensearch_gwizard
+    merge_opensearch_record = launcher.merge_opensearch_record
+    run_gwizard_opensearch_flow = launcher.run_gwizard_opensearch_flow
+    OpenSearchSearchDialog = launcher.OpenSearchSearchDialog
+
+
+def tearDownModule() -> None:
+    """Restore modules after test suite finishes."""
+    sys.modules.clear()
+    sys.modules.update(_SAVED_MODULES)
+    _SAVED_MODULES.clear()
+
+
+class TestOpenSearchLauncher(unittest.TestCase):
+    """Test OpenSearch launcher and flow functions."""
+
+    def test_load_opensearch_gwizard(self) -> None:
+        """Test load_opensearch_gwizard executes connect and load steps."""
+        from gramps.gen.db.utils import make_database
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        try:
+            records = [
+                {
+                    "personname": "Jacobus Bavelaar",
+                    "eventtype": "Birth",
+                    "eventdate": {"year": 1862},
+                    "identifier": "elo:123",
+                }
+            ]
+            gwizard = load_opensearch_gwizard(db, {"records_data": records})
+            self.assertIsNotNone(gwizard)
+            self.assertIsNotNone(gwizard.incoming_db)
+            self.assertEqual(gwizard.incoming_db.get_number_of_people(), 1)
+        finally:
+            db.close()
+
+    def test_search_dialog_query_parameters(self) -> None:
+        """Test extracting query parameters from OpenSearchSearchDialog."""
+        dialog = OpenSearchSearchDialog(default_query="Bavelaar")
+        dialog.entry_given.get_text = Mock(return_value="Jacobus")
+        dialog.entry_surn.get_text = Mock(return_value="Bavelaar")
+        dialog.entry_byear.get_text = Mock(return_value="1862")
+        dialog.entry_dyear.get_text = Mock(return_value="")
+
+        params = dialog.get_query_parameters()
+        self.assertEqual(params["given_name"], "Jacobus")
+        self.assertEqual(params["surname"], "Bavelaar")
+        self.assertEqual(params["birth_year"], "1862")
+        self.assertEqual(params["query"], "Bavelaar")
+
+    def test_failed_search_is_reported(self) -> None:
+        """Verify a failed search says so, not an empty list."""
+        dialog = OpenSearchSearchDialog(default_query="Smit")
+        for entry in (dialog.entry_given, dialog.entry_surn):
+            entry.get_text = Mock(return_value="Smit")
+        for name in ("entry_query", "entry_place", "entry_byear", "entry_dyear"):
+            if hasattr(dialog, name):
+                getattr(dialog, name).get_text = Mock(return_value="")
+        dialog.client = Mock()
+        dialog.client.search_person.side_effect = RuntimeError("too many requests")
+        with patch("gramps.gui.gwizard.gwizardopensearchlauncher.show_error") as shown:
+            dialog.cb_search()
+        shown.assert_called_once_with("too many requests", dialog)
+        self.assertEqual(dialog.records, [])
+
+    @patch("gramps.gui.gwizard.gwizardopensearchmergedialog.OpenSearchMergeDialog")
+    def test_merge_opensearch_record(self, mock_dialog_cls: MagicMock) -> None:
+        """Test merge_opensearch_record runs the merge dialog."""
+        mock_instance = MagicMock()
+        mock_instance.run.return_value = 1  # Gtk.ResponseType.OK
+        mock_dialog_cls.return_value = mock_instance
+
+        from gramps.gen.db.utils import make_database
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        dbstate = Mock()
+        dbstate.db = db
+
+        try:
+            record = {
+                "personname": "Jacobus Bavelaar",
+                "eventtype": "Birth",
+                "eventdate": {"year": 1862},
+                "identifier": "elo:123",
+            }
+            ok, msg = merge_opensearch_record(dbstate, record, None)
+            self.assertTrue(ok)
+            mock_dialog_cls.assert_called_once()
+        finally:
+            db.close()
