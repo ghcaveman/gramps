@@ -22,6 +22,7 @@
 
 import unittest
 
+from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import Attribute, AttributeType, Person
 from ..gwizardantenati import (
@@ -153,3 +154,22 @@ class TestAntenatiCore(unittest.TestCase):
         self.assertEqual(p.get_primary_name().get_first_name(), "Giuseppe")
         self.assertEqual(p.get_primary_name().get_surname(), "Rossi")
         self.assertEqual(get_antenati_ark(p), "ark:/12657/ws93j2")
+
+        # Merging saves what was chosen, and only that, in the tree.
+        with DbTxn("Add target person", self.db) as trans:
+            handle = self.db.add_person(Person(), trans)
+        for resolutions, saved in (
+            ({}, 0),
+            ({"antenati_ark": "source", "birth_event": "source"}, 1),
+        ):
+            self.assertTrue(
+                gwizard.run_step(
+                    "apply",
+                    source_person_handle=p.handle,
+                    target_person_handle=handle,
+                    resolutions=resolutions,
+                )
+            )
+            merged = self.db.get_person_from_handle(handle)
+            self.assertEqual(len(merged.get_event_ref_list()), saved)
+            self.assertEqual(bool(get_antenati_ark(merged)), bool(saved))
