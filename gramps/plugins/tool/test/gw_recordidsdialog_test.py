@@ -476,7 +476,6 @@ class FakeSource:
         self.survivor = survivor
         self.problem = problem
         self.error = error
-        self.updated: list[str] = []
         self.source_id = "archive"
         self.checks_ids: tuple[str, ...] = (ID_FS_PERSON,)
 
@@ -495,10 +494,9 @@ class FakeSource:
             raise RecordSourceNoAccess("private")
         return SimpleNamespace(key=found, label=f"John Smith [{found}]")
 
-    def update_link(self, _db: Any, _handle: PersonHandle, key: str) -> bool:
-        """Remember the call."""
-        self.updated.append(key)
-        return True
+    def update_link(self, _db: Any, _handle: PersonHandle, _key: str) -> bool:
+        """Fail: it would make a change that undo does not reverse."""
+        raise AssertionError("update_link called within a transaction")
 
 
 # ------------------------------------------------------------
@@ -585,7 +583,6 @@ class DialogTest(RecordIdsBase):
             self.assertEqual(links, [FS_PAGE])
         self.assertEqual(self.db.get_number_of_events(), 0)
         self.assertEqual(build_record_id_rows(self.db), [])
-        self.assertEqual(len(source.updated), 3)
         self.db.undo()
         self.assertEqual([self.person_state(handle) for handle in people], before)
 
