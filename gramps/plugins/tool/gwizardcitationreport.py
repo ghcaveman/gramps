@@ -44,6 +44,7 @@ from gramps.plugins.tool.gwizardcitationrecordids import (
     build_record_id_rows,
     record_id_counts,
 )
+from gramps.plugins.tool.gwizardcitationsharedmedia import build_shared_image_rows
 from gramps.plugins.tool.gwizardcitationshared import (
     detect_title_elements,
     is_debris_text,
@@ -1432,6 +1433,10 @@ class GWizardCitationReport:
             stats["record_id_rows"] = build_record_id_rows(db)
         except Exception as exc:
             self._errors.record("record IDs and links", exc, None)
+        try:
+            stats["shared_image_rows"] = build_shared_image_rows(db)
+        except Exception as exc:
+            self._errors.record("media: shared images", exc, None)
 
         stats["scan_errors"] = self._errors.as_list()
         return stats
@@ -2027,6 +2032,38 @@ class GWizardCitationReport:
             lines.append(
                 "  ↳ "
                 + _("... and {number_of} more").format(number_of=len(conflicts) - 10)
+            )
+        return lines
+
+    @staticmethod
+    def _format_shared_images(stats: dict[str, Any]) -> list[str]:
+        """Format the people who share an image with somebody elsewhere."""
+        rows = stats.get("shared_image_rows", [])
+        if not rows:
+            return []
+        suggested = sum(1 for row in rows if row["suggested"])
+        lines = [
+            "",
+            _("SHARED IMAGES"),
+            _(
+                "People with an image of another place: {suggested}. People who "
+                "share an image and were in different places: {unsure}."
+            ).format(suggested=suggested, unsure=len(rows) - suggested),
+        ]
+        for row in rows[:10]:
+            lines.append(
+                "  ↳ %s (%s): %s (%s). %s"
+                % (
+                    row["media_title"][:80],
+                    row["media_id"],
+                    row["name"],
+                    row["gramps_id"],
+                    row["where"],
+                )
+            )
+        if len(rows) > 10:
+            lines.append(
+                "  ↳ " + _("... and {number_of} more").format(number_of=len(rows) - 10)
             )
         return lines
 
@@ -2695,6 +2732,7 @@ class GWizardCitationReport:
         lines.extend(self._format_vital_event_review_queue(stats))
         lines.extend(self._format_citation_evidence_profile(stats))
         lines.extend(self._format_record_ids(stats))
+        lines.extend(self._format_shared_images(stats))
         lines.extend(self._format_citation_detail_audit(stats))
         lines.extend(self._format_duplicate_marriages(stats))
         lines.extend(self._format_citation_linkage_integrity(stats))
@@ -2869,6 +2907,10 @@ class GWizardCitationReport:
             _(
                 "Run 'Record IDs and Links' to give online records the link or "
                 "ID they lack."
+            ),
+            _(
+                "Run 'Check Shared Images' to detach images from people they "
+                "are not of."
             ),
             _(
                 "Run 'Link Citation Media' to link document scans that pass "

@@ -197,6 +197,9 @@ class MediaIdentity:
     desc: str = ""
     filename: str = ""
     year: str = ""
+    #: Years in the image's title ("City Directories, 1822-1995"), used when
+    #: it gives no year of its own.
+    year_range: tuple[int, int] | None = None
     category: str = ""
     doc_type: str = ""
     surname: str = ""
@@ -226,7 +229,12 @@ class CitationIdentity:
     #: Years the source collection covers ("Scotland, Marriages, 1561-1910"),
     #: used when the citation itself gives no year. A range is never a year.
     year_range: tuple[int, int] | None = None
+    #: The years of the events that cite it, when it states no year of its own.
+    #: One of them may be the record's; the others never rule an image out.
+    event_years: set[int] = field(default_factory=set)
     category: str = ""
+    #: Every category named in the title and the page.
+    categories: set[str] = field(default_factory=set)
     doc_type: str = ""
     surnames: list[str] = field(default_factory=list)
     givens: list[str] = field(default_factory=list)
@@ -258,33 +266,43 @@ class CompatibilityResult:
 # Helper utilities
 #
 # -------------------------------------------------------------------------
-def extract_year(text: str) -> str:
-    """Extract a 4-digit calendar year (1500-2099) from text, if present."""
-    if not text:
-        return ""
-    match = re.search(r"(?:^|[^\d])(1[5-9]\d{2}|20\d{2})(?:[^\d]|$)", text)
-    return match.group(1) if match else ""
-
-
 _YEAR_RANGE_RE = re.compile(
-    r"(?<!\d)(1\d{3}|20\d{2})\s*[-\u2013\u2014]\s*(1\d{3}|20\d{2}|current|present)"
+    r"(?<!\d)(1\d{3}|20\d{2})\s*[-\u2013\u2014]\s*(?:ca?\.\s*)?(1\d{3}|20\d{2}|current|present)"
     r"(?![\w])",
     re.IGNORECASE,
 )
 
 
-def extract_year_range(text: str) -> tuple[int, int] | None:
-    """Return the first year range in text, such as ``1561-1910``.
+# Not the number of a film or a series ("M1951", "T2097"): a letter or two and
+# digits. "Census1940" is a year.
+_SINGLE_YEAR_RE = re.compile(
+    r"(?:^|[^\dA-Za-z]|[A-Za-z]{3})(1[5-9]\d{2}|20\d{2})(?!\d)"
+)
 
-    "current" and "present" as the end of a range are open-ended.
+
+def extract_year(text: str) -> str:
     """
-    match = _YEAR_RANGE_RE.search(text or "")
-    if not match:
-        return None
-    start = int(match.group(1))
-    end_text = match.group(2).lower()
-    end = 9999 if end_text in ("current", "present") else int(end_text)
-    return (start, end) if start <= end else None
+    Extract a 4-digit calendar year (1500-2099) from text, if present. The
+    ends of a range ("1822-1995") are bounds, not the year of anything.
+    """
+    match = _SINGLE_YEAR_RE.search(_YEAR_RANGE_RE.sub(" ", text or ""))
+    return match.group(1) if match else ""
+
+
+def extract_year_range(text: str) -> tuple[int, int] | None:
+    """Return the years that a text covers, such as ``1561-1910``.
+
+    Two ranges ("1917-1919, 1934-1948") are taken as one, from the first year
+    to the last. "current" and "present" as the end of a range are open-ended.
+    """
+    years: list[int] = []
+    for match in _YEAR_RANGE_RE.finditer(text or ""):
+        start = int(match.group(1))
+        end_text = match.group(2).lower()
+        end = 9999 if end_text in ("current", "present") else int(end_text)
+        if start <= end:
+            years += [start, end]
+    return (min(years), max(years)) if years else None
 
 
 _SHEET_PAGE_RE = re.compile(
@@ -311,17 +329,25 @@ def extract_sheet_page(text: str) -> str:
     return ""
 
 
+def detect_categories(text: str) -> list[str]:
+    """Detect every genealogical document category that keywords name."""
+    lower = re.sub(r"[\W_]+", " ", text or "").lower()
+    # Plurals count too: "Scotland, Marriages" is a marriage source.
+    return [
+        cat
+        for cat, kws in CATEGORY_KEYWORDS.items()
+        if any(re.search(rf"\b{re.escape(kw)}(?:s|es)?\b", lower) for kw in kws)
+    ]
+
+
 def detect_category(text: str) -> str:
     """Detect primary genealogical document category from keywords."""
-    if not text:
-        return ""
-    lower = re.sub(r"[\W_]+", " ", text).lower()
-    for cat, kws in CATEGORY_KEYWORDS.items():
-        for kw in kws:
-            # Plurals count too: "Scotland, Marriages" is a marriage source.
-            if re.search(rf"\b{re.escape(kw)}(?:s|es)?\b", lower):
-                return cat
-    return ""
+    return next(iter(detect_categories(text)), "")
+
+
+_ONLINE_TREE_RE = re.compile(
+    r"\b(?:wikitree|geni|(?:family|member) trees?)\b", re.IGNORECASE
+)
 
 
 def clean_name_token(text: str) -> str:
@@ -355,6 +381,8 @@ def extract_media_identity(media: Any, db: DbReadBase | None = None) -> MediaIde
             y = date_obj.get_year()
             if y:
                 year = str(y)
+
+    year_range = None if year else extract_year_range(combined_text)
 
     cat = detect_category(combined_text)
     sheet_page = extract_sheet_page(combined_text)
@@ -392,6 +420,7 @@ def extract_media_identity(media: Any, db: DbReadBase | None = None) -> MediaIde
         desc=desc,
         filename=stem,
         year=year,
+        year_range=year_range,
         category=cat,
         doc_type=cat or "document",
         surname=surname,
@@ -400,6 +429,16 @@ def extract_media_identity(media: Any, db: DbReadBase | None = None) -> MediaIde
         is_portrait=is_portrait,
         raw_tokens=tokens,
     )
+
+
+def _dates_the_record(event_type: str, category: str) -> bool:
+    """
+    Return whether an event of this type happened when the record was made. A
+    birth, death or marriage did for a record of just that; other records only
+    mention it, years later.
+    """
+    vital = detect_category(event_type)
+    return vital not in ("birth", "death", "marriage") or vital == category
 
 
 def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity:
@@ -422,7 +461,6 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
             src_author = str(src.get_author() or "").strip()
             src_pub = str(src.get_publication_info() or "").strip()
 
-    combined_text = f"{src_title} {page} {src_pub}"
     # The citation's own year comes first: its page ("Inverness, 1912,
     # entry 33"), then its date, then (below) its event's date. A source
     # title usually names a whole collection ("Scotland, Marriages,
@@ -432,7 +470,12 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
     title_text = f"{src_title} {src_pub}"
     year_range = extract_year_range(title_text)
     year = extract_year(page)
-    if not year and hasattr(citation, "get_date_object"):
+    # The date of an online tree's citation is the day someone looked at it.
+    if (
+        not year
+        and not _ONLINE_TREE_RE.search(title_text)
+        and hasattr(citation, "get_date_object")
+    ):
         date_obj = citation.get_date_object()
         if date_obj and hasattr(date_obj, "get_year"):
             y = date_obj.get_year()
@@ -441,12 +484,17 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
     if not year and year_range is None:
         year = extract_year(title_text)
 
-    cat = detect_category(combined_text)
+    # The title says what the collection is. A page can name others: "Records
+    # of the Bureau of the Census" is where veterans' schedules are kept.
+    cat = detect_category(src_title) or detect_category(f"{page} {src_pub}")
+    categories = set(detect_categories(f"{src_title} {page} {src_pub}"))
     sheet_page = extract_sheet_page(page)
 
     surnames: list[str] = []
     givens: list[str] = []
     event_types: list[str] = []
+    event_years: set[int] = set()
+    states_year = bool(year)
 
     # Inspect backlinks from citation to Person, Family, or Event
     if db and hasattr(db, "find_backlink_handles") and handle:
@@ -495,10 +543,13 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
                         e_type = str(event.get_type() or "")
                         if e_type and e_type not in event_types:
                             event_types.append(e_type)
-                        if not year and hasattr(event, "get_date_object"):
+                        if hasattr(event, "get_date_object"):
                             ed = event.get_date_object()
                             if ed and hasattr(ed, "get_year") and ed.get_year():
-                                year = str(ed.get_year())
+                                if not states_year:
+                                    event_years.add(ed.get_year())
+                                if not year and _dates_the_record(e_type, cat):
+                                    year = str(ed.get_year())
         except Exception:
             pass
 
@@ -530,7 +581,9 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
         page=page,
         year=year,
         year_range=year_range,
+        event_years=event_years,
         category=cat,
+        categories=categories,
         doc_type=cat or "document",
         surnames=surnames,
         givens=givens,
@@ -547,6 +600,11 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
 # Compatibility heuristic & scoring
 #
 # -------------------------------------------------------------------------
+def _words_of(text: str) -> set[str]:
+    """Return the words of a text, in lower case."""
+    return set(re.split(r"[\W_]+", text.lower()))
+
+
 def compute_citation_media_compatibility(
     media: MediaIdentity, citation: CitationIdentity
 ) -> CompatibilityResult:
@@ -564,7 +622,10 @@ def compute_citation_media_compatibility(
                     category=media.category.title()
                 )
             )
-        elif citation.category in INCOMPATIBLE_CATEGORIES.get(media.category, set()):
+        elif (
+            citation.category in INCOMPATIBLE_CATEGORIES.get(media.category, set())
+            and media.category not in citation.categories
+        ):
             score -= 50
             conflicts.append(
                 _(
@@ -587,10 +648,16 @@ def compute_citation_media_compatibility(
             )
 
     # 2. Chronological Year Matching
-    if media.year and citation.year:
+    citation_year = citation.year
+    if media.year and citation.event_years:
+        # The nearest event the citation is for, if that is the image's year.
+        nearest = min(citation.event_years, key=lambda y: abs(y - int(media.year)))
+        if abs(nearest - int(media.year)) <= 1:
+            citation_year = str(nearest)
+    if media.year and citation_year:
         try:
             m_yr = int(media.year)
-            c_yr = int(citation.year)
+            c_yr = int(citation_year)
             diff = abs(m_yr - c_yr)
             if diff == 0:
                 score += 30
@@ -602,7 +669,7 @@ def compute_citation_media_compatibility(
                 reasons.append(
                     _(
                         "Contemporary year match: {media_year} vs {citation_year} (+20)"
-                    ).format(media_year=media.year, citation_year=citation.year)
+                    ).format(media_year=media.year, citation_year=citation_year)
                 )
             elif diff > 1:
                 # Severity scales with distance
@@ -614,7 +681,7 @@ def compute_citation_media_compatibility(
                         "{citation_year} (diff {difference})"
                     ).format(
                         media_year=media.year,
-                        citation_year=citation.year,
+                        citation_year=citation_year,
                         difference=diff,
                     )
                 )
@@ -648,6 +715,22 @@ def compute_citation_media_compatibility(
         except ValueError:
             pass
 
+    elif media.year_range and citation.year:
+        # An image named after its collection: only a year outside it conflicts.
+        low, high = media.year_range
+        if not low <= int(citation.year) <= high:
+            score -= 30
+            conflicts.append(
+                _(
+                    "Year mismatch: citation is {citation_year}, outside the "
+                    "image's years {low}-{high}"
+                ).format(
+                    citation_year=citation.year,
+                    low=low,
+                    high=high if high != 9999 else _("present"),
+                )
+            )
+
     # 3. Surname & Family Matching
     if media.surname and citation.surnames:
         if media.surname in citation.surnames:
@@ -657,8 +740,9 @@ def compute_citation_media_compatibility(
                     surname=media.surname.title()
                 )
             )
-        else:
-            # Surnames exist in both but none match
+        elif media.surname not in _words_of(citation.source_title):
+            # Surnames exist in both but none match. A word of the source's
+            # title ("Lancaster, Pennsylvania, ... Records") is no surname.
             score -= 25
             conflicts.append(
                 _(
