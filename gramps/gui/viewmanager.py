@@ -185,7 +185,7 @@ _GWIZARD_TOOL_ORDER = (
     "gwizardgeni",  # GWizard Geni Merge
     "gwizardwikidata",  # GWizard Wikidata Merge
     "gwizardcanadiana",  # GWizard Canadiana Merge
-    "gwizardopensearch",  # GWizard OpenSearch Merge
+    "gwizardopenarchives",  # GWizard Open Archives Merge
     "gwizardantenati",  # GWizard Portale Antenati Merge
     "gwizardgenealogieonline",  # GWizard Genealogie Online Merge
     "gwizardrecordscan",  # Multi-Archive Record Scan
