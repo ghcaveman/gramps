@@ -376,14 +376,19 @@ User-visible features
     or sign-in. A CSV or JSON copy downloaded from there can be searched
     instead of the site.
 
-* **GWizard USGenWeb Cemetery Inscriptions Merge tool.** Search a cemetery
-  transcription on a USGenWeb county site for a person by surname and given
-  name. Paste the address of the cemetery's page into **Direct Page URL**;
-  the page must list its burials in a table. **Compare / Merge** opens the
-  selected burial in the File Merge window with its birth, death, burial,
-  citation, `USGenWeb ID` and link, to choose what to copy. State and county
-  alone open the county's own cemetery page, which on most sites only links
-  to the transcriptions, so the Multi-Archive scans find few records.
+* **GWizard USGenWeb Cemetery Inscriptions Merge tool.** Search the cemetery
+  transcriptions on a county's USGenWeb site by surname and given name. Fill
+  in the state and county, and the tool opens the county's site, follows its
+  cemetery links and reads the burials from tables, lists and plain text. The
+  first search of a county can take a few minutes, as the pages are read one
+  at a time; **Stop** keeps what was found, and searching again goes on from
+  there. Later searches of the same county are quick until the window is
+  closed. **Compare / Merge** opens the selected burial in the File Merge
+  window with its birth, death, burial, citation, `USGenWeb ID` and link, to
+  choose what to copy. County sites are known for Illinois, Kansas,
+  Minnesota, Missouri, Ohio, Pennsylvania and West Virginia; for others, paste
+  the address of a cemetery page or list. The Multi-Archive Record Scan
+  searches the counties in each person's places.
   * **Setup.** None: USGenWeb needs no API key, account or sign-in.
 
 * **Multi-Archive Record Scan.** Lists every person in the Family Tree
@@ -459,6 +464,10 @@ User-visible features
     merge window or a cited record directly, **Open Search...** opens a
     source's search window for the citation's person, the right-click
     menu offers the same, and **Export CSV...** saves the list.
+  * **Archives for one part of the world.** Open Archives is searched only
+    when the citation, or a place in its person's life, is Dutch or Belgian,
+    and Canadiana only when one is Canadian. Genealogie Online is searched
+    only for family tree citations.
 
 * **GWizard tools in a fixed menu order.** Under Tools > Family Tree
   Processing the GWizard tools are listed together, in the order they are
