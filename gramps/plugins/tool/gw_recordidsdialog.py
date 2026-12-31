@@ -155,7 +155,8 @@ class RecordIdsDialog(Gtk.Dialog):
                 _(
                     "Press 'Accept hints' to fill in the suggested IDs and links, "
                     "edit any as needed, then press 'Apply'. A citation's link is "
-                    "added as a note."
+                    "added as a note. An imported _FSLINK or _AMTID event is "
+                    "removed once the person has its ID and link."
                 )
             )
         )
@@ -204,6 +205,7 @@ class RecordIdsDialog(Gtk.Dialog):
                     "id_entry": id_entry,
                     "link_entry": link_entry,
                     "hint_label": hint_label,
+                    "remove_events": False,
                 }
             )
 
@@ -221,7 +223,9 @@ class RecordIdsDialog(Gtk.Dialog):
         filled = 0
         for target in self.row_targets:
             entry = target["entry"]
-            changed = False
+            changed = target["remove_events"] = bool(
+                entry["events"] and not entry["conflict"]
+            )
             for box, key in (
                 ("id_entry", "suggested_id"),
                 ("link_entry", "suggested_link"),
@@ -256,6 +260,7 @@ class RecordIdsDialog(Gtk.Dialog):
                     record_id=target["id_entry"].get_text(),
                     link=target["link_entry"].get_text(),
                     notes=notes,
+                    remove_events=target["remove_events"],
                 ):
                     applied.append(target)
         if not applied:
@@ -273,8 +278,9 @@ class RecordIdsDialog(Gtk.Dialog):
         for target in applied:
             target["id_entry"].set_text("")
             target["link_entry"].set_text("")
-            target["entry"].update(suggested_id="", suggested_link="")
-            target["hint_label"].set_text(str(_("Added")))
+            target["entry"].update(suggested_id="", suggested_link="", events=[])
+            target["remove_events"] = False
+            target["hint_label"].set_text(str(_("Done")))
         OkDialog(
             str(_("Record IDs and links added")),
             record_id_summary(len(applied)),
