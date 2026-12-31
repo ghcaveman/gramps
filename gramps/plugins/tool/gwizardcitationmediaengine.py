@@ -34,7 +34,6 @@ from __future__ import annotations
 import os
 import re
 import logging
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -1157,7 +1156,7 @@ def find_mixed_sources(db: DbReadBase) -> list[dict[str, Any]]:
     records under "Marriage Records". It happens when two sources of one
     publisher are merged. A single odd citation is left to the image check.
     """
-    found: dict[SourceHandle, Counter[str]] = {}
+    found: dict[SourceHandle, dict[str, list[CitationHandle]]] = {}
     for citation in db.iter_citations():
         handle = citation.get_reference_handle()
         if not handle:
@@ -1179,15 +1178,17 @@ def find_mixed_sources(db: DbReadBase) -> list[dict[str, Any]]:
         for text in texts:
             named = detect_categories(text)
             if named and not kinds.intersection(named) and named[0] in other:
-                found.setdefault(handle, Counter())[named[0]] += 1
+                found.setdefault(handle, {}).setdefault(named[0], []).append(
+                    CitationHandle(citation.get_handle())
+                )
                 break
             if kinds.intersection(named):
                 break
 
     rows = []
-    for handle, counts in found.items():
-        kind, number = counts.most_common(1)[0]
-        if number < 2:
+    for handle, by_kind in found.items():
+        kind, citations = max(by_kind.items(), key=lambda item: len(item[1]))
+        if len(citations) < 2:
             continue
         source = db.get_source_from_handle(handle)
         rows.append(
@@ -1196,7 +1197,8 @@ def find_mixed_sources(db: DbReadBase) -> list[dict[str, Any]]:
                 "source_id": source.get_gramps_id(),
                 "title": source.get_title(),
                 "kind": kind,
-                "number": number,
+                "number": len(citations),
+                "citations": citations,
             }
         )
     return sorted(rows, key=lambda row: (-row["number"], row["source_id"]))
@@ -1247,6 +1249,7 @@ def find_shared_death_images(db: DbReadBase) -> list[dict[str, Any]]:
                 "media_id": media.get_gramps_id(),
                 "media_name": name,
                 "people": people,
+                "years": years,
             }
         )
     return sorted(rows, key=lambda row: str(row["media_id"]))
