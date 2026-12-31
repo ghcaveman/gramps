@@ -133,5 +133,12 @@ to commit the selected changes to the open family tree. Cancel leaves the tree
 unchanged.
 
 The FamilySearch profile is loaded into a temporary source database for
-comparison. The merge adds its FamilySearch ID and source citation to the
+comparison, with the notes and sources of the person and their spouses. If
+FamilySearch does not give all of them, a message says so before the
+comparison opens. The merge adds its FamilySearch ID and source citation to the
 Gramps person as provenance.
+
+If the Gramps person is already linked to a different FamilySearch ID,
+**Apply** asks whether to keep that ID or change it to the incoming one. Either
+way, what you merge is cited to the incoming profile. The link to the profile
+is added only if you change the ID.

@@ -252,18 +252,32 @@ def cite(obj: Any, citation: Citation) -> bool:
 # Person-level data: ID attribute and profile link
 #
 # ------------------------------------------------------------
-def _ensure_id_attribute(person: Any, fs_id: str, result: ProvenanceResult) -> bool:
+def _ensure_id_attribute(
+    person: Any, fs_id: str, result: ProvenanceResult, replace: bool = False
+) -> bool:
     """
-    Add the FamilySearch ID attribute unless present; report a mismatch.
+    Add the FamilySearch ID attribute unless present. A different ID is
+    changed when ``replace`` is set, else left and reported as a conflict.
     """
-    for attr in person.get_attribute_list():
-        if str(attr.get_type()) in (ID_ATTRIBUTE, "FamilySearch ID"):
-            if attr.get_value().strip().upper() != fs_id:
-                result.conflicts.append(
-                    f"Person already has FamilySearch ID {attr.get_value()!r}, "
-                    f"new ID is {fs_id!r}; left unchanged"
-                )
-            return False
+    present = [
+        attr
+        for attr in person.get_attribute_list()
+        if str(attr.get_type()) in (ID_ATTRIBUTE, "FamilySearch ID")
+        and attr.get_value().strip()
+    ]
+    if present:
+        others = [attr for attr in present if attr.get_value().strip().upper() != fs_id]
+        if others and replace:
+            for attr in others:
+                attr.set_value(fs_id)
+            result.created.append("attribute")
+            return True
+        if others:
+            result.conflicts.append(
+                f"Person already has FamilySearch ID {others[0].get_value()!r}, "
+                f"new ID is {fs_id!r}; left unchanged"
+            )
+        return False
     attr = Attribute()
     attr.set_type(ID_ATTRIBUTE)
     attr.set_value(fs_id)
@@ -289,9 +303,15 @@ def _ensure_profile_link(person: Any, fs_id: str, result: ProvenanceResult) -> b
     return True
 
 
-def ensure_provenance(db: Any, trans: Any, person: Any, fs_id: str) -> ProvenanceResult:
+def ensure_provenance(
+    db: Any, trans: Any, person: Any, fs_id: str, replace_id: bool = False
+) -> ProvenanceResult:
     """
     Attach FamilySearch identity and provenance to person, idempotently.
+
+    A person linked to another profile keeps that ID unless ``replace_id``
+    is set. They then get the citation (data did come from this profile) but
+    not the profile link, which would name a second profile as theirs.
     """
     norm_id = normalize_fs_id(fs_id)
     result = ProvenanceResult()
@@ -299,8 +319,9 @@ def ensure_provenance(db: Any, trans: Any, person: Any, fs_id: str) -> Provenanc
     result.source = find_or_create_source(db, trans, result.repository, result)
     result.citation = find_or_create_citation(db, trans, result.source, norm_id, result)
 
-    _ensure_id_attribute(person, norm_id, result)
-    _ensure_profile_link(person, norm_id, result)
+    _ensure_id_attribute(person, norm_id, result, replace=replace_id)
+    if not result.conflicts:
+        _ensure_profile_link(person, norm_id, result)
     if cite(person, result.citation):
         result.created.append("person citation")
     if any(item in ("attribute", "link", "person citation") for item in result.created):

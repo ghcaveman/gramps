@@ -27,6 +27,7 @@ Unit tests for FamilySearch GWizard engine and provenance.
 # Standard Python modules
 #
 # -------------------------------------------------------------------------
+import copy
 import os
 import shutil
 import tempfile
@@ -222,6 +223,261 @@ class TestFamilySearchProvenance(unittest.TestCase):
         self.assertFalse(res2.changed)
         self.assertEqual(len(p.get_citation_list()), 1)
         self.assertEqual(len(p.get_url_list()), 1)
+
+
+# ------------------------------------------------------------
+#
+# FakeTreeSession
+#
+# ------------------------------------------------------------
+class FakeTreeSession:
+    """Answers FamilySearch requests from canned data, by address."""
+
+    fs_url = "https://www.familysearch.org"
+
+    def __init__(self, answers: dict[str, Any]) -> None:
+        """
+        Remember the answers: a dict is sent as JSON with status 200, a
+        number as that status with no content.
+        """
+        self.answers = answers
+        self.asked: list[str] = []
+
+    def get_url(self, url: str, headers: Any = None, params: Any = None) -> Any:
+        """Return the canned answer for an address (204 when there is none)."""
+        self.asked.append(url)
+        answer = self.answers.get(url, 204)
+        response = MagicMock()
+        response.headers = {}
+        response.status_code = answer if isinstance(answer, int) else 200
+        response.json.side_effect = lambda: (
+            {} if isinstance(answer, int) else copy.deepcopy(answer)
+        )
+        return response
+
+
+def john_smith_answers(fsid: str = "TEST-111") -> dict[str, Any]:
+    """Return the FamilySearch answers for a person with a note and a source."""
+    person = f"/platform/tree/persons/{fsid}"
+    return {
+        person: {
+            "persons": [
+                {
+                    "id": fsid,
+                    "gender": {"type": "http://gedcomx.org/Male"},
+                    "names": [
+                        {
+                            "id": fsid + "-name",
+                            "preferred": True,
+                            "nameForms": [
+                                {
+                                    "fullText": "John Smith",
+                                    "parts": [
+                                        {
+                                            "type": "http://gedcomx.org/Given",
+                                            "value": "John",
+                                        },
+                                        {
+                                            "type": "http://gedcomx.org/Surname",
+                                            "value": "Smith",
+                                        },
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        },
+        person
+        + "/notes": {
+            "persons": [
+                {
+                    "id": fsid,
+                    "notes": [
+                        {
+                            "id": fsid + "-note",
+                            "subject": "Trade",
+                            "text": "He was a cooper.",
+                        }
+                    ],
+                }
+            ]
+        },
+        person
+        + "/sources": {
+            "persons": [
+                {
+                    "id": fsid,
+                    "sources": [
+                        {
+                            "id": fsid + "-ref",
+                            "description": "#" + fsid + "-src",
+                            "descriptionId": fsid + "-src",
+                        }
+                    ],
+                }
+            ],
+            "sourceDescriptions": [
+                {
+                    "id": fsid + "-src",
+                    "titles": [{"value": "John Smith, Example Census, 1850"}],
+                    "citations": [{"value": "Example Census, 1850, page 4"}],
+                    "about": "https://familysearch.org/ark:/61903/1:1:TEST-REC",
+                }
+            ],
+        },
+    }
+
+
+# ------------------------------------------------------------
+#
+# TestFamilySearchDetails
+#
+# ------------------------------------------------------------
+class TestFamilySearchDetails(unittest.TestCase):
+    """
+    Test loading a profile's notes and sources, and linking its ID.
+    """
+
+    def setUp(self) -> None:
+        """Set up an in-memory Gramps database holding John Smith."""
+        self.db = make_database("sqlite")
+        self.db.load(":memory:")
+        self.target = Person()
+        name = Name()
+        name.set_first_name("John")
+        name.get_primary_surname().set_surname("Smith")
+        self.target.set_primary_name(name)
+        with DbTxn("Add target", self.db) as trans:
+            self.db.add_person(self.target, trans)
+
+    def tearDown(self) -> None:
+        """Close the database and forget the index of linked people."""
+        self.db.close()
+        fs_utilities.FS_INDEX_PEOPLE.clear()
+
+    def _load(self, session: Any, fsid: str = "TEST-111", **options: Any) -> Any:
+        """Return a wizard with this profile loaded, and its staged person."""
+        wizard = FamilySearchGWizard(self.db)
+        wizard._connect(query=fsid, session=session, **options)
+        wizard._load()
+        for handle in wizard.source_db.get_person_handles():
+            person = wizard.source_db.get_person_from_handle(handle)
+            if get_familysearch_id(person) == fsid:
+                return wizard, person
+        self.fail("Profile not loaded")
+
+    @staticmethod
+    def _source_ids(db: Any, person: Person) -> list[str]:
+        """Return the FamilySearch source IDs a person's citations hold."""
+        found = [
+            fs_utilities.get_fsftid(db.get_citation_from_handle(handle))
+            for handle in person.get_citation_list()
+        ]
+        return [value for value in found if value]
+
+    def _merge(
+        self, wizard: Any, person: Person, resolutions: dict[str, str]
+    ) -> Person:
+        """Merge the staged person into John Smith and return him."""
+        self.assertTrue(
+            wizard._apply(
+                source_person_handle=person.handle,
+                target_person_handle=self.target.handle,
+                resolutions=resolutions,
+            )
+        )
+        return self.db.get_person_from_handle(self.target.handle)
+
+    def test_notes_and_sources_are_loaded(self) -> None:
+        """Check a profile is staged with its note and its source."""
+        messages: list[str] = []
+        wizard, person = self._load(
+            FakeTreeSession(john_smith_answers()), progress=messages.append
+        )
+        self.assertEqual(self._source_ids(wizard.source_db, person), ["TEST-111-src"])
+        notes = [
+            wizard.source_db.get_note_from_handle(handle).get()
+            for handle in person.get_note_list()
+        ]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("He was a cooper.", notes[0])
+        self.assertEqual(wizard.context["load_failures"], 0)
+        self.assertTrue(messages)
+
+    def test_loading_again_does_not_double_details(self) -> None:
+        """Check a second look at a profile lists each detail once."""
+        session = FakeTreeSession(john_smith_answers())
+        self._load(session)
+        wizard, person = self._load(session)
+        self.assertEqual(len(self._source_ids(wizard.source_db, person)), 1)
+        self.assertEqual(len(person.get_note_list()), 1)
+
+    def test_details_can_be_left_out(self) -> None:
+        """Check notes and sources are not asked for when not wanted."""
+        session = FakeTreeSession(john_smith_answers("TEST-222"))
+        self._load(session, "TEST-222", include_notes=False, include_sources=False)
+        self.assertEqual(session.asked, ["/platform/tree/persons/TEST-222"])
+
+    def test_sources_reach_the_tree_once(self) -> None:
+        """Check merged sources are cited, and not again by a second merge."""
+        for _time in range(2):
+            wizard, person = self._load(FakeTreeSession(john_smith_answers()))
+            merged = self._merge(wizard, person, {"person_sources": "source"})
+            self.assertEqual(self._source_ids(self.db, merged), ["TEST-111-src"])
+        # The record, and the profile itself.
+        self.assertEqual(self.db.get_number_of_citations(), 2)
+
+    def test_failed_request_is_counted(self) -> None:
+        """Check a failed request is counted and the rest still loaded."""
+        answers = john_smith_answers("TEST-333")
+        answers["/platform/tree/persons/TEST-333/notes"] = 500
+        wizard, person = self._load(FakeTreeSession(answers), "TEST-333")
+        self.assertEqual(wizard.context["load_failures"], 1)
+        self.assertEqual(self._source_ids(wizard.source_db, person), ["TEST-333-src"])
+
+    def test_throttled_stops_asking(self) -> None:
+        """Check no more details are asked for after too many requests."""
+        answers = john_smith_answers("TEST-444")
+        answers["/platform/tree/persons/TEST-444/notes"] = 429
+        session = FakeTreeSession(answers)
+        wizard, _person = self._load(session, "TEST-444")
+        self.assertEqual(wizard.context["load_failures"], 2)
+        self.assertNotIn("/platform/tree/persons/TEST-444/sources", session.asked)
+
+    def _link_target(self, fsid: str) -> None:
+        """Link John Smith to this FamilySearch ID."""
+        fs_utilities.link_gramps_fs_id(self.db, self.target, fsid)
+
+    def test_other_id_is_kept(self) -> None:
+        """Check a person linked elsewhere keeps the ID and gains no link."""
+        self._link_target("TEST-999")
+        wizard, person = self._load(FakeTreeSession(john_smith_answers()))
+        merged = self._merge(wizard, person, {})
+        self.assertEqual(get_familysearch_id(merged), "TEST-999")
+        self.assertEqual(merged.get_url_list(), [])
+        pages = [
+            self.db.get_citation_from_handle(handle).get_page()
+            for handle in merged.get_citation_list()
+        ]
+        self.assertEqual(pages, ["TEST-111"])
+
+    def test_other_id_is_changed_when_asked(self) -> None:
+        """Check the ID is changed, in one attribute, when the user says so."""
+        self._link_target("TEST-999")
+        wizard, person = self._load(FakeTreeSession(john_smith_answers()))
+        wizard.context["replace_fs_id"] = True
+        merged = self._merge(wizard, person, {})
+        values = [
+            attribute.get_value()
+            for attribute in merged.get_attribute_list()
+            if str(attribute.get_type()) == "_FSFTID"
+        ]
+        self.assertEqual(values, ["TEST-111"])
+        self.assertEqual(len(merged.get_url_list()), 1)
+        self.assertNotIn("TEST-999", fs_utilities.FS_INDEX_PEOPLE)
+        self.assertEqual(fs_utilities.FS_INDEX_PEOPLE["TEST-111"], self.target.handle)
 
 
 # ------------------------------------------------------------

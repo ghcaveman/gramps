@@ -64,7 +64,7 @@ from gramps.gen.gwizard.gwizardfsmatch import (
 )
 from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
-from gramps.gui.dialog import ErrorDialog
+from gramps.gui.dialog import ErrorDialog, WarningDialog
 from gramps.gui.fs.manager import get_session
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     results_csv_name,
@@ -233,6 +233,7 @@ def merge_familysearch_person(
             include_spouses=True,
             include_notes=True,
             include_sources=True,
+            progress=status,
         ):
             return False, _("Could not configure connection to FamilySearch.")
         gwizard.run_step("load")
@@ -260,6 +261,17 @@ def merge_familysearch_person(
 
     if not source_handle:
         return False, _("No matching incoming person found in staging database.")
+
+    if gwizard.context.get("load_failures"):
+        WarningDialog(
+            _("Some notes or sources could not be loaded"),
+            _(
+                "FamilySearch did not give all the notes and sources of %s. You "
+                "can merge what is shown, or cancel and try again later."
+            )
+            % clean_fsid,
+            parent=parent,
+        )
 
     # Target candidate resolution
     resolved_target: str | None = target_handle
@@ -328,6 +340,9 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         self.dbstate = dbstate
         self.target_handle = target_handle
         self.client = client or FamilySearchInterface()
+        # True while a profile loads: the window is redrawn meanwhile, so its
+        # buttons could be used again.
+        self._loading = False
 
         content = self.get_content_area()
         content.set_spacing(10)
@@ -775,6 +790,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         """
         Execute search against FamilySearch.
         """
+        if self._loading:
+            return
         fs_id = extract_familysearch_id(self._term_value("fs_id"))
         givens = self._search_givens()
         given = "".join(givens)
@@ -883,7 +900,9 @@ class FamilySearchSearchDialog(Gtk.Dialog):
 
     def cb_response(self, _dialog: Any, response: int) -> None:
         """Run Compare / Merge without closing the search dialog."""
-        if response == RESPONSE_MERGE:
+        if self._loading:
+            self.stop_emission_by_name("response")
+        elif response == RESPONSE_MERGE:
             self.stop_emission_by_name("response")
             self.cb_merge()
         elif response == RESPONSE_SAVE_CSV:
@@ -930,14 +949,20 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         if not fs_id:
             return
 
-        merged, message = merge_familysearch_person(
-            self.dbstate,
-            fs_id,
-            self.target_handle,
-            parent=self,
-            client=self.client,
-            status=self._show_status,
-        )
+        if self._loading:
+            return
+        self._loading = True
+        try:
+            merged, message = merge_familysearch_person(
+                self.dbstate,
+                fs_id,
+                self.target_handle,
+                parent=self,
+                client=self.client,
+                status=self._show_status,
+            )
+        finally:
+            self._loading = False
         if merged and self.target_handle:
             self._prefill_entries()
         if message:

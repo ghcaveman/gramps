@@ -34,6 +34,12 @@ refused with HTTP 400):
 
 Person:
     GET /platform/tree/persons/{fsid}
+Its notes and sources (and those of each couple loaded with it, under
+/platform/tree/couple-relationships/{id}) are requests of their own:
+    GET /platform/tree/persons/{fsid}/notes
+    GET /platform/tree/persons/{fsid}/sources
+Each source then takes up to two more, for its date and collection
+(fetch_source_dates in gramps/gen/fs/fs_import/sources.py).
 The merge loads the person (and, when asked, parents, children and
 spouses for a number of generations) into an in-memory database through
 Gramps' fs Tree class, then opens the shared merge window.
