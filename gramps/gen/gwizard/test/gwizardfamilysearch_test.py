@@ -1141,6 +1141,137 @@ class TestFamilySearchGWizardFlow(unittest.TestCase):
         mock_session.logged = False
         self.assertFalse(client.is_authenticated())
 
+    def test_interface_search_cemetery_records_findagrave(self) -> None:
+        """Check searching FamilySearch Find a Grave indexed collection (2221801)."""
+        from gramps.gen.gwizard.gwizardfamilysearch import (
+            FS_COLLECTION_FINDAGRAVE,
+        )
+
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = {
+            "entries": [
+                {
+                    "id": "ARK-FG-1",
+                    "title": "Abraham Lincoln",
+                    "collectionUri": f"https://www.familysearch.org/platform/records/collections/{FS_COLLECTION_FINDAGRAVE}",
+                    "content": {
+                        "gedcomx": {
+                            "persons": [
+                                {
+                                    "id": "P-1",
+                                    "display": {
+                                        "name": "Abraham Lincoln",
+                                        "birthDate": "12 February 1809",
+                                        "deathDate": "15 April 1865",
+                                        "burialDate": "4 May 1865",
+                                        "burialPlace": "Oak Ridge Cemetery, Springfield, Sangamon, Illinois",
+                                    },
+                                    "facts": [
+                                        {
+                                            "type": "http://gedcomx.org/Burial",
+                                            "date": {"original": "4 May 1865"},
+                                            "place": {
+                                                "original": "Oak Ridge Cemetery, Springfield, Sangamon, Illinois"
+                                            },
+                                        }
+                                    ],
+                                }
+                            ],
+                            "sourceDescriptions": [
+                                {
+                                    "about": "https://www.findagrave.com/memorial/12345678/abraham-lincoln"
+                                }
+                            ],
+                        }
+                    },
+                }
+            ]
+        }
+        client = FamilySearchInterface(session=mock_session)
+        records = client.search_cemetery_records(
+            collection_id=FS_COLLECTION_FINDAGRAVE,
+            last_name="Lincoln",
+            death_date="1865",
+        )
+
+        mock_session.get_url.assert_called_once_with(
+            "/platform/records/search",
+            headers={"Accept": "application/x-gedcomx-atom+json"},
+            params={
+                "q.surname": "Lincoln",
+                "q.deathLikeDate": "+1865",
+                "q.collectionId": FS_COLLECTION_FINDAGRAVE,
+                "count": "25",
+            },
+        )
+        self.assertEqual(len(records), 1)
+        rec = records[0]
+        self.assertEqual(rec["name"], "Abraham Lincoln")
+        self.assertEqual(rec["provider"], "Find a Grave")
+        self.assertEqual(rec["memorial_id"], "12345678")
+        self.assertEqual(
+            rec["url"],
+            "https://www.findagrave.com/memorial/12345678/abraham-lincoln",
+        )
+        self.assertEqual(
+            rec["cemetery"],
+            "Oak Ridge Cemetery, Springfield, Sangamon, Illinois",
+        )
+
+    def test_interface_search_cemetery_records_billiongraves(self) -> None:
+        """Check searching FamilySearch BillionGraves indexed collection (2026977)."""
+        from gramps.gen.gwizard.gwizardfamilysearch import (
+            FS_COLLECTION_BILLIONGRAVES,
+        )
+
+        mock_session = MagicMock()
+        mock_session.get_url.return_value = {
+            "entries": [
+                {
+                    "id": "ARK-BG-1",
+                    "title": "Mary Lincoln",
+                    "collectionUri": f"https://www.familysearch.org/platform/records/collections/{FS_COLLECTION_BILLIONGRAVES}",
+                    "content": {
+                        "gedcomx": {
+                            "persons": [
+                                {
+                                    "id": "P-2",
+                                    "display": {
+                                        "name": "Mary Lincoln",
+                                        "birthDate": "1818",
+                                        "deathDate": "1882",
+                                        "burialPlace": "Oak Ridge Cemetery",
+                                    },
+                                    "fields": [
+                                        {
+                                            "label": "Memorial ID",
+                                            "values": [{"text": "87654321"}],
+                                        }
+                                    ],
+                                }
+                            ],
+                            "sourceDescriptions": [
+                                {"about": "https://billiongraves.com/grave/87654321"}
+                            ],
+                        }
+                    },
+                }
+            ]
+        }
+        client = FamilySearchInterface(session=mock_session)
+        records = client.search_cemetery_records(
+            collection_id=FS_COLLECTION_BILLIONGRAVES,
+            last_name="Lincoln",
+            death_date="1882",
+        )
+
+        self.assertEqual(len(records), 1)
+        rec = records[0]
+        self.assertEqual(rec["name"], "Mary Lincoln")
+        self.assertEqual(rec["provider"], "BillionGraves")
+        self.assertEqual(rec["memorial_id"], "87654321")
+        self.assertEqual(rec["url"], "https://billiongraves.com/grave/87654321")
+
 
 if __name__ == "__main__":
     unittest.main()
