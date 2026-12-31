@@ -88,6 +88,110 @@ _BARE_ID_REGEX = re.compile(r"\b([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
 _PERSON_PATH_REGEX = re.compile(r"/persons/([A-Za-z0-9]{4}-[A-Za-z0-9]{3,4})\b")
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
+# Official FamilySearch indexed collection IDs for cemetery memorials
+FS_COLLECTION_FINDAGRAVE = "2221801"
+FS_COLLECTION_BILLIONGRAVES = "2026977"
+
+_FINDAGRAVE_RE = re.compile(
+    r"findagrave\.com/(?:memorial/|cgi-bin/fg\.cgi\?[^\s]*id=)(\d{2,12})",
+    re.IGNORECASE,
+)
+_BILLIONGRAVES_RE = re.compile(
+    r"billiongraves\.com/(?:grave/(?:[^/\s]+/)?|record/(?:[^/\s]+/)?|cemetery-record/)(\d+)",
+    re.IGNORECASE,
+)
+
+
+def _parse_cemetery_record_entry(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """
+    Parse a FamilySearch Historical Records search entry from a cemetery index collection.
+    """
+    content = entry.get("content") or {}
+    gedcomx = content.get("gedcomx") or content.get("gedcomX") or {}
+    persons = gedcomx.get("persons") or entry.get("persons") or []
+    people = [p for p in persons if isinstance(p, dict)]
+    if not people:
+        return None
+    person = people[0]
+    display = person.get("display") or {}
+    name = str(
+        display.get("name") or display.get("fullName") or entry.get("title") or ""
+    ).strip()
+    if not name:
+        return None
+
+    # Check facts for Burial
+    facts = person.get("facts") or []
+    burial_date = str(display.get("burialDate") or "").strip()
+    burial_place = str(display.get("burialPlace") or "").strip()
+    for fact in facts:
+        ftype = str(fact.get("type") or "")
+        if "Burial" in ftype:
+            if not burial_date and fact.get("date"):
+                burial_date = str(fact.get("date", {}).get("original") or "")
+            if not burial_place and fact.get("place"):
+                burial_place = str(fact.get("place", {}).get("original") or "")
+
+    # Look for external URLs or memorial IDs in sourceDescriptions or fields
+    external_url = ""
+    memorial_id = ""
+    provider = ""
+    source_descs = gedcomx.get("sourceDescriptions") or []
+    for sd in source_descs:
+        about = str(sd.get("about") or "")
+        if "findagrave.com" in about.lower():
+            external_url = about
+            provider = "Find a Grave"
+            m = _FINDAGRAVE_RE.search(about)
+            if m:
+                memorial_id = m.group(1)
+        elif "billiongraves.com" in about.lower():
+            external_url = about
+            provider = "BillionGraves"
+            m = _BILLIONGRAVES_RE.search(about)
+            if m:
+                memorial_id = m.group(1)
+
+    # Check fields if memorial ID wasn't found in about URL
+    if not memorial_id:
+        fields = person.get("fields") or []
+        for f in fields:
+            f_vals = f.get("values") or []
+            f_label = str(f.get("label") or f.get("name") or "").lower()
+            val = str(f_vals[0].get("text") or "") if f_vals else ""
+            if "memorial" in f_label or "grave" in f_label:
+                if val.isdigit():
+                    memorial_id = val
+
+    # If collection is known from entry
+    collection_uri = str(entry.get("collectionUri") or "")
+    if FS_COLLECTION_FINDAGRAVE in collection_uri:
+        provider = provider or "Find a Grave"
+    elif FS_COLLECTION_BILLIONGRAVES in collection_uri:
+        provider = provider or "BillionGraves"
+
+    if not external_url and memorial_id:
+        if provider == "Find a Grave":
+            external_url = f"https://www.findagrave.com/memorial/{memorial_id}"
+        elif provider == "BillionGraves":
+            external_url = f"https://billiongraves.com/grave/{memorial_id}"
+
+    ark = str(entry.get("id") or person.get("id") or "")
+
+    return {
+        "id": ark,
+        "name": name,
+        "gender": str(display.get("gender") or "").strip(),
+        "birth_date": str(display.get("birthDate") or "").strip(),
+        "death_date": str(display.get("deathDate") or "").strip(),
+        "burial_date": burial_date,
+        "burial_place": burial_place,
+        "cemetery": burial_place,
+        "memorial_id": memorial_id,
+        "url": external_url,
+        "provider": provider,
+    }
+
 
 # ------------------------------------------------------------
 #
@@ -915,6 +1019,94 @@ class FamilySearchInterface:
             if result:
                 result.update(_relatives(str(p_data.get("id") or fid), gedcomx))
                 results.append(result)
+
+        return results
+
+    def search_cemetery_records(
+        self,
+        collection_id: str | None = None,
+        query: str = "",
+        first_name: str = "",
+        last_name: str = "",
+        birth_date: str = "",
+        death_date: str = "",
+        gender: str = "",
+        death_place: str = "",
+        limit: int = 25,
+    ) -> list[dict[str, Any]]:
+        """
+        Search FamilySearch Historical Records for cemetery and grave records
+        (Find a Grave Index, collection 2221801; BillionGraves Index, 2026977).
+
+        :param collection_id: Specific collection ID (e.g. FS_COLLECTION_FINDAGRAVE)
+            or None to search cemetery records.
+        :returns: List of result dicts with record ARK/ID, name, birth/death/burial dates,
+            cemetery name, cemetery place, external memorial ID, external URL, provider.
+        """
+        sess = self.session
+        if sess is None:
+            return []
+
+        clean_query = (query or "").strip()
+        params = _search_params(
+            query=clean_query,
+            first_name=first_name,
+            last_name=last_name,
+            birth_date=birth_date,
+            death_date=death_date,
+            gender=gender,
+            death_place=death_place,
+        )
+        if not params:
+            return []
+        if collection_id:
+            params["q.collectionId"] = str(collection_id)
+        params["count"] = str(limit)
+
+        headers = {"Accept": "application/x-gedcomx-atom+json"}
+        data: dict[str, Any] | None = None
+        get_url = getattr(sess, "get_url", None)
+        if callable(get_url):
+            try:
+                resp = get_url(
+                    "/platform/records/search",
+                    headers=headers,
+                    params=params,
+                )
+                data = _response_data(resp, _("record search"))
+            except Exception as err:
+                LOG.warning("FamilySearch record search request failed: %s", err)
+                raise
+        else:
+            get_json = getattr(sess, "get_jsonurl", None) or getattr(
+                sess, "get_json", None
+            )
+            if callable(get_json):
+                endpoint = "/platform/records/search?" + urlencode(params)
+                try:
+                    data = _response_data(
+                        get_json(endpoint, headers=headers), _("record search")
+                    )
+                except Exception as err:
+                    LOG.warning("FamilySearch record search request failed: %s", err)
+                    raise
+
+        if data is None:
+            raise RuntimeError(_("FamilySearch record search is unavailable."))
+
+        entries = data.get("entries")
+        if entries is None:
+            entries = (data.get("feed") or {}).get("entries")
+        if not isinstance(entries, list):
+            return []
+
+        results: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            rec_result = _parse_cemetery_record_entry(entry)
+            if rec_result:
+                results.append(rec_result)
 
         return results
 
