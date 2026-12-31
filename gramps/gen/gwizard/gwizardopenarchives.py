@@ -577,5 +577,5 @@ class OpenArchivesGWizard(GedGWizard):
         return persons_created
 
     def _apply(self, **kwargs: Any) -> bool:
-        """Apply selected merge differences to target database."""
-        return True
+        """Apply the resolutions, with the record's ID when its row is chosen."""
+        return self.apply_with_id("osid", OPENARCHIVES_ID_ATTRIBUTE, **kwargs)

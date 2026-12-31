@@ -252,3 +252,24 @@ class TestOpenArchivesLauncher(unittest.TestCase):
             mock_dialog_cls.assert_called_once()
         finally:
             db.close()
+
+    def test_window_for_a_dated_person(self) -> None:
+        """The search window opens for a person with a birth date."""
+        from gramps.gen.db import DbTxn
+        from gramps.gen.db.utils import make_database
+        from gramps.gen.lib import Event, EventRef, EventType, Person
+
+        db = make_database("sqlite")
+        db.load(":memory:")
+        self.addCleanup(db.close)
+        with DbTxn("Add person", db) as trans:
+            event = Event()
+            event.set_type(EventType.BIRTH)
+            event.get_date_object().set_yr_mon_day(1875, 3, 2)
+            ref = EventRef()
+            ref.set_reference_handle(db.add_event(event, trans))
+            person = Person()
+            person.set_birth_ref(ref)
+            handle = db.add_person(person, trans)
+        dialog = OpenArchivesSearchDialog(dbstate=Mock(db=db), target_handle=handle)
+        self.assertEqual(dialog.target_handle, handle)
