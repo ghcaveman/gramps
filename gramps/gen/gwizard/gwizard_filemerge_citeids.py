@@ -38,7 +38,7 @@ Record identifiers
 attributes, source title and the paths and descriptions of its images:
 FamilySearch ARKs and tree person IDs, NARA NAIDs, Chronicling America
 pages, Internet Archive items, DPLA and Europeana items, WikiTree and Geni
-profiles, Wikidata entities, Find a Grave memorials, and Ancestry
+profiles, Wikidata entities, Find a Grave memorials, VA burials, and Ancestry
 collection/record numbers and tree people. An identifier of an installed
 record source is a record the citation already cites, so it can be opened (or
 fetched) directly instead of searched for.
@@ -149,6 +149,7 @@ ID_WIKITREE = "wikitree"
 ID_GENI = "geni"
 ID_FINDAGRAVE = "findagrave"
 ID_BILLIONGRAVES = "billiongraves"
+ID_VA_BURIAL = "va_burial"
 ID_ANCESTRY = "ancestry"
 ID_ANCESTRY_PERSON = "ancestry_person"
 ID_WIKIDATA = "wikidata"
@@ -167,6 +168,7 @@ ID_SOURCES: dict[str, str] = {
     ID_GENI: "geni",
     ID_FINDAGRAVE: "familysearch",
     ID_BILLIONGRAVES: "familysearch",
+    ID_VA_BURIAL: "vaopendata",
     ID_ANCESTRY: "",
     ID_ANCESTRY_PERSON: "",
     ID_WIKIDATA: "wikidata",
@@ -187,6 +189,7 @@ CITED_KINDS = frozenset(
         ID_WIKITREE,
         ID_GENI,
         ID_WIKIDATA,
+        ID_VA_BURIAL,
     }
 )
 
@@ -233,6 +236,7 @@ class RecordId:
             ID_GENI: _("Geni profile"),
             ID_FINDAGRAVE: _("Find a Grave memorial"),
             ID_BILLIONGRAVES: _("BillionGraves record"),
+            ID_VA_BURIAL: _("VA burial record"),
             ID_ANCESTRY: _("Ancestry record"),
             ID_ANCESTRY_PERSON: _("Ancestry tree person"),
             ID_WIKIDATA: _("Wikidata entity"),
@@ -313,6 +317,12 @@ _BILLIONGRAVES_RE = (
         r"Billion\s*Graves[^\n]{0,60}?(?:record|grave|memorial|ID)\s*(?:ID|#|no\.?)?\s*[:#]?\s*(\d{3,12})\b",
         re.I,
     ),
+)
+# A record of the VA's Gravesite Locator data. A number after "VA" alone is not
+# one: "Richmond, VA 23220" is an address.
+_VA_BURIAL_RE = (
+    re.compile(r"data\.va\.gov/[^\s\"'<>]*[?&]decedent_id=(\d{1,12})\b", re.I),
+    re.compile(r"\bDecedent\s+ID\s*[:#]?\s*(\d{1,12})\b", re.I),
 )
 # Ancestry writes the two numbers of a record in either order, so they are
 # named: "db" is the collection (dbid), "rec" the record in it.
@@ -422,6 +432,11 @@ def extract_ids(text: str, where: str = "") -> list[RecordId]:
             ident = match.group(1)
             url = f"https://billiongraves.com/grave/{ident}"
             _add(found, RecordId(ID_BILLIONGRAVES, ident, ident, url, where))
+    for regex in _VA_BURIAL_RE:
+        for match in regex.finditer(text):
+            ident = match.group(1)
+            url = "https://www." + _ATTRIBUTE_KINDS["vadecedentid"][1] % ident
+            _add(found, RecordId(ID_VA_BURIAL, ident, ident, url, where))
     for regex in _ANCESTRY_RE:
         for match in regex.finditer(text):
             named = match.groupdict()
@@ -483,6 +498,7 @@ ATTRIBUTE_NAMES: dict[str, str] = {
     ID_GENI: "GENI_ID",
     ID_FINDAGRAVE: "Find a Grave ID",
     ID_BILLIONGRAVES: "BillionGraves ID",
+    ID_VA_BURIAL: "VA Decedent ID",
     ID_ANCESTRY: "_APID",
     ID_ANCESTRY_PERSON: "_AMTID",
     ID_WIKIDATA: "Wikidata ID",
@@ -511,6 +527,10 @@ _ATTRIBUTE_KINDS: dict[str, tuple[str, str]] = {
     "geniid": (ID_GENI, "geni.com/people/%s"),
     "findagraveid": (ID_FINDAGRAVE, "findagrave.com/memorial/%s"),
     "billiongravesid": (ID_BILLIONGRAVES, "billiongraves.com/grave/%s"),
+    "vadecedentid": (
+        ID_VA_BURIAL,
+        "data.va.gov/resource/3u66-fxug.json?decedent_id=%s",
+    ),
     "apid": (ID_ANCESTRY, "%s"),
     "amtid": (ID_ANCESTRY_PERSON, "%s"),
     "wikidataid": (ID_WIKIDATA, "wikidata.org/wiki/%s"),
@@ -876,6 +896,7 @@ _ID_TYPES: dict[str, str] = {
     ID_LOC_TITLE: TYPE_NEWSPAPER,
     ID_FINDAGRAVE: TYPE_CEMETERY,
     ID_BILLIONGRAVES: TYPE_CEMETERY,
+    ID_VA_BURIAL: TYPE_CEMETERY,
     ID_ANCESTRY_PERSON: TYPE_TREE,
 }
 
@@ -960,6 +981,7 @@ ROUTES: dict[str, dict[str, str]] = {
     TYPE_MILITARY: {
         "nara": ROUTE_YES,
         "familysearch": ROUTE_YES,
+        "vaopendata": ROUTE_YES,
         "ia": ROUTE_MAYBE,
         "dpla": ROUTE_MAYBE,
         "loc": ROUTE_MAYBE,
@@ -989,6 +1011,7 @@ ROUTES: dict[str, dict[str, str]] = {
         "ia": ROUTE_MAYBE,
     },
     TYPE_CEMETERY: {
+        "vaopendata": ROUTE_YES,
         "familysearch": ROUTE_MAYBE,
         "wikitree": ROUTE_MAYBE,
         "geni": ROUTE_MAYBE,
