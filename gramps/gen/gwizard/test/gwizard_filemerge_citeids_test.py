@@ -72,6 +72,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     ID_LOC_PAGE,
     ID_LOC_TITLE,
     ID_NARA,
+    ID_VA_BURIAL,
     ID_WIKIDATA,
     ID_WIKITREE,
     ROUTE_MAYBE,
@@ -221,6 +222,27 @@ class ExtractIdsTest(unittest.TestCase):
         self.assertEqual(route(TYPE_CEMETERY, "familysearch", fg_found), ROUTE_YES)
         self.assertEqual(route(TYPE_CEMETERY, "familysearch", found), ROUTE_YES)
 
+    def test_va_burial(self) -> None:
+        """A VA burial record by its address or number, for the VA's own scan."""
+        url = "https://www.data.va.gov/resource/3u66-fxug.json?decedent_id=8421099"
+        for text in (url, "VA Decedent ID: 8421099", "Decedent ID 8421099"):
+            with self.subTest(text=text):
+                found = extract_ids(text)
+                self.assertEqual(
+                    [(r.kind, r.key, r.url) for r in found],
+                    [(ID_VA_BURIAL, "8421099", url)],
+                )
+                self.assertEqual(cited_keys(found), {"vaopendata": ["8421099"]})
+                self.assertEqual(record_type("", found), TYPE_CEMETERY)
+        for kind in (TYPE_CEMETERY, TYPE_MILITARY):
+            self.assertEqual(route(kind, "vaopendata"), ROUTE_YES)
+
+    def test_virginia_is_not_the_va(self) -> None:
+        """A Virginia ZIP code or year, or a grave's number, is not a record."""
+        for text in ("Richmond, VA 23220", "Norfolk, VA 1864", "Gravesite 4417"):
+            with self.subTest(text=text):
+                self.assertEqual(extract_ids(text), [])
+
     def test_ancestry_apid(self) -> None:
         """A GEDCOM _APID gives collection and record."""
         self.assertEqual(_kinds("_APID 1,7884::1234567")[ID_ANCESTRY], "7884:1234567")
@@ -336,6 +358,12 @@ class AttributeIdsTest(unittest.TestCase):
                 "45678",
                 ID_BILLIONGRAVES,
                 "https://billiongraves.com/grave/45678",
+            ),
+            (
+                "VA Decedent ID",
+                "8421099",
+                ID_VA_BURIAL,
+                "https://www.data.va.gov/resource/3u66-fxug.json?decedent_id=8421099",
             ),
             (
                 "_APID",
