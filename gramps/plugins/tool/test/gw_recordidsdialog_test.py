@@ -64,6 +64,7 @@ from gramps.gen.lib import (
     Citation,
     Event,
     EventRef,
+    EventType,
     Name,
     Note,
     NoteType,
@@ -114,6 +115,8 @@ class RecordIdsBase(unittest.TestCase):
         attributes: tuple[tuple[str, str], ...] = (),
         links: tuple[str, ...] = (),
         ancestry_event: str = "",
+        fs_event: str = "",
+        event_note: str = "",
     ) -> PersonHandle:
         """Add John Smith with these attributes and Internet links."""
         person = Person()
@@ -133,10 +136,14 @@ class RecordIdsBase(unittest.TestCase):
             url.set_path(path)
             person.add_url(url)
         with DbTxn("person", self.db) as trans:
-            if ancestry_event:
+            for kind, text in (("_AMTID", ancestry_event), ("_FSLINK", fs_event)):
+                if not text:
+                    continue
                 event = Event()
-                event.set_type("_AMTID")
-                event.set_description(ancestry_event)
+                event.set_type(kind)
+                event.set_description(text)
+                if event_note:
+                    event.add_note(self.db.add_note(Note(event_note), trans))
                 ref = EventRef()
                 ref.set_reference_handle(self.db.add_event(event, trans))
                 person.add_event_ref(ref)
@@ -242,6 +249,66 @@ class PeopleTest(RecordIdsBase):
             ),
         )
         self.assertEqual(build_record_id_rows(self.db), [])
+
+    def test_event_is_removed(self) -> None:
+        """A link event goes once its person has the ID and link; undo restores."""
+        fs_ids = (("_FSFTID", "KWQS-BBZ"),)
+        people = [
+            self.person(fs_ids, fs_event=FS_PAGE),
+            self.person(fs_event=FS_PAGE),
+            self.person(fs_ids, (FS_PAGE,), fs_event=FS_PAGE),
+            self.person(ancestry_event="111:1030:222"),
+        ]
+        self.assertEqual(auto_record_ids(self.db), 4)
+        self.assertEqual(self.db.get_number_of_events(), 0)
+        for handle in people:
+            person = self.db.get_person_from_handle(handle)
+            self.assertEqual(person.get_event_ref_list(), [])
+        for handle in people[:3]:
+            self.assertEqual(self.person_state(handle), ([fs_ids[0]], [FS_PAGE]))
+        self.assertEqual(build_record_id_rows(self.db), [])
+        self.db.undo()
+        self.assertEqual(self.db.get_number_of_events(), 4)
+
+    def test_event_removal_keeps_birth(self) -> None:
+        """Removing an event does not lose which event is the birth."""
+        handle = self.person((("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE)
+        with DbTxn("birth", self.db) as trans:
+            person = self.db.get_person_from_handle(handle)
+            birth = Event()
+            birth.set_type(EventType.BIRTH)
+            ref = EventRef()
+            ref.set_reference_handle(self.db.add_event(birth, trans))
+            person.set_birth_ref(ref)
+            self.db.commit_person(person, trans)
+        auto_record_ids(self.db)
+        kept = self.db.get_person_from_handle(handle).get_birth_ref()
+        self.assertEqual(kept.ref, ref.ref)
+
+    def test_event_with_more_is_kept(self) -> None:
+        """An event with a note of its own gives the link but stays."""
+        handle = self.person(
+            (("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE, event_note="Seen in 2020"
+        )
+        self.assertEqual(auto_record_ids(self.db), 1)
+        self.assertEqual(self.person_state(handle)[1], [FS_PAGE])
+        self.assertEqual(self.db.get_number_of_events(), 1)
+        self.assertEqual(build_record_id_rows(self.db), [])
+
+    def test_event_naming_another_record(self) -> None:
+        """An ID and an event that differ are only reported."""
+        for links in ((), (FS_PAGE.replace("KWQS-BBZ", "LZZZ-999"),)):
+            with self.subTest(links=links):
+                handle = self.person(
+                    (("_FSFTID", "LZZZ-999"),), links, fs_event=FS_PAGE
+                )
+                before = self.person_state(handle)
+                rows = build_record_id_rows(self.db)
+                self.assertTrue(all(row["conflict"] for row in rows))
+                self.assertIn("_FSLINK", rows[0]["hint_text"])
+                self.assertEqual(auto_record_ids(self.db), 0)
+                self.assertEqual(self.person_state(handle), before)
+        self.assertEqual(self.db.get_number_of_events(), 2)
 
     def test_two_ancestry_trees(self) -> None:
         """A person can be in two trees; that is no conflict."""
@@ -430,6 +497,27 @@ class DialogTest(RecordIdsBase):
         dialog.cb_accept_hints(MagicMock())
         dialog.cb_apply(MagicMock())
         self.assertEqual(self.person_state(handle)[1], [FS_PAGE + "?lang=en"])
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_event_waits_for_accept(self, _ok: MagicMock) -> None:
+        """Apply removes an event only after Accept hints."""
+        self.person((("_FSFTID", "KWQS-BBZ"),), (FS_PAGE,), fs_event=FS_PAGE)
+        dialog = self._dialog()
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 1)
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 0)
+
+    @patch("gramps.plugins.tool.gw_recordidsdialog.OkDialog")
+    def test_event_stays_with_another_link(self, _ok: MagicMock) -> None:
+        """An event stays when the link typed is a different person's."""
+        self.person((("_FSFTID", "KWQS-BBZ"),), fs_event=FS_PAGE)
+        dialog = self._dialog()
+        dialog.row_targets[0]["link_entry"].set_text("https://example.com/smith")
+        dialog.cb_accept_hints(MagicMock())
+        dialog.cb_apply(MagicMock())
+        self.assertEqual(self.db.get_number_of_events(), 1)
 
     def test_nothing_to_do(self) -> None:
         """A tree without IDs opens a window that says so."""

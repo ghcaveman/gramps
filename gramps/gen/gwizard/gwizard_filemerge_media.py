@@ -50,6 +50,7 @@ from urllib.parse import urlparse
 #
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
+from gramps.gen.db import DbTxn
 from gramps.gen.types import MediaHandle
 from gramps.gen.utils.file import (
     create_checksum,
@@ -57,6 +58,7 @@ from gramps.gen.utils.file import (
     media_path,
     relative_path,
 )
+from .gwizard_filemerge_medianaming import is_file_path, media_title
 
 # -------------------------------------------------------------------------
 #
@@ -120,6 +122,23 @@ def _media_dir(db: Any) -> str:
         if _key(cased) == _key(full):
             return cased
     return full
+
+
+def title_media(db: Any) -> int:
+    """
+    Give the media of an incoming file a proper description where the import
+    could only use the file's path. Return how many were changed.
+    """
+    changed = []
+    for media in db.iter_media():
+        if is_file_path(media.get_description()):
+            media.set_description(media_title(db, media))
+            changed.append(media)
+    if changed:
+        with DbTxn("", db) as trans:
+            for media in changed:
+                db.commit_media(media, trans)
+    return len(changed)
 
 
 def mark_incoming(db: Any, incoming_file: str) -> None:
