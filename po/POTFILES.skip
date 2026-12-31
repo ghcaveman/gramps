@@ -835,6 +835,7 @@ gramps/plugins/tool/test/gw_notesfixdialog_test.py
 gramps/plugins/tool/test/gw_recordidsdialog_test.py
 gramps/plugins/tool/test/gw_repoconsolidatedialog_test.py
 gramps/plugins/tool/test/gw_repomergedialog_test.py
+gramps/plugins/tool/test/gw_sharedmediadialog_test.py
 gramps/plugins/tool/test/gw_sourcesfixdialog_test.py
 gramps/plugins/tool/test/gw_citationfix_e2e_test.py
 gramps/plugins/tool/test/gw_unpackcitationsdialog_test.py
