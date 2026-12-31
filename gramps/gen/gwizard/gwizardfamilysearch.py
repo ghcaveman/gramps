@@ -178,9 +178,67 @@ def _name_parts(person_data: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+def _ref_id(ref: Any) -> str:
+    """Return the person ID a relationship's reference names, or ""."""
+    if not isinstance(ref, dict):
+        return ""
+    resource = str(ref.get("resource") or "")
+    return str(ref.get("resourceId") or "") or re.split(r"[#/]", resource)[-1]
+
+
+def _relatives(fsid: str, gedcomx: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return the "parents" (fathers first) and "spouses" a search result gives
+    for its person, each a list of dicts with a name, given name and gender.
+    A kind with nobody is left out.
+    """
+    people = {
+        str(person.get("id") or ""): person
+        for person in gedcomx.get("persons") or []
+        if isinstance(person, dict)
+    }
+    found: dict[str, list[dict[str, str]]] = {"parents": [], "spouses": []}
+    seen: set[tuple[str, str]] = set()
+    for relationship in gedcomx.get("relationships") or []:
+        if not isinstance(relationship, dict):
+            continue
+        kind = str(relationship.get("type") or "").rsplit("/", 1)[-1]
+        first = _ref_id(relationship.get("person1"))
+        second = _ref_id(relationship.get("person2"))
+        if kind == "ParentChild" and second == fsid:
+            role, other = "parents", first
+        elif kind == "Couple" and fsid in (first, second):
+            role, other = "spouses", second if first == fsid else first
+        else:
+            continue
+        person = people.get(other)
+        if person is None or other == fsid or (role, other) in seen:
+            continue
+        seen.add((role, other))
+        parts = _name_parts(person)
+        display = person.get("display") or {}
+        name = str(display.get("name") or "").strip() or " ".join(
+            part for part in (parts.get("given"), parts.get("surname")) if part
+        )
+        if not name:
+            continue
+        gender = str(display.get("gender") or "") or str(
+            (person.get("gender") or {}).get("type") or ""
+        )
+        found[role].append(
+            {
+                "name": name,
+                "given": parts.get("given") or ("" if parts else name.split()[0]),
+                "gender": gender.rsplit("/", 1)[-1].casefold(),
+            }
+        )
+    found["parents"].sort(key=lambda parent: parent["gender"] == "female")
+    return {role: relatives for role, relatives in found.items() if relatives}
+
+
 def _search_result(
     fsid: str, person_data: dict[str, Any], fallback_name: str = ""
-) -> dict[str, str] | None:
+) -> dict[str, Any] | None:
     """
     Build a search result from FamilySearch display properties, with the
     "given" and "surname" of the name when FamilySearch gives them.
@@ -239,6 +297,17 @@ def _search_sex_value(value: str) -> str:
     return value.strip()
 
 
+# The search terms for relatives: the name used here -> FamilySearch's.
+RELATIVE_TERMS = {
+    "father_given": "q.fatherGivenName",
+    "father_surname": "q.fatherSurname",
+    "mother_given": "q.motherGivenName",
+    "mother_surname": "q.motherSurname",
+    "spouse_given": "q.spouseGivenName",
+    "spouse_surname": "q.spouseSurname",
+}
+
+
 def _search_params(
     query: str = "",
     first_name: str = "",
@@ -248,6 +317,7 @@ def _search_params(
     gender: str = "",
     birth_place: str = "",
     death_place: str = "",
+    relatives: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """
     Build the Tree Person Search query parameters (q.givenName, q.surname, ...).
@@ -256,6 +326,8 @@ def _search_params(
     with HTTP 400; each search term is now its own 'q.<term>' parameter.
     Free text with no explicit name is split into given names and a surname
     (its last word).
+
+    :param relatives: Names of the parents and a spouse, by RELATIVE_TERMS key.
     """
     params: dict[str, str] = {}
     given = " ".join(first_name.split())
@@ -276,6 +348,10 @@ def _search_params(
         ("q.deathLikeDate", _search_date_value(death_date)),
         ("q.deathLikePlace", " ".join(death_place.split())),
     ):
+        if value:
+            params[field] = value
+    for key, field in RELATIVE_TERMS.items():
+        value = " ".join(str((relatives or {}).get(key) or "").split())
         if value:
             params[field] = value
     return params
@@ -484,6 +560,19 @@ def get_familysearch_id(person: Any) -> str:
             if val:
                 return val.upper()
     return ""
+
+
+def linked_people(db: Any) -> dict[str, list[PersonHandle]]:
+    """
+    Return the people of a Family Tree linked to FamilySearch, by ID. More
+    than one person can hold the same ID, usually by mistake.
+    """
+    found: dict[str, list[PersonHandle]] = {}
+    for person in db.iter_people():
+        fsid = get_familysearch_id(person)
+        if fsid:
+            found.setdefault(fsid, []).append(PersonHandle(person.get_handle()))
+    return found
 
 
 # ------------------------------------------------------------
@@ -721,6 +810,7 @@ class FamilySearchInterface:
         birth_place: str = "",
         death_place: str = "",
         limit: int = 25,
+        relatives: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search FamilySearch Tree for matching individuals.
@@ -728,8 +818,11 @@ class FamilySearchInterface:
         :param query: Free-form search string or FSID.
         :param birth_date: Birth year or date constraint.
         :param death_date: Death year or date constraint.
+        :param relatives: Names of the parents and a spouse, by
+            RELATIVE_TERMS key.
         :returns: List of result dictionaries containing ID, name, lifespan,
-            gender, and birth/death dates and places.
+            gender, birth/death dates and places, and the "parents" and
+            "spouses" of people found by a search.
         """
         sess = self.session
         if sess is None:
@@ -749,6 +842,7 @@ class FamilySearchInterface:
             gender=gender,
             birth_place=birth_place,
             death_place=death_place,
+            relatives=relatives,
         )
         if not params:
             return []
@@ -801,7 +895,12 @@ class FamilySearchInterface:
             content = entry.get("content") or {}
             gedcomx = content.get("gedcomx") or content.get("gedcomX") or {}
             persons = gedcomx.get("persons") or entry.get("persons") or []
-            p_data = persons[0] if (persons and isinstance(persons[0], dict)) else {}
+            # The people listed are the one found and their relatives.
+            people = [person for person in persons if isinstance(person, dict)]
+            p_data = next(
+                (p for p in people if entry.get("id") and p.get("id") == entry["id"]),
+                people[0] if people else {},
+            )
 
             fid = extract_familysearch_id(
                 str(p_data.get("id") or "")
@@ -814,6 +913,7 @@ class FamilySearchInterface:
                 fid, p_data, str(entry.get("title") or "").strip() or fid
             )
             if result:
+                result.update(_relatives(str(p_data.get("id") or fid), gedcomx))
                 results.append(result)
 
         return results

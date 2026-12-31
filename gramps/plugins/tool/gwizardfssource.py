@@ -54,7 +54,11 @@ from gramps.gen.gwizard.gwizardfamilysearch import (
     extract_familysearch_id,
     get_familysearch_id,
 )
-from gramps.gen.gwizard.gwizardfsmatch import candidate_from_result
+from gramps.gen.gwizard.gwizardfsmatch import (
+    candidate_from_result,
+    known_given,
+    known_surname,
+)
 from gramps.gen.gwizard.gwizardfsprovenance import profile_url
 from gramps.gen.types import PersonHandle
 
@@ -87,7 +91,8 @@ class FamilySearchSource(RecordSource):
     # had an empty record, shown as n/a).
     # 2: surnames are FamilySearch's own, not the last word of the name
     # (double surnames and names ending in "Jr." were scored too low).
-    results_version = 2
+    # 3: the parents and a spouse are searched on.
+    results_version = 3
     has_links = True
     searches_other_names = True
     search_limit = 20
@@ -184,8 +189,8 @@ class FamilySearchSource(RecordSource):
     def search(self, query: RecordQuery) -> list[SourceMatch]:
         """
         Search FamilySearch for candidates matching the query: the first
-        given name and birth surname, with the birth and death years and
-        the gender when known. FamilySearch ranks by how well each part
+        given name and birth surname, with the birth and death years, the
+        gender, the parents' given names and the first spouse when known. FamilySearch ranks by how well each part
         fits rather than requiring it, so every known part sharpens the
         ranking without hiding people whose profile lacks it.
 
@@ -196,6 +201,14 @@ class FamilySearchSource(RecordSource):
         surname = query.surnames[0] if query.surnames else ""
         birth = str(query.birth_year) if query.birth_year else ""
         death = str(query.death_year) if query.death_year else ""
+
+        spouse = query.spouses[0] if query.spouses else ("", "")
+        relatives = {
+            "father_given": known_given(query.father_first_name),
+            "mother_given": known_given(query.mother_first_name),
+            "spouse_given": known_given(spouse[0]),
+            "spouse_surname": known_surname(spouse[1]),
+        }
 
         others = list(getattr(query, "other_givens", []) or [])
 
@@ -212,6 +225,7 @@ class FamilySearchSource(RecordSource):
                     death_date=death,
                     gender=query.gender or "",
                     limit=self.search_limit,
+                    relatives=relatives,
                 )
         except FamilySearchAuthenticationError:
             self.forget_client()

@@ -47,26 +47,35 @@ from gi.repository import Pango
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.gwizard.gwizard_base import RecordQuery, surname_text
-from gramps.gen.gwizard.gwizard_filemerge_recordscan import other_given_names
+from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
+    other_given_names,
+    spouse_names,
+)
 from gramps.gen.gwizard.gwizardfamilysearch import (
+    RELATIVE_TERMS,
     FamilySearchAuthenticationError,
     FamilySearchGWizard,
     FamilySearchInterface,
     extract_familysearch_id,
     get_familysearch_id,
     is_familysearch_id,
+    linked_people,
 )
 from gramps.gen.gwizard.gwizardfsmatch import (
     ID_MATCH_SORT_SCORE,
     id_match_text,
+    known_given,
+    known_surname,
     match_text,
-    score_result,
+    relatives_text,
+    score_with_relatives,
 )
 from gramps.gen.types import PersonHandle
 from gramps.gen.lib import NameType, Person
 from gramps.gui.dialog import ErrorDialog, WarningDialog
 from gramps.gui.fs.manager import get_session
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    ask_copyable_question,
     results_csv_name,
     save_tree_as_csv,
 )
@@ -91,6 +100,12 @@ SEARCH_TERM_DEFAULTS: dict[str, bool] = {
     "death_year": False,
     "death_place": False,
     "fs_id": True,
+    "father_given": True,
+    "father_surname": True,
+    "mother_given": True,
+    "mother_surname": True,
+    "spouse_given": True,
+    "spouse_surname": True,
 }
 
 
@@ -99,6 +114,32 @@ SEARCH_TERM_DEFAULTS: dict[str, bool] = {
 # Helper functions
 #
 # ------------------------------------------------------------
+def _relative_defaults(db: Any, person: Any) -> dict[str, str]:
+    """
+    Return the names of the person's parents (main family) and first spouse,
+    by search term. Placeholders such as "Unknown" are left out.
+    """
+    found: dict[str, str] = {}
+    family_handle = person.get_main_parents_family_handle()
+    family = db.get_family_from_handle(family_handle) if family_handle else None
+    if family:
+        for role, handle in (
+            ("father", family.get_father_handle()),
+            ("mother", family.get_mother_handle()),
+        ):
+            parent = db.get_person_from_handle(handle) if handle else None
+            if parent:
+                name = parent.get_primary_name()
+                found[role + "_given"] = known_given(str(name.get_first_name() or ""))
+                found[role + "_surname"] = known_surname(surname_text(name))
+    for given, surname in spouse_names(db, person):
+        found["spouse_given"] = known_given(given)
+        found["spouse_surname"] = known_surname(surname)
+        if found["spouse_given"] or found["spouse_surname"]:
+            break
+    return found
+
+
 def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
     """
     Extract default search values (names, dates, FSID) from a Person.
@@ -114,9 +155,15 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
         "fs_id": "",
         "birth_place": "",
         "death_place": "",
+        **dict.fromkeys(RELATIVE_TERMS, ""),
     }
     if not person:
         return defaults
+    if db:
+        try:
+            defaults.update(_relative_defaults(db, person))
+        except Exception:
+            LOG.warning("Could not read the person's relatives", exc_info=True)
 
     pname = person.get_primary_name()
     if pname:
@@ -192,6 +239,37 @@ def _extract_person_search_defaults(db: Any, person: Any) -> dict[str, str]:
 # merge_familysearch_person
 #
 # ------------------------------------------------------------
+def _person_text(db: Any, handle: PersonHandle) -> str:
+    """Return a tree person's name and Gramps ID, such as "John Smith [I0001]"."""
+    person = db.get_person_from_handle(handle)
+    name = person.get_primary_name().get_name()
+    return f"{name} [{person.get_gramps_id()}]"
+
+
+def _confirm_second_link(
+    db: Any, fsid: str, others: list[PersonHandle], parent: Any
+) -> bool:
+    """
+    Ask whether to merge a profile that other people in the tree are linked
+    to, and return the answer.
+    """
+    return ask_copyable_question(
+        _("This FamilySearch profile is already linked to someone else"),
+        _(
+            "%(fsid)s is linked to: %(people)s.\n\n"
+            "This may be the same person twice in your family tree, or one of "
+            "the links may be wrong. If you go on, more than one person can end "
+            "up with the details and FamilySearch ID of this profile.\n\n"
+            "Merge it anyway?"
+        )
+        % {
+            "fsid": fsid,
+            "people": ", ".join(_person_text(db, handle) for handle in others),
+        },
+        parent=parent,
+    )
+
+
 def merge_familysearch_person(
     dbstate: Any,
     fsid: str,
@@ -204,7 +282,11 @@ def merge_familysearch_person(
     """
     Load a FamilySearch profile and open the side-by-side merge dialog.
 
-    :param target_handle: Handle of target person in tree (or None to add new).
+    Asks first when someone else in the tree is linked to the profile.
+
+    :param target_handle: Handle of target person in tree. With None it is
+        the person linked to the profile, else the best match, else the
+        profile is added as a new person.
     :returns: Tuple of (applied, message).
     """
 
@@ -217,10 +299,25 @@ def merge_familysearch_person(
     if not clean_fsid:
         return False, _("A valid FamilySearch ID is required.")
 
-    show(_("Loading details for '%s' from FamilySearch...") % clean_fsid)
     db = dbstate.db if dbstate else None
     if not db:
         return False, _("No open database available for merge.")
+
+    resolved_target: str | None = target_handle
+    if resolved_target:
+        try:
+            if not db.get_person_from_handle(resolved_target):
+                resolved_target = None
+        except Exception:
+            resolved_target = None
+    owners = linked_people(db).get(clean_fsid, [])
+    if owners and not resolved_target:
+        resolved_target = owners[0]
+    others = [handle for handle in owners if handle != resolved_target]
+    if others and not _confirm_second_link(db, clean_fsid, others, parent):
+        return False, _("%s was not merged.") % clean_fsid
+
+    show(_("Loading details for '%s' from FamilySearch...") % clean_fsid)
 
     try:
         gwizard = FamilySearchGWizard(db)
@@ -273,15 +370,6 @@ def merge_familysearch_person(
             parent=parent,
         )
 
-    # Target candidate resolution
-    resolved_target: str | None = target_handle
-    if resolved_target:
-        try:
-            if not db.get_person_from_handle(resolved_target):
-                resolved_target = None
-        except Exception:
-            resolved_target = None
-
     if not resolved_target:
         matches = gwizard.match(PersonHandle(source_handle))
         if matches:
@@ -333,7 +421,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             modal=True,
             destroy_with_parent=True,
         )
-        self.set_default_size(950, 600)
+        self.set_default_size(1200, 660)
         self.set_resizable(True)
 
         self.uistate = uistate
@@ -363,9 +451,19 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         search_grid.set_row_spacing(4)
         self.term_checks: dict[str, Any] = {}
         self.term_entries: dict[str, Any] = {}
-        for index, (key, label, placeholder, tooltip, width) in enumerate(
-            self._term_specs()
-        ):
+        # The relatives stand in a row of their own, below the person's terms.
+        relative_grid = Gtk.Grid()
+        relative_grid.set_column_spacing(8)
+        relative_grid.set_row_spacing(4)
+        placed = [
+            (search_grid, index % 5, index // 5, spec)
+            for index, spec in enumerate(self._term_specs())
+        ] + [
+            (relative_grid, index, 0, spec)
+            for index, spec in enumerate(self._relative_specs())
+        ]
+        for grid, column, line, spec in placed:
+            key, label, placeholder, tooltip, width = spec
             check = Gtk.CheckButton(label=label, use_underline=True)
             check.set_tooltip_text(
                 _("Include this term in the search. Unchecked terms are kept.")
@@ -385,7 +483,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             field_box.set_hexpand(True)
             field_box.pack_start(check, False, False, 0)
             field_box.pack_start(entry, False, False, 0)
-            search_grid.attach(field_box, index % 5, index // 5, 1, 1)
+            grid.attach(field_box, column, line, 1, 1)
 
             self.term_checks[key] = check
             self.term_entries[key] = entry
@@ -412,6 +510,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         self.search_button.connect("clicked", self.cb_search)
 
         content.pack_start(search_grid, False, False, 0)
+        content.pack_start(relative_grid, False, False, 0)
 
         # 3. Search status and help, with Reset and Search at its end
         self.status_label = Gtk.Label(label="")
@@ -442,7 +541,12 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         # 6: Death Place (str)
         # 7: Match (str), such as "92%" or "100% (FamilySearch ID)"
         # 8: Match score (float), for sorting the Match column
-        self.store = Gtk.ListStore(str, str, str, str, str, str, str, str, float)
+        # 9: Parents (str)
+        # 10: Spouses (str)
+        # 11: Linked to (str), the tree people linked to the profile
+        self.store = Gtk.ListStore(
+            str, str, str, str, str, str, str, str, float, str, str, str
+        )
         self.tree_view = Gtk.TreeView(model=self.store)
         self.tree_view.set_headers_visible(True)
         self.tree_view.set_vexpand(True)
@@ -459,9 +563,12 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             (_("Birth Place"), 4, 150),
             (_("Death Date"), 5, 110),
             (_("Death Place"), 6, 150),
+            (_("Parents"), 9, 170),
+            (_("Spouse"), 10, 130),
+            (_("Linked to"), 11, 120),
         ):
             renderer = Gtk.CellRendererText()
-            expand = col_idx in (1, 4, 6)
+            expand = col_idx in (1, 4, 6, 9, 10, 11)
             if expand:
                 renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(col_title, renderer, text=col_idx)
@@ -596,6 +703,59 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             ),
         ]
 
+    @staticmethod
+    def _relative_specs() -> list[tuple[str, str, str, str, int]]:
+        """Return the search fields for relatives, as in _term_specs."""
+        surname = _("Surname")
+        given = _("Given name")
+        return [
+            (
+                "father_given",
+                _("Father's First Name"),
+                given,
+                _("The father's given names."),
+                14,
+            ),
+            (
+                "father_surname",
+                _("Father's Last Name"),
+                surname,
+                _("The father's surname."),
+                14,
+            ),
+            (
+                "mother_given",
+                _("Mother's First Name"),
+                given,
+                _("The mother's given names."),
+                14,
+            ),
+            (
+                "mother_surname",
+                _("Mother's Last Name"),
+                surname,
+                _("The mother's surname, usually her maiden name on FamilySearch."),
+                14,
+            ),
+            (
+                "spouse_given",
+                _("Spouse's First Name"),
+                given,
+                _("The given name of a husband or wife."),
+                14,
+            ),
+            (
+                "spouse_surname",
+                _("Spouse's Last Name"),
+                surname,
+                _(
+                    "The surname of a husband or wife; a wife is usually under "
+                    "her maiden name on FamilySearch."
+                ),
+                14,
+            ),
+        ]
+
     def _apply_default_terms(self) -> None:
         """Check the default search terms and disable unchecked entries."""
         for key, check in self.term_checks.items():
@@ -625,9 +785,9 @@ class FamilySearchSearchDialog(Gtk.Dialog):
 
     def _match_query(self) -> RecordQuery:
         """
-        Return the details to score results against: the names, years and
-        gender in the search boxes (filled from the target person), checked
-        or not.
+        Return the details to score results against: the names, years, gender
+        and relatives in the search boxes (filled from the target person),
+        checked or not.
         """
 
         def text(key: str) -> str:
@@ -648,6 +808,9 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             birth_year=year("birth_year"),
             death_year=year("death_year"),
             gender=text("gender").casefold(),
+            father_first_name=text("father_given"),
+            mother_first_name=text("mother_given"),
+            spouses=[(text("spouse_given"), text("spouse_surname"))],
         )
 
     @staticmethod
@@ -677,16 +840,42 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                 res.get("death_date") or "",
                 res.get("death_place") or "",
             ]
+            relatives = [relatives_text(res, kind) for kind in ("parents", "spouses")]
             if fs_id and fid == fs_id:
-                id_row = row + [id_match_text(), ID_MATCH_SORT_SCORE]
+                id_row = row + [id_match_text(), ID_MATCH_SORT_SCORE] + relatives
             elif query.has_name():
-                result = score_result(query, res)
-                scored.append((result.score, row + [match_text(result), result.score]))
+                result = score_with_relatives(query, res)
+                match = [match_text(result), result.score]
+                scored.append((result.score, row + match + relatives))
             else:
-                scored.append((-1.0, row + ["-", -1.0]))
+                scored.append((-1.0, row + ["-", -1.0] + relatives))
         scored.sort(key=lambda item: item[0], reverse=True)
         rows = [row for _score, row in scored]
         return [id_row] + rows if id_row else rows
+
+    def _linked_texts(self) -> dict[str, str]:
+        """
+        Return the tree people linked to each FamilySearch ID, as text for
+        the "Linked to" column.
+        """
+        db = self.dbstate.db if self.dbstate else None
+        if not db:
+            return {}
+        try:
+            return {
+                fsid: "; ".join(
+                    (
+                        _("This person")
+                        if handle == self.target_handle
+                        else _person_text(db, handle)
+                    )
+                    for handle in handles
+                )
+                for fsid, handles in linked_people(db).items()
+            }
+        except Exception:
+            LOG.warning("Could not read the linked people", exc_info=True)
+            return {}
 
     def _update_target_label(self) -> None:
         """
@@ -740,6 +929,8 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             self.term_entries["death_year"].set_text(defaults["death_year"])
             self.term_entries["death_place"].set_text(defaults["death_place"])
             self.fs_id_entry.set_text(defaults["fs_id"])
+            for key in RELATIVE_TERMS:
+                self.term_entries[key].set_text(defaults[key])
         elif default_query:
             query = default_query.strip()
             extracted_id = extract_familysearch_id(query)
@@ -801,9 +992,15 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         birth_place = self._term_value("birth_place")
         death = self._term_value("death_year")
         death_place = self._term_value("death_place")
+        relatives = {key: self._term_value(key) for key in RELATIVE_TERMS}
+        # Sent only when there are some.
+        extra: dict[str, Any] = (
+            {"relatives": relatives} if any(relatives.values()) else {}
+        )
 
         if not (
             fs_id
+            or extra
             or given
             or surname
             or gender
@@ -840,6 +1037,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
         try:
             if (
                 given
+                or extra
                 or surname
                 or birth
                 or gender
@@ -858,6 +1056,7 @@ class FamilySearchSearchDialog(Gtk.Dialog):
                             birth_place=birth_place,
                             death_place=death_place,
                             limit=25,
+                            **extra,
                         )
                     )
             if fs_id:
@@ -874,8 +1073,9 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             return
 
         rows = self._ranked_rows(results, fs_id, self._match_query())
+        linked = self._linked_texts()
         for row in rows:
-            self.store.append(row)
+            self.store.append(row + [linked.get(row[0], "")])
 
         count = len(rows)
         if count > 0:
@@ -963,6 +1163,10 @@ class FamilySearchSearchDialog(Gtk.Dialog):
             )
         finally:
             self._loading = False
+        if merged:
+            linked = self._linked_texts()
+            for row in self.store:
+                row[11] = linked.get(row[0], "")
         if merged and self.target_handle:
             self._prefill_entries()
         if message:
