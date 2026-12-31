@@ -167,6 +167,16 @@ class _FakeLabel(_Lenient):
         """Remember the markup."""
         self.markup = val
 
+    def get_text(self) -> str:
+        """Return the text."""
+        return self.text
+
+    def create_pango_layout(self, _text: str) -> MagicMock:
+        """Return a layout that measures as one short line."""
+        layout = MagicMock()
+        layout.get_pixel_size.return_value = (300, 20)
+        return layout
+
     def set_use_markup(self, val: bool) -> None:
         """Accept the call and do nothing."""
         pass
