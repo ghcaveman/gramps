@@ -33,7 +33,7 @@ import shutil
 import tempfile
 import unittest
 from typing import Any, cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 # -------------------------------------------------------------------------
 #
@@ -452,6 +452,155 @@ class MergeDialogPictureTest(MergeDialogTestCase):
         missing = self.dialog._find_dangling_references()
         self.assertEqual(len(missing["media"]), 1)
         self.assertEqual(missing["citation"], [])
+
+
+# A Mary with a father, whose records are filled in by the tests.
+FAMILY_GED = """0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Mary /Smith/
+1 SEX F
+1 FAMC @F1@%(mary)s
+0 @I2@ INDI
+1 NAME John /Smith/
+1 SEX M
+1 FAMS @F1@
+1 BIRT
+2 DATE 1855
+2 PLAC %(place)s
+0 @F1@ FAM
+1 HUSB @I2@
+1 CHIL @I1@
+0 TRLR
+"""
+FULL_PLACE = "Springfield, Clark, Ohio, USA"
+
+
+# ------------------------------------------------------------
+#
+# MergeDialogRelativeTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogRelativeTest(MergeDialogTestCase):
+    """A relative known in more detail opens in a window of their own."""
+
+    def _open_family(self, tree_place: str, place: str) -> None:
+        """Open Mary's window; her father John was born at these places."""
+        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+        self.tree = cast(
+            Any,
+            import_as_dict(
+                self._write(FAMILY_GED % {"mary": "", "place": tree_place}), User()
+            ),
+        )
+        self.addCleanup(self.tree.close)
+        self.gwizard = GedGWizard(self.tree)
+        text = FAMILY_GED % {"mary": "\n1 OCCU Teacher", "place": place}
+        self.gwizard.run_step("connect", gedcom_path=self._write(text))
+        self.gwizard.run_step("load")
+        self.incoming = self.gwizard.context["source_db"]
+        self.addCleanup(self.incoming.close)
+        self.dialog = GWizardMergeDialog(
+            Mock(db=self.tree),
+            self.gwizard,
+            self._named(self.incoming, "Mary").handle,
+            self._named(self.tree, "Mary").handle,
+        )
+        self.addCleanup(self.dialog.destroy)
+
+    @staticmethod
+    def _named(db: Any, first: str) -> Any:
+        """Return the person with this first name."""
+        return next(
+            person
+            for person in db.iter_people()
+            if person.get_primary_name().get_first_name() == first
+        )
+
+    def _compare_buttons(self, dialog: Any) -> list[Any]:
+        """Return the "Compare..." buttons of a merge window."""
+        return [
+            child
+            for child in dialog._grid.get_children()
+            if isinstance(child, Gtk.Button) and child.get_label() == "Compare..."
+        ]
+
+    def _birthplace(self) -> str:
+        """Return the birthplace of the tree's John."""
+        john = self._named(self.tree, "John")
+        event = self.tree.get_event_from_handle(john.get_birth_ref().ref)
+        place = self.tree.get_place_from_handle(event.get_place_handle())
+        return str(place.get_name().get_value())
+
+    def _click_compare(self, act: Any) -> None:
+        """Click the button, with ``act`` in place of the user."""
+        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+        (button,) = self._compare_buttons(self.dialog)
+        with patch.object(GWizardMergeDialog, "run", autospec=True, side_effect=act):
+            button.clicked()
+
+    def _merge_birth(self, dialog: Any) -> Any:
+        """Take the incoming birth and apply, as the user would."""
+        dialog.cb_field_clicked(dialog._key_buttons["birth_event"][0], "birth_event")
+        answers: list[Any] = []
+        with (
+            patch.object(dialog, "response", answers.append),
+            patch.object(
+                dialog,
+                "_find_dangling_references",
+                return_value={
+                    kind: []
+                    for kind in ("citation", "source", "note", "media", "repository")
+                },
+            ),
+        ):
+            dialog.cb_apply(dialog._btn_apply)
+        return answers[0]
+
+    def test_button_only_for_more_incoming_detail(self) -> None:
+        """The father's row has the button only when there is more to take."""
+        for tree_place, place, count in (
+            ("Ohio, USA", FULL_PLACE, 1),
+            (FULL_PLACE, "Ohio, USA", 0),
+            (FULL_PLACE, FULL_PLACE, 0),
+        ):
+            with self.subTest(tree=tree_place, incoming=place):
+                self._open_family(tree_place, place)
+                self.assertEqual(len(self._compare_buttons(self.dialog)), count)
+
+    def test_merging_the_father_keeps_the_choices(self) -> None:
+        """The father is merged, and what was chosen for Mary still stands."""
+        self._open_family("Ohio, USA", FULL_PLACE)
+        (key,) = [k for k in self.dialog._key_buttons if k.startswith("event:")]
+        self.dialog.cb_field_clicked(self.dialog._key_buttons[key][0], key)
+        seen: list[Any] = []
+
+        def merge(dialog: Any) -> Any:
+            """Note who is shown, then merge the birth."""
+            seen.append(dialog.source_person.get_primary_name().get_first_name())
+            # Mary's window is open already, so John's does not offer her.
+            seen.append(len(self._compare_buttons(dialog)))
+            return self._merge_birth(dialog)
+
+        self._click_compare(merge)
+        self.assertEqual(seen, ["John", 0])
+        self.assertEqual(self._birthplace(), FULL_PLACE)
+        self.assertTrue(self.dialog.tree_changed)
+        self.assertEqual(self._compare_buttons(self.dialog), [])
+        self.assertEqual(self.dialog._resolutions, {key: "source"})
+        self.assertEqual(self.dialog._key_buttons[key][0].get_label(), "\u2713")
+        self.assertTrue(self.dialog._btn_apply.get_sensitive())
+
+    def test_cancelling_changes_nothing(self) -> None:
+        """Closing the father's window leaves the tree and the row alone."""
+        self._open_family("Ohio, USA", FULL_PLACE)
+        self._click_compare(lambda _dialog: Gtk.ResponseType.CANCEL)
+        self.assertEqual(self._birthplace(), "Ohio, USA")
+        self.assertFalse(self.dialog.tree_changed)
+        self.assertEqual(len(self._compare_buttons(self.dialog)), 1)
 
 
 if __name__ == "__main__":
