@@ -78,6 +78,8 @@ In the compare window, select a matched person pair (a person found in both the 
 
 Fields are grouped under '''Individual Details''' (names, surname prefix, nickname, call name, suffix, title, gender, birth, death, FamilySearch ID, and the sources for the name and person), '''Family Relations''' (Father, Mother, Spouse), '''Children''', and '''Events & Other Records'''. For any field where you want the incoming value, click the '''=>''' arrow button next to that row; it changes to '''✓'''. Click it again to undo the choice. Fields you leave alone keep your tree's current value.
 
+A relative who is already in your tree has no arrow, since there is no one to add. When the incoming file knows more about that relative, the row says '''incoming has more detail''' and has a '''Compare...''' button, which opens the relative's own merge window. What you apply there is saved right away; your choices in the first window are kept.
+
 When both people have a birth (or death) and they differ, the button has three choices, and each click moves to the next:
 
 * '''=>''' keeps your tree's event.
