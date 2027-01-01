@@ -56,7 +56,7 @@ from .gwizard_base import (
     safe_get_place,
 )
 from .gwizard_filemerge_media import same_media
-from .gwizard_filemerge_sources import new_citations
+from .gwizard_filemerge_sources import new_citations, share_a_record
 
 # -------------------------------------------------------------------------
 #
@@ -345,14 +345,20 @@ def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
     - 0 when they are not known to be the same event.
 
     The dates must be equal, since a person can have several residences in
-    one year; only a birth or death may be covered by a fuller date.
+    one year; only a birth or death may be covered by a fuller date. Two
+    events without a date must cite the same record instead.
     """
     if event_kind(tree_event) != event_kind(s_event):
         return 0
-    same_date = same_known_date(tree_event.get_date_object(), s_event.get_date_object())
+    tree_date = tree_event.get_date_object()
+    s_date = s_event.get_date_object()
+    same_date = same_known_date(tree_date, s_date) or (
+        tree_date.is_empty()
+        and s_date.is_empty()
+        and share_a_record(tree_db, tree_event, s_db, s_event)
+    )
     if same_date or (
-        event_kind(s_event) in ("birth", "death")
-        and not s_event.get_date_object().is_empty()
+        event_kind(s_event) in ("birth", "death") and not s_date.is_empty()
     ):
         if event_covers(tree_db, tree_event, s_db, s_event):
             return 4
