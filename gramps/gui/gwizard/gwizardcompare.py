@@ -2360,16 +2360,18 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         )
         try:
             response = dialog.run()
+            changed = response == Gtk.ResponseType.OK or dialog.tree_changed
         finally:
             dialog.destroy()
         # Re-activate the compare window: it is the transient parent of
         # the merge dialog, so presenting it restores focus without
         # requiring a click.
         self.present()
-        # The dialog answers OK only once a merge has been applied; Cancel,
-        # the title-bar X and Escape change nothing, so the panels are
-        # left as they are instead of being rebuilt.
-        if response != Gtk.ResponseType.OK:
+        # The dialog answers OK only once a merge has been applied. Cancel,
+        # the title-bar X and Escape change nothing, unless a relative was
+        # merged from the dialog first, so the panels are then left as they
+        # are instead of being rebuilt.
+        if not changed:
             return
         # The incoming/source file is immutable, but rebuilding the compare
         # models is necessary because the tree-side match and diff state may
