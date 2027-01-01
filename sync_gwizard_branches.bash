@@ -4,8 +4,9 @@
 # branch first, then goatgramps/core:
 #
 #   standalone fixes (extracolumns, buttonswap, checkandrepair_checksumfix,
-#     gedcomexport_danglingcitationfix, familysearchloginfix, attributefix,
-#     aio_README_fix, gspell_fix, and the awaiting_merge clones)
+#     gedcomexport_danglingcitationfix, citationmerge_danglingfix,
+#     familysearchloginfix, attributefix, aio_README_fix, gspell_fix, and the
+#     awaiting_merge clones)
 #   gwizard_filemerge -> gwizard_mediafix -> gwizard_citationfix
 #     -> the record-source branches (WikiTree, NARA, FamilySearch, DPLA, ...)
 #   gwizard_mediafix -> mediafix_dataentry
@@ -61,6 +62,7 @@ REPOS=(
     "$DEV/gramps_buttonswap|buttonswap|"
     "$DEV/gramps_checkandrepair_checksumfix|checkandrepair_checksumfix|"
     "$DEV/gramps_gedcomexport_danglingcitationfix|gedcomexport_danglingcitationfix|"
+    "$DEV/gramps_citationmerge_danglingfix|citationmerge_danglingfix|"
     "$DEV/gramps_familysearchloginfix|familysearchloginfix|"
     "$DEV/gramps_attributefix|attributefix|"
     "$DEV/gramps_aio_README_fix|aio_README_fix|"
@@ -93,7 +95,7 @@ REPOS=(
     "$DEV/gramps_gwizard_genealogieonline_merge_plugin/gramps_gwizard_genealogieonline_merge|gwizard_genealogieonline_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_vaopendata_merge_plugin/gramps_gwizard_vaopendata_merge|gwizard_vaopendata_merge|gwizard_citationfix"
     "$DEV/gramps_gwizard_usgenweb_merge_plugin/gramps_gwizard_usgenweb_merge|gwizard_usgenweb_merge|gwizard_citationfix"
-    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix familysearchloginfix attributefix aio_README_fix gspell_fix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge mediafix_dataentry citation_dataentry gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge gwizard_wikidata_merge gwizard_canadiana_merge gwizard_openarchives_merge gwizard_portaleantenati_merge gwizard_genealogieonline_merge gwizard_vaopendata_merge gwizard_usgenweb_merge"
+    "$DEV/goatgramps_core|goatgramps/core|extracolumns buttonswap checkandrepair_checksumfix gedcomexport_danglingcitationfix citationmerge_danglingfix familysearchloginfix attributefix aio_README_fix gspell_fix descendantview display_age gedcom_warning_improvements legacy_import thumbnail_reports gwizard_filemerge mediafix_dataentry citation_dataentry gwizard_wikitree_merge gwizard_nara_merge gwizard_familysearch_merge gwizard_dpla_merge gwizard_europeana_merge gwizard_geni_merge gwizard_internetarchive_merge gwizard_libraryofcongress_merge gwizard_wikidata_merge gwizard_canadiana_merge gwizard_openarchives_merge gwizard_portaleantenati_merge gwizard_genealogieonline_merge gwizard_vaopendata_merge gwizard_usgenweb_merge"
 )
 
 # Files every GWizard branch adds its own entries to. When merging a parent

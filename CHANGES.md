@@ -603,6 +603,12 @@ Other fixes
   stopping with an error. This is a latent upstream bug and is a candidate
   for an upstream contribution.
 
+* **Merging no longer leaves broken links.** If a record lists the same
+  citation or note more than once, merging that citation or note into another
+  now updates every link. Before, only the first was updated and the others
+  pointed at the one that had been deleted. This is a latent upstream bug and
+  is a candidate for an upstream contribution.
+
 
 Tracking conventions
 --------------------
