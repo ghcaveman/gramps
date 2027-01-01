@@ -63,6 +63,7 @@ from gramps.plugins.tool.gwizardcitationmediaengine import (
     copy_citation,
     find_shared_death_images,
 )
+from gramps.plugins.tool.gwizardcitationshared import replace_citation
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -393,7 +394,7 @@ def detach_image(
                 copy = _without_image(citation, image)
                 copies[handle, image] = CitationHandle(db.add_citation(copy, trans))
             for name, obj in citers:
-                obj.replace_citation_references(handle, copies[handle, image])
+                replace_citation(obj, handle, copies[handle, image])
                 if name == "Person":
                     db.commit_person(obj, trans)
                 else:
