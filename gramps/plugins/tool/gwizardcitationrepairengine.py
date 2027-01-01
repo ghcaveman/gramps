@@ -58,6 +58,7 @@ from gramps.plugins.tool.gwizardcitationshared import (
     detect_title_elements,
     golden_repository_for,
     normalize_repo_name,
+    replace_citation,
     split_conflated_title,
     unpacked_abbreviation,
 )
@@ -127,7 +128,7 @@ def merge_citation_in_trans(
         if is_note:
             obj.replace_handle_reference("Citation", old_handle, new_handle)
         else:
-            obj.replace_citation_references(old_handle, new_handle)
+            replace_citation(obj, old_handle, new_handle)
         commit(obj, trans)
     db.remove_citation(old_handle, trans)
 
