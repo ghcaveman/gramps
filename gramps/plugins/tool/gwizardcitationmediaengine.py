@@ -400,7 +400,8 @@ def extract_media_identity(media: Any, db: DbReadBase | None = None) -> MediaIde
     # Extract name parts from filename or description (e.g., Smith_John_1940)
     surname = ""
     given = ""
-    name_match = re.search(r"^([a-zA-Z\-']+)[_,\-\s]+([a-zA-Z\-']+)", stem)
+    # A single letter starts a film number: Ancestry's "M-T0627-01890-00171".
+    name_match = re.search(r"^([a-zA-Z][a-zA-Z\-']+)[_,\-\s]+([a-zA-Z\-']+)", stem)
     if name_match:
         part1 = name_match.group(1)
         part2 = name_match.group(2)
