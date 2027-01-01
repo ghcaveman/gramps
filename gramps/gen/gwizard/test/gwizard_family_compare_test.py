@@ -46,7 +46,7 @@ from typing import Any
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import import_as_dict
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
-from gramps.gen.lib import EventType, FamilyRelType
+from gramps.gen.lib import Date, EventType, FamilyRelType
 from gramps.gen.user import User
 
 HEADER = "0 HEAD\n1 CHAR UTF-8\n"
@@ -57,6 +57,7 @@ MOM = "0 @I2@ INDI\n1 NAME Mom /Roe/\n1 SEX F\n{fams}"
 ANN = "0 @I3@ INDI\n1 NAME Ann /Doe/\n1 SEX F\n1 BIRT\n2 DATE 1 JAN 1900\n{famc}"
 MARRIAGE = "1 MARR\n2 DATE 1899\n2 PLAC Reno, NV\n"
 DIVORCE = "1 DIV\n2 DATE 1910\n"
+CENSUS_SOURCE = "0 @S1@ SOUR\n1 TITL Example Register\n"
 
 SOURCE_GED = (
     HEADER
@@ -352,6 +353,169 @@ class GWizardFamilyCompareTest(unittest.TestCase):
 
         self.assertEqual(self.db.get_number_of_families(), 0)
         self.assertEqual(self.db.get_number_of_events(), 0)
+
+    # ------------------------------------------------------------------
+    # the same event in more or less detail
+    # ------------------------------------------------------------------
+    def _merged_marriages(self, tree_events: str, incoming: str) -> list[str]:
+        """
+        Merge a family that differs only in its events, twice, and return
+        the dates of the tree's marriages.
+        """
+        source_ged = SOURCE_GED.replace(MARRIAGE + DIVORCE, incoming)
+        source_ged = source_ged.replace(TRLR, CENSUS_SOURCE + TRLR)
+        target_ged = linked(events=tree_events).replace(TRLR, CENSUS_SOURCE + TRLR)
+        self._open(target_ged, source_ged)
+        self._merge_family()
+        self.assertNotIn("events", self._entries()[0]["differences"])
+        self._merge_family()
+        return [
+            str(event.get_date_object())
+            for event in self._tree_events(EventType.MARRIAGE)
+        ]
+
+    def _tree_events(self, event_type: int) -> list[Any]:
+        """Return the tree family's events of this type."""
+        events = [
+            self.db.get_event_from_handle(ref.ref)
+            for ref in self._tree_family().get_event_ref_list()
+        ]
+        return [event for event in events if event.get_type() == event_type]
+
+    def test_a_fuller_date_updates_the_marriage(self) -> None:
+        """ "24 May 1899" replaces "May 1899" and brings its source."""
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE MAY 1899\n2 PLAC Reno, NV\n",
+            "1 MARR\n2 DATE 24 MAY 1899\n2 PLAC Reno, NV\n2 SOUR @S1@\n3 PAGE Page 4\n",
+        )
+
+        self.assertEqual(dates, ["1899-05-24"])
+        (marriage,) = self._tree_events(EventType.MARRIAGE)
+        self.assertEqual(len(marriage.get_citation_list()), 1)
+
+    def test_a_marriage_without_details_is_filled_in(self) -> None:
+        """A tree marriage with no date takes the incoming one's."""
+        dates = self._merged_marriages("1 MARR Y\n", "1 MARR\n2 DATE ABT 1899\n")
+
+        self.assertEqual(len(dates), 1)
+        self.assertIn("1899", dates[0])
+
+    def test_a_less_exact_date_leaves_the_marriage(self) -> None:
+        """ "1899" does not replace or add to "24 May 1899"."""
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE 24 MAY 1899\n", "1 MARR\n2 DATE 1899\n"
+        )
+
+        self.assertEqual(dates, ["1899-05-24"])
+
+    def test_the_same_marriage_gets_the_new_source(self) -> None:
+        """A marriage that reads the same still brings a new source, once."""
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE 1899\n",
+            "1 MARR\n2 DATE 1899\n2 SOUR @S1@\n3 PAGE Page 4\n",
+        )
+
+        self.assertEqual(dates, ["1899-00-00"])
+        (marriage,) = self._tree_events(EventType.MARRIAGE)
+        self.assertEqual(len(marriage.get_citation_list()), 1)
+
+    def test_another_day_is_another_marriage(self) -> None:
+        """3 May and 24 May are two marriages."""
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE 3 MAY 1899\n", "1 MARR\n2 DATE 24 MAY 1899\n"
+        )
+
+        self.assertEqual(dates, ["1899-05-03", "1899-05-24"])
+
+    def test_another_town_is_another_marriage(self) -> None:
+        """A marriage in Salem does not change the one in Reno."""
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE 1899\n2 PLAC Reno, Nevada\n",
+            "1 MARR\n2 DATE MAY 1899\n2 PLAC Salem, Oregon\n",
+        )
+
+        self.assertEqual(dates, ["1899-00-00", "1899-05-00"])
+
+    def test_a_date_before_a_year_is_left_alone(self) -> None:
+        """ "Before 1899" is not replaced by "1899"."""
+        self._merged_marriages("1 MARR\n2 DATE BEF 1899\n", "1 MARR\n2 DATE 1899\n")
+
+        first = self._tree_events(EventType.MARRIAGE)[0]
+        self.assertEqual(first.get_date_object().get_modifier(), Date.MOD_BEFORE)
+
+    def test_repeated_events_are_not_taken_for_one(self) -> None:
+        """A census can come again, so only an equal one is the same."""
+        self._open(
+            linked(events="1 CENS\n2 DATE 1900\n"),
+            SOURCE_GED.replace(
+                MARRIAGE + DIVORCE, "1 CENS\n2 DATE JUN 1900\n1 CENS\n2 DATE 1910\n"
+            ),
+        )
+
+        self._merge_family()
+
+        self.assertEqual(len(self._tree_events(EventType.CENSUS)), 3)
+
+    # ------------------------------------------------------------------
+    # what merging would do, in words
+    # ------------------------------------------------------------------
+    def test_the_child_to_be_linked_is_named(self) -> None:
+        """The family says that merging it links Ann."""
+        self._open(linked(events=MARRIAGE + DIVORCE, children=""))
+
+        (entry,) = self._entries()
+
+        self.assertIn("links as child: Doe, Ann", entry["changes"])
+
+    def test_a_child_with_other_parents_is_named_as_left_out(self) -> None:
+        """Ann has other parents in the tree, so she is not linked."""
+        self._open(
+            tree(
+                DAD.format(fams="1 FAMS @F1@\n"),
+                MOM.format(fams="1 FAMS @F1@\n"),
+                ANN.format(famc="1 FAMC @F2@\n"),
+                "0 @I9@ INDI\n1 NAME Zed /Zoe/\n1 SEX M\n1 FAMS @F2@\n",
+                "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n",
+                "0 @F2@ FAM\n1 HUSB @I9@\n1 CHIL @I3@\n",
+            )
+        )
+
+        (entry,) = self._entries()
+
+        self.assertIn(
+            "does not link Doe, Ann, who has other parents in your tree",
+            entry["changes"],
+        )
+
+    def test_relatives_not_in_the_tree_are_named(self) -> None:
+        """With only Dad in the tree, Mom and Ann are named as missing."""
+        self._open(tree(DAD.format(fams=""), ZED))
+
+        (entry,) = self._entries()
+
+        self.assertEqual(entry["changes"], ["not in your tree: Roe, Mom; Doe, Ann"])
+
+    def test_a_child_of_another_gender_is_not_called_missing(self) -> None:
+        """Ann is male in the tree: she is refused, not missing."""
+        self._open(
+            linked(events=MARRIAGE + DIVORCE).replace(
+                "1 NAME Ann /Doe/\n1 SEX F", "1 NAME Ann /Doe/\n1 SEX M"
+            )
+        )
+
+        (entry,) = self._entries()
+
+        self.assertEqual(entry["changes"], [])
+
+    def test_a_family_with_nothing_to_merge_has_no_changes(self) -> None:
+        """A family the tree already has says nothing."""
+        self._open(
+            linked(events=MARRIAGE + DIVORCE),
+        )
+
+        (entry,) = self._entries()
+
+        self.assertEqual(entry["changes"], [])
 
 
 if __name__ == "__main__":
