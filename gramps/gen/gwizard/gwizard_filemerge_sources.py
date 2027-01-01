@@ -139,13 +139,10 @@ def _has_new_media(tree_db: Any, tree_obj: Any, s_db: Any, s_obj: Any) -> bool:
     )
 
 
-def same_record(tree_db: Any, tree_citation: Any, s_db: Any, s_citation: Any) -> bool:
+def _same_page(tree_db: Any, tree_citation: Any, s_db: Any, s_citation: Any) -> bool:
     """
-    Return True when two citations of one object are of the same record and
-    the incoming one has no note the tree's lacks.
-
-    Without a page only the name of the source says so, which is too little
-    to hand the tree's citation a picture: then it must have it already.
+    Return True when two citations name the same page of the same source, or
+    the same source and both no page.
     """
     page = page_key(s_citation.get_page())
     tree_page = page_key(tree_citation.get_page())
@@ -157,13 +154,47 @@ def same_record(tree_db: Any, tree_citation: Any, s_db: Any, s_citation: Any) ->
         )
     ]
     if _same_reference(tree_page, page):
-        if not _alike(tree_title, title):
-            return False
-    elif page != tree_page or not title or title != tree_title:
+        return _alike(tree_title, title)
+    return page == tree_page and bool(title) and title == tree_title
+
+
+def same_record(tree_db: Any, tree_citation: Any, s_db: Any, s_citation: Any) -> bool:
+    """
+    Return True when two citations of one object are of the same record and
+    the incoming one has no note the tree's lacks.
+
+    Without a page only the name of the source says so, which is too little
+    to hand the tree's citation a picture: then it must have it already.
+    """
+    if not _same_page(tree_db, tree_citation, s_db, s_citation):
         return False
+    page = page_key(s_citation.get_page())
     if not page and _has_new_media(tree_db, tree_citation, s_db, s_citation):
         return False
     return _note_texts(s_db, s_citation) <= _note_texts(tree_db, tree_citation)
+
+
+def share_a_record(tree_db: Any, tree_obj: Any, s_db: Any, s_obj: Any) -> bool:
+    """
+    Return True when two objects cite the same page of the same source,
+    whatever notes and pictures their citations have. Citations without a
+    page do not count: a source can name a person's every event.
+    """
+    try:
+        tree_citations = [
+            tree_db.get_citation_from_handle(handle)
+            for handle in tree_obj.get_citation_list()
+        ]
+        for handle in s_obj.get_citation_list():
+            citation = s_db.get_citation_from_handle(handle)
+            if page_key(citation.get_page()) and any(
+                _same_page(tree_db, tree_citation, s_db, citation)
+                for tree_citation in tree_citations
+            ):
+                return True
+    except Exception:
+        LOG.debug("Could not compare the records of two objects", exc_info=True)
+    return False
 
 
 def find_same_record(
