@@ -64,6 +64,10 @@ from gramps.gen.db.base import DbWriteBase
 from gramps.gen.db.utils import make_database
 from gramps.gen.lib import (
     Citation,
+    Date,
+    Event,
+    EventRef,
+    EventType,
     Media,
     MediaRef,
     Name,
@@ -79,6 +83,7 @@ from gramps.plugins.tool.gw_linkcitationmediadialog import (
     media_fix_problems,
     media_problems_message,
 )
+from gramps.plugins.tool.gwizardcitationmediaengine import CompatibilityResult
 
 
 # ------------------------------------------------------------
@@ -388,6 +393,90 @@ class GWLinkCitationMediaDialogTest(unittest.TestCase):
 
         c_obj = self.db.get_citation_from_handle(c_h)
         self.assertEqual(len(c_obj.get_media_list()), 1)
+
+    def _deaths(self, title: str, page: str = "") -> dict[str, str]:
+        """
+        Add John (died 1931) and Mary (died 1940), whose deaths cite the same
+        citation. John's death has his certificate. Return the handles.
+        """
+        found: dict[str, str] = {}
+        certificate = self._media("Smith_John-Death_Certificate-1931.jpg")
+        with DbTxn("setup", self.db) as trans:
+            source = Source()
+            source.set_title(title)
+            citation = Citation()
+            citation.set_reference_handle(self.db.add_source(source, trans))
+            citation.set_page(page)
+            found["citation"] = self.db.add_citation(citation, trans)
+            found["image"] = self.db.add_media(certificate, trans)
+            for given, year in (("John", 1931), ("Mary", 1940)):
+                event = Event()
+                event.set_type(EventType.DEATH)
+                date = Date()
+                date.set_yr_mon_day(year, 1, 1)
+                event.set_date_object(date)
+                event.add_citation(found["citation"])
+                if given == "John":
+                    mref = MediaRef()
+                    mref.set_reference_handle(found["image"])
+                    event.add_media_reference(mref)
+                found[given] = self.db.add_event(event, trans)
+                eref = EventRef()
+                eref.set_reference_handle(found[given])
+                person = Person()
+                person.add_event_ref(eref)
+                self.db.add_person(person, trans)
+        return found
+
+    def _images_of(self, event_handle: str) -> list[str]:
+        """Return the images of an event's citations."""
+        event = self.db.get_event_from_handle(event_handle)
+        return [
+            ref.ref
+            for handle in event.get_citation_list()
+            for ref in self.db.get_citation_from_handle(handle).get_media_list()
+        ]
+
+    def test_shared_blank_citation(self) -> None:
+        """Only the image's owner gets it, on a copy of the citation."""
+        found = self._deaths("Pennsylvania, U.S., Death Certificates, 1906-1967")
+        self.assertEqual(auto_link_citation_media(self.db), 1)
+        self.assertEqual(self._images_of(found["John"]), [found["image"]])
+        self.assertEqual(self._images_of(found["Mary"]), [])
+        mary = self.db.get_event_from_handle(found["Mary"])
+        self.assertEqual(mary.get_citation_list(), [found["citation"]])
+        # Nothing is left to do.
+        self.assertEqual(auto_link_citation_media(self.db), 0)
+        self.assertEqual(self.db.get_number_of_citations(), 2)
+
+    def test_shared_citation_with_details(self) -> None:
+        """A citation with details is one record, whoever it is cited for."""
+        found = self._deaths(
+            "Pennsylvania, U.S., Death Certificates, 1906-1967", "Certificate 46123"
+        )
+        self.assertEqual(auto_link_citation_media(self.db), 1)
+        self.assertEqual(self._images_of(found["Mary"]), [found["image"]])
+        self.assertEqual(self.db.get_number_of_citations(), 1)
+
+    def test_certificate_is_not_from_social_security(self) -> None:
+        """A death certificate is not offered for the Social Security index."""
+        self._deaths("U.S., Social Security Death Index, 1935-2014")
+        self.assertEqual(build_link_citation_media_rows(self.db), [])
+
+    def test_shared_blank_citation_without_owner(self) -> None:
+        """An image that nothing ties to one person waits for a review."""
+        found = self._deaths("Pennsylvania, U.S., Death Certificates, 1906-1967")
+        with DbTxn("detach", self.db) as trans:
+            john = self.db.get_event_from_handle(found["John"])
+            john.set_media_list([])
+            self.db.commit_event(john, trans)
+        with patch(
+            "gramps.plugins.tool.gwizardcitationmediaengine."
+            "compute_citation_media_compatibility",
+            return_value=CompatibilityResult(90, "safe", True),
+        ):
+            rows = build_link_citation_media_rows(self.db)
+        self.assertEqual([row["hint_target"] for row in rows], ["skip"])
 
     def test_review_rows_start_on_skip(self) -> None:
         """A Review (ambiguous) match is not linked unless the user picks it.
