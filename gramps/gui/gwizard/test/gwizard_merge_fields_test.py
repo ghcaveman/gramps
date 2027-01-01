@@ -532,7 +532,8 @@ class GWizardEventGroupingTest(unittest.TestCase):
     def test_cancelled_merge_does_not_rebuild_the_compare_window(self) -> None:
         """
         Closing the merge dialog without merging leaves the compare
-        window's lists alone; a completed merge rebuilds them.
+        window's lists alone; a completed merge rebuilds them, and so does
+        a relative merged from the dialog before it was cancelled.
         """
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -542,15 +543,17 @@ class GWizardEventGroupingTest(unittest.TestCase):
 
         # Fixed response codes, so the test runs with or without real GTK.
         codes = SimpleNamespace(OK=-5, CANCEL=-6, DELETE_EVENT=-4)
-        for response, rebuilt in (
-            (codes.CANCEL, False),
-            (codes.DELETE_EVENT, False),
-            (codes.OK, True),
+        for response, tree_changed, rebuilt in (
+            (codes.CANCEL, False, False),
+            (codes.CANCEL, True, True),
+            (codes.DELETE_EVENT, False, False),
+            (codes.OK, False, True),
         ):
             window = Mock()
             window._get_selected_pair.return_value = ("s1", "t1")
             dialog = Mock()
             dialog.run.return_value = response
+            dialog.tree_changed = tree_changed
             with (
                 patch.object(
                     gwizardmergedialog, "GWizardMergeDialog", return_value=dialog
