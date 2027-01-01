@@ -31,6 +31,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
 # -------------------------------------------------------------------------
@@ -80,6 +81,7 @@ from .gwizard_base import (
     SAME_ID_SCORE,
     compare_date_specificity,
     compare_place_specificity,
+    differ_only_in_gender,
     is_empty_event,
     safe_get,
     surname_prefix_text,
@@ -106,11 +108,13 @@ from .gwizard_filemerge_ancestrylinks import link_ancestry_people
 from .gwizard_filemerge_blankcites import blank_citations
 from .gwizard_filemerge_sources import find_same_record
 from .gwizard_filemerge_events import (
+    event_additions,
     event_covers,
     has_new_pictures,
     names_one_page,
     event_type_key,
     pair_events,
+    pair_family_events,
     person_event_handles,
 )
 from .gwizard_filemerge_media import (
@@ -509,16 +513,13 @@ def pair_extra_items(
     return paired + source_only + [(None, None, i, item) for i, item in unused]
 
 
-def event_signature(db: Any, handle: EventHandle) -> tuple[str, int, str] | None:
-    """Return what makes two events the same event: type, date and text."""
-    event = safe_get_event(db, handle)
-    if event is None:
-        return None
-    return (
-        str(event.get_type()),
-        event.get_date_object().get_sort_value(),
-        (event.get_description() or "").strip(),
-    )
+def is_shared_event(db: Any, event_handle: EventHandle, owner_handle: str) -> bool:
+    """Return whether anyone but ``owner_handle`` refers to the event."""
+    try:
+        backlinks = db.find_backlink_handles(event_handle)
+        return any(handle != owner_handle for _cls, handle in backlinks)
+    except Exception:
+        return True
 
 
 def family_summary(db: Any, family: Any) -> str:
@@ -1383,7 +1384,97 @@ class GedGWizard(GWizardBase):
         People the merge has already added or merged come first, then the
         compare window's one-to-one pairing (where None means the user said
         "Not a Match"), then the closest name match.
+
+        A match refused only for its birth year or its gender is remembered
+        in ``refused_matches``: such a person is never added as a new one.
         """
+        refused = self.context.get("refused_matches")
+        if refused:
+            # What an earlier look said may no longer be so.
+            refused.pop(s_handle, None)
+        found = self._find_target_person(s_handle)
+        if found is None:
+            namesake = self.gender_conflict(s_handle)
+            if namesake is not None:
+                self.context.setdefault("refused_matches", {})[s_handle] = namesake
+        return found
+
+    def gender_conflict(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """
+        Return the person in the tree that an incoming person would stand for
+        if one were not recorded as male and the other as female, or None.
+
+        Only a relative of the same people counts: a child of a parent, a
+        parent of a child or a spouse of a spouse that both sides have.
+        """
+        source_db = self.context.get("source_db")
+        source = safe_get_person(source_db, s_handle) if source_db else None
+        if source is None or source.get_gender() not in (Person.MALE, Person.FEMALE):
+            return None
+        chosen = self.context.get("chosen_pairs") or {}
+        if s_handle in chosen and chosen[s_handle] is None:
+            return None  # the user said that nobody in the tree is this person
+        candidates: list[PersonHandle | None] = []
+        for family_handle in source.get_parent_family_handle_list():
+            s_family = safe_get_family(source_db, family_handle)
+            if s_family is not None:
+                for parent in (
+                    s_family.get_father_handle(),
+                    s_family.get_mother_handle(),
+                ):
+                    for family in self._tree_families(parent, as_child=False):
+                        candidates += [r.ref for r in family.get_child_ref_list()]
+        for family_handle in source.get_family_handle_list():
+            s_family = safe_get_family(source_db, family_handle)
+            if s_family is None:
+                continue
+            related = [
+                (partner, False)
+                for partner in (
+                    s_family.get_father_handle(),
+                    s_family.get_mother_handle(),
+                )
+                if partner != s_handle
+            ] + [(ref.ref, True) for ref in s_family.get_child_ref_list()]
+            for relative, as_child in related:
+                for family in self._tree_families(relative, as_child):
+                    candidates += [
+                        family.get_father_handle(),
+                        family.get_mother_handle(),
+                    ]
+        for handle in unique_handles(candidates):
+            target = safe_get_person(self.db, handle)
+            if not differ_only_in_gender(source, source_db, target, self.db):
+                continue
+            # Someone who already stands for another incoming person is not free.
+            if not any(
+                handle in (self.context.get(pairs) or {}).values()
+                for pairs in ("pair_map", "person_map")
+            ):
+                return cast(PersonHandle, handle)
+        return None
+
+    def _tree_families(
+        self, s_handle: PersonHandle | None, as_child: bool
+    ) -> list[Family]:
+        """
+        Return the tree's families that the person an incoming one stands for
+        is a child of (``as_child``) or heads.
+        """
+        t_handle = self._find_target_person(s_handle) if s_handle else None
+        person = safe_get_person(self.db, t_handle) if t_handle else None
+        if person is None:
+            return []
+        handles = (
+            person.get_parent_family_handle_list()
+            if as_child
+            else person.get_family_handle_list()
+        )
+        families = (safe_get_family(self.db, handle) for handle in handles)
+        return [family for family in families if family is not None]
+
+    def _find_target_person(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """Look up the person for _best_target_person, which describes how."""
         source_db = self.context.get("source_db")
         if source_db is None:
             return None
@@ -1505,8 +1596,10 @@ class GedGWizard(GWizardBase):
         ``target_text`` (one-line descriptions), ``differences`` (any of
         "family", "relationship", "events", "members"; empty when there is
         nothing to merge), ``actionable`` (False while the family has fewer
-        than two members in the tree, so merging would do nothing) and
-        ``event_handles`` (incoming events the tree's family lacks).
+        than two members in the tree, so merging would do nothing),
+        ``event_handles`` (incoming events the tree's family lacks or that
+        add something to its own) and ``changes`` (lines that say what merging
+        the family would do, and who is not in the tree).
         """
         source_db = self.context.get("source_db")
         s_person = (
@@ -1547,19 +1640,47 @@ class GedGWizard(GWizardBase):
 
             differences: list[str] = []
             event_handles: list[EventHandle] = []
-            known = (
-                {event_signature(self.db, r.ref) for r in t_family.get_event_ref_list()}
-                if t_family is not None
-                else set()
+            event_changes: list[str] = []
+            # An empty incoming event adds nothing to the tree's family.
+            incoming = [
+                ref.ref
+                for ref in s_family.get_event_ref_list()
+                if not is_empty_event(safe_get_event(source_db, ref.ref), source_db)
+            ]
+            pairs = pair_family_events(
+                source_db,
+                incoming,
+                self.db,
+                (
+                    [ref.ref for ref in t_family.get_event_ref_list()]
+                    if t_family is not None
+                    else []
+                ),
             )
-            for ref in s_family.get_event_ref_list():
-                # An empty incoming event adds nothing to the tree's family.
-                if is_empty_event(safe_get_event(source_db, ref.ref), source_db):
+            for s_handle in incoming:
+                s_event = safe_get_event(source_db, s_handle)
+                if s_event is None:
                     continue
-                signature = event_signature(source_db, ref.ref)
-                if signature is not None and signature not in known:
-                    event_handles.append(ref.ref)
-                    known.add(signature)
+                t_event = safe_get_event(self.db, pairs.get(s_handle))
+                if t_event is None or t_family is None:
+                    event_handles.append(s_handle)
+                    event_changes.append(_("adds event: %s") % s_event.get_type())
+                    continue
+                details, records = event_additions(self.db, t_event, source_db, s_event)
+                if details and is_shared_event(
+                    self.db, t_event.handle, t_family.handle
+                ):
+                    continue
+                if details:
+                    event_changes.append(
+                        _("fills in details of: %s") % s_event.get_type()
+                    )
+                if records:
+                    event_changes.append(
+                        _("adds sources, notes or images to: %s") % s_event.get_type()
+                    )
+                if details or records:
+                    event_handles.append(s_handle)
             if t_family is None:
                 differences.append("family")
             else:
@@ -1579,6 +1700,16 @@ class GedGWizard(GWizardBase):
                 ):
                     differences.append("members")
             actionable = t_family is not None or len(claimed) >= 2
+            changes = self._member_changes(
+                s_family, t_family, t_father, t_mother, t_children, mapped
+            )
+            if actionable:
+                changes += event_changes
+                if "relationship" in differences:
+                    changes.append(
+                        _("changes the relationship to: %s")
+                        % s_family.get_relationship()
+                    )
             entries.append(
                 {
                     "sf_handle": sf_handle,
@@ -1592,9 +1723,83 @@ class GedGWizard(GWizardBase):
                     "differences": differences if actionable else [],
                     "actionable": actionable,
                     "event_handles": event_handles,
+                    "changes": changes,
                 }
             )
         return entries
+
+    def _member_changes(
+        self,
+        s_family: Family,
+        t_family: Family | None,
+        t_father: PersonHandle | None,
+        t_mother: PersonHandle | None,
+        t_children: list[PersonHandle],
+        mapped: Callable[[PersonHandle | None], PersonHandle | None],
+    ) -> list[str]:
+        """
+        Say whom merging an incoming family would link, by name, who cannot
+        be linked and who is not in the tree.
+        """
+        source_db = self.context.get("source_db")
+        changes: list[str] = []
+        missing: list[str] = []
+
+        def tree_name(handle: PersonHandle) -> str:
+            """Return the name of a tree person."""
+            person = safe_get_person(self.db, handle)
+            return name_displayer.display(person) if person else handle
+
+        linked = {handle for handle in (t_father, t_mother) if handle}
+        linked.update(t_children)
+        parents = (
+            (
+                _("links as father: %s"),
+                t_father,
+                t_family.get_father_handle() if t_family else None,
+            ),
+            (
+                _("links as mother: %s"),
+                t_mother,
+                t_family.get_mother_handle() if t_family else None,
+            ),
+        )
+        # Fewer than two people of the family are in the tree: nothing to link.
+        if t_family is not None or len(linked) >= 2:
+            for text, handle, current in parents:
+                # A family that has someone else in that place keeps them.
+                if handle and not current:
+                    changes.append(text % tree_name(handle))
+            children = (
+                {ref.ref for ref in t_family.get_child_ref_list()}
+                if t_family is not None
+                else set()
+            )
+            for handle in t_children:
+                if handle in children:
+                    continue
+                child = safe_get_person(self.db, handle)
+                families = child.get_parent_family_handle_list() if child else []
+                if families and (t_family is None or t_family.handle not in families):
+                    text = _("does not link %s, who has other parents in your tree")
+                else:
+                    text = _("links as child: %s")
+                changes.append(text % tree_name(handle))
+        for s_handle in [
+            s_family.get_father_handle(),
+            s_family.get_mother_handle(),
+        ] + [ref.ref for ref in s_family.get_child_ref_list()]:
+            person = safe_get_person(source_db, s_handle) if s_handle else None
+            # One refused for the birth year or gender is not missing.
+            if (
+                person is not None
+                and mapped(s_handle) is None
+                and s_handle not in (self.context.get("refused_matches") or {})
+            ):
+                missing.append(name_displayer.display(person))
+        if missing:
+            changes.append(_("not in your tree: %s") % "; ".join(missing))
+        return changes
 
     def missing_relatives(
         self, source_person_handle: PersonHandle
@@ -1605,7 +1810,7 @@ class GedGWizard(GWizardBase):
         ``add_missing_relatives`` option of the apply step would add.
 
         A relative whose name matched someone in the tree but was refused
-        only for the birth year is not listed: they are not added.
+        only for the birth year or the gender is not listed: they are not added.
         """
         source_db = self.context.get("source_db")
         s_person = (
@@ -2586,11 +2791,7 @@ class GedGWizard(GWizardBase):
             event_handle: EventHandle, person_handle: PersonHandle
         ) -> bool:
             """Return whether anyone but ``person_handle`` refers to the event."""
-            try:
-                backlinks = self.db.find_backlink_handles(event_handle)
-                return any(handle != person_handle for _cls, handle in backlinks)
-            except Exception:
-                return True
+            return is_shared_event(self.db, event_handle, person_handle)
 
         def merge_into_copy(new_evt: Any, t_evt: Any, s_evt: Any) -> None:
             """
@@ -2765,7 +2966,22 @@ class GedGWizard(GWizardBase):
         reported_relatives: set[str] = set()
 
         def refused_detail(s_rel: PersonHandle, t_rel: PersonHandle) -> str:
-            """Say why a name match was refused for its birth year."""
+            """Say why a name match was refused: its gender or birth year."""
+            s_obj = safe_get_person(source_db, s_rel)
+            t_obj = safe_get_person(self.db, t_rel)
+            if differ_only_in_gender(s_obj, source_db, t_obj, self.db):
+                text = (
+                    _(
+                        "%s was not linked or added: male in your tree but "
+                        "female in the incoming file. Correct the gender first"
+                    )
+                    if t_obj is not None and t_obj.get_gender() == Person.MALE
+                    else _(
+                        "%s was not linked or added: female in your tree but "
+                        "male in the incoming file. Correct the gender first"
+                    )
+                )
+                return text % source_name(s_rel)
             s_year = person_birth_year(source_db, safe_get_person(source_db, s_rel))
             t_year = person_birth_year(self.db, safe_get_person(self.db, t_rel))
             return _(
@@ -2850,7 +3066,7 @@ class GedGWizard(GWizardBase):
 
             label = family_label(s_family)
 
-            # Name matches refused for their birth year: say who they were.
+            # Name matches refused for their birth year or gender: say who they were.
             refused_matches = self.context.get("refused_matches") or {}
             linked_children = {ref.ref for ref, _t in t_children}
             not_found = [
@@ -3086,19 +3302,39 @@ class GedGWizard(GWizardBase):
             ):
                 fam.set_relationship(s_family.get_relationship())
 
-            known = {
-                event_signature(self.db, ref.ref) for ref in fam.get_event_ref_list()
-            }
+            pairs = pair_family_events(
+                source_db,
+                [ref.ref for ref in s_family.get_event_ref_list()],
+                self.db,
+                [ref.ref for ref in fam.get_event_ref_list()],
+            )
             for s_event_ref in s_family.get_event_ref_list():
-                signature = event_signature(source_db, s_event_ref.ref)
-                if signature is None or signature in known:
+                s_event = safe_get_event(source_db, s_event_ref.ref)
+                if s_event is None:
+                    continue
+                if s_event_ref.ref in pairs:
+                    # The family has this event: fill in what the tree's lacks
+                    # instead of adding it a second time.
+                    own_event = safe_get_event(self.db, pairs[s_event_ref.ref])
+                    if own_event is None:
+                        continue
+                    details, records = event_additions(
+                        self.db, own_event, source_db, s_event
+                    )
+                    # Only records go to an event others share.
+                    if (details or records) and not (
+                        details
+                        and is_shared_event(self.db, own_event.handle, fam.handle)
+                    ):
+                        upgrade_tree_event(own_event, s_event, trans)
+                        if _("family events") not in linked:
+                            linked.append(_("family events"))
                     continue
                 t_event = copy_event(s_event_ref.ref, trans)
                 if t_event:
                     fam.add_event_ref(
                         copy_event_ref(s_event_ref.ref, t_event, trans, owner=s_family)
                     )
-                    known.add(signature)
                     if _("family events") not in linked:
                         linked.append(_("family events"))
             self.db.commit_family(fam, trans)
