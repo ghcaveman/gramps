@@ -56,12 +56,13 @@ from gramps.gen.lib import (
     Citation,
     Event,
     EventType,
-    MediaRef,
     Person,
-    SrcAttribute,
 )
 from gramps.gen.types import CitationHandle, EventHandle, MediaHandle, PersonHandle
-from gramps.plugins.tool.gwizardcitationmediaengine import find_shared_death_images
+from gramps.plugins.tool.gwizardcitationmediaengine import (
+    copy_citation,
+    find_shared_death_images,
+)
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -341,16 +342,8 @@ def build_shared_image_rows(db: DbReadBase) -> list[dict[str, Any]]:
 # ------------------------------------------------------------
 def _without_image(old: Citation, image: MediaHandle) -> Citation:
     """Return a new citation like an existing one, but without an image."""
-    new = Citation()
-    new.set_reference_handle(old.get_reference_handle())
-    new.set_page(old.get_page())
-    new.set_date_object(old.get_date_object())
-    new.set_confidence_level(old.get_confidence_level())
-    new.set_privacy(old.get_privacy())
-    new.set_note_list(list(old.get_note_list()))
-    new.set_tag_list(list(old.get_tag_list()))
-    new.set_attribute_list([SrcAttribute(attr) for attr in old.get_attribute_list()])
-    new.set_media_list([MediaRef(r) for r in old.get_media_list() if r.ref != image])
+    new = copy_citation(old)
+    new.set_media_list([ref for ref in new.get_media_list() if ref.ref != image])
     return new
 
 
