@@ -300,6 +300,17 @@ class GWizardCitationMediaEngineTest(unittest.TestCase):
             extract_year_range("Service Files, 1917-1919, 1934-1948"), (1917, 1948)
         )
 
+    def test_film_number_is_no_surname(self) -> None:
+        """Ancestry names 1940 census images after their film."""
+        for path, surname in (
+            ("M-T0627-01890-00171.jpg", ""),
+            ("m-t0627-03281-00068.jpg", ""),
+            ("Smith_John-1940.jpg", "smith"),
+        ):
+            media = Media()
+            media.set_path(path)
+            self.assertEqual(extract_media_identity(media).surname, surname)
+
     def test_image_named_after_its_collection(self) -> None:
         """A collection's years and place are no year and surname of an image."""
         title = "Lancaster, Pennsylvania, U.S., Church Records, 1750-2014"
