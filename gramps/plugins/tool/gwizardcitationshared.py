@@ -83,6 +83,18 @@ DEBRIS_INDICATORS = (
 # Normalizers
 #
 # ------------------------------------------------------------
+def replace_citation(obj: Any, old_handle: str, new_handle: str) -> None:
+    """
+    Point every reference an object has to one citation at another.
+
+    Gramps' replace_citation_references changes only the first when a list
+    holds the same citation more than once; a second call drops the rest.
+    """
+    obj.replace_citation_references(old_handle, new_handle)
+    if obj.has_citation_reference(old_handle):
+        obj.replace_citation_references(old_handle, new_handle)
+
+
 def normalize_text_key(text: str) -> str:
     """Return a normalized comparison key for a repository name or source title."""
     key = (text or "").lower().strip()

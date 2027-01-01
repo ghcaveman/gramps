@@ -61,6 +61,7 @@ from gramps.gen.types import (
     PersonHandle,
     SourceHandle,
 )
+from gramps.plugins.tool.gwizardcitationshared import replace_citation
 
 _ = glocale.translation.sgettext
 ngettext = glocale.translation.ngettext
@@ -1407,7 +1408,7 @@ def _link_media_for_people(
     copy.add_media_reference(mref)
     new_handle = db.add_citation(copy, trans)
     for kind, record in citers:
-        record.replace_citation_references(old_handle, new_handle)
+        replace_citation(record, old_handle, new_handle)
         db.method("commit_%s", kind)(record, trans)
     return True
 
