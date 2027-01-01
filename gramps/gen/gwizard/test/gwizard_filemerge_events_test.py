@@ -174,6 +174,7 @@ class EventPairingTest(unittest.TestCase):
         *levels: str,
         source: str = "",
         description: str = "",
+        page: str = "",
     ) -> EventHandle:
         """Give the database's John an event; return its handle."""
         person = self.tree_person if db is self.tree else self.s_person
@@ -192,6 +193,7 @@ class EventPairingTest(unittest.TestCase):
                 db.add_source(record, trans)
                 citation = Citation()
                 citation.set_reference_handle(record.handle)
+                citation.set_page(page)
                 event.add_citation(db.add_citation(citation, trans))
             db.add_event(event, trans)
             ref = EventRef()
@@ -504,6 +506,74 @@ class EventPairingTest(unittest.TestCase):
         self._event(self.tree, EventType.RESIDENCE, (1920, 0, 0), "Dayton, Ohio, USA")
         self.assertTrue(all(None in pair for pair in self._pairs()))
         self.assertEqual(len(self._pairs()), 4)
+
+    # A draft card, cited as RootsMagic and Ancestry name its source.
+    CARD = "World War II Draft Registration Cards, 1942"
+    CARD_PAGE = (
+        "The National Archives At St. Louis; St. Louis, Missouri; World War Ii "
+        "Draft Cards (Fourth Registration) For the State of Ohio; Record Group "
+        "Number: 147; Series Number: M1951"
+    )
+
+    def _undated(self, db: Any, place: str, text: str = "", **cited: str) -> Any:
+        """Give the database's John a residence without a date."""
+        return self._event(
+            db, EventType.RESIDENCE, (0, 0, 0), place, description=text, **cited
+        )
+
+    def test_undated_residences_of_one_record_pair(self) -> None:
+        """Without dates, citing the same page makes two residences one."""
+        place = "Springfield City, Ohio, USA"
+        head = "Relation to Head of House: Head"
+        for s_text, t_text, known in (("", head, True), (head, "", False)):
+            with self.subTest(incoming=s_text, tree=t_text):
+                self.setUp()
+                incoming = self._undated(
+                    self.incoming,
+                    place,
+                    s_text,
+                    source="U.S., " + self.CARD,
+                    page=self.CARD_PAGE,
+                )
+                tree = self._undated(
+                    self.tree, place, t_text, source=self.CARD, page=self.CARD_PAGE
+                )
+                self.assertEqual(self._pairs(), [(incoming, tree)])
+                self.assertIs(self._known(incoming, tree), known)
+                person = self._apply(**{"event_" + incoming: "source"})
+                self.assertEqual([r.ref for r in person.get_event_ref_list()], [tree])
+                event = self.tree.get_event_from_handle(tree)
+                self.assertEqual(event.get_description(), head)
+                self.assertEqual(len(event.get_citation_list()), 1)
+
+    def test_undated_residences_not_known_to_be_one_stay_apart(self) -> None:
+        """Another page, no page, another town or a date keeps them apart."""
+        place = "Springfield, Ohio, USA"
+        card = {"source": self.CARD, "page": self.CARD_PAGE}
+        for name, t_place, date, cited in (
+            ("uncited", place, (0, 0, 0), {}),
+            ("page", place, (0, 0, 0), {"source": self.CARD, "page": "Page 4"}),
+            ("no page", place, (0, 0, 0), {"source": self.CARD}),
+            ("town", "Dayton, Ohio, USA", (0, 0, 0), card),
+            ("dated", place, (1942, 0, 0), card),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self._undated(
+                    self.incoming,
+                    place,
+                    source=self.CARD,
+                    page="" if name == "no page" else self.CARD_PAGE,
+                )
+                self._event(
+                    self.tree,
+                    EventType.RESIDENCE,
+                    date,
+                    t_place,
+                    description="Head",
+                    **cited,
+                )
+                self.assertTrue(all(None in pair for pair in self._pairs()))
 
     def test_birth_pairs_with_alternate_birth(self) -> None:
         """An incoming birth the tree holds as "Alt. Birth" is recognized."""
