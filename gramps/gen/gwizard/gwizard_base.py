@@ -1221,6 +1221,29 @@ def is_same_parent(source: Any, source_db: Any, target: Any, target_db: Any) -> 
     return not (s_year and t_year and abs(s_year - t_year) > DEATH_YEARS_APART)
 
 
+def differ_only_in_gender(
+    source: Any, source_db: Any, target: Any, target_db: Any
+) -> bool:
+    """
+    Return True when one person is recorded as male and the other as female,
+    though their names and birth years agree. Only for two people who are
+    already known to be relatives of the same person: one of the two records
+    then most likely has the wrong gender.
+    """
+    if source is None or target is None:
+        return False
+    if {source.get_gender(), target.get_gender()} != {Person.MALE, Person.FEMALE}:
+        return False
+    s_given = (source.get_primary_name().get_first_name() or "").split()
+    t_given = (target.get_primary_name().get_first_name() or "").split()
+    if not s_given or not t_given or s_given[0].casefold() != t_given[0].casefold():
+        return False
+    s_text, t_text = " ".join(s_given), " ".join(t_given)
+    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+        return False
+    return not relative_match_problem(source, source_db, target, target_db)
+
+
 def _vital_event(db: Any, person: Any, kind: str) -> Any:
     """Return the person's birth or death event (``kind``), or None."""
     ref = vital_event_ref(db, person, kind)
