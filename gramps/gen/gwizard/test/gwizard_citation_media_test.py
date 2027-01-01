@@ -187,6 +187,29 @@ class CitationMediaTest(unittest.TestCase):
         self._merge("birth_event")
         self.assertEqual(self._pictures(), [2])
 
+    def test_a_page_naming_only_a_film_keeps_the_records_apart(self) -> None:
+        """Two burials on one reel are two citations, each with its picture."""
+        for page in ("Town Records; Reel: 798", "Certificate Number Range: 10-99"):
+            for other, expected in ("another page", [1, 1]), ("", [1]):
+                with self.subTest(page=page, other=other):
+
+                    def on_film(path: str) -> str:
+                        """Cite the film instead of the census page."""
+                        with open(path, encoding="utf-8") as handle:
+                            text = handle.read()
+                        return self._file(
+                            os.path.basename(path), text.replace(PAGE, page)
+                        )
+
+                    first = self._file("other.jpg", other) if other else ""
+                    self._open(
+                        on_film(self._ged("tree.ged", first, where="RESI")),
+                        on_film(self._ged("in.ged", self.picture)),
+                    )
+                    self._merge("birth_event")
+                    self._merge("birth_event")
+                    self.assertEqual(self._pictures(), expected)
+
     def test_citation_with_notes_of_its_own_is_used(self) -> None:
         """The tree's note on the citation does not make it another one."""
         self._open(

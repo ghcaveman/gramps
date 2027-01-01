@@ -293,6 +293,23 @@ def _pictures(db: Any, obj: Any, cited_only: bool, own_only: bool) -> list[Any]:
     ]
 
 
+# A page, sheet, image or certificate with its own number. "Certificate Number
+# Range" and "Reel" cover the records of many people, so they are left out.
+_ONE_PAGE = re.compile(
+    r"\b(?:page|pg|sheet|folio|image|frame|line|entry|"
+    r"certificate (?:no|number)|memorial id)\b[\s:.#]*[a-z]{0,2}\d",
+    re.IGNORECASE,
+)
+
+
+def names_one_page(page: str) -> bool:
+    """
+    Return True when a citation's page points at one page or record, not
+    just at a film or a range of certificates.
+    """
+    return bool(_ONE_PAGE.search(page or ""))
+
+
 def has_new_pictures(
     tree_db: Any,
     tree_obj: Any,
