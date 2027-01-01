@@ -96,6 +96,7 @@ except (ImportError, ValueError):
 # -------------------------------------------------------------------------
 from gramps.gen.constfunc import has_display
 from gramps.gen.db.utils import import_as_dict
+from gramps.gen.display.place import displayer as place_displayer
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.user import User
 
@@ -375,6 +376,90 @@ class MergeDialogSourcesTest(MergeDialogTestCase):
 
 # ------------------------------------------------------------
 #
+# MergeDialogSourcesOnlyTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogSourcesOnlyTest(MergeDialogTestCase):
+    """
+    A birth the tree knows in more detail stays as it is, and can still get
+    the sources of the incoming one.
+    """
+
+    BIRTH = "\n2 DATE 25 APR 1912\n2 PLAC %s"
+
+    def _open_births(self, tree_place: str, incoming_place: str) -> None:
+        """Open a birth of each place, the incoming one with more sources."""
+        records = [("Example Index %d" % number, "Page 4") for number in range(4)]
+        self._open(
+            cited_ged(records[:1]).replace("\n2 DATE 1890", self.BIRTH % tree_place),
+            cited_ged(records).replace("\n2 DATE 1890", self.BIRTH % incoming_place),
+        )
+
+    def _births(self) -> list[Any]:
+        """Return the events of the tree's person, as they are now."""
+        (handle,) = self.tree.get_person_handles()
+        person = self.tree.get_person_from_handle(handle)
+        return [
+            self.tree.get_event_from_handle(ref.ref)
+            for ref in person.get_event_ref_list()
+        ]
+
+    def _apply(self) -> None:
+        """Save the choices made in the window."""
+        self.gwizard.run_step(
+            "apply",
+            source_person_handle=self.dialog.source_handle,
+            target_person_handle=self.dialog.target_handle,
+            resolutions=self.dialog._resolutions,
+        )
+
+    def _place(self, event: Any) -> str:
+        """Return the full text of an event's place."""
+        place = self.tree.get_place_from_handle(event.get_place_handle())
+        return place_displayer.display(self.tree, place)
+
+    def test_sources_go_to_the_more_detailed_birth(self) -> None:
+        """One click adds the sources; the place stays and no birth is added."""
+        self._open_births("Springfield, Ohio", "Ohio")
+        rows = [row for row in self._rows() if row[0].startswith("Birth")]
+        self.assertEqual(len(rows), 2)
+        for _left, arrow, right in rows:
+            self.assertTrue(arrow)
+            self.assertIn("keeps it, adds new sources", right)
+        buttons = self.dialog._key_buttons["birth_event"]
+        buttons[0].clicked()
+        self.assertEqual([b.get_label() for b in buttons], ["\u2713 Sources"] * 2)
+        self._apply()
+        (birth,) = self._births()
+        self.assertEqual(self._place(birth), "Springfield, Ohio")
+        self.assertEqual(len(birth.get_citation_list()), 4)
+
+    def test_alternate_is_still_the_second_click(self) -> None:
+        """A second click adds the incoming birth beside the tree's."""
+        self._open_births("Springfield, Ohio", "Ohio")
+        buttons = self.dialog._key_buttons["birth_event"]
+        buttons[0].clicked()
+        buttons[0].clicked()
+        self.assertEqual([b.get_label() for b in buttons], ["+ALT"] * 2)
+        self._apply()
+        self.assertEqual(len(self._births()), 2)
+
+    def test_other_places_are_not_called_sources_only(self) -> None:
+        """A more detailed or another incoming place gets the plain mark."""
+        for tree, incoming in (
+            ("Ohio", "Springfield, Ohio"),
+            ("Springfield, Ohio", "Texas"),
+        ):
+            with self.subTest(tree=tree, incoming=incoming):
+                self._open_births(tree, incoming)
+                button = self.dialog._key_buttons["birth_event"][0]
+                button.clicked()
+                self.assertEqual(button.get_label(), "\u2713")
+
+
+# ------------------------------------------------------------
+#
 # MergeDialogDeathTest
 #
 # ------------------------------------------------------------
@@ -594,6 +679,62 @@ class MergeDialogRelativeTest(MergeDialogTestCase):
         self.assertEqual(self.dialog._key_buttons[key][0].get_label(), "\u2713")
         self.assertTrue(self.dialog._btn_apply.get_sensitive())
 
+    def test_child_of_another_gender_is_offered_to_compare(self) -> None:
+        """
+        A relative who differs only in gender shares a row with the tree's,
+        says so and has no arrow; merging the two there settles it.
+        """
+        child = (
+            "0 @I3@ INDI\n1 NAME Robin /Smith/\n1 SEX %s\n1 FAMC @F2@\n"
+            "0 @F2@ FAM\n1 WIFE @I1@\n1 CHIL @I3@\n0 TRLR"
+        )
+        family = FAMILY_GED.replace("%(mary)s", "%(mary)s\n1 FAMS @F2@")
+        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+        values = {"mary": "", "place": FULL_PLACE}
+        for path, sex in (("tree", "M"), ("incoming", "F")):
+            text = (family % values).replace("0 TRLR", child % sex)
+            if path == "tree":
+                self.tree = cast(Any, import_as_dict(self._write(text), User()))
+                self.addCleanup(self.tree.close)
+                self.gwizard = GedGWizard(self.tree)
+            else:
+                self.gwizard.run_step("connect", gedcom_path=self._write(text))
+                self.gwizard.run_step("load")
+        self.incoming = self.gwizard.context["source_db"]
+        self.addCleanup(self.incoming.close)
+        self.dialog = GWizardMergeDialog(
+            Mock(db=self.tree),
+            self.gwizard,
+            self._named(self.incoming, "Mary").handle,
+            self._named(self.tree, "Mary").handle,
+        )
+        self.addCleanup(self.dialog.destroy)
+        (row,) = [row for row in self._rows() if "Robin" in row[0] + row[2]]
+        self.assertIn("Robin", row[0])
+        self.assertIn("male in your tree and female in the file", row[2])
+        self.assertEqual(self.dialog._mergeable_count, 0)
+        self.assertEqual(self.dialog._missing_relatives, {})
+
+        def take_gender(dialog: Any) -> Any:
+            """Take the incoming gender and apply, as the user would."""
+            dialog._key_buttons["gender"][0].clicked()
+            with (
+                patch.object(dialog, "response"),
+                patch.object(dialog, "_find_dangling_references", return_value={}),
+            ):
+                dialog.cb_apply(dialog._btn_apply)
+            return Gtk.ResponseType.OK
+
+        self._click_compare(take_gender)
+        self.assertEqual(self.tree.get_number_of_people(), 3)
+        self.assertEqual(
+            self._named(self.tree, "Robin").get_gender(),
+            self._named(self.incoming, "Robin").get_gender(),
+        )
+        (row,) = [row for row in self._rows() if "Robin" in row[0] + row[2]]
+        self.assertNotIn("male in", row[2])
+
     def test_cancelling_changes_nothing(self) -> None:
         """Closing the father's window leaves the tree and the row alone."""
         self._open_family("Ohio, USA", FULL_PLACE)
@@ -601,6 +742,84 @@ class MergeDialogRelativeTest(MergeDialogTestCase):
         self.assertEqual(self._birthplace(), "Ohio, USA")
         self.assertFalse(self.dialog.tree_changed)
         self.assertEqual(len(self._compare_buttons(self.dialog)), 1)
+
+
+# ------------------------------------------------------------
+#
+# MergeDialogFamilyTest
+#
+# ------------------------------------------------------------
+COUPLE_GED = """0 HEAD
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Mary /Smith/
+1 SEX F
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Paul /Jones/
+1 SEX M
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Ruth /Jones/
+1 SEX F
+1 BIRT
+2 DATE 1912%(child)s
+0 @F1@ FAM
+1 HUSB @I2@
+1 WIFE @I1@
+1 MARR
+2 DATE 1910%(chil)s
+0 TRLR
+"""
+
+
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogFamilyTest(MergeDialogTestCase):
+    """A family row names the people that merging it would link."""
+
+    def test_the_child_to_link_is_named_beside_an_arrow(self) -> None:
+        """Both families read the same, but the incoming one has Ruth."""
+        from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
+
+        self.tree = cast(
+            Any,
+            import_as_dict(self._write(COUPLE_GED % {"child": "", "chil": ""}), User()),
+        )
+        self.addCleanup(self.tree.close)
+        self.gwizard = GedGWizard(self.tree)
+        incoming_ged = COUPLE_GED % {"child": "\n1 FAMC @F1@", "chil": "\n1 CHIL @I3@"}
+        self.gwizard.run_step("connect", gedcom_path=self._write(incoming_ged))
+        self.gwizard.run_step("load")
+        self.incoming = self.gwizard.context["source_db"]
+        self.addCleanup(self.incoming.close)
+
+        def mary(db: Any) -> Any:
+            """Return Mary's handle."""
+            return next(
+                person.handle
+                for person in db.iter_people()
+                if person.get_primary_name().get_first_name() == "Mary"
+            )
+
+        self.dialog = GWizardMergeDialog(
+            Mock(db=self.tree), self.gwizard, mary(self.incoming), mary(self.tree)
+        )
+        self.addCleanup(self.dialog.destroy)
+
+        texts: list[str] = []
+
+        def collect(widget: Any) -> None:
+            """Gather the text of every label."""
+            if isinstance(widget, Gtk.Label):
+                texts.append(widget.get_text())
+            elif isinstance(widget, Gtk.Container):
+                widget.forall(collect)
+
+        collect(self.dialog.get_content_area())
+        self.assertTrue(any("links as child: Jones, Ruth" in text for text in texts))
+        self.assertTrue(
+            any(key.startswith("family:") for key in self.dialog._key_buttons)
+        )
 
 
 if __name__ == "__main__":
