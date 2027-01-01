@@ -108,6 +108,7 @@ from .gwizard_filemerge_sources import find_same_record
 from .gwizard_filemerge_events import (
     event_covers,
     has_new_pictures,
+    names_one_page,
     event_type_key,
     pair_events,
     person_event_handles,
@@ -2250,7 +2251,10 @@ class GedGWizard(GWizardBase):
 
             Without a page nothing says that two citations of a source are
             of the same record, so then the notes must be the same and the
-            tree's must have the incoming one's pictures already.
+            tree's must have the incoming one's pictures already. A page that
+            only names a film or a range of certificates covers the records
+            of many people: two citations with different pictures are then
+            of different records.
 
             The citation's date is not compared: for a web record it is the
             date the record was read, which changes with every merge.
@@ -2274,7 +2278,10 @@ class GedGWizard(GWizardBase):
                     or normalize_source_text(t_citation.get_page()) != page
                 ):
                     continue
-                if not page and has_new_pictures(
+                if (
+                    not page
+                    or (t_citation.get_media_list() and not names_one_page(page))
+                ) and has_new_pictures(
                     self.db, t_citation, source_db, s_citation, own_only=True
                 ):
                     continue
