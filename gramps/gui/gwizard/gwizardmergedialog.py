@@ -771,7 +771,16 @@ class GWizardMergeDialog(Gtk.Dialog):
         self.set_border_width(6)
         ensure_diff_styles_installed()
 
+        self.dbstate = dbstate
         self.gwizard = gwizard
+        # True once a relative has been merged from this window, which
+        # changes the tree even when this window is then cancelled.
+        self.tree_changed = False
+        # The incoming people being merged in this window and in those it was
+        # opened from, so that none is opened twice.
+        self._open_people: frozenset[PersonHandle] = frozenset({source_handle})
+        if isinstance(parent, GWizardMergeDialog):
+            self._open_people |= parent._open_people
         source_db = gwizard.context.get("source_db")
         if source_db is None:
             raise HandleError(_("No source database available for merge"))
@@ -806,6 +815,25 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._fields_table = self._build_fields_table()
         box.pack_start(self._fields_table, True, True, 0)
         self._relatives_check: Gtk.CheckButton | None = None
+        self._relatives_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.pack_start(self._relatives_box, False, False, 0)
+        self._build_relatives_option()
+
+        bar = self.get_action_area()
+        btn_cancel = Gtk.Button(label=_("Cancel"))
+        btn_cancel.connect("clicked", self.cb_cancel)
+        bar.pack_start(btn_cancel, False, False, 0)
+        self._btn_apply = Gtk.Button(label=_("Apply"))
+        self._btn_apply.get_style_context().add_class("suggested-action")
+        self._btn_apply.connect("clicked", self.cb_apply)
+        self._btn_apply.set_sensitive(self._mergeable_count > 0)
+        bar.pack_start(self._btn_apply, False, False, 0)
+
+        self.show_all()
+
+    def _build_relatives_option(self) -> None:
+        """Offer to add the incoming relatives the tree lacks, if any."""
+        box = self._relatives_box
         if self._missing_relatives:
             self._relatives_check = Gtk.CheckButton(
                 label=_("Add chosen relatives who are not in your tree as new people")
@@ -827,18 +855,6 @@ class GWizardMergeDialog(Gtk.Dialog):
             names.set_line_wrap(True)
             names.set_margin_start(24)
             box.pack_start(names, False, False, 0)
-
-        bar = self.get_action_area()
-        btn_cancel = Gtk.Button(label=_("Cancel"))
-        btn_cancel.connect("clicked", self.cb_cancel)
-        bar.pack_start(btn_cancel, False, False, 0)
-        self._btn_apply = Gtk.Button(label=_("Apply"))
-        self._btn_apply.get_style_context().add_class("suggested-action")
-        self._btn_apply.connect("clicked", self.cb_apply)
-        self._btn_apply.set_sensitive(self._mergeable_count > 0)
-        bar.pack_start(self._btn_apply, False, False, 0)
-
-        self.show_all()
 
     # ------------------------------------------------------------------
     # Styling helpers
@@ -1065,6 +1081,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             new_picture: bool = False,
             is_sources: bool = False,
             more_detail: tuple[bool, bool] = (False, False),
+            relatives: tuple[Person | None, Person | None] = (None, None),
             warning: str = "",
         ) -> None:
             """
@@ -1080,6 +1097,8 @@ class GWizardMergeDialog(Gtk.Dialog):
             objects, not something the sources stand under.
             ``more_detail`` says whether the incoming person, and the tree's,
             is known in more detail than the other: each such side says so.
+            ``relatives`` are the incoming and the tree's relative of the row.
+            When the incoming one has more detail, a button opens the two.
             ``warning`` is a reason not to take the incoming value.
             """
             if hiding[0]:
@@ -1159,7 +1178,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 )
 
             if more_detail[0]:
-                # No arrow: the relative is merged from their own record.
+                # No arrow: the relative is merged in a window of their own.
                 left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
                     _("incoming has more detail")
                 )
@@ -1233,6 +1252,15 @@ class GWizardMergeDialog(Gtk.Dialog):
                 elif ls and (new_picture or new_source or not same):
                     btn = _create_btn()
                     self._mergeable_count += 1
+            s_rel, t_rel = relatives
+            if (
+                btn is None
+                and more_detail[0]
+                and s_rel is not None
+                and t_rel is not None
+                and s_rel.handle not in getattr(self, "_open_people", ())
+            ):
+                btn = self._make_compare_button(s_rel, t_rel)
             gap = btn if btn is not None else Gtk.Label(label="")
             grid.attach(left_cell, 0, self._row_index, 1, 1)
             grid.attach(gap, 1, self._row_index, 1, 1)
@@ -1525,6 +1553,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                     left_obj=rel_sources(sd, left, s_rel, role),
                     right_obj=rel_sources(td, right, t_rel, role),
                     more_detail=relative_detail(s_rel, t_rel),
+                    relatives=(s_rel, t_rel),
                 )
 
         # ---------- Children ----------
@@ -1548,6 +1577,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 left_obj=rel_sources(sd, left, s_rel, "child"),
                 right_obj=rel_sources(td, right, t_rel, "child"),
                 more_detail=relative_detail(s_rel, t_rel),
+                relatives=(s_rel, t_rel),
             )
 
         # ---------- Events & Other Records ----------
@@ -1940,6 +1970,78 @@ class GWizardMergeDialog(Gtk.Dialog):
             )
         btn.connect("clicked", self.cb_field_clicked, key, supports_alternate)
         return btn
+
+    def _make_compare_button(self, s_rel: Person, t_rel: Person) -> Gtk.Button:
+        """Build the button that opens a relative's own merge window."""
+        btn = Gtk.Button(label=_("Compare..."))
+        btn.set_valign(Gtk.Align.CENTER)
+        btn.set_tooltip_text(
+            _("Compare and merge %s in a separate window.")
+            % name_displayer.display(s_rel)
+        )
+        btn.connect("clicked", self.cb_compare_relative, s_rel.handle, t_rel.handle)
+        return btn
+
+    def cb_compare_relative(
+        self, _button: Gtk.Button, s_handle: PersonHandle, t_handle: PersonHandle
+    ) -> None:
+        """
+        Open the merge window for a relative. What is merged there is saved
+        at once; the choices made in this window are kept.
+        """
+        try:
+            dialog = GWizardMergeDialog(
+                self.dbstate,
+                self.gwizard,
+                s_handle,
+                t_handle,
+                parent=self,
+                incoming_title=self._incoming_title,
+            )
+        except HandleError as error:
+            show_copyable_error(_("Cannot open this person"), str(error), parent=self)
+            return
+        try:
+            response = dialog.run()
+            changed = response == Gtk.ResponseType.OK or dialog.tree_changed
+        finally:
+            dialog.destroy()
+        self.present()
+        if changed:
+            self.tree_changed = True
+            self._refresh()
+
+    def _refresh(self) -> None:
+        """Show the tree as it is now, keeping the choices still offered."""
+        self.target_person = safe_get_person(self.target_db, self.target_handle)
+        chosen = self._resolutions
+        add_relatives = (
+            self._relatives_check is None or self._relatives_check.get_active()
+        )
+        for container in (self._grid, self._relatives_box):
+            for child in container.get_children():
+                child.destroy()
+        self._resolutions = {}
+        self._key_buttons = {}
+        self._alternate_keys = set()
+        self._mergeable_count = 0
+        self._missing_relatives = {}
+        self._relatives_check = None
+        self._populate_fields()
+        self._build_relatives_option()
+        if self._relatives_check is not None:
+            self._relatives_check.set_active(add_relatives)
+        for key, choice in chosen.items():
+            buttons = self._key_buttons.get(key)
+            if not buttons or (
+                choice == "alternate" and key not in self._alternate_keys
+            ):
+                continue
+            self._resolutions[key] = choice
+            for button in buttons:
+                button.set_label(_("+ALT") if choice == "alternate" else _("\u2713"))
+        self._btn_apply.set_sensitive(self._mergeable_count > 0)
+        self.show_all()
 
     def cb_field_clicked(
         self, button: Gtk.Button, key: str, supports_alternate: bool = False
