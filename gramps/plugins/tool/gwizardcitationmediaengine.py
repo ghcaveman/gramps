@@ -35,7 +35,7 @@ import os
 import re
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 # -------------------------------------------------------------------------
 #
@@ -45,7 +45,13 @@ from typing import Any
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.db import DbReadBase, DbWriteBase
 from gramps.gen.display.name import displayer as name_displayer
-from gramps.gen.lib import EventRoleType, EventType, MediaRef
+from gramps.gen.lib import (
+    Citation,
+    EventRoleType,
+    EventType,
+    MediaRef,
+    SrcAttribute,
+)
 from gramps.gen.types import (
     CitationGrampsID,
     CitationHandle,
@@ -602,6 +608,9 @@ def extract_citation_identity(db: DbReadBase, citation: Any) -> CitationIdentity
 # Compatibility heuristic & scoring
 #
 # -------------------------------------------------------------------------
+_SOCIAL_SECURITY_RE = re.compile(r"social[\W_]+security", re.IGNORECASE)
+
+
 def _words_of(text: str) -> set[str]:
     """Return the words of a text, in lower case."""
     return set(re.split(r"[\W_]+", text.lower()))
@@ -648,6 +657,16 @@ def compute_citation_media_compatibility(
                     "citation"
                 )
             )
+
+    if (
+        _SOCIAL_SECURITY_RE.search(citation.source_title)
+        and media.category == "death"
+        and not _SOCIAL_SECURITY_RE.search(f"{media.filename} {media.desc}")
+    ):
+        score -= 50
+        conflicts.append(
+            _("A Social Security index is not the source of a death certificate")
+        )
 
     # 2. Chronological Year Matching
     citation_year = citation.year
@@ -959,6 +978,8 @@ def find_promotable_gallery_media(db: DbReadBase) -> list[dict[str, Any]]:
                             }
                         )
 
+    for item in results:
+        limit_to_owner(db, item)
     return results
 
 
@@ -1024,6 +1045,8 @@ def find_unpackable_source_media(db: DbReadBase) -> list[dict[str, Any]]:
                     }
                 )
 
+    for item in results:
+        limit_to_owner(db, item)
     return results
 
 
@@ -1080,6 +1103,8 @@ def find_orphan_media_matches(db: DbReadBase) -> list[dict[str, Any]]:
                     }
                 )
 
+    for item in results:
+        limit_to_owner(db, item)
     return results
 
 
@@ -1124,8 +1149,8 @@ def audit_existing_citation_media_links(db: DbReadBase) -> list[dict[str, Any]]:
     return issues
 
 
-def citation_people(db: DbReadBase, citation_handle: str) -> list[str]:
-    """Return the names and IDs of the people that a citation is for."""
+def _people_using(db: DbReadBase, handle: str) -> list[PersonHandle]:
+    """Return the people whose records use an object, such as a citation."""
     people: dict[str, None] = {}
 
     def add_users(handle: str) -> None:
@@ -1143,12 +1168,79 @@ def citation_people(db: DbReadBase, citation_handle: str) -> list[str]:
                     if parent:
                         people[parent] = None
 
-    add_users(citation_handle)
+    add_users(handle)
+    return [PersonHandle(person) for person in people]
+
+
+def citation_people(db: DbReadBase, citation_handle: str) -> list[str]:
+    """Return the names and IDs of the people that a citation is for."""
     names = []
-    for handle in people:
-        person = db.get_person_from_handle(PersonHandle(handle))
+    for handle in _people_using(db, citation_handle):
+        person = db.get_person_from_handle(handle)
         names.append(f"{name_displayer.display(person)} ({person.get_gramps_id()})")
     return sorted(names)
+
+
+def _serves_several(db: DbReadBase, citation: Citation) -> bool:
+    """
+    Return whether a citation stands for the records of several people.
+
+    One without details says only which collection a record is in, so merging
+    such citations leaves one for everybody. A couple can share one record.
+    """
+    if (citation.get_page() or "").strip():
+        return False
+    people = set(_people_using(db, citation.get_handle()))
+    if len(people) < 2:
+        return False
+    person = db.get_person_from_handle(next(iter(people)))
+    for handle in person.get_family_handle_list():
+        family = db.get_family_from_handle(handle)
+        if people <= {family.get_father_handle(), family.get_mother_handle()}:
+            return False
+    return True
+
+
+# "I00283_White_Howard": Media Fix starts a file name with the person's ID.
+_NAMED_FOR_RE = re.compile(r"(I\d+)[_\-\s]")
+
+
+def limit_to_owner(db: DbReadBase, item: dict[str, Any]) -> None:
+    """
+    Keep an image off the other people of a citation that serves several.
+
+    The item's "people" are then the ones who get a copy of the citation with
+    the image. If nothing says whose image it is, the match is only offered
+    for review.
+    """
+    item["people"] = []
+    citation = db.get_citation_from_handle(item["citation_handle"])
+    if not _serves_several(db, citation):
+        return
+    if item["owner_type"] == "Person":
+        owners = [item["owner_handle"]]
+    elif item["owner_type"] == "Event":
+        owners = list(_people_using(db, item["owner_handle"]))
+    else:
+        named = _NAMED_FOR_RE.match(item["media_identity"].filename)
+        person = db.get_person_from_gramps_id(named.group(1)) if named else None
+        owners = [person.get_handle()] if person else []
+    users = set(_people_using(db, item["citation_handle"]))
+    item["people"] = [PersonHandle(owner) for owner in owners if owner in users]
+    compat = item["compatibility"]
+    if item["people"]:
+        compat.reasons.append(
+            _(
+                "Others use this citation too: only the image's owner gets a "
+                "copy with the image"
+            )
+        )
+    else:
+        compat.status = "ambiguous"
+        compat.score = min(compat.score, 69)
+        compat.reasons.append(
+            _("Several people use this citation: check whose record the image is")
+        )
 
 
 def find_mixed_sources(db: DbReadBase) -> list[dict[str, Any]]:
@@ -1261,13 +1353,78 @@ def find_shared_death_images(db: DbReadBase) -> list[dict[str, Any]]:
 # Safe mutation routines
 #
 # -------------------------------------------------------------------------
+def copy_citation(old: Citation) -> Citation:
+    """Return a new citation with the contents of an existing one."""
+    new = Citation()
+    new.set_reference_handle(old.get_reference_handle())
+    new.set_page(old.get_page())
+    new.set_date_object(old.get_date_object())
+    new.set_confidence_level(old.get_confidence_level())
+    new.set_privacy(old.get_privacy())
+    new.set_note_list(list(old.get_note_list()))
+    new.set_tag_list(list(old.get_tag_list()))
+    new.set_attribute_list([SrcAttribute(attr) for attr in old.get_attribute_list()])
+    new.set_media_list([MediaRef(ref) for ref in old.get_media_list()])
+    return new
+
+
+def _records_of(
+    db: DbReadBase, people: Iterable[PersonHandle]
+) -> dict[tuple[str, str], Any]:
+    """Return these people, their families and the events only they have."""
+    records: dict[tuple[str, str], Any] = {}
+    for handle in people:
+        person = db.get_person_from_handle(handle)
+        records["Person", handle] = person
+        for family_handle in person.get_family_handle_list():
+            records["Family", family_handle] = db.get_family_from_handle(family_handle)
+    for owner in list(records.values()):
+        for ref in owner.get_event_ref_list():
+            if all(user in records for user in db.find_backlink_handles(ref.ref)):
+                records["Event", ref.ref] = db.get_event_from_handle(ref.ref)
+    return records
+
+
+def _link_media_for_people(
+    db: DbWriteBase,
+    trans: Any,
+    citation: Citation,
+    media_handle: MediaHandle,
+    people: Iterable[PersonHandle],
+) -> bool:
+    """Give these people their own copy of a citation, with the image."""
+    old_handle = citation.get_handle()
+    citers = [
+        (kind, record)
+        for (kind, _handle), record in _records_of(db, people).items()
+        if record.has_citation_reference(old_handle)
+    ]
+    if not citers:
+        return False
+    copy = copy_citation(citation)
+    mref = MediaRef()
+    mref.set_reference_handle(media_handle)
+    copy.add_media_reference(mref)
+    new_handle = db.add_citation(copy, trans)
+    for kind, record in citers:
+        record.replace_citation_references(old_handle, new_handle)
+        db.method("commit_%s", kind)(record, trans)
+    return True
+
+
 def apply_link_media_to_citation(
     db: DbWriteBase,
     trans: Any,
     citation_handle: CitationHandle,
     media_handle: MediaHandle,
+    people: Iterable[PersonHandle] = (),
 ) -> bool:
-    """Attach a Media object to a Citation via a MediaRef."""
+    """
+    Attach a Media object to a Citation via a MediaRef.
+
+    :param people: The image's owners, if others use the citation too. They
+        get a copy of it with the image, and the others keep it as it is.
+    """
     if not db or not citation_handle or not media_handle:
         return False
 
@@ -1283,6 +1440,8 @@ def apply_link_media_to_citation(
     existing = [str(r.ref) for r in cit.get_media_list() or []]
     if media_handle in existing:
         return False
+    if people:
+        return _link_media_for_people(db, trans, cit, media_handle, people)
 
     mref = MediaRef()
     mref.set_reference_handle(media_handle)
@@ -1301,12 +1460,15 @@ def apply_promote_media_to_citation(
     detach_from_owner: bool = False,
     owner_type: str = "",
     owner_handle: PersonHandle | EventHandle | None = None,
+    people: Iterable[PersonHandle] = (),
 ) -> bool:
     """Link media to citation and optionally detach from Person or Event gallery.
 
     Only media that follows the Media Fix rules reaches this step.
     """
-    linked = apply_link_media_to_citation(db, trans, citation_handle, media_handle)
+    linked = apply_link_media_to_citation(
+        db, trans, citation_handle, media_handle, people
+    )
     if not linked:
         return False
 
@@ -1342,9 +1504,12 @@ def apply_unpack_source_media(
     citation_handle: CitationHandle,
     media_handle: MediaHandle,
     detach_from_source: bool = False,
+    people: Iterable[PersonHandle] = (),
 ) -> bool:
     """Unpack media from a Source down to a Citation."""
-    linked = apply_link_media_to_citation(db, trans, citation_handle, media_handle)
+    linked = apply_link_media_to_citation(
+        db, trans, citation_handle, media_handle, people
+    )
     if not linked:
         return False
 
