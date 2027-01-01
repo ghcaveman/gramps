@@ -297,6 +297,7 @@ def build_link_citation_media_rows(
                 "owner_handle": item.get("owner_handle", ""),
                 "owner_type": item.get("owner_type", ""),
                 "owner_display": item.get("owner_display", ""),
+                "people": item.get("people", []),
                 "media_identity": m_id,
                 "citation_identity": c_id,
                 "compatibility": compat,
@@ -395,6 +396,7 @@ def apply_citation_media_fixes(
                     detach_from_owner=detach,
                     owner_type=item.get("owner_type", ""),
                     owner_handle=item.get("owner_handle", ""),
+                    people=item.get("people", ()),
                 )
                 if success and detach:
                     detached += 1
@@ -406,11 +408,14 @@ def apply_citation_media_fixes(
                     citation_handle=c_h,
                     media_handle=m_h,
                     detach_from_source=detach,
+                    people=item.get("people", ()),
                 )
                 if success and detach:
                     detached += 1
             elif action == "link_orphan":
-                success = apply_link_media_to_citation(db, trans, c_h, m_h)
+                success = apply_link_media_to_citation(
+                    db, trans, c_h, m_h, item.get("people", ())
+                )
 
             if success:
                 linked += 1
