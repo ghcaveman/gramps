@@ -609,6 +609,13 @@ Other fixes
   pointed at the one that had been deleted. This is a latent upstream bug and
   is a candidate for an upstream contribution.
 
+* **GEDCOM import keeps estimated dates.** Dates written `Est 1844` or
+  `Cal 1844`, as Legacy Family Tree does, are now imported as estimated or
+  calculated dates. Before, only the capitals `EST` and `CAL` were recognized,
+  so an estimate became a plain date and a calculated date became plain text.
+  This is a latent upstream bug and is a candidate for an upstream
+  contribution.
+
 
 Tracking conventions
 --------------------
