@@ -742,6 +742,7 @@ class GWizardCitationRepairEngine:
                         detach_from_owner=False,
                         owner_type=item.get("owner_type", ""),
                         owner_handle=item.get("owner_handle", ""),
+                        people=item.get("people", ()),
                     )
                 elif action == "unpack_from_source":
                     success = apply_unpack_source_media(
@@ -751,9 +752,12 @@ class GWizardCitationRepairEngine:
                         citation_handle=c_h,
                         media_handle=m_h,
                         detach_from_source=False,
+                        people=item.get("people", ()),
                     )
                 elif action == "link_orphan":
-                    success = apply_link_media_to_citation(db, trans, c_h, m_h)
+                    success = apply_link_media_to_citation(
+                        db, trans, c_h, m_h, item.get("people", ())
+                    )
 
                 if success:
                     linked_count += 1
