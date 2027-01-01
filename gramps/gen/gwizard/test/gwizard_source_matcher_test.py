@@ -47,6 +47,7 @@ from gramps.gen.gwizard.gwizard_base import (
     normalize_source_text,
     source_match_report,
     source_signature,
+    tidy_source_title,
 )
 from gramps.gen.lib import Source
 
@@ -286,6 +287,58 @@ class GWizardSourceMatcherTest(unittest.TestCase):
 
         # Report ordering: "matched" comes before "new"
         self.assertEqual([r["status"] for r in report], [SOURCE_MATCHED, SOURCE_NEW])
+
+    def _footnoted(self, title: str, author: str = "Ancestry.com") -> Source:
+        """Return an incoming source as RootsMagic writes it, tidied."""
+        source = Source()
+        source.set_title(
+            f"{author}, <i>{title}</i> (Lehi, UT, USA: Ancestry.com, Inc., 2012)."
+        )
+        source.set_abbreviation(title)
+        self.assertTrue(tidy_source_title(source))
+        return source
+
+    def _tree_source(self, title: str, author: str, published: str) -> str:
+        """Add a source to the tree and return its handle."""
+        source = Source()
+        source.set_title(title)
+        source.set_author(author)
+        source.set_publication_info(published)
+        with DbTxn("source", self.target_db) as trans:
+            return self.target_db.add_source(source, trans)
+
+    def test_footnote_title_matches_tree_source(self) -> None:
+        """A RootsMagic source is the tree's of the same title and author."""
+        census = "1940 United States Federal Census"
+        handle = self._tree_source(census, "Ancestry.com", "Provo, UT, USA; 2012")
+        source = self._footnoted(census)
+        self.assertEqual(source.get_author(), "Ancestry.com")
+        # A copy without an author, from an earlier merge, does not confuse it.
+        self._tree_source(census, "", "")
+        self.assertEqual(
+            SourceMatcher(self.target_db).find(source), (handle, SOURCE_MATCHED)
+        )
+        # Another author's source of that name is another source.
+        other = self._footnoted("Birth Records", "County Clerk")
+        self._tree_source("Birth Records", "FamilySearch", "")
+        self.assertEqual(SourceMatcher(self.target_db).find(other), (None, SOURCE_NEW))
+
+    def test_footnote_title_with_two_candidates(self) -> None:
+        """Two tree sources of that title and author are not guessed between."""
+        for year in ("2004", "2012"):
+            self._tree_source("1900 Census", "Ancestry.com", year)
+        self.assertEqual(
+            SourceMatcher(self.target_db).find(self._footnoted("1900 Census")),
+            (None, SOURCE_AMBIGUOUS),
+        )
+
+    def test_plain_title_still_needs_every_field(self) -> None:
+        """Without a full reference, a blank field is a difference."""
+        self._tree_source("1900 Census", "Ancestry.com", "2004")
+        source = Source()
+        source.set_title("1900 Census")
+        source.set_author("Ancestry.com")
+        self.assertEqual(SourceMatcher(self.target_db).find(source), (None, SOURCE_NEW))
 
 
 if __name__ == "__main__":
