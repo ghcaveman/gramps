@@ -90,6 +90,7 @@ from gramps.plugins.tool.gwizardcitationmediaengine import (
 )
 from gramps.plugins.tool.gwizardcitationrepairengine import (
     GWizardCitationRepairEngine,
+    merge_citation_in_trans,
 )
 
 # ------------------------------------------------------------
@@ -730,6 +731,58 @@ class GWizardCitationMediaEngineTest(unittest.TestCase):
 # fakes off Gtk again now that the GWizard modules are imported; other Gramps
 # tests need the real widgets.  setUpModule puts them back for this module.
 gwizard_gtk_fakes.uninstall()
+
+
+# ------------------------------------------------------------
+#
+# RepeatedCitationTest
+#
+# ------------------------------------------------------------
+class RepeatedCitationTest(unittest.TestCase):
+    """A record may hold the same citation more than once."""
+
+    def setUp(self) -> None:
+        """Make a person who cites one of two equal citations three times."""
+        self.db: Any = make_database("sqlite")
+        self.db.load(":memory:")
+        with DbTxn("Set up", self.db) as trans:
+            source = Source()
+            source.set_title("Unknown")
+            source_handle = self.db.add_source(source, trans)
+            handles = []
+            for _ in range(2):
+                citation = Citation()
+                citation.set_reference_handle(source_handle)
+                handles.append(self.db.add_citation(citation, trans))
+            self.keep, self.drop = handles
+            person = Person()
+            person.set_citation_list([self.drop] * 3)
+            person.get_primary_name().set_citation_list(
+                [self.drop, self.keep, self.drop]
+            )
+            self.person = self.db.add_person(person, trans)
+
+    def tearDown(self) -> None:
+        """Close the database."""
+        self.db.close()
+
+    def check(self) -> None:
+        """Check that no link to the removed citation is left."""
+        person = self.db.get_person_from_handle(self.person)
+        self.assertFalse(self.db.has_citation_handle(self.drop))
+        self.assertEqual(person.get_citation_list(), [self.keep])
+        self.assertEqual(person.get_primary_name().get_citation_list(), [self.keep])
+
+    def test_merge_leaves_no_broken_link(self) -> None:
+        """Merging the citations changes every link, not only the first."""
+        with DbTxn("Merge", self.db) as trans:
+            merge_citation_in_trans(
+                self.db,
+                self.db.get_citation_from_handle(self.keep),
+                self.db.get_citation_from_handle(self.drop),
+                trans,
+            )
+        self.check()
 
 
 if __name__ == "__main__":
