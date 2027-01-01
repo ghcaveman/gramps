@@ -45,7 +45,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import import_as_dict
-from gramps.gen.gwizard.gwizardgedcom import GedGWizard
+from gramps.gen.gwizard.gwizardgedcom import GedGWizard, format_link_summary
 from gramps.gen.lib import EventType
 from gramps.gen.user import User
 from gramps.gen.types import PersonHandle
@@ -845,6 +845,93 @@ class ChildOrderTest(_MergeTreeTestCase):
             )
         )
         self.assertEqual(self._children(), ["John", "Henry", "Peter"])
+
+
+# ------------------------------------------------------------
+#
+# GenderConflictTest
+#
+# ------------------------------------------------------------
+class GenderConflictTest(_MergeTreeTestCase):
+    """A child who is male here and female there is not added twice."""
+
+    FAMILY = (
+        "0 @I1@ INDI\n1 NAME Thomas /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1950\n"
+        "1 FAMS @F1@\n"
+        "0 @I2@ INDI\n1 NAME %s /Baker/\n1 SEX %s\n1 FAMC @F1@%s\n"
+        "0 @F1@ FAM\n1 HUSB @I1@\n1 CHIL @I2@\n"
+    )
+
+    def _load(
+        self, tree: tuple[str, str, str], incoming: tuple[str, str, str]
+    ) -> GedGWizard:
+        """Open the tree and the incoming file, each given by its child."""
+        self._open_tree(self.FAMILY % tree)
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        path = self._write(HEADER + self.FAMILY % incoming + TRLR)
+        gwizard.run_step("connect", gedcom_path=path)
+        gwizard.run_step("load")
+        return gwizard
+
+    def _merge(self, gwizard: GedGWizard, resolutions: dict[str, str]) -> None:
+        """Merge the two Thomases, adding the relatives the tree lacks."""
+        gwizard.run_step(
+            "apply",
+            source_person_handle=self._one(
+                gwizard.context["source_db"], "Thomas", "Baker"
+            ).handle,
+            target_person_handle=self._one(self.db, "Thomas", "Baker").handle,
+            resolutions=resolutions,
+            add_missing_relatives=True,
+        )
+
+    def test_no_route_adds_the_child_again(self) -> None:
+        """Choosing the child, the family or all families adds nobody."""
+        for route in ("child", "family", "link_families"):
+            with self.subTest(route=route):
+                gwizard = self._load(("Robin", "M", ""), ("Robin", "F", ""))
+                source_db = gwizard.context["source_db"]
+                thomas = self._one(source_db, "Thomas", "Baker")
+                child = self._one(source_db, "Robin", "Baker").handle
+                self.assertEqual(gwizard.missing_relatives(thomas.handle), [])
+                key = {
+                    "child": "child:%s" % child,
+                    "family": "family:%s" % thomas.get_family_handle_list()[0],
+                    "link_families": "link_families",
+                }[route]
+                self._merge(gwizard, {key: "source"})
+                self.assertEqual(self.db.get_number_of_people(), 2)
+                text = format_link_summary(gwizard.context["link_summary"])
+                self.assertIn("male in your tree but female", text)
+
+    def test_user_can_say_they_are_two_people(self) -> None:
+        """After "Not a Match" the child is added as the user wants."""
+        gwizard = self._load(("Robin", "M", ""), ("Robin", "F", ""))
+        child = self._one(gwizard.context["source_db"], "Robin", "Baker").handle
+        gwizard.context["chosen_pairs"] = {child: None}
+        gwizard.context["pair_map"] = {child: None}
+        thomas = self._one(gwizard.context["source_db"], "Thomas", "Baker").handle
+        gwizard.context["pair_map"][thomas] = self._one(
+            self.db, "Thomas", "Baker"
+        ).handle
+        self._merge(gwizard, {"child:%s" % child: "source"})
+        self.assertEqual(self.db.get_number_of_people(), 3)
+
+    def test_other_children_are_still_added(self) -> None:
+        """Another name, or a birth far away, is another child."""
+        for tree, incoming in (
+            (("Robin", "M", ""), ("Alice", "F", "")),
+            (
+                ("Robin", "M", "\n1 BIRT\n2 DATE 1975"),
+                ("Robin", "F", "\n1 BIRT\n2 DATE 1990"),
+            ),
+        ):
+            with self.subTest(incoming=incoming):
+                gwizard = self._load(tree, incoming)
+                child = self._one(gwizard.context["source_db"], incoming[0], "Baker")
+                self._merge(gwizard, {"child:%s" % child.handle: "source"})
+                self.assertEqual(self.db.get_number_of_people(), 3)
 
 
 if __name__ == "__main__":
