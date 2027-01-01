@@ -80,10 +80,13 @@ Fields are grouped under '''Individual Details''' (names, surname prefix, nickna
 
 A relative who is already in your tree has no arrow, since there is no one to add. When the incoming file knows more about that relative, the row says '''incoming has more detail''' and has a '''Compare...''' button, which opens the relative's own merge window. What you apply there is saved right away; your choices in the first window are kept.
 
+A relative with the same name who is male in one record and female in the other is not matched, and is not added as a second person either. The row puts the two side by side, says which is which, and has a '''Compare...''' button. If the incoming gender is right, take it there and click '''Apply'''; if your tree's is right, leave the gender alone and take anything else you want. If they really are two people, select the incoming one in the compare window and click '''Add as New'''.
+
 When both people have a birth (or death) and they differ, the button has three choices, and each click moves to the next:
 
 * '''=>''' keeps your tree's event.
 * '''✓''' merges the two events: the more detailed date and place are kept and the incoming citations are added. If the dates conflict, the incoming event is added separately.
+* '''✓ Sources''' appears in place of '''✓''' when your tree's event already has the same or more detail: its date and place stay as they are, and only what is new, such as sources, is added to it.
 * '''+ALT''' keeps your tree's event as it is and adds the incoming one as an alternate event.
 
 Click '''Apply'''. Before anything is written, the dialog checks for references (notes, media, citations, sources, repositories) that exist in the incoming file but not in your tree. If any are missing, a '''Confirm Importing Missing References''' warning asks whether to import them — answer '''Yes''' to import them along with the merge, or '''No''' to cancel and change your selection. The merge runs in a single transaction, so either all accepted changes are written or none are. On success the dialog closes and the compare window refreshes; on failure a '''Merge failed''' error is shown and no changes are made.
