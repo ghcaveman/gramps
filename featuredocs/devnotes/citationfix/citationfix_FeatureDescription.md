@@ -85,6 +85,7 @@ If you have opened a step other than Repository Consolidate, or run Accept all h
 - Attributes are keyword guesses, not a reading of the record. Citations with no recognised keyword get no suggestion.
 - The wording rules are for English titles, mainly as Ancestry and FamilySearch write them.
 - Images are offered for linking only if they follow the Media Fix rules: a base media path is set, the path is relative and inside it, the file can be read, and no other media record uses the same file. The step lists the images it left out and why.
+- After a merge, one citation without details can serve many people. Link Citation Media then gives the image's owner a copy of the citation with the image, and leaves the others' citation as it is. If it cannot tell whose image it is, the row starts on Skip.
 - The tool needs the Gramps window; it does not run from the command line.
 
 ## What else is in the branch
