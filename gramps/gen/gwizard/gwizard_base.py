@@ -636,6 +636,9 @@ SOURCE_NEW = "new"
 
 _MARKUP_TAG_RE = re.compile(r"</?[A-Za-z][^>]*>")
 
+# The attribute that keeps the footnote a source had as its title.
+FULL_REFERENCE = "Full Reference"
+
 
 def normalize_source_text(text: str | None) -> str:
     """Return source text without markup, with spaces collapsed and case folded."""
@@ -664,7 +667,8 @@ def tidy_source_title(source: Any) -> bool:
     RootsMagic writes a whole footnote as the title ("Ancestry.com, <i>1910
     Census</i> (N.p.: ..., n.d.).") and the name of the source, which other
     programs use as the title, as the abbreviation. The reference is kept as
-    an attribute of the source. Returns True when the title was changed.
+    an attribute of the source, and the author it starts with becomes the
+    source's. Returns True when the title was changed.
     """
     title = source.get_title() or ""
     name = (source.get_abbreviation() or "").strip()
@@ -672,8 +676,11 @@ def tidy_source_title(source: Any) -> bool:
         return False
     if normalize_source_text(title) == normalize_source_text(name):
         return False
+    author = title[: title.casefold().index("<i>")].strip(" ,")
+    if author and not source.get_author():
+        source.set_author(author)
     attribute = SrcAttribute()
-    attribute.set_type(_("Full Reference"))
+    attribute.set_type(_(FULL_REFERENCE))
     attribute.set_value(title)
     source.add_attribute(attribute)
     source.set_title(name)
@@ -692,6 +699,8 @@ class SourceMatcher:
         """Set up the matcher for a database; the index is built on first use."""
         self.db = db
         self._index: dict[tuple[str, str, str], list[SourceHandle]] | None = None
+        # The tree's (author, handle) pairs under each title.
+        self._titles: dict[str, list[tuple[str, SourceHandle]]] = {}
 
     def _ensure_index(self) -> dict[tuple[str, str, str], list[SourceHandle]]:
         """
@@ -703,8 +712,34 @@ class SourceMatcher:
                 signature = source_signature(source)
                 if signature is not None:
                     index.setdefault(signature, []).append(source.handle)
+                    self._titles.setdefault(signature[0], []).append(
+                        (signature[1], source.handle)
+                    )
             self._index = index
         return self._index
+
+    def _find_by_title(
+        self, source: Any, title: str, author: str
+    ) -> tuple[SourceHandle | None, str]:
+        """
+        Match a source whose title was a full reference by title and author.
+
+        It has no publication info to compare, as that is within the
+        reference, in RootsMagic's own form. A tree source of the same author
+        comes first; then one that does not name its author.
+        """
+        kinds = {str(attribute.get_type()) for attribute in source.get_attribute_list()}
+        if source.get_publication_info() or _(FULL_REFERENCE) not in kinds:
+            return None, SOURCE_NEW
+        known = self._titles.get(title, [])
+        handles = [handle for t_author, handle in known if t_author == author]
+        if not handles:
+            handles = [
+                handle for t_author, handle in known if not (t_author and author)
+            ]
+        if len(handles) == 1:
+            return handles[0], SOURCE_MATCHED
+        return None, SOURCE_AMBIGUOUS if handles else SOURCE_NEW
 
     def find(self, source: Any) -> tuple[SourceHandle | None, str]:
         """Return the matching source handle (or None) and the match status."""
@@ -716,7 +751,7 @@ class SourceMatcher:
             return handles[0], SOURCE_MATCHED
         if len(handles) > 1:
             return None, SOURCE_AMBIGUOUS
-        return None, SOURCE_NEW
+        return self._find_by_title(source, signature[0], signature[1])
 
     def add(self, source: Any) -> None:
         """Add a newly created source to the index."""
@@ -726,6 +761,9 @@ class SourceMatcher:
         handles = self._ensure_index().setdefault(signature, [])
         if source.handle not in handles:
             handles.append(source.handle)
+            self._titles.setdefault(signature[0], []).append(
+                (signature[1], source.handle)
+            )
 
 
 def source_match_report(source_db: Any, target_db: Any) -> list[dict[str, str]]:
