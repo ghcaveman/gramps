@@ -49,6 +49,8 @@ from typing import Any
 from gramps.gen.lib import Date, EventType
 from gramps.gen.types import EventHandle
 from .gwizard_base import (
+    compare_date_specificity,
+    compare_place_specificity,
     is_empty_event,
     place_covers,
     places_agree,
@@ -90,6 +92,20 @@ _SAME_TYPES = {
 
 # Event types that mark something for the program and are never shown.
 _MARKER_TYPES = ("_PPEXCLUDE", "_FSLINK", "_AMTID")
+
+# Family events a couple has once, so that "May 1969" and "24 May 1969" are
+# the same one. Others, such as a census, can come again at another date.
+_ONCE_PER_COUPLE = (
+    EventType.MARRIAGE,
+    EventType.MARR_SETTL,
+    EventType.MARR_LIC,
+    EventType.MARR_CONTR,
+    EventType.MARR_BANNS,
+    EventType.ENGAGEMENT,
+    EventType.DIVORCE,
+    EventType.DIV_FILING,
+    EventType.ANNULMENT,
+)
 
 EventPair = tuple[EventHandle | None, EventHandle | None]
 
@@ -472,3 +488,153 @@ def pair_events(
     # Only the finished list is put in this order, so that it has no say in
     # which events pair. The sort keeps the order within a type.
     return sorted(pairs, key=order)
+
+
+def event_signature(db: Any, handle: EventHandle) -> tuple[str, int, str] | None:
+    """Return what makes two events the same event: type, date and text."""
+    event = safe_get_event(db, handle)
+    if event is None:
+        return None
+    return (
+        str(event.get_type()),
+        event.get_date_object().get_sort_value(),
+        (event.get_description() or "").strip(),
+    )
+
+
+def _dates_fit(first: Any, second: Any) -> bool:
+    """
+    Return True when two dates can be the same day, one of them perhaps
+    less exact: "May 1969" and "24 May 1969", or "about 1969" and "1969".
+    """
+    if first.is_empty() or second.is_empty() or same_known_date(first, second):
+        return True
+    for date in (first, second):
+        if (
+            date.get_modifier() not in (Date.MOD_NONE, Date.MOD_ABOUT)
+            or not date.get_year()
+        ):
+            return False
+    return (
+        first.get_calendar() == second.get_calendar()
+        and first.get_year() == second.get_year()
+        and (
+            not (first.get_month() and second.get_month())
+            or first.get_month() == second.get_month()
+        )
+        and (
+            not (first.get_day() and second.get_day())
+            or first.get_day() == second.get_day()
+        )
+    )
+
+
+def _places_fit(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
+    """Return True when two events' places can be the same place."""
+    tree_place = safe_get_place(tree_db, tree_event.get_place_handle())
+    s_place = safe_get_place(s_db, s_event.get_place_handle())
+    return (
+        tree_place is None
+        or s_place is None
+        or place_covers(tree_place, s_place, tree_db, s_db)
+        or place_covers(s_place, tree_place, s_db, tree_db)
+        or places_agree(tree_place, s_place, tree_db, s_db)
+    )
+
+
+def pair_family_events(
+    s_db: Any,
+    s_handles: list[EventHandle],
+    tree_db: Any,
+    tree_handles: list[EventHandle],
+) -> dict[EventHandle, EventHandle]:
+    """
+    Return the tree's event for each incoming family event it already has.
+
+    Events of the same type, date and description pair first. What a couple
+    does once, such as marrying, then pairs with one whose date, place and
+    description do not contradict it. Each tree event is used once.
+    """
+    pairs: dict[EventHandle, EventHandle] = {}
+    free = [h for h in tree_handles if safe_get_event(tree_db, h) is not None]
+    incoming = [h for h in s_handles if safe_get_event(s_db, h) is not None]
+    for s_handle in incoming:
+        signature = event_signature(s_db, s_handle)
+        for handle in free:
+            if event_signature(tree_db, handle) == signature:
+                pairs[s_handle] = handle
+                free.remove(handle)
+                break
+
+    def fits(s_event: Any, tree_event: Any) -> bool:
+        """Return True when two events can be the same one."""
+        texts = {
+            _folded(event.get_description()) for event in (s_event, tree_event)
+        } - {""}
+        return (
+            s_event.get_type() in _ONCE_PER_COUPLE
+            and event_kind(s_event) == event_kind(tree_event)
+            and len(texts) < 2
+            and _dates_fit(s_event.get_date_object(), tree_event.get_date_object())
+            and _places_fit(tree_db, tree_event, s_db, s_event)
+        )
+
+    # Dated events choose first, and dated ones in the tree are preferred,
+    # so that one without a date takes what is left.
+    def undated(db: Any, handle: EventHandle) -> bool:
+        """Return True when the event has no date."""
+        return bool(db.get_event_from_handle(handle).get_date_object().is_empty())
+
+    free.sort(key=lambda handle: undated(tree_db, handle))
+    for s_handle in sorted(incoming, key=lambda handle: undated(s_db, handle)):
+        if s_handle in pairs:
+            continue
+        s_event = s_db.get_event_from_handle(s_handle)
+        for handle in free:
+            if fits(s_event, tree_db.get_event_from_handle(handle)):
+                pairs[s_handle] = handle
+                free.remove(handle)
+                break
+    return pairs
+
+
+def event_additions(
+    tree_db: Any, tree_event: Any, s_db: Any, s_event: Any
+) -> tuple[bool, bool]:
+    """
+    Return what merging the incoming event into the tree's would add:
+    whether a fuller date, place or description, and whether new sources,
+    notes or pictures. Dates or places that contradict each other add
+    neither, as the tree's event is then left alone.
+    """
+    tree_date = tree_event.get_date_object()
+    s_date = s_event.get_date_object()
+    if not _dates_fit(tree_date, s_date) or not _places_fit(
+        tree_db, tree_event, s_db, s_event
+    ):
+        return False, False
+    tree_place = safe_get_place(tree_db, tree_event.get_place_handle())
+    s_place = safe_get_place(s_db, s_event.get_place_handle())
+    details = (
+        (not s_date.is_empty() and compare_date_specificity(s_date, tree_date) > 0)
+        or (
+            s_place is not None
+            and (
+                tree_place is None
+                or (
+                    not place_covers(tree_place, s_place, tree_db, s_db)
+                    and place_covers(s_place, tree_place, s_db, tree_db)
+                    and compare_place_specificity(s_place, tree_place, s_db, tree_db)
+                    >= 0
+                )
+            )
+        )
+        or bool(
+            _folded(s_event.get_description())
+            and not _folded(tree_event.get_description())
+        )
+    )
+    return details, (
+        event_has_new_records(tree_db, tree_event, s_db, s_event)
+        or has_new_pictures(tree_db, tree_event, s_db, s_event)
+    )
