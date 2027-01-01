@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 # -------------------------------------------------------------------------
@@ -53,7 +53,7 @@ from gi.repository import GLib
 # Gramps modules
 #
 # -------------------------------------------------------------------------
-from gramps.gen.lib import Citation, EventType, Person
+from gramps.gen.lib import Citation, Event, EventType, Person
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.constfunc import has_display
 from gramps.gen.display.name import displayer as name_displayer
@@ -93,6 +93,7 @@ from gramps.gen.gwizard.gwizard_filemerge_deathcheck import (
 from gramps.gen.gwizard.gwizard_filemerge_events import (
     adds_nothing,
     has_new_pictures,
+    event_covers,
     event_kind,
     pair_events,
 )
@@ -538,6 +539,18 @@ def known_first_name(incoming: str, person: Person) -> str:
     return _('"%(name)s" (%(kind)s)') % {"name": known[wanted], "kind": kind}
 
 
+def choice_label(choice: str | None, sources_only: bool = False) -> str:
+    """
+    Return what a field's button shows for the choice made. ``sources_only``
+    says that merging keeps the tree's event and adds sources to it.
+    """
+    if choice is None:
+        return _("=>")
+    if choice == "alternate":
+        return _("+ALT")
+    return _("\u2713 Sources") if sources_only else _("\u2713")
+
+
 def pair_relatives(
     source_items: list[Any], target_items: list[Any], resolve: Any
 ) -> list[tuple[Any, Any]]:
@@ -565,6 +578,27 @@ def pair_relatives(
         else:
             source_only.append((s_rel, None))
     return paired + source_only + [(None, t_rel) for t_rel in unused]
+
+
+def pair_gender_conflicts(
+    rows: list[tuple[Any, Any]], conflict: Any
+) -> list[tuple[Any, Any]]:
+    """
+    Put an incoming relative beside the tree's relative who differs from it
+    only in gender. ``conflict`` maps the handle of an incoming person to the
+    handle of that person in the tree, or to None.
+    """
+    rows = list(rows)
+    for index, (s_rel, t_rel) in enumerate(rows):
+        if s_rel is None or t_rel is not None:
+            continue
+        wanted = conflict(s_rel.handle)
+        for position, (other, tree_rel) in enumerate(rows):
+            if wanted and other is None and tree_rel and tree_rel.handle == wanted:
+                rows[index] = (s_rel, tree_rel)
+                rows[position] = (None, None)
+                break
+    return [row for row in rows if row != (None, None)]
 
 
 def pair_known_parents(
@@ -1082,7 +1116,9 @@ class GWizardMergeDialog(Gtk.Dialog):
             is_sources: bool = False,
             more_detail: tuple[bool, bool] = (False, False),
             relatives: tuple[Person | None, Person | None] = (None, None),
+            gender_note: str = "",
             warning: str = "",
+            changes: Sequence[str] = (),
         ) -> None:
             """
             Add a row comparing one field of the two people.
@@ -1099,7 +1135,12 @@ class GWizardMergeDialog(Gtk.Dialog):
             is known in more detail than the other: each such side says so.
             ``relatives`` are the incoming and the tree's relative of the row.
             When the incoming one has more detail, a button opens the two.
+            ``gender_note`` says that the two relatives differ in gender, so
+            that they were not matched: it is shown, and the button offered.
             ``warning`` is a reason not to take the incoming value.
+            ``changes`` are lines on what merging the row would do. They stand
+            under the incoming value, and a row that has a key gets an arrow
+            for them even when it reads the same on both sides.
             """
             if hiding[0]:
                 return
@@ -1167,6 +1208,12 @@ class GWizardMergeDialog(Gtk.Dialog):
                         GLib.markup_escape_text(note)
                     )
 
+            if gender_note:
+                same = False
+                right_text += "\n<small><b>%s</b></small>" % (
+                    GLib.markup_escape_text("\u26a0 " + gender_note)
+                )
+
             if right_note:
                 right_text += "\n<small><b>%s</b></small>" % (
                     GLib.markup_escape_text(right_note)
@@ -1175,6 +1222,11 @@ class GWizardMergeDialog(Gtk.Dialog):
             if warning:
                 left_text += "\n<small><b>%s</b></small>" % (
                     GLib.markup_escape_text("\u26a0 " + warning)
+                )
+
+            for change in changes:
+                left_text += "\n<small><b>%s</b></small>" % (
+                    GLib.markup_escape_text("\u2022 " + change)
                 )
 
             if more_detail[0]:
@@ -1193,6 +1245,19 @@ class GWizardMergeDialog(Gtk.Dialog):
                     _("new image ▶")
                 )
             new_source = bool(new_handles) and key is not None
+            # The tree's event already says all the incoming one does, or
+            # more: merging leaves its date and place and adds the sources.
+            keeps_event = (
+                new_source
+                and isinstance(left_obj, Event)
+                and isinstance(right_obj, Event)
+                and event_covers(td, right_obj, sd, left_obj)
+            )
+            if not hasattr(self, "_sources_only"):
+                self._sources_only: dict[str, bool] = {}
+            if key is not None:
+                # A birth or death is listed twice; its first row decides.
+                self._sources_only.setdefault(key, keeps_event)
             if new_source and not condensed:
                 left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
                     _("new source ▶")
@@ -1220,7 +1285,11 @@ class GWizardMergeDialog(Gtk.Dialog):
                 if date_cmp < 0 or place_cmp < 0:
                     right_text += (
                         "\n<small><b>%s</b></small>"
-                        % GLib.markup_escape_text(_("◀ tree has more detail"))
+                        % GLib.markup_escape_text(
+                            _("◀ tree has more detail: => keeps it, adds new sources")
+                            if keeps_event
+                            else _("◀ tree has more detail")
+                        )
                     )
                 elif date_cmp > 0 or place_cmp > 0:
                     left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
@@ -1249,13 +1318,13 @@ class GWizardMergeDialog(Gtk.Dialog):
                     if ls and not rs:
                         btn = _create_btn()
                         self._mergeable_count += 1
-                elif ls and (new_picture or new_source or not same):
+                elif ls and (new_picture or new_source or changes or not same):
                     btn = _create_btn()
                     self._mergeable_count += 1
             s_rel, t_rel = relatives
             if (
                 btn is None
-                and more_detail[0]
+                and (more_detail[0] or gender_note)
                 and s_rel is not None
                 and t_rel is not None
                 and s_rel.handle not in getattr(self, "_open_people", ())
@@ -1504,7 +1573,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             """Remember a relative row whose relative the tree lacks."""
             if self.gwizard.target_person_for(s_rel.handle) is not None:
                 return
-            # A name match refused only for its birth year is not added.
+            # A match refused only for its birth year or gender is not added.
             if s_rel.handle in (self.gwizard.context.get("refused_matches") or {}):
                 return
             if not hasattr(self, "_missing_relatives"):
@@ -1518,6 +1587,18 @@ class GWizardMergeDialog(Gtk.Dialog):
             if s_rel is None or t_rel is None:
                 return False, False
             return compare_person_detail(s_rel, sd, t_rel, td)
+
+        def gender_note(s_rel: Person | None, t_rel: Person | None) -> str:
+            """Return the remark for two relatives who differ in gender."""
+            if s_rel is None or t_rel is None:
+                return ""
+            if self.gwizard.target_person_for(s_rel.handle) is not None:
+                return ""
+            if self.gwizard.gender_conflict(s_rel.handle) != t_rel.handle:
+                return ""
+            if t_rel.get_gender() == Person.MALE:
+                return _("same name, but male in your tree and female in the file")
+            return _("same name, but female in your tree and male in the file")
 
         # ---------- Family Relations ----------
         section(_("Family Relations"), "family_relations")
@@ -1536,6 +1617,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 settled = set(context.get("chosen_pairs") or {})
                 settled.update(context.get("person_map") or {})
                 rows = pair_known_parents(rows, sd, td, settled)
+            rows = pair_gender_conflicts(rows, self.gwizard.gender_conflict)
             for s_rel, t_rel in rows:
                 t_text = self._related_text(t_rel, td) if t_rel else ""
                 s_text = self._related_text(s_rel, sd) if s_rel else ""
@@ -1554,15 +1636,15 @@ class GWizardMergeDialog(Gtk.Dialog):
                     right_obj=rel_sources(td, right, t_rel, role),
                     more_detail=relative_detail(s_rel, t_rel),
                     relatives=(s_rel, t_rel),
+                    gender_note=gender_note(s_rel, t_rel),
                 )
 
         # ---------- Children ----------
         section(_("Children"), "children")
         t_items = rel_items(td, right, "child")
         s_items = rel_items(sd, left, "child")
-        for s_rel, t_rel in pair_relatives(
-            s_items, t_items, self.gwizard.target_person_for
-        ):
+        rows = pair_relatives(s_items, t_items, self.gwizard.target_person_for)
+        for s_rel, t_rel in pair_gender_conflicts(rows, self.gwizard.gender_conflict):
             t_text = self._related_text(t_rel, td) if t_rel else ""
             s_text = self._related_text(s_rel, sd) if s_rel else ""
             child_key = "child:" + s_rel.handle if s_rel and not t_rel else None
@@ -1578,6 +1660,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 right_obj=rel_sources(td, right, t_rel, "child"),
                 more_detail=relative_detail(s_rel, t_rel),
                 relatives=(s_rel, t_rel),
+                gender_note=gender_note(s_rel, t_rel),
             )
 
         # ---------- Events & Other Records ----------
@@ -1702,6 +1785,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 _("Family"),
                 entry["source_text"],
                 entry["target_text"],
+                changes=entry["changes"],
             )
 
     # ------------------------------------------------------------------
@@ -1953,9 +2037,27 @@ class GWizardMergeDialog(Gtk.Dialog):
         if supports_alternate:
             self._alternate_keys.add(key)
         supports_alternate = key in self._alternate_keys
+        sources_only = self._sources_only.get(key, False)
         btn = Gtk.Button(label=_("=>"))
         self._key_buttons.setdefault(key, []).append(btn)
-        if supports_alternate:
+        if supports_alternate and sources_only:
+            btn.set_tooltip_text(
+                _(
+                    "Click to keep your tree's date and place and add the new "
+                    "sources to it;\n"
+                    "click again to add as Alternate event (+ALT);\n"
+                    "click again to keep tree value."
+                )
+            )
+        elif sources_only:
+            btn.set_tooltip_text(
+                _(
+                    "Click to keep your tree's date and place and add the new "
+                    "sources to it;\n"
+                    "click again to keep tree value."
+                )
+            )
+        elif supports_alternate:
             btn.set_tooltip_text(
                 _(
                     "Click to merge (upgrades lower-detail fields and adds citations);\n"
@@ -2024,6 +2126,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._resolutions = {}
         self._key_buttons = {}
         self._alternate_keys = set()
+        self._sources_only = {}
         self._mergeable_count = 0
         self._missing_relatives = {}
         self._relatives_check = None
@@ -2039,7 +2142,9 @@ class GWizardMergeDialog(Gtk.Dialog):
                 continue
             self._resolutions[key] = choice
             for button in buttons:
-                button.set_label(_("+ALT") if choice == "alternate" else _("\u2713"))
+                button.set_label(
+                    choice_label(choice, self._sources_only.get(key, False))
+                )
         self._btn_apply.set_sensitive(self._mergeable_count > 0)
         self.show_all()
 
@@ -2051,17 +2156,18 @@ class GWizardMergeDialog(Gtk.Dialog):
         """
         current = self._resolutions.get(key)
         if current is None:
-            label = _("\u2713")
             self._resolutions[key] = "source"
         elif current == "source" and (
             supports_alternate or key in getattr(self, "_alternate_keys", ())
         ):
-            label = _("+ALT")
             self._resolutions[key] = "alternate"
         else:
             # The last click takes the choice back (keep the tree value).
-            label = _("=>")
             self._resolutions.pop(key, None)
+        label = choice_label(
+            self._resolutions.get(key),
+            getattr(self, "_sources_only", {}).get(key, False),
+        )
         for shown in getattr(self, "_key_buttons", {}).get(key) or [button]:
             shown.set_label(label)
 
