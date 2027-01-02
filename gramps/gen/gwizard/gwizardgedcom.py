@@ -107,6 +107,7 @@ from .gwizard_base import (
     person_birth_year,
     place_covers,
     place_holds,
+    place_identity,
     relative_match_problem,
     split_name_remark,
     tidy_source_title,
@@ -759,6 +760,7 @@ class GedGWizard(GWizardBase):
         self.context["person_map"] = {}
         self.context.pop("compared_relatives", None)
         self.context.pop("place_index", None)
+        self.context.pop("place_identities", None)
         self.context.pop("note_index", None)
         self.context.pop("media_index", None)
 
@@ -2314,15 +2316,31 @@ class GedGWizard(GWizardBase):
                 self.context["place_index"] = index
             return index
 
-        def find_target_place(key: str) -> PlaceHandle | None:
-            """Return the handle of the target place with this key, if any."""
-            if not key:
-                return None
-            t_handle = place_index().get(key)
+        def place_identities() -> dict[tuple[str, ...], PlaceHandle]:
+            """Return {place identity: handle} for the target's places."""
+            index = self.context.get("place_identities")
+            if index is None:
+                index = {}
+                for t_place in self.db.iter_places():
+                    index.setdefault(place_identity(self.db, t_place), t_place.handle)
+                self.context["place_identities"] = index
+            return cast(dict[tuple[str, ...], PlaceHandle], index)
+
+        def find_target_place(key: str, s_place: Any) -> PlaceHandle | None:
+            """
+            Return the handle of the target place with this key, or else of
+            one that is the same place written another way, if any.
+            """
+            t_handle = place_index().get(key) if key else None
             if t_handle:
                 t_place = safe_get_place(self.db, t_handle)
                 if t_place is not None and place_key(self.db, t_place) == key:
                     return t_handle
+            identity = place_identity(source_db, s_place)
+            t_handle = place_identities().get(identity) if identity else None
+            t_place = safe_get_place(self.db, t_handle) if t_handle else None
+            if t_place is not None and place_identity(self.db, t_place) == identity:
+                return t_handle
             return None
 
         places_in_progress: set[str] = set()
@@ -2349,7 +2367,7 @@ class GedGWizard(GWizardBase):
                     t_place = safe_get_place(self.db, s_pl_handle)
                     if t_place is not None and place_key(self.db, t_place) == key:
                         return remember("place", s_pl_handle, s_pl_handle)
-                found = find_target_place(key)
+                found = find_target_place(key, s_place)
                 if found:
                     return remember("place", s_pl_handle, found)
 
@@ -2371,6 +2389,9 @@ class GedGWizard(GWizardBase):
                 new_key = place_key(self.db, new_place)
                 if new_key:
                     place_index().setdefault(new_key, new_place.handle)
+                place_identities()[
+                    place_identity(self.db, new_place)
+                ] = new_place.handle
                 return remember("place", s_pl_handle, new_place.handle)
             except Exception:
                 copy_failed("place", place_key(source_db, s_place) if s_place else "")

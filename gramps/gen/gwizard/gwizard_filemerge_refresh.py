@@ -179,6 +179,7 @@ def concerned_people(
     changed: set[PersonHandle],
     old_pairs: dict[PersonHandle, PersonHandle | None],
     new_pairs: dict[PersonHandle, PersonHandle | None],
+    decided: Iterable[PersonHandle] = (),
 ) -> set[PersonHandle]:
     """
     Return the incoming people whose comparison may give another answer.
@@ -190,8 +191,10 @@ def concerned_people(
     :param changed: The tree people whose records changed.
     :param old_pairs: The matches before the change, by incoming person.
     :param new_pairs: The matches now.
+    :param decided: The incoming people whose match, though the same, is now
+        the user's choice, or no longer is.
     """
-    touched: set[PersonHandle] = set()
+    touched: set[PersonHandle] = set(decided)
     tree_people = set(changed)
     for source_handle, target in new_pairs.items():
         before = old_pairs.get(source_handle)
