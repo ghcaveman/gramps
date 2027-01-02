@@ -51,6 +51,7 @@ from gramps.gen.types import EventHandle
 from .gwizard_base import (
     compare_date_specificity,
     compare_place_specificity,
+    date_specificity_score,
     is_empty_event,
     place_covers,
     places_agree,
@@ -106,6 +107,9 @@ _ONCE_PER_COUPLE = (
     EventType.DIV_FILING,
     EventType.ANNULMENT,
 )
+
+# The same for a person, besides birth and death.
+_ONCE_PER_PERSON = (EventType.BURIAL, EventType.CREMATION)
 
 EventPair = tuple[EventHandle | None, EventHandle | None]
 
@@ -378,8 +382,9 @@ def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
     - 0 when they are not known to be the same event.
 
     The dates must be equal, since a person can have several residences in
-    one year; only a birth or death may be covered by a fuller date. Two
-    events without a date must cite the same record instead.
+    one year; only a birth or death may be covered by a fuller date, and a
+    burial may lack one on either side. Two other events without a date must
+    cite the same record instead.
     """
     if event_kind(tree_event) != event_kind(s_event):
         return 0
@@ -390,6 +395,8 @@ def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
         and s_date.is_empty()
         and share_a_record(tree_db, tree_event, s_db, s_event)
     )
+    if s_event.get_type() in _ONCE_PER_PERSON:
+        same_date = _dates_fit(tree_date, s_date)
     if same_date or (
         event_kind(s_event) in ("birth", "death") and not s_date.is_empty()
     ):
@@ -547,55 +554,93 @@ def pair_family_events(
     s_handles: list[EventHandle],
     tree_db: Any,
     tree_handles: list[EventHandle],
-) -> dict[EventHandle, EventHandle]:
+) -> tuple[dict[EventHandle, EventHandle], dict[EventHandle, EventHandle]]:
     """
-    Return the tree's event for each incoming family event it already has.
+    Find the incoming family events that are one the family already has.
 
-    Events of the same type, date and description pair first. What a couple
-    does once, such as marrying, then pairs with one whose date, place and
-    description do not contradict it. Each tree event is used once.
+    Returns two dictionaries by incoming event: the tree's event it is, and
+    for the others the first incoming event it is, which may be itself. So
+    a file that has one marriage twice brings it once.
+
+    Events of the same type, date and description are the same. What a
+    couple does once, such as marrying, is also the same as an event whose
+    date, place and description do not contradict it, nor those of any
+    other event already taken for that one.
     """
-    pairs: dict[EventHandle, EventHandle] = {}
-    free = [h for h in tree_handles if safe_get_event(tree_db, h) is not None]
-    incoming = [h for h in s_handles if safe_get_event(s_db, h) is not None]
-    for s_handle in incoming:
-        signature = event_signature(s_db, s_handle)
-        for handle in free:
-            if event_signature(tree_db, handle) == signature:
-                pairs[s_handle] = handle
-                free.remove(handle)
-                break
 
-    def fits(s_event: Any, tree_event: Any) -> bool:
-        """Return True when two events can be the same one."""
-        texts = {
-            _folded(event.get_description()) for event in (s_event, tree_event)
-        } - {""}
-        return (
-            s_event.get_type() in _ONCE_PER_COUPLE
-            and event_kind(s_event) == event_kind(tree_event)
-            and len(texts) < 2
-            and _dates_fit(s_event.get_date_object(), tree_event.get_date_object())
-            and _places_fit(tree_db, tree_event, s_db, s_event)
-        )
-
-    # Dated events choose first, and dated ones in the tree are preferred,
-    # so that one without a date takes what is left.
     def undated(db: Any, handle: EventHandle) -> bool:
         """Return True when the event has no date."""
         return bool(db.get_event_from_handle(handle).get_date_object().is_empty())
 
-    free.sort(key=lambda handle: undated(tree_db, handle))
-    for s_handle in sorted(incoming, key=lambda handle: undated(s_db, handle)):
-        if s_handle in pairs:
-            continue
+    def detail(handle: EventHandle) -> float:
+        """Return how exact an incoming event's date is."""
+        date = s_db.get_event_from_handle(handle).get_date_object()
+        return date_specificity_score(date)
+
+    def fits(s_handle: EventHandle, db: Any, handle: EventHandle) -> bool:
+        """Return True when an incoming event can be this other one."""
         s_event = s_db.get_event_from_handle(s_handle)
-        for handle in free:
-            if fits(s_event, tree_db.get_event_from_handle(handle)):
-                pairs[s_handle] = handle
-                free.remove(handle)
-                break
-    return pairs
+        other = db.get_event_from_handle(handle)
+        texts = {_folded(event.get_description()) for event in (s_event, other)}
+        return (
+            s_event.get_type() in _ONCE_PER_COUPLE
+            and event_kind(s_event) == event_kind(other)
+            and len(texts - {""}) < 2
+            and _dates_fit(s_event.get_date_object(), other.get_date_object())
+            and _places_fit(db, other, s_db, s_event)
+        )
+
+    # Each group is one event: where it was first found, then the same again.
+    # Dated events of the tree come first, so that they are preferred.
+    groups: list[list[tuple[Any, EventHandle]]] = [
+        [(tree_db, handle)]
+        for handle in sorted(
+            (h for h in tree_handles if safe_get_event(tree_db, h) is not None),
+            key=lambda handle: undated(tree_db, handle),
+        )
+    ]
+
+    def same_as(s_handle: EventHandle) -> list[tuple[Any, EventHandle]] | None:
+        """Return the group with an event that reads like this one."""
+        signature = event_signature(s_db, s_handle)
+        for group in groups:
+            if any(event_signature(db, other) == signature for db, other in group):
+                return group
+        return None
+
+    incoming = [h for h in s_handles if safe_get_event(s_db, h) is not None]
+    waiting: list[EventHandle] = []
+    for s_handle in incoming:
+        group = same_as(s_handle)
+        if group is None:
+            waiting.append(s_handle)
+        else:
+            group.append((s_db, s_handle))
+    # The most exact dates choose first; one without a date takes what is left.
+    for s_handle in sorted(waiting, key=detail, reverse=True):
+        group = same_as(s_handle) or next(
+            (
+                group
+                for group in groups
+                if all(fits(s_handle, db, other) for db, other in group)
+            ),
+            None,
+        )
+        if group is None:
+            groups.append([(s_db, s_handle)])
+        else:
+            group.append((s_db, s_handle))
+
+    pairs: dict[EventHandle, EventHandle] = {}
+    first: dict[EventHandle, EventHandle] = {}
+    for group in groups:
+        (db, leader), members = group[0], group
+        for member_db, handle in members:
+            if db is tree_db and member_db is s_db:
+                pairs[handle] = leader
+            elif db is s_db:
+                first[handle] = leader
+    return pairs, first
 
 
 def event_additions(
