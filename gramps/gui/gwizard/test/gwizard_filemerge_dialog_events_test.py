@@ -890,6 +890,11 @@ COUPLE_GED = """0 HEAD
 """
 
 
+# ------------------------------------------------------------
+#
+# MergeDialogFamilyTest
+#
+# ------------------------------------------------------------
 @unittest.skipUnless(HAS_GTK, "needs GTK and a display")
 class MergeDialogFamilyTest(MergeDialogTestCase):
     """A family row names the people that merging it would link."""

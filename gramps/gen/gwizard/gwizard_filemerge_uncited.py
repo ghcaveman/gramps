@@ -55,7 +55,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, cast
 
 # -------------------------------------------------------------------------
 #
@@ -86,6 +86,7 @@ from gramps.gen.gwizard.gwizard_filemerge_citeids import (
     text_date,
 )
 from gramps.gen.types import (
+    AnyHandle,
     CitationGrampsID,
     CitationHandle,
     EventHandle,
@@ -344,7 +345,7 @@ def _split_key(key: str) -> tuple[str, str, int]:
 # Reading the Family Tree
 #
 # ------------------------------------------------------------
-def _get(db: Any, kind: str, handle: str) -> Any:
+def _get(db: Any, kind: str, handle: AnyHandle) -> Any:
     """Return an event, family or person, or None when it is gone."""
     has = {
         KIND_EVENT: (db.has_event_handle, db.get_event_from_handle),
@@ -394,7 +395,7 @@ def _is_event_fact(event: Any) -> bool:
 
 
 def _event_owners(
-    db: Any, handle: str
+    db: Any, handle: EventHandle
 ) -> tuple[list[PersonHandle], list[FamilyHandle], bool]:
     """
     Return the people and families an event belongs to (not its witnesses
@@ -467,7 +468,7 @@ class UncitedReader:
         for handle in self.db.iter_person_handles():
             yield from self.person_keys(handle)
 
-    def person_keys(self, handle: str) -> Iterator[CitationHandle]:
+    def person_keys(self, handle: PersonHandle) -> Iterator[CitationHandle]:
         """Yield the keys of a person and their names, attributes, ..."""
         person = _get(self.db, KIND_PERSON, handle)
         if person is None:
@@ -486,7 +487,7 @@ class UncitedReader:
     def read(self, key: CitationHandle) -> UncitedItem | None:
         """Return an uncited fact, or None when it is cited, gone or no fact."""
         kind, target, index = _split_key(key)
-        obj = _get(self.db, kind, target)
+        obj = _get(self.db, kind, cast(AnyHandle, target))
         if obj is None:
             return None
         if kind == KIND_EVENT:
@@ -619,7 +620,7 @@ class UncitedReader:
         item.suggestions = self.suggest(item)
         return item
 
-    def may_be_living(self, handle: str) -> bool:
+    def may_be_living(self, handle: PersonHandle) -> bool:
         """Whether a person may be living, by Gramps' probably-alive rules."""
         if handle not in self._living:
             from gramps.gen.utils.alive import probably_alive
@@ -633,7 +634,7 @@ class UncitedReader:
         return self._living[handle]
 
     # -- citations already in the tree ----------------------------------
-    def person_citations(self, handle: str) -> list[CitationHandle]:
+    def person_citations(self, handle: PersonHandle) -> list[CitationHandle]:
         """
         Return the citations a person has: on themselves, their names,
         attributes, ... and events, and on the families they are a parent
@@ -791,7 +792,7 @@ def add_citation(
     changing nothing, when the fact is gone, is another one by now, or has a
     citation already.
     """
-    obj = _get(db, item.kind, item.target)
+    obj = _get(db, item.kind, cast(AnyHandle, item.target))
     if obj is None or not db.has_citation_handle(citation_handle):
         return False
     holder = obj
