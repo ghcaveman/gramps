@@ -1114,5 +1114,92 @@ class LikelySpouseTest(_MergeTreeTestCase):
         self.assertIsNone(gwizard.target_person_for(handle))
 
 
+# ------------------------------------------------------------
+#
+# SameBirthdayTest
+#
+# ------------------------------------------------------------
+class SameBirthdayTest(_MergeTreeTestCase):
+    """A child born on the day of one in the tree is for the user to decide."""
+
+    PARENT = (
+        "0 @I1@ INDI\n1 NAME Ann /Cole/\n1 SEX F\n1 BIRT\n2 DATE 1950\n"
+        "1 FAMS @F1@\n0 @F1@ FAM\n1 WIFE @I1@\n"
+    )
+    CHILD = "0 @I%d@ INDI\n1 NAME %s\n1 SEX %s\n1 BIRT\n2 DATE %s\n1 FAMC @F1@\n"
+
+    def _tree(self, *children: tuple[str, str, str]) -> str:
+        """Return the records of Ann and her children (name, sex, birth)."""
+        text = self.PARENT
+        text += "".join("1 CHIL @I%d@\n" % (n + 2) for n in range(len(children)))
+        return text + "".join(
+            self.CHILD % (number, *child) for number, child in enumerate(children, 2)
+        )
+
+    def _load(self, tree: str, incoming: str) -> GedGWizard:
+        """Open the tree and the file."""
+        self._open_tree(tree)
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        gwizard.run_step("connect", gedcom_path=self._write(HEADER + incoming + TRLR))
+        gwizard.run_step("load")
+        return gwizard
+
+    @staticmethod
+    def _named(db: Any, first: str) -> PersonHandle:
+        """Return the handle of the person with this given name."""
+        return next(
+            person.handle
+            for person in db.iter_people()
+            if person.get_primary_name().first_name == first
+        )
+
+    def test_another_name_on_the_same_day(self) -> None:
+        """He is a near match, and not added until the user says so."""
+        gwizard = self._load(
+            self._tree(("Robert A /Dunn/", "M", "3 MAR 1980")),
+            self._tree(("Bobby /Cole/", "M", "3 MAR 1980")),
+        )
+        source_db = gwizard.context["source_db"]
+        bobby = self._named(source_db, "Bobby")
+        self.assertEqual(gwizard.near_match(bobby), self._named(self.db, "Robert A"))
+        for chosen, people in (({}, 2), ({bobby: None}, 3)):
+            gwizard.context["chosen_pairs"] = chosen
+            gwizard.run_step(
+                "apply",
+                source_person_handle=self._named(source_db, "Ann"),
+                target_person_handle=self._named(self.db, "Ann"),
+                resolutions={"child:%s" % bobby: "source"},
+                add_missing_relatives=True,
+            )
+            self.assertEqual(self.db.get_number_of_people(), people)
+
+    def test_not_the_same_child(self) -> None:
+        """Another day, a year alone, the other sex or a twin both have."""
+        for tree, incoming in (
+            ((("Robert /Dunn/", "M", "3 MAR 1980"),), ("Carl /Cole/", "M", "1980")),
+            (
+                (("Robert /Dunn/", "M", "3 MAR 1980"),),
+                ("Carl /Cole/", "M", "4 MAR 1980"),
+            ),
+            (
+                (("Robert /Dunn/", "M", "3 MAR 1980"),),
+                ("Carla /Cole/", "F", "3 MAR 1980"),
+            ),
+        ):
+            with self.subTest(incoming=incoming):
+                gwizard = self._load(self._tree(*tree), self._tree(incoming))
+                name = incoming[0].split()[0]
+                child = self._named(gwizard.context["source_db"], name)
+                self.assertIsNone(gwizard.near_match(child))
+        twins = (
+            ("Robert /Cole/", "M", "3 MAR 1980"),
+            ("Carl /Cole/", "M", "3 MAR 1980"),
+        )
+        gwizard = self._load(self._tree(twins[0]), self._tree(*twins))
+        carl = self._named(gwizard.context["source_db"], "Carl")
+        self.assertIsNone(gwizard.near_match(carl))
+
+
 if __name__ == "__main__":
     unittest.main()
