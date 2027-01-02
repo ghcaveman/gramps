@@ -1424,7 +1424,17 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self.btn_prev.set_sensitive(has_diffs)
         self.btn_next.set_sensitive(has_diffs)
         matched = pair is not None and pair[1] is not None
-        self.btn_merge_dialog.set_sensitive(matched)
+        mergeable = (
+            pair is not None
+            and pair[1] is not None
+            and self._has_something_to_merge(pair[0], pair[1])
+        )
+        self.btn_merge_dialog.set_sensitive(mergeable)
+        self.btn_merge_dialog.set_tooltip_text(
+            _("Nothing to merge: your tree already has everything the file says")
+            if matched and not mergeable
+            else _("Open the field-by-field merge dialog for the selected pair")
+        )
         if matched:
             self.btn_add_new.set_label(_("Not a Match"))
             self.btn_add_new.set_tooltip_text(
@@ -1448,6 +1458,26 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             )
         else:
             self.diff_label.set_text("")
+
+    def _has_something_to_merge(
+        self, source_handle: PersonHandle, target_handle: PersonHandle
+    ) -> bool:
+        """
+        Return True when the merge window would offer something for this pair.
+
+        The difference list does not tell: it leaves out new sources and
+        relatives, and lists what only the tree has.
+        """
+        from .gwizardmergedialog import GWizardMergeDialog
+
+        try:
+            return GWizardMergeDialog.pair_offers_anything(
+                self.dbstate, self.gwizard, source_handle, target_handle
+            )
+        except Exception as err:
+            # When in doubt, let the user open the window and see.
+            LOG.warning("Could not check %s for a merge: %s", source_handle, err)
+            return True
 
     def select_pair(
         self, source_handle: PersonHandle, target_handle: PersonHandle | None
