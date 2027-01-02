@@ -787,6 +787,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         parent: Gtk.Window | None = None,
         hidden_sections: Iterable[str] = (),
         incoming_title: str | None = None,
+        show: bool = True,
     ) -> None:
         """
         Build the modal merge dialog for one source/target person pair.
@@ -801,6 +802,8 @@ class GWizardMergeDialog(Gtk.Dialog):
             family, such as a record attached to an existing person.
         :param incoming_title: Heading for the incoming (left) column;
             defaults to "Incoming GEDCOM: <file name>".
+        :param show: False to build the window without showing it, to find
+            out what it would offer (see pair_offers_anything).
         """
         Gtk.Dialog.__init__(self, transient_for=parent, modal=True)
         self.set_title(_("GWizard Merge"))
@@ -890,7 +893,35 @@ class GWizardMergeDialog(Gtk.Dialog):
             bar.reorder_child(btn_cancel, -1)
         self._update_buttons()
 
-        self.show_all()
+        if show:
+            self.show_all()
+
+    def offers_anything(self) -> bool:
+        """
+        Return True when there is something to do in this window: a value to
+        merge, or a relative to open with a "Compare..." button.
+        """
+        return self._mergeable_count > 0 or bool(getattr(self, "_compare_rows", []))
+
+    @classmethod
+    def pair_offers_anything(
+        cls,
+        dbstate: Any,
+        gwizard: GedGWizard,
+        source_handle: PersonHandle,
+        target_handle: PersonHandle,
+    ) -> bool:
+        """
+        Return True when the merge window of two people would offer something.
+
+        The window itself is built, unseen, so that the answer is always what
+        the user would find on opening it.
+        """
+        dialog = cls(dbstate, gwizard, source_handle, target_handle, show=False)
+        try:
+            return dialog.offers_anything()
+        finally:
+            dialog.destroy()
 
     def _build_relatives_option(self) -> None:
         """Offer to add the incoming relatives the tree lacks, if any."""
