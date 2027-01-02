@@ -43,6 +43,7 @@ from typing import Any, Iterator, NamedTuple
 from gramps.gen.lib import Person
 from gramps.gen.types import CitationHandle
 from .gwizard_base import (
+    read_record,
     safe_get_event,
     safe_get_family,
     safe_get_person,
@@ -94,14 +95,17 @@ def _same_citation(db: Any, first: CitationHandle, second: CitationHandle) -> bo
     """
     if first == second:
         return True
-    one, two = [db.get_citation_from_handle(handle) for handle in (first, second)]
+    one, two = [
+        read_record(db, handle, "get_citation_from_handle")
+        for handle in (first, second)
+    ]
     if one.get_reference_handle() != two.get_reference_handle():
         return False
     if page_key(one.get_page()) != page_key(two.get_page()):
         return False
     pictures = [
         {
-            db.get_media_from_handle(ref.ref).get_path()
+            read_record(db, ref.ref, "get_media_from_handle").get_path()
             for ref in citation.get_media_list()
         }
         for citation in (one, two)
