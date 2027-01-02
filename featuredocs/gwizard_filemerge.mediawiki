@@ -26,7 +26,7 @@
 
 == Overview ==
 
-GWizard File Merge is a Family Tree Processing tool that compares an external genealogy file — GEDCOM, Gramps XML, or any other format an installed Gramps importer handles — side-by-side with the open Family Tree. It displays every person from the incoming file on the left panel and shows only the similar people from your Family Tree on the right panel, ranked by similarity score. You can review each incoming person against matched tree people and merge selected differences person by person, or add an incoming person as a brand-new record. Matches are suggested automatically based on name, surname and birth date, and differing fields are offered one by one for review and merge.
+GWizard File Merge is a Family Tree Processing tool that compares an external genealogy file — GEDCOM, Gramps XML, or any other format an installed Gramps importer handles — side-by-side with the open Family Tree. It displays every person from the incoming file on the left panel and shows only the similar people from your Family Tree on the right panel, ranked by similarity score. You can review each incoming person against matched tree people and merge selected differences person by person, or add an incoming person as a brand-new record. Matches are suggested automatically based on name, surname and birth date, with parents, spouses and children telling namesakes apart, and differing fields are offered one by one for review and merge.
 
 The tool never changes the incoming file; it only reads it and operates on the open Family Tree database. Changed settings stay in effect until Gramps is closed. All merges are applied in a single database transaction that is rolled back if anything fails.
 
@@ -44,7 +44,7 @@ With your Family Tree open, choose '''Tools > Family Tree Processing > GWizard F
 # Use the '''Minimum match:''' spin box to set the lowest match score percentage (default 25%) for a person to appear on the right panel.
 # Toggle '''Birth years within ±''' and set the spin box to allow a birth year difference (default 10 years). People with no known birth year are always considered.
 # Select '''Look in:''' to choose which tree people are considered:
-#* '''Similar-sounding surname''' — matches people with names that sound similar (standard behavior)
+#* '''Similar-sounding surname''' — matches people with names that sound similar (standard behavior). Alternate names count, such as a maiden name, and so does a husband's surname for his wife
 #* '''Similar surname and same first initial''' — narrows the search to people with the same first initial
 #* '''Everyone (slow on large trees)''' — considers all people in the tree
 # Set '''Show up to:''' the maximum number of similar people to list for one incoming person (default 25).

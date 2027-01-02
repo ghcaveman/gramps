@@ -999,6 +999,26 @@ _cached_given_score = functools.lru_cache(maxsize=1 << 16)(score_given_names)
 # Name part helpers
 #
 # ------------------------------------------------------------
+# First letters that German, Italian and English spell one sound with: Koch and
+# Cook, Jacono and Iacono, Wagner and Vagner.
+_SAME_SOUND = {"K": "C", "Q": "C", "V": "W", "J": "I", "Y": "I"}
+
+
+@functools.lru_cache(maxsize=1 << 14)
+def sound_key(surname: str) -> str:
+    """
+    Return the Soundex code of a surname, the same for first letters that
+    sound alike; '' when there is none.
+    """
+    try:
+        code = soundex(surname) if surname.strip() else ""
+    except Exception:
+        return ""
+    if not code or code == "Z000":
+        return ""
+    return _SAME_SOUND.get(code[0], code[0]) + code[1:]
+
+
 def surname_text(name: Name) -> str:
     """Return all the surnames of a name as one string."""
     return " ".join(
@@ -1029,13 +1049,20 @@ class PersonProfile(NamedTuple):
     gender: int
     given: str  # first name, stripped
     surnames: str  # all surnames as one lower-case text
-    soundex: str | None  # soundex of ``surnames``; None when it fails
+    soundex: str | None  # sound_key of ``surnames``; None when it has none
     first_surname: str  # first surname, lower case
     first_name: str  # first name, stripped, lower case
     birth: tuple[int, int, int] | None  # (year, month, day) of the birth
     ancestry: frozenset[str] = frozenset()  # see ancestry_ids
     earliest_birth: int = 0  # years, 0 when not known; see life_limits
     latest_death: int = 0
+    names: tuple[str, ...] = ()  # see first_names
+    other_surnames: tuple[str, ...] = ()  # of alternate names, lower case
+
+    @property
+    def every_surname(self) -> tuple[str, ...]:
+        """The surnames of the primary and the alternate names."""
+        return (self.surnames, *self.other_surnames)
 
 
 # An estimated birth or death can be this many years off.
@@ -1129,10 +1156,6 @@ class CandidateMatcher:
         lookup_db = db if db is not None else self.db
         name = person.get_primary_name()
         surnames = self.get_surnames(name).strip().lower()
-        try:
-            sx: str | None = soundex(surnames) if surnames else None
-        except Exception:
-            sx = None
         first_surname = ""
         if name.surname_list:
             first_surname = (name.surname_list[0].surname or "").lower()
@@ -1154,14 +1177,50 @@ class CandidateMatcher:
             gender=person.get_gender(),
             given=name.first_name.strip(),
             surnames=surnames,
-            soundex=sx,
+            soundex=sound_key(surnames) or None,
             first_surname=first_surname,
             first_name=(name.first_name or "").strip().lower(),
             birth=birth,
             ancestry=ancestry_ids(person),
             earliest_birth=limits[0],
             latest_death=limits[1],
+            names=first_names(person),
+            other_surnames=tuple(
+                sorted(
+                    {
+                        surname_text(other).strip().lower()
+                        for other in person.get_alternate_names()
+                    }
+                    - {"", surnames}
+                )
+            ),
         )
+
+    @staticmethod
+    def _other_names_score(
+        source: PersonProfile, target: PersonProfile
+    ) -> tuple[float, float]:
+        """
+        Return how well the given names and surnames match when alternate
+        names and nicknames count too. That says a little less than when the
+        names people are mostly known by match.
+        """
+        given = 0.0
+        if len(source.names) > 1 or len(target.names) > 1:
+            given = 0.9 * max(
+                _cached_given_score(one, other)
+                for one in source.names or ("",)
+                for other in target.names or ("",)
+            )
+        surname = 0.0
+        if source.other_surnames or target.other_surnames:
+            first = {name for name in source.every_surname if name}
+            second = {name for name in target.every_surname if name}
+            if first & second:
+                surname = 0.9
+            elif {sound_key(n) for n in first} & {sound_key(n) for n in second} - {""}:
+                surname = 0.6
+        return given, surname
 
     @staticmethod
     def score_profiles(source: PersonProfile, target: PersonProfile) -> float:
@@ -1187,8 +1246,11 @@ class CandidateMatcher:
             return -1.0
         score = 0.0
         given_score = 0.0
+        other_given, other_surname = CandidateMatcher._other_names_score(source, target)
         if source.given and target.given:
-            given_score = _cached_given_score(source.given, target.given)
+            given_score = max(
+                _cached_given_score(source.given, target.given), other_given
+            )
             score += given_score
         if source.surnames and target.surnames:
             surname_score = 0.0
@@ -1200,6 +1262,8 @@ class CandidateMatcher:
                 # A surname that only sounds alike says little by itself:
                 # "Dayer" with no given name is not "Henry Dwyer".
                 surname_score = 0.75 if source.given and target.given else 0.25
+            if source.given and target.given:
+                surname_score = max(surname_score, other_surname)
             if given_score == 0.0 and source.given and target.given:
                 surname_score = min(surname_score, 0.25)
             score += surname_score
@@ -1331,18 +1395,15 @@ def surnames_agree(source: Any, target: Any) -> bool:
         return True
     for s_name in s_names:
         for t_name in t_names:
-            try:
-                s_code = soundex(s_name)
-                if s_code and s_code != "Z000" and s_code == soundex(t_name):
-                    return True
-            except Exception:
-                continue
+            s_code = sound_key(s_name)
+            if s_code and s_code == sound_key(t_name):
+                return True
     return False
 
 
-def _first_names(person: Any) -> list[str]:
+def first_names(person: Any) -> tuple[str, ...]:
     """Return a person's given names, other names and nicknames included."""
-    found = []
+    found: dict[str, None] = {}
     for name in [person.get_primary_name()] + list(person.get_alternate_names()):
         for text in (
             name.get_first_name(),
@@ -1351,8 +1412,8 @@ def _first_names(person: Any) -> list[str]:
         ):
             words = " ".join(_given_tokens(text or ""))
             if words:
-                found.append(words)
-    return found
+                found[words] = None
+    return tuple(found)
 
 
 def given_names_agree(source: Any, target: Any) -> bool:
@@ -1364,7 +1425,12 @@ def given_names_agree(source: Any, target: Any) -> bool:
     nickname too. A shared initial or middle name alone does not: "James A."
     is not "John A.". A side without a given name does not rule a match out.
     """
-    s_names, t_names = _first_names(source), _first_names(target)
+    return given_texts_agree(first_names(source), first_names(target))
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def given_texts_agree(s_names: tuple[str, ...], t_names: tuple[str, ...]) -> bool:
+    """Compare the first_names of two people (see given_names_agree)."""
     if not s_names or not t_names:
         return True
     for s_name in s_names:
