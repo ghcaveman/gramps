@@ -586,6 +586,109 @@ class EventPairingTest(unittest.TestCase):
         self.assertTrue(all(None in pair for pair in self._pairs()))
         self.assertEqual(len(self._pairs()), 4)
 
+    # A census as Ancestry and FamilySearch place it, one with the township.
+    HOME = "Medway, Clark, Ohio, USA"
+    FULL_HOME = "Medway, Bethel Township, Clark, Ohio, United States"
+
+    def test_census_day_pairs_with_its_year(self) -> None:
+        """ "1950" and "12 Apr 1950" in one town are one residence."""
+        for s_date, t_date, s_place, t_place in (
+            ((1950, 0, 0), (1950, 4, 12), self.HOME, self.FULL_HOME),
+            ((1950, 4, 12), (1950, 0, 0), self.FULL_HOME, self.HOME),
+            ((1950, 4, 0), (1950, 4, 12), self.FULL_HOME, self.HOME),
+        ):
+            with self.subTest(incoming=s_date, tree=t_date):
+                self.setUp()
+                incoming = self._event(
+                    self.incoming,
+                    EventType.RESIDENCE,
+                    s_date,
+                    s_place,
+                    source="1950 Census",
+                )
+                tree = self._event(
+                    self.tree,
+                    EventType.RESIDENCE,
+                    t_date,
+                    t_place,
+                    source="Family Tree",
+                )
+                other = self._event(
+                    self.tree, EventType.RESIDENCE, (1949, 0, 0), self.FULL_HOME
+                )
+                self.assertCountEqual(self._pairs(), [(incoming, tree), (None, other)])
+                self.assertFalse(self._known(incoming, tree))
+                person = self._apply(**{"event_" + incoming: "source"})
+                self.assertEqual(
+                    [ref.ref for ref in person.get_event_ref_list()], [tree, other]
+                )
+                event = self.tree.get_event_from_handle(tree)
+                date = event.get_date_object()
+                self.assertEqual(
+                    (date.get_year(), date.get_month(), date.get_day()), (1950, 4, 12)
+                )
+                place = self.tree.get_place_from_handle(event.get_place_handle())
+                self.assertEqual(place.get_name().get_value(), self.FULL_HOME)
+                self.assertEqual(len(event.get_citation_list()), 2)
+
+    def test_census_day_not_known_to_be_the_year_stays_apart(self) -> None:
+        """Two candidates, another town, text or type keep residences apart."""
+        home = EventType.RESIDENCE
+        for name, event_type, s_text, days, place in (
+            ("two", home, "", ((1950, 4, 12), (1950, 9, 1)), self.FULL_HOME),
+            ("town", home, "", ((1950, 4, 12),), "Enon, Clark, Ohio, USA"),
+            ("year", home, "", ((1951, 4, 12),), self.FULL_HOME),
+            ("text", home, "Boarder", ((1950, 4, 12),), self.FULL_HOME),
+            ("type", EventType.OCCUPATION, "", ((1950, 4, 12),), self.FULL_HOME),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                self._event(
+                    self.incoming,
+                    event_type,
+                    (1950, 0, 0),
+                    self.HOME,
+                    description=s_text,
+                )
+                for day in days:
+                    self._event(
+                        self.tree,
+                        event_type,
+                        day,
+                        place,
+                        description="Head" if s_text else "",
+                    )
+                self.assertTrue(all(None in pair for pair in self._pairs()))
+
+    def test_birth_in_a_county_with_or_without_the_word(self) -> None:
+        """ "Clark, Ohio" and "Clark County, Ohio" are one birth, not two."""
+        county = "Clark County, Ohio, United States of America"
+        for s_place, t_place in (("Clark, Ohio", county), (county, "Clark, Ohio")):
+            for event_type in (EventType.BIRTH, EventType.DEATH):
+                with self.subTest(incoming=s_place, type=event_type):
+                    self.setUp()
+                    day = (1937, 10, 20)
+                    cited = {"source": "1940 Census", "page": "Page: 12A"}
+                    incoming = self._event(
+                        self.incoming, event_type, day, s_place, **cited
+                    )
+                    tree = self._event(self.tree, event_type, day, t_place, **cited)
+                    self.assertEqual(self._pairs(), [(incoming, tree)])
+                    self.assertTrue(self._known(incoming, tree))
+
+    def test_residence_in_a_county_may_be_a_town(self) -> None:
+        """A residence in "Clark, Ohio" is not known to be in the county."""
+        self._event(self.incoming, EventType.RESIDENCE, (1937, 0, 0), "Clark, Ohio")
+        self._event(self.tree, EventType.RESIDENCE, (1937, 0, 0), "Clark County, Ohio")
+        self.assertTrue(all(None in pair for pair in self._pairs()))
+
+    def test_births_in_two_counties_stay_apart(self) -> None:
+        """Births on one day in different counties are not the same."""
+        day = (1937, 10, 20)
+        self._event(self.incoming, EventType.BIRTH, day, "Clark, Ohio")
+        self._event(self.tree, EventType.BIRTH, day, "Greene County, Ohio")
+        self.assertTrue(all(None in pair for pair in self._pairs()))
+
     # A draft card, cited as RootsMagic and Ancestry name its source.
     CARD = "World War II Draft Registration Cards, 1942"
     CARD_PAGE = (
