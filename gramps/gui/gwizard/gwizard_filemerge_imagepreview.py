@@ -86,6 +86,7 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
     install_worker_safe_error_popups,
+    order_dialog_buttons,
 )
 
 _ = glocale.translation.sgettext
@@ -451,6 +452,7 @@ class ImagePreviewDialog(Gtk.Dialog):
             self.btn_choose = self.add_button(choose_label, RESPONSE_CHOOSE)
             self.btn_choose.get_style_context().add_class("suggested-action")
             self.btn_choose.set_tooltip_text(choose_tooltip)
+        order_dialog_buttons(self)
         self.connect("response", self.cb_response)
         self.connect("destroy", self.cb_destroy)
         self.show_all()
