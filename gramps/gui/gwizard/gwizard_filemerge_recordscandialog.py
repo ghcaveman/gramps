@@ -61,6 +61,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
     choose_report_save_path,
     install_worker_safe_error_popups,
+    order_dialog_buttons,
 )
 from gramps.gen.gwizard.gwizard_base import (
     PARENT_TIERS,
@@ -129,9 +130,7 @@ TIER_WIDTH = 90
 # Most of the screen width the window opens at.
 MAX_SCREEN_FRACTION = 0.9
 
-# Response ids of the action buttons that do not close the window. All
-# action buttons are added with add_button(), so GTK (and Gramps' button
-# order setting) arranges them in the platform's order.
+# Response ids of the action buttons that do not close the window.
 RESPONSE_EXPORT = 1
 RESPONSE_SEARCH = 2
 RESPONSE_MERGE = 3
@@ -1143,10 +1142,8 @@ class RecordScanDialog(Gtk.Dialog):
 
     def _build_actions(self) -> None:
         """
-        Bottom buttons. Every one is added with add_button() and a response
-        id, never packed by hand, so GTK places them in the platform's order
-        (gtk-alternative-button-order); cb_response handles the ones that
-        keep the window open.
+        Bottom buttons, in the platform's order. Each has a response id;
+        cb_response handles the ones that keep the window open.
         """
         self.btn_help = self.add_button(_("_Help"), Gtk.ResponseType.HELP)
         self.btn_help.set_tooltip_text(
@@ -1173,6 +1170,7 @@ class RecordScanDialog(Gtk.Dialog):
                 "found for them. Double-click a score to do the same."
             )
         )
+        order_dialog_buttons(self)
         self._update_buttons()
 
     # -----------------------------------------------------------------
