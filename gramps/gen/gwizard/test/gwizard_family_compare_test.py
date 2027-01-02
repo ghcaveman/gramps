@@ -443,6 +443,36 @@ class GWizardFamilyCompareTest(unittest.TestCase):
         first = self._tree_events(EventType.MARRIAGE)[0]
         self.assertEqual(first.get_date_object().get_modifier(), Date.MOD_BEFORE)
 
+    def test_a_marriage_listed_twice_comes_once(self) -> None:
+        """A file with one marriage twice adds no second one to the tree."""
+        place = "2 PLAC Reno, Washoe, Nevada, "
+        twice = (
+            "1 MARR\n2 DATE 2 JUL 1899\n" + place + "USA\n"
+            "1 MARR\n2 DATE 2 JUL 1899\n" + place + "United States\n"
+            "2 SOUR @S1@\n3 PAGE Page 4\n"
+        )
+
+        dates = self._merged_marriages(
+            "1 MARR\n2 DATE 2 JUL 1899\n" + place + "USA\n", twice
+        )
+
+        self.assertEqual(dates, ["1899-07-02"])
+        (marriage,) = self._tree_events(EventType.MARRIAGE)
+        self.assertEqual(len(marriage.get_citation_list()), 1)
+
+    def test_a_new_marriage_listed_twice_comes_once(self) -> None:
+        """The same when the tree has no marriage; the exact date is kept."""
+        incoming = (
+            "1 MARR\n2 DATE ABT APR 1899\n"
+            "1 MARR\n2 DATE 19 APR 1899\n1 MARR\n2 DATE 1 JAN 1905\n"
+        )
+        self._open(linked(events=""), SOURCE_GED.replace(MARRIAGE + DIVORCE, incoming))
+        self.assertEqual(self._entries()[0]["changes"].count("adds event: Marriage"), 2)
+
+        dates = self._merged_marriages("", incoming)
+
+        self.assertEqual(sorted(dates), ["1899-04-19", "1905-01-01"])
+
     def test_repeated_events_are_not_taken_for_one(self) -> None:
         """A census can come again, so only an equal one is the same."""
         self._open(
