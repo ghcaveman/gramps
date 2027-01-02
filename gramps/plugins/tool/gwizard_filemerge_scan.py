@@ -38,6 +38,7 @@ from typing import Any
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.types import PersonGrampsID
+from gramps.gui.dialog import ErrorDialog
 from gramps.gui.plug import tool
 from gramps.plugins.tool.gwizard_filemerge_toolutil import ask_for_base_media_path
 
@@ -97,8 +98,6 @@ class GWizardRecordScan(tool.Tool):
         if uistate is None:
             LOG.error("GWizard Multi-Archive Record Scan needs the Gramps GUI")
             return
-        from gramps.gui.dialog import ErrorDialog
-
         if not dbstate.is_open():
             ErrorDialog(
                 _("GWizard Multi-Archive Record Scan"),
