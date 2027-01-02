@@ -79,10 +79,12 @@ from .gwizard_base import (
     GWizardCompareRow,
     CandidateMatcher,
     SAME_ID_SCORE,
+    all_surnames,
     compare_date_specificity,
     compare_place_specificity,
     differ_only_in_gender,
     is_empty_event,
+    is_same_spouse,
     safe_get,
     surname_prefix_text,
     surname_text,
@@ -1386,8 +1388,9 @@ class GedGWizard(GWizardBase):
         compare window's one-to-one pairing (where None means the user said
         "Not a Match"), then the closest name match.
 
-        A match refused only for its birth year or its gender is remembered
-        in ``refused_matches``: such a person is never added as a new one.
+        A match refused only for its birth year or its gender, or a likely
+        spouse, is remembered in ``refused_matches``: such a person is never
+        added as a new one.
         """
         refused = self.context.get("refused_matches")
         if refused:
@@ -1395,10 +1398,66 @@ class GedGWizard(GWizardBase):
             refused.pop(s_handle, None)
         found = self._find_target_person(s_handle)
         if found is None:
-            namesake = self.gender_conflict(s_handle)
+            namesake = self.near_match(s_handle)
             if namesake is not None:
                 self.context.setdefault("refused_matches", {})[s_handle] = namesake
         return found
+
+    def near_match(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """
+        Return the person in the tree that an incoming person without a match
+        most likely is, for the user to decide on, or None.
+        """
+        return self.gender_conflict(s_handle) or self.likely_spouse(s_handle)
+
+    def likely_spouse(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """
+        Return the person in the tree who has the same partner as an incoming
+        person and is most likely the same spouse, or None (see
+        is_same_spouse).
+        """
+        source_db = self.context.get("source_db")
+        source = safe_get_person(source_db, s_handle) if source_db else None
+        if source is None:
+            return None
+        chosen = self.context.get("chosen_pairs") or {}
+        if s_handle in chosen and chosen[s_handle] is None:
+            return None  # the user said that nobody in the tree is this person
+        for family_handle in source.get_family_handle_list():
+            s_family = safe_get_family(source_db, family_handle)
+            if s_family is None:
+                continue
+            parents = (s_family.get_father_handle(), s_family.get_mother_handle())
+            s_partner = parents[1] if parents[0] == s_handle else parents[0]
+            t_partner = self._find_target_person(s_partner) if s_partner else None
+            surnames: set[str] = set()
+            for db, handle in ((source_db, s_partner), (self.db, t_partner)):
+                partner = safe_get_person(db, handle) if handle else None
+                if partner is not None:
+                    surnames |= all_surnames(partner)
+            for family in self._tree_families(s_partner, as_child=False):
+                for handle in (family.get_father_handle(), family.get_mother_handle()):
+                    if (
+                        handle
+                        and handle != t_partner
+                        and self._is_free(handle)
+                        and is_same_spouse(
+                            source,
+                            source_db,
+                            safe_get_person(self.db, handle),
+                            self.db,
+                            surnames,
+                        )
+                    ):
+                        return cast(PersonHandle, handle)
+        return None
+
+    def _is_free(self, t_handle: PersonHandle) -> bool:
+        """Return True when a tree person stands for no incoming one yet."""
+        return not any(
+            t_handle in (self.context.get(pairs) or {}).values()
+            for pairs in ("pair_map", "person_map")
+        )
 
     def gender_conflict(self, s_handle: PersonHandle) -> PersonHandle | None:
         """
@@ -1447,11 +1506,7 @@ class GedGWizard(GWizardBase):
             target = safe_get_person(self.db, handle)
             if not differ_only_in_gender(source, source_db, target, self.db):
                 continue
-            # Someone who already stands for another incoming person is not free.
-            if not any(
-                handle in (self.context.get(pairs) or {}).values()
-                for pairs in ("pair_map", "person_map")
-            ):
+            if self._is_free(handle):
                 return cast(PersonHandle, handle)
         return None
 
@@ -1793,7 +1848,7 @@ class GedGWizard(GWizardBase):
             s_family.get_mother_handle(),
         ] + [ref.ref for ref in s_family.get_child_ref_list()]:
             person = safe_get_person(source_db, s_handle) if s_handle else None
-            # One refused for the birth year or gender is not missing.
+            # One refused as a near match is not missing.
             if (
                 person is not None
                 and mapped(s_handle) is None
@@ -1814,6 +1869,7 @@ class GedGWizard(GWizardBase):
 
         A relative whose name matched someone in the tree but was refused
         only for the birth year or the gender is not listed: they are not added.
+        Nor is a spouse who is most likely one the tree has already.
         """
         source_db = self.context.get("source_db")
         s_person = (
@@ -2969,7 +3025,7 @@ class GedGWizard(GWizardBase):
         reported_relatives: set[str] = set()
 
         def refused_detail(s_rel: PersonHandle, t_rel: PersonHandle) -> str:
-            """Say why a name match was refused: its gender or birth year."""
+            """Say why a near match was not linked: gender, name or birth year."""
             s_obj = safe_get_person(source_db, s_rel)
             t_obj = safe_get_person(self.db, t_rel)
             if differ_only_in_gender(s_obj, source_db, t_obj, self.db):
@@ -2985,6 +3041,11 @@ class GedGWizard(GWizardBase):
                     )
                 )
                 return text % source_name(s_rel)
+            if self.likely_spouse(s_rel) == t_rel:
+                return _(
+                    "%(incoming)s was not linked or added: probably the same "
+                    "person as %(tree)s in your tree. Merge the two first"
+                ) % {"incoming": source_name(s_rel), "tree": target_name(t_rel)}
             s_year = person_birth_year(source_db, safe_get_person(source_db, s_rel))
             t_year = person_birth_year(self.db, safe_get_person(self.db, t_rel))
             return _(
@@ -3038,6 +3099,17 @@ class GedGWizard(GWizardBase):
             refs.insert(position, child_ref)
             fam.set_child_ref_list(refs)
 
+        def undecided_parent(s_family: Family) -> PersonHandle | None:
+            """
+            Return the parent of an incoming family who is most likely a
+            spouse the tree has, which the user has to say first, or None.
+            """
+            for handle in (s_family.get_father_handle(), s_family.get_mother_handle()):
+                if handle and not best_target_person(handle):
+                    if self.likely_spouse(handle):
+                        return cast(PersonHandle, handle)
+            return None
+
         find_target_family = self._find_target_family
 
         def reconcile_family(
@@ -3069,7 +3141,7 @@ class GedGWizard(GWizardBase):
 
             label = family_label(s_family)
 
-            # Name matches refused for their birth year or gender: say who they were.
+            # Near matches that were refused: say who they were.
             refused_matches = self.context.get("refused_matches") or {}
             linked_children = {ref.ref for ref, _t in t_children}
             not_found = [
@@ -3094,6 +3166,11 @@ class GedGWizard(GWizardBase):
                         "detail": refused_detail(s_rel, t_rel),
                     }
                 )
+
+            if undecided_parent(s_family):
+                # Linking the others would give them a family of their own,
+                # beside the one they belong in.
+                return
 
             # A parent born too short or too long a time before a child is
             # not that child's parent, whoever the match says it is.
@@ -3526,6 +3603,38 @@ class GedGWizard(GWizardBase):
                     return s_family
             return None
 
+        def child_has_to_wait(s_child: PersonHandle) -> bool:
+            """
+            Return True, and say so in the link summary, when an incoming
+            child's other parent is most likely a spouse the tree has: until
+            the user merges the two, the child's family is not known.
+            """
+            child = safe_get_person(source_db, s_child)
+            handles = child.get_parent_family_handle_list() if child else []
+            for sf_handle in handles:
+                s_family = safe_get_family(source_db, sf_handle)
+                parent = undecided_parent(s_family) if s_family else None
+                if s_family is None or parent is None:
+                    continue
+                if s_child not in reported_relatives:
+                    reported_relatives.add(s_child)
+                    link_summary.append(
+                        {
+                            "status": "conflict",
+                            "family": family_label(s_family),
+                            "detail": _(
+                                "%(child)s was not linked or added yet: "
+                                "merge %(parent)s first"
+                            )
+                            % {
+                                "child": source_name(s_child),
+                                "parent": source_name(parent),
+                            },
+                        }
+                    )
+                return True
+            return False
+
         def add_missing_relative(
             s_rel: PersonHandle | None, role: str, s_obj: Person, trans: Any
         ) -> PersonHandle | None:
@@ -3549,6 +3658,8 @@ class GedGWizard(GWizardBase):
             if s_rel_obj is None:
                 return None
             s_family = source_family_with(s_obj, s_rel)
+            if role == "child" and child_has_to_wait(s_rel):
+                return None
             label = family_label(s_family) if s_family else source_name(s_rel)
             rel_year = person_birth_year(source_db, s_rel_obj)
             own_year = person_birth_year(source_db, s_obj)
@@ -4411,6 +4522,8 @@ class GedGWizard(GWizardBase):
                         if child is not None and child.get_parent_family_handle_list():
                             # Never give a child a second set of parents.
                             not_linked(cast(PersonHandle, s_handle), child)
+                            continue
+                        if child_has_to_wait(cast(PersonHandle, s_handle)):
                             continue
                         child_fam = child_family(t_person, cast(PersonHandle, s_handle))
                         clash = (
