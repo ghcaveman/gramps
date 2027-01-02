@@ -60,6 +60,11 @@ _MOST = 0.5
 _MARRIED_NAME = 0.5
 
 
+# ------------------------------------------------------------
+#
+# Relative
+#
+# ------------------------------------------------------------
 class Relative(NamedTuple):
     """What is compared of a relative."""
 
@@ -68,6 +73,11 @@ class Relative(NamedTuple):
     surnames: frozenset[str]
 
 
+# ------------------------------------------------------------
+#
+# FamilyNames
+#
+# ------------------------------------------------------------
 class FamilyNames(NamedTuple):
     """The close relatives of a person."""
 
