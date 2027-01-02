@@ -104,6 +104,7 @@ from gramps.gen.gwizard.gwizard_filemerge_events import (
 from gramps.gen.gwizard.gwizard_filemerge_media import media_handles_of, media_note
 from gramps.gen.gwizard.gwizard_base import (
     is_empty_event,
+    read_record,
     safe_get_event,
     safe_get_family,
     safe_get_person,
@@ -183,6 +184,7 @@ MERGE_SECTIONS = (
 )
 
 _ = glocale.translation.gettext
+ngettext = glocale.translation.ngettext
 
 
 # -------------------------------------------------------------------------
@@ -354,6 +356,11 @@ def _plain_text(text: str) -> str:
     return " ".join(_TAG_RE.sub("", text or "").split())
 
 
+# ------------------------------------------------------------
+#
+# SourceEntry
+#
+# ------------------------------------------------------------
 class SourceEntry(NamedTuple):
     """One cited record of a person, name or event."""
 
@@ -382,7 +389,7 @@ def source_entries(db: Any, obj: Any) -> list[SourceEntry]:
             continue
         for citation_handle in item.get_citation_list() or []:
             try:
-                citation = db.get_citation_from_handle(citation_handle)
+                citation = read_record(db, citation_handle, "get_citation_from_handle")
                 if not citation:
                     continue
                 source = safe_get_source(db, citation.get_reference_handle())
@@ -426,7 +433,7 @@ def source_entries(db: Any, obj: Any) -> list[SourceEntry]:
 
                 notes: list[str] = []
                 for note_handle in citation.get_note_list() or []:
-                    note = db.get_note_from_handle(note_handle)
+                    note = read_record(db, note_handle, "get_note_from_handle")
                     note_text = _plain_text(note.get()) if note else ""
                     if note_text:
                         if len(note_text) > _NOTE_MAX:
@@ -2663,16 +2670,25 @@ class GWizardMergeDialog(Gtk.Dialog):
 
         if total_missing > 0:
             details = []
-            if missing["citation"]:
-                details.append(_("%d Citations") % len(missing["citation"]))
-            if missing["source"]:
-                details.append(_("%d Sources") % len(missing["source"]))
-            if missing["note"]:
-                details.append(_("%d Notes") % len(missing["note"]))
-            if missing["media"]:
-                details.append(_("%d Media Records") % len(missing["media"]))
-            if missing["repository"]:
-                details.append(_("%d Repositories") % len(missing["repository"]))
+            count = len(missing["citation"])
+            if count:
+                details.append(ngettext("%d Citation", "%d Citations", count) % count)
+            count = len(missing["source"])
+            if count:
+                details.append(ngettext("%d Source", "%d Sources", count) % count)
+            count = len(missing["note"])
+            if count:
+                details.append(ngettext("%d Note", "%d Notes", count) % count)
+            count = len(missing["media"])
+            if count:
+                details.append(
+                    ngettext("%d Media Record", "%d Media Records", count) % count
+                )
+            count = len(missing["repository"])
+            if count:
+                details.append(
+                    ngettext("%d Repository", "%d Repositories", count) % count
+                )
 
             msg = _(
                 "The data being merged contains references to external objects that "
@@ -2695,7 +2711,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 count = len(self._matched_sources)
                 msg += (
                     "\n\n"
-                    + glocale.translation.ngettext(
+                    + ngettext(
                         "%d source already in your family tree will be reused "
                         "(matched by title, author and publication info).",
                         "%d sources already in your family tree will be reused "
