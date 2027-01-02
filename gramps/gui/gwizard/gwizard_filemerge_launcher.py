@@ -45,6 +45,7 @@ from gi.repository import Gtk
 from gramps.gen.config import config
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.const import USER_HOME
+from gramps.gui.gwizard.gwizard_filemerge_widgets import order_dialog_buttons
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ def ask_source_file(parent: Any, title: str | None = None) -> str | None:
         _("_OK"),
         Gtk.ResponseType.OK,
     )
+    order_dialog_buttons(dialog)
     for file_filter in build_source_file_filters():
         dialog.add_filter(file_filter)
     # Start in the folder the Import dialog last used (comparing a file is a
