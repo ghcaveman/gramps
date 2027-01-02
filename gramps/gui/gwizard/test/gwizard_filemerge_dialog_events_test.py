@@ -457,6 +457,20 @@ class MergeDialogSourcesOnlyTest(MergeDialogTestCase):
                 button.clicked()
                 self.assertEqual(button.get_label(), "\u2713")
 
+    def test_a_birth_that_disagrees_says_it_is_kept_apart(self) -> None:
+        """The row says so, and merging then leaves the tree's birth alone."""
+        for tree, incoming, apart in (
+            ("Ohio", "Springfield, Ohio", False),
+            ("Springfield, Ohio", "Reno, Nevada", True),
+        ):
+            with self.subTest(tree=tree, incoming=incoming):
+                self._open_births(tree, incoming)
+                shown = any("added as an alternate" in row[2] for row in self._rows())
+                self.assertEqual(shown, apart)
+                self.dialog._key_buttons["birth_event"][0].clicked()
+                self._apply()
+                self.assertEqual(len(self._births()), 2 if apart else 1)
+
 
 # ------------------------------------------------------------
 #
