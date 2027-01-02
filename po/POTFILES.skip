@@ -33,8 +33,12 @@ gramps/gen/git_revision.py
 gramps/gen/gwizard/__init__.py
 gramps/gen/gwizard/gwizardeuropeanatranslateworker.py
 gramps/gen/gwizard/gwizard_filemerge_medianaming.py
+gramps/gen/gwizard/gwizard_filemerge_choices.py
+gramps/gen/gwizard/gwizard_filemerge_family.py
 gramps/gen/gwizard/gwizard_mediafix_entry.py
 gramps/gen/gwizard/gwizard_filemerge_match.py
+gramps/gen/gwizard/gwizard_filemerge_names.py
+gramps/gen/gwizard/gwizard_filemerge_refresh.py
 gramps/gen/gwizard/gwizard_filemerge_events.py
 gramps/gen/gwizard/gwizard_filemerge_ancestrylinks.py
 gramps/gen/gwizard/gwizard_filemerge_blankcites.py
@@ -117,7 +121,12 @@ gramps/gen/fs/fs_import/test/source_dates_test.py
 #
 gramps/gen/gwizard/test/__init__.py
 gramps/gen/gwizard/test/data/make_sample_media.py
+gramps/gen/gwizard/test/gwizard_filemerge_choices_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_family_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_keepdata_test.py
 gramps/gen/gwizard/test/gwizard_filemerge_match_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_names_test.py
+gramps/gen/gwizard/test/gwizard_filemerge_refresh_test.py
 gramps/gen/gwizard/test/gwizard_citation_reuse_test.py
 gramps/gen/gwizard/test/gwizard_empty_items_test.py
 gramps/gen/gwizard/test/gwizard_extra_items_test.py

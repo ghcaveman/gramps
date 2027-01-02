@@ -50,7 +50,12 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.types import CitationHandle
-from .gwizard_base import normalize_source_text, safe_get_source, source_signature
+from .gwizard_base import (
+    normalize_source_text,
+    read_record,
+    safe_get_source,
+    source_signature,
+)
 from .gwizard_filemerge_media import same_media
 
 # -------------------------------------------------------------------------
@@ -123,16 +128,27 @@ def _same_reference(tree_page: str, page: str) -> bool:
 
 def _note_texts(db: Any, obj: Any) -> set[str]:
     """Return the text of each note of an object."""
-    notes = [db.get_note_from_handle(handle) for handle in obj.get_note_list()]
+    notes = [
+        read_record(db, handle, "get_note_from_handle")
+        for handle in obj.get_note_list()
+    ]
     return {normalize_source_text(note.get()) for note in notes if note is not None}
 
 
 def _has_new_media(tree_db: Any, tree_obj: Any, s_db: Any, s_obj: Any) -> bool:
     """Return True when the incoming object has a picture the tree's lacks."""
-    old = [tree_db.get_media_from_handle(r.ref) for r in tree_obj.get_media_list()]
+    old = [
+        read_record(tree_db, r.ref, "get_media_from_handle")
+        for r in tree_obj.get_media_list()
+    ]
     return any(
         not any(
-            same_media(s_db.get_media_from_handle(ref.ref), s_db, media, tree_db)
+            same_media(
+                read_record(s_db, ref.ref, "get_media_from_handle"),
+                s_db,
+                media,
+                tree_db,
+            )
             for media in old
         )
         for ref in s_obj.get_media_list()
@@ -182,11 +198,11 @@ def share_a_record(tree_db: Any, tree_obj: Any, s_db: Any, s_obj: Any) -> bool:
     """
     try:
         tree_citations = [
-            tree_db.get_citation_from_handle(handle)
+            read_record(tree_db, handle, "get_citation_from_handle")
             for handle in tree_obj.get_citation_list()
         ]
         for handle in s_obj.get_citation_list():
-            citation = s_db.get_citation_from_handle(handle)
+            citation = read_record(s_db, handle, "get_citation_from_handle")
             if page_key(citation.get_page()) and any(
                 _same_page(tree_db, tree_citation, s_db, citation)
                 for tree_citation in tree_citations
@@ -204,7 +220,10 @@ def find_same_record(
     for handle in tree_handles:
         try:
             if same_record(
-                tree_db, tree_db.get_citation_from_handle(handle), s_db, s_citation
+                tree_db,
+                read_record(tree_db, handle, "get_citation_from_handle"),
+                s_db,
+                s_citation,
             ):
                 return handle
         except Exception:
@@ -229,12 +248,12 @@ def new_citations(
     """
     tree_handles = list(tree_obj.get_citation_list())
     known = {
-        _signature(tree_db, tree_db.get_citation_from_handle(handle))
+        _signature(tree_db, read_record(tree_db, handle, "get_citation_from_handle"))
         for handle in tree_handles
     }
     new: list[CitationHandle] = []
     for handle in s_obj.get_citation_list():
-        citation = s_db.get_citation_from_handle(handle)
+        citation = read_record(s_db, handle, "get_citation_from_handle")
         signature = _signature(s_db, citation)
         if signature in known:
             continue
