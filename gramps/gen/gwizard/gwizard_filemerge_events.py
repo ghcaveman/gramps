@@ -565,7 +565,8 @@ def pair_family_events(
     Events of the same type, date and description are the same. What a
     couple does once, such as marrying, is also the same as an event whose
     date, place and description do not contradict it, nor those of any
-    other event already taken for that one.
+    other event already taken for that one. Its date may contradict the
+    tree's when both cite the same page: one record is one marriage.
     """
 
     def undated(db: Any, handle: EventHandle) -> bool:
@@ -586,7 +587,11 @@ def pair_family_events(
             s_event.get_type() in _ONCE_PER_COUPLE
             and event_kind(s_event) == event_kind(other)
             and len(texts - {""}) < 2
-            and _dates_fit(s_event.get_date_object(), other.get_date_object())
+            and (
+                _dates_fit(s_event.get_date_object(), other.get_date_object())
+                # One of the two dates is then a mistake: the tree's stays.
+                or (db is tree_db and share_a_record(db, other, s_db, s_event))
+            )
             and _places_fit(db, other, s_db, s_event)
         )
 
