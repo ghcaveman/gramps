@@ -532,7 +532,7 @@ class GWizardEventGroupingTest(unittest.TestCase):
     def test_cancelled_merge_does_not_rebuild_the_compare_window(self) -> None:
         """
         Closing the merge dialog without merging leaves the compare
-        window's lists alone; a completed merge rebuilds them, and so does
+        window's lists alone; a completed merge refreshes them, and so does
         a relative merged from the dialog before it was cancelled.
         """
         from types import SimpleNamespace
@@ -563,7 +563,7 @@ class GWizardEventGroupingTest(unittest.TestCase):
                 GWizardCompareWindow.cb_merge_dialog(window, Mock())
             dialog.destroy.assert_called_once_with()
             window.present.assert_called_once_with()
-            self.assertEqual(window.select_category.called, rebuilt, response)
+            self.assertEqual(window._refresh_people.called, rebuilt, response)
 
     def test_prev_next_places_both_panels_without_sync_interference(
         self,
