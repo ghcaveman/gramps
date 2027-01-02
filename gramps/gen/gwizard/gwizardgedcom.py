@@ -759,6 +759,7 @@ class GedGWizard(GWizardBase):
         self.context["person_map"] = {}
         self.context.pop("compared_relatives", None)
         self.context.pop("place_index", None)
+        self.context.pop("note_index", None)
         self.context.pop("media_index", None)
 
         people: list[Person] = []
@@ -2377,9 +2378,6 @@ class GedGWizard(GWizardBase):
                 places_in_progress.discard(s_pl_handle)
             return None
 
-        notes_by_text: dict[tuple[str, str], NoteHandle] = {}
-        notes_indexed: list[bool] = []
-
         def note_key(note: Any) -> tuple[str, str] | None:
             """Return a note's (type, text) key, or None for an empty note."""
             text = note.get().strip()
@@ -2387,7 +2385,9 @@ class GedGWizard(GWizardBase):
 
         def note_index() -> dict[tuple[str, str], NoteHandle]:
             """Return {(type, text): handle} for the tree's notes, built on first use."""
-            if not notes_indexed:
+            notes_by_text = self.context.get("note_index")
+            if notes_by_text is None:
+                notes_by_text = self.context["note_index"] = {}
                 for handle in sorted(self.db.get_note_handles()):
                     try:
                         key = note_key(self.db.get_note_from_handle(handle))
@@ -2395,8 +2395,7 @@ class GedGWizard(GWizardBase):
                         continue
                     if key and key not in notes_by_text:
                         notes_by_text[key] = handle
-                notes_indexed.append(True)
-            return notes_by_text
+            return cast(dict[tuple[str, str], NoteHandle], notes_by_text)
 
         # Helper to copy note
         def copy_note(
@@ -2425,7 +2424,13 @@ class GedGWizard(GWizardBase):
                 # (the same record merged again): it is shared, not copied.
                 key = note_key(s_note)
                 same = note_index().get(key) if key else None
-                if same and self.db.has_note_handle(same):
+                # The index is kept between merges, and the user may have
+                # changed the note since.
+                if (
+                    same
+                    and self.db.has_note_handle(same)
+                    and note_key(self.db.get_note_from_handle(same)) == key
+                ):
                     return remember("note", s_note_handle, same)
                 new_note = copy.deepcopy(s_note)
                 unused_handle(new_note, self.db.has_note_handle)
