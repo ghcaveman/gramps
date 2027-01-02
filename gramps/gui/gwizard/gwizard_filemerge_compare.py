@@ -36,6 +36,7 @@ a bar at the top of the window.
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import logging
+import os
 from dataclasses import replace
 from typing import Any
 
@@ -56,9 +57,11 @@ from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.gwizard.gwizard_base import (
     CandidateMatcher,
     RecordCache,
+    given_names_agree,
     safe_get_family,
     safe_get_person,
 )
+from gramps.gen.gwizard.gwizard_filemerge_choices import SavedChoices, choices_path
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPE_ALL,
@@ -76,6 +79,8 @@ from gramps.gen.gwizard.gwizard_filemerge_refresh import (
 )
 from gramps.gen.lib import Person
 from gramps.gen.types import PersonHandle
+from gramps.gui.dialog import WarningDialog
+from gramps.gui.gwizard.gwizard_filemerge_widgets import order_dialog_buttons
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow, _Progress
 
 # -------------------------------------------------------------------------
@@ -86,6 +91,7 @@ from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow, _Progress
 LOG = logging.getLogger(__name__)
 
 _ = glocale.translation.gettext
+ngettext = glocale.translation.ngettext
 
 # A refresh that checks more people than this shows a progress meter.
 _SLOW_REFRESH = 300
@@ -120,6 +126,10 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
     # The tree records changed since the lists were last brought up to date.
     _changes: TreeChanges | None = None
 
+    # What the user decided, kept for the next time the file is opened.
+    _saved: SavedChoices | None = None
+    _save_failed = False
+
     def __init__(
         self,
         uistate: Any,
@@ -149,14 +159,166 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         self._source_order: dict[str, int] = {}
         self._right_source: PersonHandle | None = None
         self._right_iters: dict[PersonHandle, Gtk.TreeIter] = {}
+        self._restore_choices()
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         box.pack_start(self._build_settings_bar(), False, False, 0)
         box.pack_start(
             Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 0
         )
-        box.pack_start(GWizardCompareWindow._build_toolbar(self), False, False, 0)
+        bar = GWizardCompareWindow._build_toolbar(self)
+        self.btn_forget = Gtk.Button()
+        self.btn_forget.connect("clicked", self.cb_forget_choices)
+        bar.pack_start(self.btn_forget, False, False, 0)
+        bar.reorder_child(self.btn_forget, 0)
+        self._show_saved_count()
+        box.pack_start(bar, False, False, 0)
         return box
+
+    # ------------------------------------------------------------------
+    # Decisions kept for the next time
+    # ------------------------------------------------------------------
+    def _restore_choices(self) -> None:
+        """
+        Take up the decisions saved for this tree and the people of this file:
+        picked matches, "Not a Match", and who was merged or added.
+        """
+        path = self.gwizard.context.get("gedcom_path") or ""
+        try:
+            self._saved = SavedChoices(
+                choices_path(self.dbstate.db), self.source_db, os.path.basename(path)
+            )
+        except Exception:
+            # The window is of use without them.
+            LOG.warning("Could not restore the saved choices", exc_info=True)
+            return
+        done = self.gwizard.context.setdefault("person_map", {})
+        for handle, choice in self._saved.by_person.items():
+            if choice.rejected:
+                self._rejected[handle] = set(map(PersonHandle, choice.rejected))
+            if choice.chosen and (
+                choice.match is None or self._in_tree(choice.match) is not None
+            ):
+                self._remember_choice(handle, self._in_tree(choice.match), save=False)
+            merged = self._in_tree(choice.merged)
+            if merged is not None:
+                done.setdefault(handle, merged)
+
+    def _in_tree(self, handle: str | None) -> PersonHandle | None:
+        """Return the handle when the tree still has that person, else None."""
+        if handle and safe_get_person(self.dbstate.db, PersonHandle(handle)):
+            return PersonHandle(handle)
+        return None
+
+    def _save_choices(self) -> None:
+        """
+        Save what was decided so far. A merge can also have added relatives,
+        who then count as decided.
+        """
+        if self._saved is None:
+            return
+        chosen = self._chosen or {}
+        done = self.gwizard.context.get("person_map") or {}
+        for handle in {*self._saved.by_person, *chosen, *self._rejected, *done}:
+            choice = self._saved.choice(handle)
+            choice.chosen = handle in chosen
+            choice.match = chosen.get(handle)
+            choice.rejected = sorted(self._rejected.get(handle, ()))
+            choice.merged = done.get(handle)
+        if not self._saved.save() and not self._save_failed:
+            self._save_failed = True  # said once, not at every click
+            WarningDialog(
+                _("Your choices could not be saved"),
+                _(
+                    "They count until you close this window, but will not be "
+                    "there the next time. Your family tree is not affected."
+                ),
+                parent=self,
+            )
+        self._show_saved_count()
+
+    def _show_saved_count(self) -> None:
+        """Say on the button how many people something was decided about."""
+        button = getattr(self, "btn_forget", None)
+        if button is None:
+            return
+        count = self._saved.count() if self._saved is not None else 0
+        button.set_label(_("Saved Choices: %d") % count)
+        button.set_sensitive(count > 0)
+        button.set_tooltip_text(
+            _(
+                "People whose match you picked, rejected or merged. This is "
+                "kept for the next time you open this file, or a newer export "
+                "of it, with this tree. Click to forget it."
+            )
+        )
+
+    def cb_forget_choices(self, _button: Gtk.Button) -> None:
+        """Ask whether to forget the decisions, about one person or everyone."""
+        if self._saved is None:
+            return
+        handle = self._right_source
+        person = safe_get_person(self.source_db, handle)
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text=_("Forget saved choices?"),
+        )
+        dialog.format_secondary_text(
+            _(
+                "The matches you picked and rejected are forgotten, and people "
+                "are matched by themselves again. Nothing that was merged or "
+                "added is taken out of your family tree."
+            )
+        )
+        dialog.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
+        if (
+            handle
+            and person is not None
+            and handle in self._saved.by_person
+            and not self._saved.by_person[handle].is_empty()
+        ):
+            dialog.add_button(
+                _("Only %s") % name_displayer.display(person), Gtk.ResponseType.NO
+            )
+        dialog.add_button(_("Everyone in This File"), Gtk.ResponseType.YES)
+        order_dialog_buttons(dialog)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        response = dialog.run()
+        dialog.destroy()
+        if response == Gtk.ResponseType.YES:
+            self._forget_choices(None)
+        elif response == Gtk.ResponseType.NO and handle:
+            self._forget_choices(handle)
+
+    def _forget_choices(self, source_handle: PersonHandle | None) -> None:
+        """Forget the decisions about an incoming person, or about everyone."""
+        if self._saved is None:
+            return
+        done = self.gwizard.context.get("person_map") or {}
+        chosen = self._chosen or {}
+        handles = (
+            {*chosen, *self._rejected, *done}
+            if source_handle is None
+            else {source_handle}
+        )
+        for handle in handles:
+            for decisions in (chosen, self._rejected, done):
+                decisions.pop(handle, None)
+            # The rejected are candidates again.
+            self._ranked.pop(handle, None)
+        self._saved.forget(source_handle)
+        self._save_choices()
+        selected = self._right_source
+        for handle in handles:
+            person = safe_get_person(self.source_db, handle)
+            if person is not None:
+                self._rank_for(person)
+        self._refresh_people()
+        if selected is None or not self._return_to_person(selected):
+            self._select_first_diff()
 
     def _build_settings_bar(self) -> Gtk.Widget:
         """
@@ -340,6 +502,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         self._changes.clear()
         source_db = self.source_db
         matcher = CandidateMatcher(target_db)
+        # For refreshing. The incoming file never changes: its records are kept.
+        self._record_cache = RecordCache()
         self._source_profiles: dict[str, Any] = {}
         self._source_order = {}
         self._ranked = {}
@@ -438,14 +602,19 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         return handle, score
 
     def _remember_choice(
-        self, source_handle: PersonHandle, target_handle: PersonHandle | None
+        self,
+        source_handle: PersonHandle,
+        target_handle: PersonHandle | None,
+        save: bool = True,
     ) -> None:
-        """Keep a match the user decided for the rest of the session."""
+        """Keep a match the user decided."""
         if self._chosen is None:
             self._chosen = {}
         self._chosen[source_handle] = target_handle
         # The merge dialog must not second-guess these (see pair_known_parents).
         self.gwizard.context["chosen_pairs"] = self._chosen
+        if save:
+            self._save_choices()
 
     def _fixed_pairs(self) -> dict[PersonHandle, PersonHandle | None]:
         """
@@ -511,6 +680,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         people it concerns. Everything is rebuilt when it is not known what
         changed.
         """
+        self._save_choices()
         changed = self._changes.take_people() if self._changes is not None else None
         if changed is not None:
             try:
@@ -556,13 +726,20 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         # Listed anew for whoever is selected next.
         self._right_source = None
 
+        decided = self._checked_decided ^ self._decided_people()
+        same_matches = (
+            not moved
+            and self._pair_map == self._checked_pairs
+            and not any(map(self._is_doubtful, decided))
+        )
         concerned = concerned_people(
             source_db,
             target_db,
             changed,
             self._checked_pairs,
             self._pair_map,
-            self._checked_decided ^ self._decided_people(),
+            decided,
+            steps=1 if same_matches else 2,
         )
         listed = {entry["source_handle"] for entry in self.diff_list}
         progress = (
@@ -570,7 +747,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             if len(concerned) > _SLOW_REFRESH
             else None
         )
-        cache = RecordCache()
+        cache = self._record_cache
+        cache.forget(target_db)
         try:
             for handle in concerned:
                 if progress is not None:
@@ -594,6 +772,15 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         ]
         self.diff_index = -1
         self._remember_checked()
+
+    def _is_doubtful(self, source_handle: PersonHandle) -> bool:
+        """
+        Return True when an incoming person and the match have different given
+        names, so that it matters to others whether the user decided on them.
+        """
+        source = safe_get_person(self.source_db, source_handle)
+        target = safe_get_person(self.dbstate.db, self._pair_map.get(source_handle))
+        return source is None or target is None or not given_names_agree(source, target)
 
     def _decided_people(self) -> set[PersonHandle]:
         """Return the incoming people matched by the user, not by score."""
@@ -735,11 +922,13 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         title = panel.get("base_title") or panel["frame"].get_label() or ""
         if count is None:
             panel["frame"].set_label(title)
-        elif count == 1:
-            panel["frame"].set_label(_("%s — 1 similar person") % title)
         else:
             panel["frame"].set_label(
-                _("%(title)s — %(count)d similar people")
+                ngettext(
+                    "%(title)s — %(count)d similar person",
+                    "%(title)s — %(count)d similar people",
+                    count,
+                )
                 % {"title": title, "count": count}
             )
 
@@ -966,8 +1155,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
     ) -> None:
         """
         "Not a Match": drop the tree person from this incoming person's
-        list for the rest of the session and leave it unmatched, so it can
-        be added as new or another candidate picked.
+        list and leave it unmatched, so it can be added as new or another
+        candidate picked.
         """
         target_person_handle = PersonHandle(target_handle)
         self._rejected.setdefault(source_handle, set()).add(target_handle)
