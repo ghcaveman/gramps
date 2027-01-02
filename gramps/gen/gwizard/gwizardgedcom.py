@@ -1648,7 +1648,7 @@ class GedGWizard(GWizardBase):
                 for ref in s_family.get_event_ref_list()
                 if not is_empty_event(safe_get_event(source_db, ref.ref), source_db)
             ]
-            pairs = pair_family_events(
+            pairs, first = pair_family_events(
                 source_db,
                 incoming,
                 self.db,
@@ -1665,6 +1665,8 @@ class GedGWizard(GWizardBase):
                 t_event = safe_get_event(self.db, pairs.get(s_handle))
                 if t_event is None or t_family is None:
                     event_handles.append(s_handle)
+                    if first.get(s_handle) != s_handle:
+                        continue  # the same event is listed already
                     event_changes.append(_("adds event: %s") % s_event.get_type())
                     continue
                 details, records = event_additions(self.db, t_event, source_db, s_event)
@@ -3303,22 +3305,30 @@ class GedGWizard(GWizardBase):
             ):
                 fam.set_relationship(s_family.get_relationship())
 
-            pairs = pair_family_events(
+            pairs, first = pair_family_events(
                 source_db,
                 [ref.ref for ref in s_family.get_event_ref_list()],
                 self.db,
                 [ref.ref for ref in fam.get_event_ref_list()],
             )
-            for s_event_ref in s_family.get_event_ref_list():
+            # The first of several incoming events that are one is added; the
+            # others then add what it lacks.
+            added: dict[EventHandle, EventHandle] = {}
+            for s_event_ref in sorted(
+                s_family.get_event_ref_list(),
+                key=lambda ref: first.get(ref.ref, ref.ref) != ref.ref,
+            ):
                 s_event = safe_get_event(source_db, s_event_ref.ref)
                 if s_event is None:
                     continue
-                if s_event_ref.ref in pairs:
+                own_event = safe_get_event(
+                    self.db,
+                    pairs.get(s_event_ref.ref)
+                    or added.get(first.get(s_event_ref.ref, s_event_ref.ref)),
+                )
+                if own_event is not None:
                     # The family has this event: fill in what the tree's lacks
                     # instead of adding it a second time.
-                    own_event = safe_get_event(self.db, pairs[s_event_ref.ref])
-                    if own_event is None:
-                        continue
                     details, records = event_additions(
                         self.db, own_event, source_db, s_event
                     )
@@ -3333,6 +3343,7 @@ class GedGWizard(GWizardBase):
                     continue
                 t_event = copy_event(s_event_ref.ref, trans)
                 if t_event:
+                    added[s_event_ref.ref] = t_event
                     fam.add_event_ref(
                         copy_event_ref(s_event_ref.ref, t_event, trans, owner=s_family)
                     )
