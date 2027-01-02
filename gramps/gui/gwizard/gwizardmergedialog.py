@@ -843,7 +843,10 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._hidden_sections = frozenset(hidden_sections)
         self._incoming_title = incoming_title
         self._resolutions: dict[str, str] = {}
+        self._show = show
         self._mergeable_count: int = 0
+        # True when a relative has a "Compare..." button.
+        self._relatives_to_compare = False
         # Relative rows (by resolution key) whose relative has nobody in
         # the tree, with the text shown for them.
         self._missing_relatives: dict[str, str] = {}
@@ -896,12 +899,17 @@ class GWizardMergeDialog(Gtk.Dialog):
         if show:
             self.show_all()
 
-    def offers_anything(self) -> bool:
+    def offers_anything(self, relatives: bool = True) -> bool:
         """
         Return True when there is something to do in this window: a value to
         merge, or a relative to open with a "Compare..." button.
+
+        :param relatives: False to leave out the "Compare..." buttons, which
+            are about the relatives and not about this person.
         """
-        return self._mergeable_count > 0 or bool(getattr(self, "_compare_rows", []))
+        return self._mergeable_count > 0 or (
+            relatives and getattr(self, "_relatives_to_compare", False)
+        )
 
     @classmethod
     def pair_offers_anything(
@@ -910,16 +918,18 @@ class GWizardMergeDialog(Gtk.Dialog):
         gwizard: GedGWizard,
         source_handle: PersonHandle,
         target_handle: PersonHandle,
+        relatives: bool = True,
     ) -> bool:
         """
-        Return True when the merge window of two people would offer something.
+        Return True when the merge window of two people would offer something
+        (see offers_anything).
 
         The window itself is built, unseen, so that the answer is always what
         the user would find on opening it.
         """
         dialog = cls(dbstate, gwizard, source_handle, target_handle, show=False)
         try:
-            return dialog.offers_anything()
+            return dialog.offers_anything(relatives)
         finally:
             dialog.destroy()
 
@@ -1360,6 +1370,30 @@ class GWizardMergeDialog(Gtk.Dialog):
                         _("incoming has more detail ▶")
                     )
 
+            if is_nullable_identity:
+                can_merge = key is not None and bool(ls) and not rs
+            else:
+                can_merge = (
+                    key is not None
+                    and bool(ls)
+                    and (new_picture or new_source or bool(changes) or not same)
+                )
+            s_rel, t_rel = relatives
+            can_compare = (
+                not can_merge
+                and bool(more_detail[0] or near_note)
+                and s_rel is not None
+                and t_rel is not None
+                and s_rel.handle not in getattr(self, "_open_people", ())
+            )
+            if can_merge:
+                self._mergeable_count += 1
+            if can_compare:
+                self._relatives_to_compare = True
+            if not getattr(self, "_show", True):
+                # Nobody will see the row: what it offers is all there is to it.
+                return
+
             left_cell = create_diff_cell(left_text, not same, 0.0)
             right_cell = create_diff_cell(right_text, not same, 0.0)
             self._value_column_size_group.add_widget(left_cell)
@@ -1378,21 +1412,9 @@ class GWizardMergeDialog(Gtk.Dialog):
                             return self._make_arrow(key, label or _("Child"))
                     return self._make_arrow(key, label or _("Child"))
 
-                if is_nullable_identity:
-                    if ls and not rs:
-                        btn = _create_btn()
-                        self._mergeable_count += 1
-                elif ls and (new_picture or new_source or changes or not same):
+                if can_merge:
                     btn = _create_btn()
-                    self._mergeable_count += 1
-            s_rel, t_rel = relatives
-            if (
-                btn is None
-                and (more_detail[0] or near_note)
-                and s_rel is not None
-                and t_rel is not None
-                and s_rel.handle not in getattr(self, "_open_people", ())
-            ):
+            if can_compare and s_rel is not None and t_rel is not None:
                 btn = self._make_compare_button(s_rel, t_rel)
             gap = btn if btn is not None else Gtk.Label(label="")
             grid.attach(left_cell, 0, self._row_index, 1, 1)
@@ -2239,6 +2261,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._sources_only = {}
         self._one_by_one = set()
         self._compare_rows = []
+        self._relatives_to_compare = False
         self._mergeable_count = 0
         self._missing_relatives = {}
         self._relatives_check = None

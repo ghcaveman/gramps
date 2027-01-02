@@ -53,8 +53,12 @@ from gi.repository import Gtk
 # -------------------------------------------------------------------------
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.display.name import displayer as name_displayer
-from gramps.gen.gwizard.gwizard_base import CandidateMatcher, safe_get_person
-from gramps.gen.gwizard.gwizardgedcom import EXTRA_KINDS, GedGWizard
+from gramps.gen.gwizard.gwizard_base import (
+    CandidateMatcher,
+    safe_get_family,
+    safe_get_person,
+)
+from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPE_ALL,
     SCOPE_SURNAME,
@@ -471,22 +475,36 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         """
         Return True when the pair has something to merge (or no target).
         """
-        if target_handle is None:
-            return True
-        try:
-            rows = self.gwizard.run_step(
-                "compare",
-                source_person_handle=source_handle,
-                target_person_handle=target_handle,
-            )
-        except Exception as err:
-            LOG.warning("Comparison failed for %s: %s", source_handle, err)
-            return True
-        return any(
-            row.status != "match"
-            and not (row.status == "target_only" and row.field_type in EXTRA_KINDS)
-            for row in rows
+        return target_handle is None or self._has_something_to_merge(
+            source_handle, target_handle, relatives=False
         )
+
+    def _refresh_relatives_diff(self, source_handle: PersonHandle) -> None:
+        """
+        Check the parents, spouses and children of an incoming person again
+        after its match changed: whether they have a relative to link depends
+        on who that relative is in the tree.
+        """
+        person = safe_get_person(self.source_db, source_handle)
+        if person is None:
+            return
+        relatives: dict[PersonHandle, None] = {}
+        for family_handle in (
+            *person.get_parent_family_handle_list(),
+            *person.get_family_handle_list(),
+        ):
+            family = safe_get_family(self.source_db, family_handle)
+            if family is None:
+                continue
+            for handle in (
+                family.get_father_handle(),
+                family.get_mother_handle(),
+                *(ref.ref for ref in family.get_child_ref_list()),
+            ):
+                if handle and handle != source_handle and handle in self._pair_map:
+                    relatives[handle] = None
+        for handle in relatives:
+            self._set_diff_entry(handle, self._pair_map[handle])
 
     def _set_diff_entry(
         self, source_handle: PersonHandle, target_handle: PersonHandle | None
@@ -671,6 +689,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         self._remember_choice(source_handle, target_person_handle)
         old = self._pair_map.get(source_handle)
         if old != target_handle:
+            moved: PersonHandle | None = None
             if old and self._pair_map_rev.get(old) == source_handle:
                 del self._pair_map_rev[old]
             if target_person_handle:
@@ -681,9 +700,13 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
                     if self._chosen and self._chosen.get(owner) == target_handle:
                         del self._chosen[owner]
                     self._set_diff_entry(owner, None)
+                    moved = owner
                 self._pair_map_rev[target_person_handle] = source_handle
             self._pair_map[source_handle] = target_person_handle
             self._set_diff_entry(source_handle, target_handle)
+            self._refresh_relatives_diff(source_handle)
+            if moved:
+                self._refresh_relatives_diff(moved)
             self._refresh_score_texts()
         self._set_detail_sections(self.left_panel, source_handle)
         if target_handle:
@@ -817,6 +840,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         if self._pair_map_rev.get(target_person_handle) == source_handle:
             del self._pair_map_rev[target_person_handle]
         self._set_diff_entry(source_handle, None)
+        self._refresh_relatives_diff(source_handle)
         self._sync_diff_index(source_handle)
         self._show_candidates(source_handle)
 
