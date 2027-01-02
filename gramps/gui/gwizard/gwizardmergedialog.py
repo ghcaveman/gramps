@@ -82,6 +82,7 @@ from gramps.gen.gwizard.gwizardgedcom import (
     extra_text,
     format_link_preview,
     merge_problems,
+    same_birth_day,
     pair_extra_items,
 )
 from gramps.gen.gwizard.gwizard_filemerge_blankcites import (
@@ -602,6 +603,19 @@ def pair_near_matches(
                 rows[position] = (None, None)
                 break
     return [row for row in rows if row != (None, None)]
+
+
+def same_birthdays(db: Any, children: list[Any]) -> dict[Any, str]:
+    """
+    Return, for each child born on the same day as another of the children,
+    the name of that other one.
+    """
+    return {
+        child.handle: other.get_primary_name().get_regular_name()
+        for child in children
+        for other in children
+        if other is not child and same_birth_day(db, child, db, other)
+    }
 
 
 def pair_known_parents(
@@ -1698,6 +1712,11 @@ class GWizardMergeDialog(Gtk.Dialog):
             if self.gwizard.doubtful_pair(s_rel.handle) == t_rel.handle:
                 return _("the closest match, but the first names differ: compare them")
             if self.gwizard.gender_conflict(s_rel.handle) != t_rel.handle:
+                if self.gwizard.same_birthday(s_rel.handle) == t_rel.handle:
+                    return _(
+                        "same birthday: one child under two names, or twins? "
+                        "Compare the two"
+                    )
                 return _("probably the same person: compare and merge the two")
             if t_rel.get_gender() == Person.MALE:
                 return _("same name, but male in your tree and female in the file")
@@ -1747,6 +1766,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         t_items = rel_items(td, right, "child")
         s_items = rel_items(sd, left, "child")
         rows = pair_relatives(s_items, t_items, self.gwizard.target_person_for)
+        birthdays = same_birthdays(td, t_items)
         for s_rel, t_rel in pair_near_matches(rows, self.gwizard.near_match):
             t_text = self._related_text(t_rel, td) if t_rel else ""
             s_text = self._related_text(s_rel, sd) if s_rel else ""
@@ -1764,6 +1784,12 @@ class GWizardMergeDialog(Gtk.Dialog):
                 more_detail=relative_detail(s_rel, t_rel),
                 relatives=(s_rel, t_rel),
                 near_note=near_note(s_rel, t_rel),
+                right_note=(
+                    _("same birthday as %s: twins, or one child twice?")
+                    % birthdays[t_rel.handle]
+                    if t_rel and t_rel.handle in birthdays
+                    else ""
+                ),
             )
 
         # ---------- Events & Other Records ----------

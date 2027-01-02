@@ -54,6 +54,7 @@ from .gwizard_base import (
     date_specificity_score,
     is_empty_event,
     place_covers,
+    place_holds,
     places_agree,
     safe_get_event,
     safe_get_place,
@@ -605,8 +606,8 @@ def _places_fit(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
     return (
         tree_place is None
         or s_place is None
-        or place_covers(tree_place, s_place, tree_db, s_db)
-        or place_covers(s_place, tree_place, s_db, tree_db)
+        or place_holds(tree_place, s_place, tree_db, s_db)
+        or place_holds(s_place, tree_place, s_db, tree_db)
         or places_agree(tree_place, s_place, tree_db, s_db)
     )
 

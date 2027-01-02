@@ -62,6 +62,8 @@ from gramps.gen.lib import (
     Event,
     EventRef,
     NameType,
+    Note,
+    NoteType,
     Family,
     FamilyRelType,
     ChildRef,
@@ -104,7 +106,9 @@ from .gwizard_base import (
     person_birth_date,
     person_birth_year,
     place_covers,
+    place_holds,
     relative_match_problem,
+    split_name_remark,
     tidy_source_title,
 )
 from .gwizard_filemerge_ancestrylinks import link_ancestry_people
@@ -1450,6 +1454,7 @@ class GedGWizard(GWizardBase):
             self.gender_conflict(s_handle)
             or self.likely_spouse(s_handle)
             or self.doubtful_pair(s_handle)
+            or self.same_birthday(s_handle)
         )
 
     def doubtful_pair(self, s_handle: PersonHandle) -> PersonHandle | None:
@@ -1475,6 +1480,48 @@ class GedGWizard(GWizardBase):
         ):
             return None
         return cast(PersonHandle, paired)
+
+    def same_birthday(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """
+        Return the child in the tree who has the same parent and the same
+        full birth date as an incoming person, or None. That is one child
+        under two names, or a twin. A child who stands for another incoming
+        one is left out, as are a boy and a girl.
+        """
+        source_db = self.context.get("source_db")
+        source = safe_get_person(source_db, s_handle) if source_db else None
+        if source is None or not same_birth_day(source_db, source, source_db, source):
+            return None  # the birthday is not known
+        chosen = self.context.get("chosen_pairs") or {}
+        if s_handle in chosen and chosen[s_handle] is None:
+            return None  # the user said that nobody in the tree is this person
+        known = (Person.MALE, Person.FEMALE)
+        for family_handle in source.get_parent_family_handle_list():
+            s_family = safe_get_family(source_db, family_handle)
+            if s_family is None:
+                continue
+            taken = {
+                self._find_target_person(ref.ref)
+                for ref in s_family.get_child_ref_list()
+                if ref.ref != s_handle
+            }
+            for parent in (s_family.get_father_handle(), s_family.get_mother_handle()):
+                for family in self._tree_families(parent, as_child=False):
+                    for ref in family.get_child_ref_list():
+                        child = safe_get_person(self.db, ref.ref)
+                        if (
+                            child is not None
+                            and same_birth_day(source_db, source, self.db, child)
+                            and ref.ref not in taken
+                            and self._is_free(ref.ref)
+                            and (
+                                child.get_gender() == source.get_gender()
+                                or child.get_gender() not in known
+                                or source.get_gender() not in known
+                            )
+                        ):
+                            return cast(PersonHandle, ref.ref)
+        return None
 
     def likely_spouse(self, s_handle: PersonHandle) -> PersonHandle | None:
         """
@@ -2884,7 +2931,7 @@ class GedGWizard(GWizardBase):
 
         def fuller_place(s_pl: Any, t_pl: Any) -> bool:
             """Return True when an incoming place says all the tree's does, and more."""
-            return place_covers(s_pl, t_pl, source_db, self.db) and not place_covers(
+            return place_holds(s_pl, t_pl, source_db, self.db) and not place_holds(
                 t_pl, s_pl, self.db, source_db
             )
 
@@ -3164,6 +3211,12 @@ class GedGWizard(GWizardBase):
                 return _(
                     "%(incoming)s was not linked or added: probably the same "
                     "person as %(tree)s in your tree. Merge the two first"
+                ) % {"incoming": source_name(s_rel), "tree": target_name(t_rel)}
+            if self.same_birthday(s_rel) == t_rel:
+                return _(
+                    "%(incoming)s was not linked or added: born on the same "
+                    "day as %(tree)s in your tree. Merge the two first, or "
+                    "click Not a Match if they are twins"
                 ) % {"incoming": source_name(s_rel), "tree": target_name(t_rel)}
             if (
                 s_obj is not None
@@ -4109,6 +4162,15 @@ class GedGWizard(GWizardBase):
                 if not t_person:
                     return False
 
+                def keep_name_remark(person: Person, given: str, trans: Any) -> None:
+                    """Keep a given name with a remark in a note, only once."""
+                    for handle in person.get_note_list():
+                        if given in self.db.get_note_from_handle(handle).get():
+                            return
+                    note = Note(_('Given name in the merged file: "%s"') % given)
+                    note.set_type(NoteType.PERSON)
+                    person.add_note(self.db.add_note(note, trans))
+
                 # Apply choices. A merge never loses name detail: an incoming
                 # given name or surname that the tree's already holds (the
                 # same words, initials matching whole words) leaves it as it
@@ -4121,7 +4183,12 @@ class GedGWizard(GWizardBase):
                     s_given = str(s_person.get_primary_name().first_name or "").strip()
                     t_given = str(t_person.get_primary_name().first_name or "").strip()
                     if not name_covers(t_given, s_given):
-                        t_person.get_primary_name().first_name = s_given
+                        # "(Twin)" is no part of the name: it goes to a note.
+                        plain, remark = split_name_remark(s_given)
+                        if not name_covers(t_given, plain):
+                            t_person.get_primary_name().first_name = plain
+                        if remark:
+                            keep_name_remark(t_person, s_given, trans)
 
                 # 2. Surname
                 if resolutions.get("surname") == "source":

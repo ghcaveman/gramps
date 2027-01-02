@@ -438,6 +438,53 @@ _COUNTRY_NAMES = {
 _COUNTRIES = frozenset(_COUNTRY_NAMES.values())
 
 
+# Postal abbreviations of the US states, as in "Reno, NV" and "Reno NV".
+_STATE_NAMES = dict(
+    entry.split(":")
+    for entry in (
+        "AL:alabama AK:alaska AZ:arizona AR:arkansas CA:california CO:colorado "
+        "CT:connecticut DE:delaware DC:district_of_columbia FL:florida GA:georgia "
+        "HI:hawaii ID:idaho IL:illinois IN:indiana IA:iowa KS:kansas KY:kentucky "
+        "LA:louisiana ME:maine MD:maryland MA:massachusetts MI:michigan "
+        "MN:minnesota MS:mississippi MO:missouri MT:montana NE:nebraska NV:nevada "
+        "NH:new_hampshire NJ:new_jersey NM:new_mexico NY:new_york "
+        "NC:north_carolina ND:north_dakota OH:ohio OK:oklahoma OR:oregon "
+        "PA:pennsylvania RI:rhode_island SC:south_carolina SD:south_dakota "
+        "TN:tennessee TX:texas UT:utah VT:vermont VA:virginia WA:washington "
+        "WV:west_virginia WI:wisconsin WY:wyoming"
+    ).split()
+)
+
+
+def _levels_of(text: str) -> list[str]:
+    """
+    Return the levels written in one place name, abbreviations in full:
+    "Washoe Co. NV, USA" gives washoe county, nevada, united states.
+    """
+    levels: list[str] = []
+    named = [" ".join(part.split()) for part in text.split(",") if part.strip()]
+    countries = _COUNTRIES | _COUNTRY_NAMES.keys()
+    for index, part in enumerate(named):
+        words = part.split()
+        state = ""
+        # In capitals only, at the end, and not the one word a place begins
+        # with: "CO" is no state in "Washoe CO, NV".
+        if (index or len(words) > 1) and all(
+            later.casefold() in countries for later in named[index + 1 :]
+        ):
+            state = _STATE_NAMES.get(words[-1].replace(".", ""), "")
+            if state:
+                words.pop()
+        if len(words) > 1 and words[-1].casefold().rstrip(".") == "co":
+            words[-1] = "county"
+        level = " ".join(words).casefold()
+        if level:
+            levels.append(_COUNTRY_NAMES.get(level, level))
+        if state:
+            levels.append(state.replace("_", " "))
+    return levels
+
+
 def place_parts(db: Any, place: Any) -> list[str]:
     """
     Return the levels of a place, smallest first, ready to compare.
@@ -450,10 +497,7 @@ def place_parts(db: Any, place: Any) -> list[str]:
     while place is not None and place.handle not in seen:
         seen.add(place.handle)
         text = (place.get_name().get_value() or "").strip() or place.get_title()
-        for part in (text or "").split(","):
-            level = " ".join(part.split()).casefold()
-            if level:
-                parts.append(_COUNTRY_NAMES.get(level, level))
+        parts += _levels_of(text or "")
         enclosing = place.get_placeref_list()
         place = safe_get_place(db, enclosing[0].ref) if enclosing else None
     return parts
@@ -625,6 +669,38 @@ def _parts_cover(have: list[str], wanted: list[str]) -> bool:
     once = [name for i, name in enumerate(wanted) if i == 0 or name != wanted[i - 1]]
     return (
         len(once) < len(wanted) and _level_covers(have[0], once[0]) and contains(once)
+    )
+
+
+def place_holds(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool:
+    """
+    Return True when one place is the other with the same detail or more,
+    however loosely the two are written: country, "county" and a name given
+    twice do not count, nor does a missing comma. Less strict than
+    place_covers, so that two spellings do not pass for two places.
+    """
+    if place_covers(fuller, other, fuller_db, other_db):
+        return True
+
+    def levels(db: Any, place: Any) -> list[str]:
+        """Return the levels that tell places apart."""
+        found: list[str] = []
+        for part in place_parts(db, place):
+            level = _without_county(part)
+            if level not in _COUNTRIES and level not in found[-1:]:
+                found.append(level)
+        return found
+
+    have, wanted = levels(fuller_db, fuller), levels(other_db, other)
+    if not wanted:
+        return True
+    if not have:
+        return False
+    if _parts_cover(have, wanted):
+        return True
+    have_words, words = " ".join(have).split(), " ".join(wanted).split()
+    return set(words) <= set(have_words) and (
+        len(have) == 1 or have_words[-1] == words[-1]
     )
 
 
@@ -1358,6 +1434,20 @@ def _name_word_matches(source_word: str, target_word: str) -> bool:
     if s_word == t_word:
         return True
     return len(s_word) == 1 and t_word.startswith(s_word)
+
+
+def split_name_remark(given: str) -> tuple[str, str]:
+    """
+    Return a given name without its remark in parentheses, and the remark:
+    "Anna (Twin)" gives ("Anna", "Twin"). A name that is nothing but a remark
+    stays as it is.
+    """
+    text = " ".join(str(given or "").split())
+    plain = " ".join(re.sub(r"\([^()]*\)", " ", text).split())
+    if not plain or plain == text:
+        return text, ""
+    remarks = (remark.strip() for remark in re.findall(r"\(([^()]*)\)", text))
+    return plain, ", ".join(remark for remark in remarks if remark)
 
 
 def name_covers(fuller: str, other: str) -> bool:
