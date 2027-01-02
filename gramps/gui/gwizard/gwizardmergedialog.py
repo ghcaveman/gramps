@@ -69,7 +69,9 @@ from gramps.gen.types import (
 )
 from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     ask_copyable_question,
+    order_dialog_buttons,
     show_copyable_error,
+    windows_button_order,
 )
 from gramps.gen.gwizard.gwizard_filemerge_sources import new_citations
 from gramps.gen.gwizard.gwizardgedcom import (
@@ -748,6 +750,7 @@ class GWizardAddNewDialog(Gtk.Dialog):
 
         self.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
         self.add_button(_("_Add"), Gtk.ResponseType.OK)
+        order_dialog_buttons(self)
         self.set_default_response(Gtk.ResponseType.OK)
         self.show_all()
 
@@ -854,15 +857,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._build_relatives_option()
 
         bar = self.get_action_area()
-        btn_cancel = Gtk.Button(label=_("Cancel"))
-        btn_cancel.connect("clicked", self.cb_cancel)
-        bar.pack_start(btn_cancel, False, False, 0)
-        self._btn_apply = Gtk.Button(label=_("Apply"))
-        self._btn_apply.get_style_context().add_class("suggested-action")
-        self._btn_apply.connect("clicked", self.cb_apply)
-        self._btn_apply.set_sensitive(self._mergeable_count > 0)
-        bar.pack_start(self._btn_apply, False, False, 0)
-        # These two stand apart from the others, at the left of the window.
+        # These two come first, a little apart from Cancel and Apply.
         self._btn_select_all = Gtk.Button(label=_("Select All"))
         self._btn_select_all.set_tooltip_text(
             _(
@@ -880,9 +875,19 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._btn_select_none.connect("clicked", self.cb_select_none)
         for button in (self._btn_select_all, self._btn_select_none):
             bar.pack_start(button, False, False, 0)
-            bar.set_child_secondary(button, True)
+        self._btn_select_none.set_margin_end(18)
         # Its text can be long; the other buttons need not be as wide.
         bar.set_child_non_homogeneous(self._btn_select_all, True)
+        btn_cancel = Gtk.Button(label=_("Cancel"))
+        btn_cancel.connect("clicked", self.cb_cancel)
+        bar.pack_start(btn_cancel, False, False, 0)
+        self._btn_apply = Gtk.Button(label=_("Apply"))
+        self._btn_apply.get_style_context().add_class("suggested-action")
+        self._btn_apply.connect("clicked", self.cb_apply)
+        self._btn_apply.set_sensitive(self._mergeable_count > 0)
+        bar.pack_start(self._btn_apply, False, False, 0)
+        if windows_button_order():
+            bar.reorder_child(btn_cancel, -1)
         self._update_buttons()
 
         self.show_all()
