@@ -349,6 +349,7 @@ class TestGWizardCompareDiffStatus(unittest.TestCase):
             diff_list=[{"source_handle": "source", "target_handle": "target"}],
             diff_index=0,
             _get_selected_pair=lambda: ("source", "target"),
+            _has_something_to_merge=lambda source, target: True,
             btn_prev=Mock(),
             btn_next=Mock(),
             btn_merge_dialog=Mock(),
