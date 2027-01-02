@@ -49,6 +49,7 @@ from typing import Any
 from gramps.gen.lib import Date, EventType
 from gramps.gen.types import EventHandle
 from .gwizard_base import (
+    read_record,
     compare_date_specificity,
     compare_place_specificity,
     date_specificity_score,
@@ -273,7 +274,8 @@ def event_covers(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool
 def _note_texts(db: Any, obj: Any) -> set[str]:
     """Return the text of each note of an object."""
     return {
-        _folded(db.get_note_from_handle(handle).get()) for handle in obj.get_note_list()
+        _folded(read_record(db, handle, "get_note_from_handle").get())
+        for handle in obj.get_note_list()
     }
 
 
@@ -290,12 +292,17 @@ def event_has_new_records(
         if _note_texts(s_db, s_event) - _note_texts(tree_db, tree_event):
             return True
         tree_media = [
-            tree_db.get_media_from_handle(ref.ref)
+            read_record(tree_db, ref.ref, "get_media_from_handle")
             for ref in tree_event.get_media_list()
         ]
         return any(
             not any(
-                same_media(s_db.get_media_from_handle(ref.ref), s_db, media, tree_db)
+                same_media(
+                    read_record(s_db, ref.ref, "get_media_from_handle"),
+                    s_db,
+                    media,
+                    tree_db,
+                )
                 for media in tree_media
             )
             for ref in s_event.get_media_list()
@@ -309,9 +316,12 @@ def _pictures(db: Any, obj: Any, cited_only: bool, own_only: bool) -> list[Any]:
     """Return the media of an object and of its citations."""
     owners = [] if cited_only else [obj]
     if not own_only:
-        owners += [db.get_citation_from_handle(h) for h in obj.get_citation_list()]
+        owners += [
+            read_record(db, h, "get_citation_from_handle")
+            for h in obj.get_citation_list()
+        ]
     return [
-        db.get_media_from_handle(ref.ref)
+        read_record(db, ref.ref, "get_media_from_handle")
         for owner in owners
         for ref in owner.get_media_list()
     ]
@@ -452,7 +462,11 @@ def pair_events(
                 key = (event_type_key(event), event_match_key(db, handle))
                 groups.setdefault(key, []).append(handle)
         for items in groups.values():
-            items.sort(key=lambda item: str(db.get_event_from_handle(item).get_type()))
+            items.sort(
+                key=lambda item: str(
+                    read_record(db, item, "get_event_from_handle").get_type()
+                )
+            )
         return groups
 
     s_groups = grouped(s_db, s_handles)
@@ -634,17 +648,21 @@ def pair_family_events(
 
     def undated(db: Any, handle: EventHandle) -> bool:
         """Return True when the event has no date."""
-        return bool(db.get_event_from_handle(handle).get_date_object().is_empty())
+        return bool(
+            read_record(db, handle, "get_event_from_handle")
+            .get_date_object()
+            .is_empty()
+        )
 
     def detail(handle: EventHandle) -> float:
         """Return how exact an incoming event's date is."""
-        date = s_db.get_event_from_handle(handle).get_date_object()
+        date = read_record(s_db, handle, "get_event_from_handle").get_date_object()
         return date_specificity_score(date)
 
     def fits(s_handle: EventHandle, db: Any, handle: EventHandle) -> bool:
         """Return True when an incoming event can be this other one."""
-        s_event = s_db.get_event_from_handle(s_handle)
-        other = db.get_event_from_handle(handle)
+        s_event = read_record(s_db, s_handle, "get_event_from_handle")
+        other = read_record(db, handle, "get_event_from_handle")
         texts = {_folded(event.get_description()) for event in (s_event, other)}
         return (
             s_event.get_type() in _ONCE_PER_COUPLE
