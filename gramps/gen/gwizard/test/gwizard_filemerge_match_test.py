@@ -51,7 +51,6 @@ from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPE_SURNAME_INITIAL,
     FileMergeCandidateFinder,
     MatchSettings,
-    match_key,
     pair_greedy,
     rank_candidates,
     score_percent,
@@ -148,7 +147,7 @@ class _Base(unittest.TestCase):
     def rank(self, finder: FileMergeCandidateFinder, person: Person, **kw: Any) -> list:
         """Return the finder's ranked candidates for an incoming person."""
         profile = self.matcher.profile(person, self.source_db)
-        return finder.rank(profile, match_key(person), **kw)
+        return finder.rank(profile, person, self.source_db, **kw)
 
     def handles(self, ranked: list) -> list:
         """Return just the handles of ranked candidates."""
@@ -472,11 +471,11 @@ class AncestryIdTest(_Base):
             with self.subTest(scope=scope):
                 finder = self.finder(scope=scope, use_birth_window=True)
                 profile = self.matcher.profile(source, self.source_db)
-                ranked = finder.rank(profile, match_key(source))
+                ranked = finder.rank(profile, source, self.source_db)
                 self.assertEqual(ranked[0], (SAME_ID_SCORE, same.handle))
                 self.assertEqual(score_percent(ranked[0][0]), 100)
                 self.assertEqual(len(ranked), 2)
-                rejected = finder.rank(profile, match_key(source), {same.handle})
+                rejected = finder.rank(profile, source, self.source_db, {same.handle})
                 self.assertNotIn(same.handle, [handle for _score, handle in rejected])
 
     def test_other_tree_says_nothing(self) -> None:
@@ -486,7 +485,7 @@ class AncestryIdTest(_Base):
         other = make_person(self.target_db, "Mary", "Brown")
         self.linked(self.target_db, other, 6, 7)
         ranked = self.finder(scope=SCOPE_ALL).rank(
-            self.matcher.profile(source, self.source_db), match_key(source)
+            self.matcher.profile(source, self.source_db), source, self.source_db
         )
         self.assertEqual(ranked, [])
 

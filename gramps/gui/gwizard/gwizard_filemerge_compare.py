@@ -66,11 +66,14 @@ from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPE_SURNAME_INITIAL,
     FileMergeCandidateFinder,
     MatchSettings,
-    match_key,
     pair_greedy,
     score_percent,
 )
-from gramps.gen.gwizard.gwizard_filemerge_refresh import TreeChanges, concerned_people
+from gramps.gen.gwizard.gwizard_filemerge_refresh import (
+    TreeChanges,
+    concerned_people,
+    with_family,
+)
 from gramps.gen.lib import Person
 from gramps.gen.types import PersonHandle
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow, _Progress
@@ -191,7 +194,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             _(
                 "Lowest match score, as a percentage, for a person in the tree "
                 "to be listed on the right. Name, surname and birth date each "
-                "count for about a third."
+                "count for about a third. Parents, spouses and children with "
+                "the same names raise the match, others lower it."
             )
         )
         group(
@@ -225,9 +229,9 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         self.combo_scope.set_active_id(settings.scope)
         self.combo_scope.set_tooltip_text(
             _(
-                "Which people in the tree are considered at all. Use "
-                "Everyone to find people whose surname changed, such as by "
-                "marriage."
+                "Which people in the tree are considered at all. Alternate "
+                "names and a husband's surname are searched too. Use Everyone "
+                "to find people whose surname is another altogether."
             )
         )
         group(Gtk.Label(label=_("Look in:")), self.combo_scope)
@@ -379,6 +383,7 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         finally:
             progress.close()
         self._compare_people(left_store, right_store)
+        self._remember_checked()
 
     def _build_target_index(
         self, matcher: CandidateMatcher, progress: _Progress | None = None
@@ -388,12 +393,15 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         """
         finder = FileMergeCandidateFinder(matcher, self._settings)
         db = self.dbstate.db
+        cache = RecordCache()
         for handle in db.iter_person_handles():
             if progress is not None:
                 progress.step()
-            person = safe_get_person(db, handle)
-            if person:
-                finder.add_target(PersonHandle(handle), person, db)
+            # Relatives are read as well; most are in several families.
+            with cache.reading():
+                person = safe_get_person(db, handle)
+                if person:
+                    finder.add_target(PersonHandle(handle), person, db)
         self._finder = finder
         # The base compare window's names for the same indexes.
         self._target_index = finder.by_key
@@ -410,7 +418,8 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
                 return []
             ranked = self._finder.rank(
                 self._source_profile(self._matcher, person),
-                match_key(person),
+                person,
+                self.source_db,
                 self._rejected.get(person.handle, set()),
             )
             self._ranked[person.handle] = ranked
@@ -519,21 +528,17 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         assert self._finder is not None
         source_db = self.source_db
         target_db = self.dbstate.db
-        moved: set[PersonHandle] = set()
-        keys: set[tuple[str, str]] = set()
-        for handle in changed:
-            found = self._finder.update_target(
-                handle, safe_get_person(target_db, handle), target_db
-            )
-            if found:
-                moved.add(handle)
-                keys |= found
+        # A person's relatives count in the match, so they change with them.
+        moved, keys = self._finder.update_targets(
+            with_family(target_db, changed), target_db
+        )
         if moved:
             for handle in list(self._ranked):
                 person = safe_get_person(source_db, handle)
                 if person is not None and self._finder.rank_may_change(
                     self._source_profile(self._matcher, person),
-                    match_key(person),
+                    person,
+                    source_db,
                     self._ranked[handle],
                     moved,
                     keys,
@@ -547,13 +552,17 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             person = safe_get_person(source_db, handle)
             if person is not None:
                 self._rank_for(person)
-        old_pairs = self._pair_map
         self._pair_people()
         # Listed anew for whoever is selected next.
         self._right_source = None
 
         concerned = concerned_people(
-            source_db, target_db, changed, old_pairs, self._pair_map
+            source_db,
+            target_db,
+            changed,
+            self._checked_pairs,
+            self._pair_map,
+            self._checked_decided ^ self._decided_people(),
         )
         listed = {entry["source_handle"] for entry in self.diff_list}
         progress = (
@@ -584,6 +593,21 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             if handle in listed
         ]
         self.diff_index = -1
+        self._remember_checked()
+
+    def _decided_people(self) -> set[PersonHandle]:
+        """Return the incoming people matched by the user, not by score."""
+        done = self.gwizard.context.get("person_map") or {}
+        return set(self._chosen or {}) | set(done)
+
+    def _remember_checked(self) -> None:
+        """
+        Keep the matches that the list of differences was made with. Picking
+        another match checks only the closest relatives again, so the next
+        refresh starts from these.
+        """
+        self._checked_pairs = dict(self._pair_map)
+        self._checked_decided = self._decided_people()
 
     def _pair_differs(
         self, source_handle: PersonHandle, target_handle: PersonHandle | None
@@ -742,11 +766,13 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             and all(handle != chosen for _s, handle in ranked)
         ):
             # Picked earlier but outside the current list: keep it shown.
-            profile = self._target_profiles.get(chosen)
             score = 0.0
-            if profile is not None and person is not None:
-                score = self._matcher.score_profiles(
-                    self._source_profile(self._matcher, person), profile
+            if self._finder is not None and person is not None:
+                score = self._finder.score(
+                    self._source_profile(self._matcher, person),
+                    person,
+                    self.source_db,
+                    chosen,
                 )
             ranked = [(score, chosen)] + list(ranked)
             self._ranked[source_handle] = ranked
