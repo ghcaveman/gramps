@@ -41,7 +41,6 @@ from unittest.mock import MagicMock, patch
 from gramps.plugins.tool import gwizard_filemerge_citescan as citescan
 
 _TOOL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_DIALOG = "gramps.gui.dialog"
 _SCAN_WINDOW = "gramps.gui.gwizard.gwizard_filemerge_citationscandialog"
 
 
@@ -55,17 +54,17 @@ class GWizardCitationScanTest(unittest.TestCase):
 
     def setUp(self) -> None:
         """Replace the windows, and keep the tool's changes to sys.path."""
-        self.error_dialog = MagicMock()
         self.scan_window = MagicMock()
-        dialog = types.ModuleType(_DIALOG)
-        vars(dialog)["ErrorDialog"] = self.error_dialog
         window = types.ModuleType(_SCAN_WINDOW)
         vars(window)["run_gwizard_citation_scan"] = self.scan_window
         ask = patch.object(citescan, "ask_for_base_media_path")
         self.ask_media_path = ask.start()
         self.addCleanup(ask.stop)
+        error = patch.object(citescan, "ErrorDialog")
+        self.error_dialog = error.start()
+        self.addCleanup(error.stop)
         for patcher in (
-            patch.dict(sys.modules, {_DIALOG: dialog, _SCAN_WINDOW: window}),
+            patch.dict(sys.modules, {_SCAN_WINDOW: window}),
             patch.object(sys, "path", list(sys.path)),
         ):
             patcher.start()
