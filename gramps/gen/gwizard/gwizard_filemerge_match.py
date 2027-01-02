@@ -259,16 +259,100 @@ class FileMergeCandidateFinder:
         self.by_key: dict[tuple[str, str], list[Any]] = {}
         self.by_surname: dict[str, list[Any]] = {}
         self.by_ancestry: dict[str, list[Any]] = {}
+        # The key each tree person is indexed under (see match_key).
+        self.keys: dict[Any, tuple[str, str]] = {}
 
     def add_target(self, handle: Any, person: Person, db: Any) -> None:
         """Index one tree person."""
         key = match_key(person)
+        self.keys[handle] = key
         self.by_key.setdefault(key, []).append(handle)
         self.by_surname.setdefault(key[0], []).append(handle)
         profile = self.matcher.profile(person, db)
         self.profiles[handle] = profile
         for ancestry_id in profile.ancestry:
             self.by_ancestry.setdefault(ancestry_id, []).append(handle)
+
+    def update_target(
+        self, handle: Any, person: Person | None, db: Any
+    ) -> set[tuple[str, str]]:
+        """
+        Index a tree person again after a change, or drop one who is gone
+        (``person`` None).
+
+        :returns: The keys they were and are found under; empty when nothing
+            that matching looks at has changed.
+        """
+        old_key, old_profile = self.keys.get(handle), self.profiles.get(handle)
+        if person is not None and old_profile is not None and old_key is not None:
+            if (
+                match_key(person) == old_key
+                and self.matcher.profile(person, db) == old_profile
+            ):
+                return set()
+        changed: set[tuple[str, str]] = set()
+        if old_key is not None and old_profile is not None:
+            changed.add(old_key)
+            del self.keys[handle], self.profiles[handle]
+            self.by_key[old_key].remove(handle)
+            if not self.by_key[old_key]:
+                del self.by_key[old_key]
+            self.by_surname[old_key[0]].remove(handle)
+            for ancestry_id in old_profile.ancestry:
+                self.by_ancestry[ancestry_id].remove(handle)
+        if person is not None:
+            self.add_target(handle, person, db)
+            changed.add(self.keys[handle])
+        return changed
+
+    def rank_may_change(
+        self,
+        source: PersonProfile,
+        key: tuple[str, str],
+        ranked: list[tuple[float, Any]],
+        handles: set[Any],
+        keys: set[tuple[str, str]],
+        rejected: Iterable[Any] = (),
+    ) -> bool:
+        """
+        Return True when an incoming person's candidates have to be ranked
+        again because these tree people changed (see update_target).
+
+        :param ranked: The candidates as they were ranked before.
+        :param handles: The tree people who changed.
+        :param keys: The keys they were and are found under.
+        """
+        if self.settings.scope == SCOPE_SURNAME_INITIAL and (
+            key in keys or ("", key[1]) in keys
+        ):
+            return True  # who is looked at may depend on there being anyone
+        same_id = {
+            handle
+            for ancestry_id in source.ancestry
+            for handle in self.by_ancestry.get(ancestry_id, [])
+        }
+        pool = [
+            handle
+            for handle in handles
+            if handle in self.profiles
+            and (
+                handle in same_id
+                or self.settings.scope == SCOPE_ALL
+                or (
+                    self.settings.scope == SCOPE_SURNAME
+                    and self.keys[handle][0] == key[0]
+                )
+            )
+        ]
+        now = rank_candidates(
+            source,
+            pool,
+            self.profiles,
+            self.settings,
+            rejected,
+            self.matcher.score_profiles,
+        )
+        return now != [item for item in ranked if item[1] in handles]
 
     def pool(self, key: tuple[str, str]) -> Iterable[Any]:
         """Return the tree people the current scope considers for ``key``."""
