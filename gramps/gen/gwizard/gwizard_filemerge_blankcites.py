@@ -43,6 +43,7 @@ from typing import Any, NamedTuple
 # -------------------------------------------------------------------------
 from gramps.gen.types import CitationHandle, EventHandle
 from .gwizard_base import (
+    read_record,
     normalize_source_text,
     safe_get_event,
     safe_get_source,
@@ -126,11 +127,13 @@ def _best_incoming(db: Any, handles: list[CitationHandle]) -> CitationHandle | N
     pictured = [
         handle
         for handle in handles
-        if db.get_citation_from_handle(handle).get_media_list()
+        if read_record(db, handle, "get_citation_from_handle").get_media_list()
     ]
     wanted = pictured or handles
     pages = {
-        normalize_source_text(db.get_citation_from_handle(handle).get_page())
+        normalize_source_text(
+            read_record(db, handle, "get_citation_from_handle").get_page()
+        )
         for handle in wanted
     }
     return wanted[0] if len(pages) == 1 else None
@@ -164,12 +167,12 @@ def blank_citations(
             continue
         incoming: dict[tuple[str, str, str], list[CitationHandle]] = {}
         for handle in s_event.get_citation_list():
-            citation = s_db.get_citation_from_handle(handle)
+            citation = read_record(s_db, handle, "get_citation_from_handle")
             key = _source_key(s_db, citation)
             if key is not None and normalize_source_text(citation.get_page()):
                 incoming.setdefault(key, []).append(handle)
         for handle in t_event.get_citation_list() if incoming else []:
-            citation = tree_db.get_citation_from_handle(handle)
+            citation = read_record(tree_db, handle, "get_citation_from_handle")
             if normalize_source_text(citation.get_page()):
                 continue
             key = _source_key(tree_db, citation)
@@ -184,7 +187,7 @@ def blank_citations(
                 tree_db,
                 citation,
                 s_db,
-                s_db.get_citation_from_handle(best),
+                read_record(s_db, best, "get_citation_from_handle"),
                 own_only=True,
             ):
                 continue
