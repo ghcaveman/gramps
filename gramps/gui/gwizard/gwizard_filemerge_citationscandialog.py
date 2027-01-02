@@ -108,6 +108,7 @@ from gramps.gui.gwizard.gwizard_filemerge_widgets import (
     SelectableLabel,
     choose_report_save_path,
     install_worker_safe_error_popups,
+    order_dialog_buttons,
 )
 from gramps.gen.utils.string import conf_strings
 from gramps.gui.gwizard.gwizard_filemerge_recordscandialog import (
@@ -1208,9 +1209,8 @@ class CitationScanDialog(Gtk.Dialog):
 
     def _build_actions(self) -> None:
         """
-        Bottom buttons, all added with add_button() so GTK places them in
-        the platform's order; cb_response runs the ones that keep the window
-        open.
+        Bottom buttons, in the platform's order; cb_response runs the ones
+        that keep the window open.
         """
         self.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
         self.btn_help = self.add_button(_("_Help"), RESPONSE_HELP)
@@ -1243,6 +1243,7 @@ class CitationScanDialog(Gtk.Dialog):
                 "window. Double-click a confidence to do the same."
             )
         )
+        order_dialog_buttons(self, RESPONSE_HELP)
         self._update_buttons()
 
     # -----------------------------------------------------------------
@@ -3206,6 +3207,7 @@ class CitationScanDialog(Gtk.Dialog):
         dialog = Gtk.Dialog(title=_("Image downloads"), transient_for=self, modal=True)
         dialog.add_button(_("_Cancel"), Gtk.ResponseType.CANCEL)
         dialog.add_button(_("_OK"), Gtk.ResponseType.OK)
+        order_dialog_buttons(dialog)
         grid = Gtk.Grid(row_spacing=6, column_spacing=12, border_width=12)
         note = Gtk.Label(
             label=_(
@@ -3274,8 +3276,9 @@ class CitationScanDialog(Gtk.Dialog):
         dialog = Gtk.Dialog(
             title=_("Citation progress"), transient_for=self, modal=True
         )
-        dialog.add_button(_("Set as _Baseline"), 1)
         dialog.add_button(_("_Close"), Gtk.ResponseType.CLOSE)
+        dialog.add_button(_("Set as _Baseline"), 1)
+        order_dialog_buttons(dialog)
         label = SelectableLabel()
         label.set_text(self.progress_text())
         box = dialog.get_content_area()
