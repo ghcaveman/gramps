@@ -63,9 +63,10 @@ from gi.repository import Gdk
 from gramps.gen.lib import Person
 from gramps.gen.constfunc import has_display
 from gramps.gen.errors import HandleError
-from gramps.gen.gwizard.gwizardgedcom import EXTRA_KINDS, GedGWizard
+from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.gwizard.gwizard_base import (
     CandidateMatcher,
+    RecordCache,
     is_empty_event,
     safe_get_event,
     safe_get_family,
@@ -774,8 +775,12 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
     def _compare_people(
         self, left_store: Gtk.TreeStore, right_store: Gtk.TreeStore
     ) -> None:
-        """Compute the difference list and mark the differing people."""
+        """
+        Compute the difference list and mark the differing people: those with
+        no match, and those whose merge window has a value to merge.
+        """
         source_db = self.source_db
+        cache = RecordCache()
         progress = _Progress(
             str(_("Comparing people")),
             source_db.get_number_of_people(),
@@ -788,36 +793,16 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
                 if not person:
                     continue
                 target_handle = self._pair_map.get(handle)
-                try:
-                    if target_handle is None:
-                        self.diff_list.append(
-                            {"source_handle": handle, "target_handle": None}
-                        )
-                    else:
-                        rows = self.gwizard.run_step(
-                            "compare",
-                            source_person_handle=handle,
-                            target_person_handle=target_handle,
-                        )
-                        # An alternate name, attribute, address or note that only
-                        # the tree has leaves nothing to merge, so it does not make
-                        # the person a difference to step to.
-                        if any(
-                            r.status != "match"
-                            and not (
-                                r.status == "target_only"
-                                and r.field_type in EXTRA_KINDS
-                            )
-                            for r in rows
-                        ):
-                            self.diff_list.append(
-                                {
-                                    "source_handle": handle,
-                                    "target_handle": target_handle,
-                                }
-                            )
-                except Exception as e:
-                    LOG.warning("Comparison failed for %s: %s", handle, e)
+                # Only the reading is inside the cache: the progress window
+                # lets other code run.
+                with cache.reading():
+                    differs = target_handle is None or self._has_something_to_merge(
+                        handle, target_handle, relatives=False
+                    )
+                if differs:
+                    self.diff_list.append(
+                        {"source_handle": handle, "target_handle": target_handle}
+                    )
 
             # Mark people that have differences with '*' in the Diff column;
             # rows left at 'o' have not been identified as different.
@@ -1460,19 +1445,23 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             self.diff_label.set_text("")
 
     def _has_something_to_merge(
-        self, source_handle: PersonHandle, target_handle: PersonHandle
+        self,
+        source_handle: PersonHandle,
+        target_handle: PersonHandle,
+        relatives: bool = True,
     ) -> bool:
         """
         Return True when the merge window would offer something for this pair.
 
-        The difference list does not tell: it leaves out new sources and
-        relatives, and lists what only the tree has.
+        :param relatives: Whether a relative to compare counts. It does for
+            the Merge button, but not for the difference list, where the
+            relative is listed.
         """
         from .gwizardmergedialog import GWizardMergeDialog
 
         try:
             return GWizardMergeDialog.pair_offers_anything(
-                self.dbstate, self.gwizard, source_handle, target_handle
+                self.dbstate, self.gwizard, source_handle, target_handle, relatives
             )
         except Exception as err:
             # When in doubt, let the user open the window and see.
