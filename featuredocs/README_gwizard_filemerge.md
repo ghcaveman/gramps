@@ -69,13 +69,13 @@ With your Family Tree open, choose **Tools > Family Tree Processing > GWizard Fi
 
 ![Add as New Person dialog](images/gwizard_filemerge-add-as-new.png)
 
-In the compare window, select an incoming person that has no match in your Family Tree. (If a wrong person is suggested, click **Not a Match** first.) Click **Add as New...**. The **Add as New Person** dialog opens, showing the incoming person's name and a preview of relatives already in your tree.
+In the compare window, select an incoming person that has no match in your Family Tree. (If a wrong person is suggested, click **Not a Match** first.) Click **Add as New...**. The **Add as New Person** dialog opens, showing the incoming person's name and a preview of relatives already in your tree, with the name and birth year of the person each one matches.
 
-The **Link family relationships** checkbox is checked by default. Leave it checked to link the new person's relatives (father, mother, spouse, children) to matching people already in your tree; relatives with no match are linked when they are added. Uncheck this box if you do not want to link any family relationships.
+The **Link family relationships** checkbox is checked by default. Leave it checked to link the new person's relatives (father, mother, spouse, children) to matching people already in your tree; relatives with no match are linked when they are added. Uncheck this box if you do not want to link any family relationships. A relative whose closest match has a different first name, such as James for John, is neither linked nor added until you decide: select that relative in the compare window, then merge the two or click **Not a Match**.
 
 If the **Link family relationships** box is checked and there are relatives who are not in your tree, the **Also add relatives who are not in your tree as new people** checkbox becomes available. Check this box to also add parents, spouses and children who are not already in your tree as new people (unchecked by default).
 
-Click **Add**. The incoming person, with their birth and death events and places, is copied into your Family Tree and the compare window refreshes. If some relationships could not be linked, a **Some relationships were not linked** warning lists them after the add completes.
+Click **Add**. The incoming person, with their birth and death events and places, is copied into your Family Tree and the compare window refreshes. If some relationships could not be linked, a **Some relationships were not linked** warning lists them after the add completes. If a record, such as a place or a picture, could not be copied, a **Some details were not copied** warning names it; the same is shown after a merge.
 
 ### Merge...
 
@@ -92,7 +92,7 @@ A relative with the same name who is male in one record and female in the other 
 When both people have a birth (or death) and they differ, the button has three choices, and each click moves to the next:
 
 - **=>** keeps your tree's event.
-- **✓** merges the two events: the more detailed date and place are kept and the incoming citations are added. If the dates conflict, the incoming event is added separately.
+- **✓** merges the two events: the more detailed date and place are kept and the incoming citations are added. If the dates or places disagree, your tree's event stays as it is and the incoming one is added as an alternate event; the row says so beforehand.
 - **✓ Sources** appears in place of **✓** when your tree's event already has the same or more detail: its date and place stay as they are, and only what is new, such as sources, is added to it.
 - **+ALT** keeps your tree's event as it is and adds the incoming one as an alternate event.
 
