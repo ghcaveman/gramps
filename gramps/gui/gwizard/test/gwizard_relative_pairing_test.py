@@ -462,9 +462,19 @@ class DialogRelativeRowsTest(unittest.TestCase):
         source_anna = self._find(self.source_db, "Anna").handle
         cora = self._find(self.db, "Cora").handle
         self.gwizard.context["pair_map"] = {source_anna: cora}
+        self.gwizard.context["chosen_pairs"] = {source_anna: cora}
         keys, _cells = self._rows()
         # Anna is paired with Cora (a child of Dad's), so she gets no arrow.
         self.assertNotIn("child:" + source_anna, keys)
+
+    def test_a_pair_with_other_first_names_is_to_be_compared(self) -> None:
+        """A pair only the window made, Anna with Cora, is for the user."""
+        source_anna = self._find(self.source_db, "Anna").handle
+        cora = self._find(self.db, "Cora").handle
+        self.gwizard.context["pair_map"] = {source_anna: cora}
+        keys, cells = self._rows()
+        self.assertNotIn("child:" + source_anna, keys)
+        self.assertTrue(any("first names differ" in text for text, _d in cells))
 
     def test_adding_as_new_lists_every_relative_with_an_arrow(self) -> None:
         """With no tree person every incoming relative is offered."""
