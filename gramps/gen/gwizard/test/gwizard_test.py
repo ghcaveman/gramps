@@ -1595,12 +1595,19 @@ class GWizardTest(unittest.TestCase):
                 gwizard._best_target_person(s_person.handle), self.target_person.handle
             )
 
-            # Case 2: pair_map hit
+            # Case 2: pair_map hit, for a pair the user chose
             gwizard.context["person_map"] = {}
-            gwizard.context["pair_map"] = {s_person.handle: self.target_person.handle}
+            pairs = {s_person.handle: self.target_person.handle}
+            gwizard.context["pair_map"] = pairs
+            gwizard.context["chosen_pairs"] = dict(pairs)
             self.assertEqual(
                 gwizard._best_target_person(s_person.handle), self.target_person.handle
             )
+
+            # Case 2b: paired by the window alone, with another first name
+            gwizard.context["chosen_pairs"] = {}
+            self.assertIsNone(gwizard._best_target_person(s_person.handle))
+            self.assertEqual(gwizard.context["refused_matches"], pairs)
 
             # Case 3: pair_map with None (explicitly rejected match)
             gwizard.context["pair_map"] = {s_person.handle: None}
