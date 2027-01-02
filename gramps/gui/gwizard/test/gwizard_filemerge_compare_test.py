@@ -164,6 +164,7 @@ from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
 from gramps.gui.gwizard.gwizard_filemerge_compare import GWizardFileMergeCompareWindow
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
+from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
 
 SOURCE_GED = """0 HEAD
 1 CHAR UTF-8
@@ -513,6 +514,41 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self.window._set_diff_entry(johnny, self.t_near.handle)
         self.assertNotIn(johnny, self.diff_sources())
         self.assertEqual(self.window.diff_index, before - 1)
+
+    def _merge_button_enabled(self, target: Any, offers: Any) -> bool:
+        """Return the Merge button's state for a merge window that offers this."""
+        for name in ("btn_prev", "btn_next", "btn_merge_dialog", "btn_add_new"):
+            setattr(self.window, name, MagicMock())
+        self.window.diff_label = MagicMock()
+        pair = (self.by_name["John"], target)
+        self.window._get_selected_pair = lambda: pair
+        with patch.object(
+            GWizardMergeDialog, "pair_offers_anything", side_effect=offers
+        ):
+            GWizardCompareWindow._update_diff_status(self.window)
+        button = self.window.btn_merge_dialog
+        enabled: bool = button.set_sensitive.call_args.args[0]
+        return enabled
+
+    def test_merge_is_disabled_when_its_window_offers_nothing(self) -> None:
+        """Two identical people leave nothing to merge."""
+        self.assertFalse(self._merge_button_enabled(self.t_exact.handle, [False]))
+
+    def test_merge_is_enabled_when_its_window_offers_something(self) -> None:
+        """Anything the merge window offers can be reached."""
+        self.assertTrue(self._merge_button_enabled(self.t_exact.handle, [True]))
+
+    def test_merge_is_enabled_when_the_check_fails(self) -> None:
+        """A failed check leaves it to the user to open the window."""
+        with self.assertLogs(level="WARNING"):
+            enabled = self._merge_button_enabled(
+                self.t_exact.handle, ValueError("broken")
+            )
+        self.assertTrue(enabled)
+
+    def test_merge_is_disabled_without_a_match(self) -> None:
+        """Nobody is chosen on the right, so nothing is checked."""
+        self.assertFalse(self._merge_button_enabled(None, AssertionError))
 
     def test_birth_window_setting_hides_people_born_too_far_apart(self) -> None:
         """Birth window setting hides people born too far apart."""
