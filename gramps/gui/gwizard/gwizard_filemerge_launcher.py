@@ -78,10 +78,10 @@ def _case_insensitive_pattern(extension: str) -> str:
     Build a case-insensitive glob pattern for a file extension.
     """
     body = "".join(
-        "[%s%s]" % (char.lower(), char.upper()) if char.isalpha() else char
+        f"[{char.lower()}{char.upper()}]" if char.isalpha() else char
         for char in extension
     )
-    return "*.%s" % body
+    return f"*.{body}"
 
 
 def build_source_file_filters() -> list[Gtk.FileFilter]:
@@ -106,7 +106,7 @@ def build_source_file_filters() -> list[Gtk.FileFilter]:
         pattern = _case_insensitive_pattern(extension)
         supported.add_pattern(pattern)
         single = Gtk.FileFilter()
-        single.set_name("%s (.%s)" % (plugin.name, extension))
+        single.set_name(f"{plugin.name} (.{extension})")
         single.add_pattern(pattern)
         filters.append(single)
     if seen:
@@ -163,8 +163,6 @@ def load_source_gwizard(db: Any, path: str) -> Any:
     """
     Connect and load a source file into a GWizard session.
     """
-    import os
-
     from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 
     if not path or not os.path.isfile(path):
