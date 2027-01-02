@@ -252,6 +252,20 @@ class EventPairingTest(unittest.TestCase):
             self.incoming,
         )
 
+    def test_burial_without_a_date_is_the_dated_one(self) -> None:
+        """A burial pairs when one side lacks the date, not with another year."""
+        tree = self._event(self.tree, EventType.BURIAL, (0, 0, 0), *PATH)
+        incoming = self._event(self.incoming, EventType.BURIAL, (1978, 0, 0), *PATH)
+
+        self.assertEqual(self._pairs(), [(incoming, tree)])
+
+    def test_burials_in_two_years_stay_apart(self) -> None:
+        """A burial of 1950 is not that of 1978."""
+        tree = self._event(self.tree, EventType.BURIAL, (1950, 0, 0), *PATH)
+        incoming = self._event(self.incoming, EventType.BURIAL, (1978, 0, 0), *PATH)
+
+        self.assertCountEqual(self._pairs(), [(incoming, None), (None, tree)])
+
     def test_place_parts_same_for_both_ways_of_storing(self) -> None:
         """Enclosed places and one long name give the same levels."""
         nested = self.tree.get_place_from_handle(self._place(self.tree, PATH))
