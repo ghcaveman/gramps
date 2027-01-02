@@ -713,6 +713,7 @@ class GedGWizard(GWizardBase):
         # Handles copied for an earlier file mean nothing for this one.
         self.context["handle_map"] = {}
         self.context["person_map"] = {}
+        self.context.pop("compared_relatives", None)
         self.context.pop("place_index", None)
         self.context.pop("media_index", None)
 
