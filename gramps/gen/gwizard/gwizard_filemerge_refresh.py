@@ -180,6 +180,7 @@ def concerned_people(
     old_pairs: dict[PersonHandle, PersonHandle | None],
     new_pairs: dict[PersonHandle, PersonHandle | None],
     decided: Iterable[PersonHandle] = (),
+    steps: int = 2,
 ) -> set[PersonHandle]:
     """
     Return the incoming people whose comparison may give another answer.
@@ -193,6 +194,8 @@ def concerned_people(
     :param new_pairs: The matches now.
     :param decided: The incoming people whose match, though the same, is now
         the user's choice, or no longer is.
+    :param steps: How many families away to look. One will do when the matches
+        are the same, and so is all that people are matched by.
     """
     touched: set[PersonHandle] = set(decided)
     tree_people = set(changed)
@@ -206,4 +209,4 @@ def concerned_people(
     touched.update(
         source_handle for source_handle, target in new_pairs.items() if target in near
     )
-    return with_family(source_db, touched, steps=2)
+    return with_family(source_db, touched, steps)

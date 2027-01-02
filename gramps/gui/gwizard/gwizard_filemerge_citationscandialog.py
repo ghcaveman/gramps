@@ -203,6 +203,7 @@ from gramps.gen.gwizard.gwizard_filemerge_uncited import (
 from gramps.gen.db.txn import DbTxn
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 TITLE = "GWizard Multi-Archive Citation Scan"
@@ -1702,7 +1703,17 @@ class CitationScanDialog(Gtk.Dialog):
                     "t": int(threshold),
                     "cited": cited,
                 }
-                + (" · " + _("%d rows searched or fetched") % asked if asked else "")
+                + (
+                    " · "
+                    + ngettext(
+                        "%d row searched or fetched",
+                        "%d rows searched or fetched",
+                        asked,
+                    )
+                    % asked
+                    if asked
+                    else ""
+                )
             )
         self.summary_label.set_text("\n".join(lines))
 
@@ -1832,7 +1843,7 @@ class CitationScanDialog(Gtk.Dialog):
         """Redraw families that were changed, added or deleted."""
         self._refresh_uncited([item_key(KIND_FAMILY, handle) for handle in handles])
 
-    def cb_people_changed(self, handles: list[str]) -> None:
+    def cb_people_changed(self, handles: list[PersonHandle]) -> None:
         """Redraw the facts of people who were changed, added or deleted."""
         reader = UncitedReader(self.db)
         changed = set(handles)
@@ -2153,14 +2164,25 @@ class CitationScanDialog(Gtk.Dialog):
         if skipped:
             message += (
                 " "
-                + _(
+                + ngettext(
+                    "%d more person was left for the next scan (new people per "
+                    "scan limit).",
                     "%d more people were left for the next scan (new people per "
-                    "scan limit)."
+                    "scan limit).",
+                    skipped,
                 )
                 % skipped
             )
         if errors:
-            message += " " + _("%d searches failed; scan again to retry them.") % errors
+            message += (
+                " "
+                + ngettext(
+                    "%d search failed; scan again to retry it.",
+                    "%d searches failed; scan again to retry them.",
+                    errors,
+                )
+                % errors
+            )
         waited = waits_text(self.scanner, sources)
         if waited:
             message += " " + waited
@@ -3162,7 +3184,15 @@ class CitationScanDialog(Gtk.Dialog):
             "links": links,
         }
         if failed:
-            message += " " + _("%d downloads failed; fetch again to retry.") % failed
+            message += (
+                " "
+                + ngettext(
+                    "%d download failed; fetch again to retry.",
+                    "%d downloads failed; fetch again to retry.",
+                    failed,
+                )
+                % failed
+            )
         self.status_label.set_text(message)
 
     def cb_review_images(self, _button: Gtk.Button) -> None:
@@ -3179,7 +3209,12 @@ class CitationScanDialog(Gtk.Dialog):
         self._refresh_review_button()
         if dialog.changed:
             self.status_label.set_text(
-                _("Attached or linked images for %d citations.") % len(dialog.changed)
+                ngettext(
+                    "Attached or linked images for %d citation.",
+                    "Attached or linked images for %d citations.",
+                    len(dialog.changed),
+                )
+                % len(dialog.changed)
             )
 
     def cb_move_stranded(self, _button: Gtk.Button) -> None:
@@ -3193,7 +3228,14 @@ class CitationScanDialog(Gtk.Dialog):
             self.status_label.set_text(_("Could not move the images: %s") % err)
             self._refresh_review_button()
             return
-        message = _("Moved %d images into the media folder.") % moved
+        message = (
+            ngettext(
+                "Moved %d image into the media folder.",
+                "Moved %d images into the media folder.",
+                moved,
+            )
+            % moved
+        )
         if failed:
             message += " " + (
                 _("%d could not be moved; check that the media folder can be used.")
@@ -3257,7 +3299,11 @@ class CitationScanDialog(Gtk.Dialog):
             )
             return
         self.status_label.set_text(
-            _("Saved %(count)d missing files to %(path)s.")
+            ngettext(
+                "Saved %(count)d missing file to %(path)s.",
+                "Saved %(count)d missing files to %(path)s.",
+                count,
+            )
             % {"count": count, "path": path}
         )
 

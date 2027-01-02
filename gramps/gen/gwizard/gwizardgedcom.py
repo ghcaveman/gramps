@@ -46,6 +46,7 @@ from gramps.gen.db.utils import import_as_dict, make_database
 from gramps.gen.config import config
 from gramps.gen.plug import BasePluginManager
 from gramps.gen.types import (
+    AnyHandle,
     CitationHandle,
     EventHandle,
     FamilyHandle,
@@ -108,6 +109,7 @@ from .gwizard_base import (
     place_covers,
     place_holds,
     place_identity,
+    read_record,
     relative_match_problem,
     split_name_remark,
     tidy_source_title,
@@ -408,7 +410,7 @@ def _all_extra_items(kind: str, person: Any, db: Any) -> list[tuple[int, Any]]:
     items = []
     for index, handle in enumerate(person.get_note_list()):
         try:
-            note = db.get_note_from_handle(handle)
+            note = read_record(db, handle, "get_note_from_handle")
         except Exception:
             continue
         if note is None or str(note.get_type()) == _IMPORT_NOTE_TYPE:
@@ -558,7 +560,9 @@ def pair_extra_items(
     return paired + source_only + [(None, None, i, item) for i, item in unused]
 
 
-def is_shared_event(db: Any, event_handle: EventHandle, owner_handle: str) -> bool:
+def is_shared_event(
+    db: Any, event_handle: EventHandle, owner_handle: AnyHandle
+) -> bool:
     """Return whether anyone but ``owner_handle`` refers to the event."""
     try:
         backlinks = db.find_backlink_handles(event_handle)
