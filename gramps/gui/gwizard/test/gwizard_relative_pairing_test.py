@@ -454,6 +454,8 @@ class DialogRelativeRowsTest(unittest.TestCase):
         keys, _cells = self._rows()
         self.assertEqual(keys, [])
         self.assertTrue(self.dialog.offers_anything())
+        # Nothing of his own, so he is not in the list of differences.
+        self.assertFalse(self.dialog.offers_anything(relatives=False))
 
     def test_pair_map_decides_which_person_a_relative_is(self) -> None:
         """The window's pairing, not the name, decides who is already linked."""
