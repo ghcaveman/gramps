@@ -33,6 +33,9 @@ implementation in ``gwizardgedcom.py``).
 # -------------------------------------------------------------------------
 from __future__ import annotations
 import abc
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 import difflib
 import functools
@@ -181,6 +184,50 @@ class GWizardBase(abc.ABC):
 
 # ------------------------------------------------------------
 #
+# RecordCache
+#
+# ------------------------------------------------------------
+class RecordCache:
+    """
+    Records already read, so that comparing many people does not read and
+    unpack their shared relatives, events and places again each time.
+
+    For work that only reads: inside ``reading()`` every lookup of a handle
+    returns the same object, so nothing read there may be changed.
+    """
+
+    MAX_RECORDS = 20000
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self.records: dict[tuple[int, str, AnyHandle], Any] = {}
+
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Make the safe_get functions of this thread use the cache."""
+        token = _RECORD_CACHE.set(self)
+        try:
+            yield
+        finally:
+            _RECORD_CACHE.reset(token)
+
+    def get(self, db: Any, handle: AnyHandle, getter_name: str) -> Any:
+        """Return a record, read from the database the first time only."""
+        key = (id(db), getter_name, handle)
+        if key not in self.records:
+            if len(self.records) >= self.MAX_RECORDS:
+                self.records.clear()
+            self.records[key] = getattr(db, getter_name)(handle)
+        return self.records[key]
+
+
+_RECORD_CACHE: ContextVar[RecordCache | None] = ContextVar(
+    "gwizard_record_cache", default=None
+)
+
+
+# ------------------------------------------------------------
+#
 # Safe handle lookups
 #
 # ------------------------------------------------------------
@@ -190,7 +237,10 @@ def safe_get(
     """Call a database getter, returning None for a missing or stale handle."""
     if not handle:
         return None
+    cache = _RECORD_CACHE.get()
     try:
+        if cache is not None:
+            return cache.get(db, handle, getter_name)
         return getattr(db, getter_name)(handle)
     except HandleError:
         LOG.debug("Stale %s handle ignored: %s", what, handle)
