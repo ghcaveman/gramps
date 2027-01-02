@@ -60,7 +60,7 @@ from gramps.gen.types import (
     RepositoryHandle,
     SourceHandle,
 )
-from gramps.gen.lib import Person, Event, Name, SrcAttribute
+from gramps.gen.lib import Date, Person, Event, Name, SrcAttribute
 from gramps.gen.soundex import soundex
 from gramps.gen.utils.db import get_birth_or_fallback
 from gramps.gen.const import GRAMPS_LOCALE as glocale
@@ -929,6 +929,50 @@ class PersonProfile(NamedTuple):
     first_name: str  # first name, stripped, lower case
     birth: tuple[int, int, int] | None  # (year, month, day) of the birth
     ancestry: frozenset[str] = frozenset()  # see ancestry_ids
+    earliest_birth: int = 0  # years, 0 when not known; see life_limits
+    latest_death: int = 0
+
+
+# An estimated birth or death can be this many years off.
+_ESTIMATE_YEARS = 20
+
+
+def life_limits(db: Any, person: Any) -> tuple[int, int]:
+    """
+    Return the earliest year a person can have been born and the latest they
+    can have died, 0 for one that is not known. "Before 1840" gives no
+    earliest birth, "after 1950" no latest death, and "about 1926" allows for
+    a wrong estimate.
+    """
+    limits = []
+    for kind, open_end in (("birth", Date.MOD_BEFORE), ("death", Date.MOD_AFTER)):
+        ref = vital_event_ref(db, person, kind)
+        event = safe_get_event(db, ref.ref) if ref else None
+        date = event.get_date_object() if event is not None else None
+        year = date.get_year() if date is not None else 0
+        if date is not None and year > 0:
+            if date.get_modifier() in (open_end, Date.MOD_TO, Date.MOD_FROM):
+                year = 0
+            elif date.is_compound():
+                year = date.get_stop_year() if kind == "death" else year
+            elif (
+                date.get_modifier() != Date.MOD_NONE
+                or date.get_quality() != Date.QUAL_NONE
+            ):
+                year += _ESTIMATE_YEARS if kind == "death" else -_ESTIMATE_YEARS
+        limits.append(max(0, year))
+    return limits[0], limits[1]
+
+
+def _born_after_death(first: tuple[int, int], second: tuple[int, int]) -> bool:
+    """
+    Return True when one of two people, given by their life_limits, was born
+    after the other had died.
+    """
+    return any(
+        birth and death and birth > death + 1
+        for birth, death in ((first[0], second[1]), (second[0], first[1]))
+    )
 
 
 # The score of two people with the same Ancestry ID, above any that names and
@@ -997,6 +1041,10 @@ class CandidateMatcher:
                     birth = (date.get_year(), date.get_month(), date.get_day())
         except Exception:
             birth = None
+        try:
+            limits = life_limits(lookup_db, person)
+        except Exception:
+            limits = (0, 0)
         return PersonProfile(
             gender=person.get_gender(),
             given=name.first_name.strip(),
@@ -1006,13 +1054,17 @@ class CandidateMatcher:
             first_name=(name.first_name or "").strip().lower(),
             birth=birth,
             ancestry=ancestry_ids(person),
+            earliest_birth=limits[0],
+            latest_death=limits[1],
         )
 
     @staticmethod
     def score_profiles(source: PersonProfile, target: PersonProfile) -> float:
         """
         Score how likely two people are the same person (see score_match).
-        The same Ancestry ID settles it, whatever their names and dates.
+        The same Ancestry ID settles it, whatever their names and dates. The
+        score is negative when they cannot be: one is male and the other
+        female, or one was born after the other had died.
         """
         if source.ancestry & target.ancestry:
             return SAME_ID_SCORE
@@ -1023,6 +1075,11 @@ class CandidateMatcher:
         ):
             if source.gender != target.gender:
                 return -1.0
+        if _born_after_death(
+            (source.earliest_birth, source.latest_death),
+            (target.earliest_birth, target.latest_death),
+        ):
+            return -1.0
         score = 0.0
         given_score = 0.0
         if source.given and target.given:
@@ -1263,6 +1320,10 @@ def is_same_parent(source: Any, source_db: Any, target: Any, target_db: Any) -> 
     """
     if relative_match_problem(source, source_db, target, target_db):
         return False
+    if _born_after_death(
+        life_limits(source_db, source), life_limits(target_db, target)
+    ):
+        return False
     s_given = (source.get_primary_name().get_first_name() or "").split()
     t_given = (target.get_primary_name().get_first_name() or "").split()
     if not s_given or not t_given:
@@ -1319,6 +1380,10 @@ def is_same_spouse(
     ):
         return False
     if not _birth_years_fit(source, source_db, target, target_db):
+        return False
+    if _born_after_death(
+        life_limits(source_db, source), life_limits(target_db, target)
+    ):
         return False
     s_year = _death_year(source_db, source)
     t_year = _death_year(target_db, target)
