@@ -89,6 +89,8 @@ When both people have a birth (or death) and they differ, the button has three c
 * '''✓ Sources''' appears in place of '''✓''' when your tree's event already has the same or more detail: its date and place stay as they are, and only what is new, such as sources, is added to it.
 * '''+ALT''' keeps your tree's event as it is and adds the incoming one as an alternate event.
 
+To choose everything at once, click '''Select All''' at the bottom of the window. It leaves choices you have already made as they are, and skips rows with a ⚠ warning and '''Citations Without a Page''', which are yours to choose one by one. '''Select None''' takes every choice back. While a relative in the window still has a '''Compare...''' button you have not used, '''Select All''' stays greyed out and says how many are left. Open each one and click '''Apply''' or '''Cancel''' there; the button then shows a ✓, and a relative seen once is not asked for again in other windows.
+
 Click '''Apply'''. Before anything is written, the dialog checks for references (notes, media, citations, sources, repositories) that exist in the incoming file but not in your tree. If any are missing, a '''Confirm Importing Missing References''' warning asks whether to import them — answer '''Yes''' to import them along with the merge, or '''No''' to cancel and change your selection. The merge runs in a single transaction, so either all accepted changes are written or none are. On success the dialog closes and the compare window refreshes; on failure a '''Merge failed''' error is shown and no changes are made.
 
 == Configure Options ==
