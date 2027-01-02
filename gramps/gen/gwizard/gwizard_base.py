@@ -65,6 +65,8 @@ from gramps.gen.soundex import soundex
 from gramps.gen.utils.db import get_birth_or_fallback
 from gramps.gen.const import GRAMPS_LOCALE as glocale
 
+from .gwizard_filemerge_names import given_name_holds, same_given_name
+
 # -------------------------------------------------------------------------
 #
 # Log
@@ -456,6 +458,9 @@ _STATE_NAMES = dict(
 )
 
 
+_US_STATES = frozenset(name.replace("_", " ") for name in _STATE_NAMES.values())
+
+
 def _levels_of(text: str) -> list[str]:
     """
     Return the levels written in one place name, abbreviations in full:
@@ -702,6 +707,25 @@ def place_holds(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool:
     return set(words) <= set(have_words) and (
         len(have) == 1 or have_words[-1] == words[-1]
     )
+
+
+def place_identity(db: Any, place: Any) -> tuple[str, ...]:
+    """
+    Return the levels of a place in the form that all ways to write the same
+    place share, smallest first: capitals, spaces, abbreviations, the word
+    "county" and the country after a US state make no difference. A place with
+    a level more, or less, is another one.
+    """
+    levels = place_parts(db, place)
+    if len(levels) == 1 and not place.get_placeref_list():
+        # The name alone; the title can say where it is.
+        written = _levels_of(place.get_title() or "")
+        if len(written) > 1:
+            levels = written
+    levels = levels[:1] + [_without_county(level) for level in levels[1:]]
+    if len(levels) > 2 and levels[-1] == "united states" and levels[-2] in _US_STATES:
+        levels.pop()
+    return tuple(levels)
 
 
 def compare_place_specificity(
@@ -961,6 +985,20 @@ def _given_tokens(given: str) -> list[str]:
     return [tok.lower() for tok in cleaned.split() if tok]
 
 
+def _other_language_score(s_tokens: list[str], t_tokens: list[str]) -> float:
+    """
+    Return the score of two given names that are, word for word or in one
+    word, the same name in another language or a short form of it.
+    """
+    if len(s_tokens) == len(t_tokens) and all(
+        same_given_name(one, other) for one, other in zip(s_tokens, t_tokens)
+    ):
+        return 0.9
+    if any(same_given_name(one, other) for one in s_tokens for other in t_tokens):
+        return 0.5
+    return 0.0
+
+
 def score_given_names(source_given: str, target_given: str) -> float:
     """Return how well two given names match, from 0.0 to 1.0."""
     s_raw = (source_given or "").strip()
@@ -977,6 +1015,9 @@ def score_given_names(source_given: str, target_given: str) -> float:
         return 1.0
     if sorted(s_tokens) == sorted(t_tokens):
         return 0.9
+    translated = _other_language_score(s_tokens, t_tokens)
+    if translated > 0.5:
+        return translated
     if set(s_tokens) & set(t_tokens):
         return 0.5
     ratio = difflib.SequenceMatcher(
@@ -984,6 +1025,8 @@ def score_given_names(source_given: str, target_given: str) -> float:
     ).ratio()
     if ratio >= 0.8:
         return 0.6
+    if translated:
+        return translated
     if s_tokens[0][0] == t_tokens[0][0]:
         return 0.25
     return 0.0
@@ -1420,7 +1463,8 @@ def given_names_agree(source: Any, target: Any) -> bool:
     """
     Return True when two people can have the same given name: one name holds
     the other ("John" and "John Henry", "J." and "John"), the first names are
-    the same or spelled nearly alike ("Catherine" and "Katherine"), or the
+    the same, spelled nearly alike ("Catherine" and "Katherine") or one name in
+    two languages ("Giuseppe" and "Joseph", see same_given_name), or the
     names are the same in another order. Any of their names counts, a
     nickname too. A shared initial or middle name alone does not: "James A."
     is not "John A.". A side without a given name does not rule a match out.
@@ -1437,8 +1481,12 @@ def given_texts_agree(s_names: tuple[str, ...], t_names: tuple[str, ...]) -> boo
         for t_name in t_names:
             if name_covers(s_name, t_name) or name_covers(t_name, s_name):
                 return True
+            if given_name_holds(s_name, t_name) or given_name_holds(t_name, s_name):
+                return True
             s_words, t_words = s_name.split(), t_name.split()
-            if s_words[0] == t_words[0] or sorted(s_words) == sorted(t_words):
+            if same_given_name(s_words[0], t_words[0]) or sorted(s_words) == sorted(
+                t_words
+            ):
                 return True
             alike = difflib.SequenceMatcher(None, s_words[0], t_words[0]).ratio()
             if alike >= 0.8:
@@ -1556,11 +1604,11 @@ def is_same_parent(source: Any, source_db: Any, target: Any, target_db: Any) -> 
     if not s_given or not t_given:
         return False
     s_text, t_text = " ".join(s_given), " ".join(t_given)
-    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+    if not (given_name_holds(t_text, s_text) or given_name_holds(s_text, t_text)):
         return False
     if not all_surnames(source) or not all_surnames(target):
-        first = s_given[0].casefold()
-        if len(first.rstrip(".")) < 2 or first != t_given[0].casefold():
+        first = s_given[0].rstrip(".")
+        if len(first) < 2 or not same_given_name(first, t_given[0]):
             return False
     s_year = _death_year(source_db, source)
     t_year = _death_year(target_db, target)
@@ -1592,14 +1640,14 @@ def is_same_spouse(
         return False
     s_given = (source.get_primary_name().get_first_name() or "").split()
     t_given = (target.get_primary_name().get_first_name() or "").split()
-    if not s_given or not t_given or s_given[0].casefold() != t_given[0].casefold():
+    if not (s_given and t_given and same_given_name(s_given[0], t_given[0])):
         return False
     if len(s_given[0].rstrip(".")) < 2:
         return False
     s_year = person_birth_year(source_db, source)
     t_year = person_birth_year(target_db, target)
     s_text, t_text = " ".join(s_given), " ".join(t_given)
-    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+    if not (given_name_holds(t_text, s_text) or given_name_holds(s_text, t_text)):
         if not s_year or s_year != t_year:
             return False
     if not surnames_agree(source, target) and not any(
@@ -1632,10 +1680,10 @@ def differ_only_in_gender(
         return False
     s_given = (source.get_primary_name().get_first_name() or "").split()
     t_given = (target.get_primary_name().get_first_name() or "").split()
-    if not s_given or not t_given or s_given[0].casefold() != t_given[0].casefold():
+    if not (s_given and t_given and same_given_name(s_given[0], t_given[0])):
         return False
     s_text, t_text = " ".join(s_given), " ".join(t_given)
-    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+    if not (given_name_holds(t_text, s_text) or given_name_holds(s_text, t_text)):
         return False
     return not relative_match_problem(source, source_db, target, target_db)
 
