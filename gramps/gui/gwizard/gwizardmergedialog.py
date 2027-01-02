@@ -81,7 +81,7 @@ from gramps.gen.gwizard.gwizardgedcom import (
     extra_label,
     extra_text,
     format_link_preview,
-    format_link_summary,
+    merge_problems,
     pair_extra_items,
 )
 from gramps.gen.gwizard.gwizard_filemerge_blankcites import (
@@ -96,6 +96,7 @@ from gramps.gen.gwizard.gwizard_filemerge_events import (
     adds_nothing,
     has_new_pictures,
     event_covers,
+    events_conflict,
     event_kind,
     pair_events,
 )
@@ -1606,6 +1607,16 @@ class GWizardMergeDialog(Gtk.Dialog):
                     known = known or known_event(s_event, other)
             return known
 
+        def kept_apart(s_event: Any, t_event: Any) -> str:
+            """Return the remark for a birth or death merging keeps apart."""
+            if s_event is None or t_event is None:
+                return ""
+            if known_vital(s_event, t_event) is not None:
+                return ""
+            if not events_conflict(td, t_event, sd, s_event):
+                return ""
+            return _("◀ stays: the incoming one differs and is added as an alternate")
+
         l_b = self._event_for(sd, left, "birth")
         r_b = self._event_for(td, right, "birth")
         s_birth = safe_get_event(sd, l_b[2]) if l_b[2] else None
@@ -1618,6 +1629,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj=s_birth,
             right_obj=t_birth,
             in_tree_as=known_vital(s_birth, t_birth),
+            right_note=kept_apart(s_birth, t_birth),
             new_picture=has_new_pictures(td, t_birth, sd, s_birth),
         )
         l_d = self._event_for(sd, left, "death")
@@ -1632,6 +1644,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             left_obj=s_death,
             right_obj=t_death,
             in_tree_as=known_vital(s_death, t_death),
+            right_note=kept_apart(s_death, t_death),
             new_picture=has_new_pictures(td, t_death, sd, s_death),
             warning=death_warning,
         )
@@ -1682,6 +1695,8 @@ class GWizardMergeDialog(Gtk.Dialog):
                 return ""
             if self.gwizard.near_match(s_rel.handle) != t_rel.handle:
                 return ""
+            if self.gwizard.doubtful_pair(s_rel.handle) == t_rel.handle:
+                return _("the closest match, but the first names differ: compare them")
             if self.gwizard.gender_conflict(s_rel.handle) != t_rel.handle:
                 return _("probably the same person: compare and merge the two")
             if t_rel.get_gender() == Person.MALE:
@@ -2083,7 +2098,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         Everything else a merge does keeps what the tree holds: an empty
         incoming value never clears a field, a replaced given name or
         surname is kept as an alternate name, the more detailed date and
-        place of a birth or death stay, and other events are added.
+        place of a birth or death stay, one that disagrees with the tree's
+        becomes an alternate event, and other events are added.
         """
         if self.target_person is None:
             return []
@@ -2702,13 +2718,13 @@ class GWizardMergeDialog(Gtk.Dialog):
                 parent=self,
             )
             return
-        # The merge is saved; say which chosen relatives it left unlinked.
-        problems = format_link_summary(self.gwizard.context.get("link_summary", []))
+        # The merge is saved; say what it left unlinked or could not copy.
+        problems = merge_problems(self.gwizard.context)
         if problems:
             WarningDialog(
-                _("Some relationships were not linked"),
+                problems[0],
                 # The dialog reads this text as Pango markup.
-                GLib.markup_escape_text(problems),
+                GLib.markup_escape_text(problems[1]),
                 parent=self,
             )
         self.response(Gtk.ResponseType.OK)

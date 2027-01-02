@@ -1264,6 +1264,46 @@ def surnames_agree(source: Any, target: Any) -> bool:
     return False
 
 
+def _first_names(person: Any) -> list[str]:
+    """Return a person's given names, other names and nicknames included."""
+    found = []
+    for name in [person.get_primary_name()] + list(person.get_alternate_names()):
+        for text in (
+            name.get_first_name(),
+            name.get_call_name(),
+            name.get_nick_name(),
+        ):
+            words = " ".join(_given_tokens(text or ""))
+            if words:
+                found.append(words)
+    return found
+
+
+def given_names_agree(source: Any, target: Any) -> bool:
+    """
+    Return True when two people can have the same given name: one name holds
+    the other ("John" and "John Henry", "J." and "John"), the first names are
+    the same or spelled nearly alike ("Catherine" and "Katherine"), or the
+    names are the same in another order. Any of their names counts, a
+    nickname too. A shared initial or middle name alone does not: "James A."
+    is not "John A.". A side without a given name does not rule a match out.
+    """
+    s_names, t_names = _first_names(source), _first_names(target)
+    if not s_names or not t_names:
+        return True
+    for s_name in s_names:
+        for t_name in t_names:
+            if name_covers(s_name, t_name) or name_covers(t_name, s_name):
+                return True
+            s_words, t_words = s_name.split(), t_name.split()
+            if s_words[0] == t_words[0] or sorted(s_words) == sorted(t_words):
+                return True
+            alike = difflib.SequenceMatcher(None, s_words[0], t_words[0]).ratio()
+            if alike >= 0.8:
+                return True
+    return False
+
+
 def relative_match_problem(
     source: Any, source_db: Any, target: Any, target_db: Any
 ) -> str:

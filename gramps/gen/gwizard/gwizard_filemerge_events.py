@@ -539,6 +539,65 @@ def _dates_fit(first: Any, second: Any) -> bool:
     )
 
 
+# An estimated year can be this far from the real one and still agree with it.
+_ESTIMATE_LEEWAY = 1
+
+
+def _year_span(date: Any) -> tuple[float, float]:
+    """Return the first and last year a date allows for."""
+    year = date.get_year()
+    modifier = date.get_modifier()
+    if modifier in (Date.MOD_BEFORE, Date.MOD_TO):
+        return float("-inf"), year
+    if modifier in (Date.MOD_AFTER, Date.MOD_FROM):
+        return year, float("inf")
+    last = date.get_stop_year() if date.is_compound() else year
+    if modifier == Date.MOD_ABOUT or date.get_quality() != Date.QUAL_NONE:
+        return year - _ESTIMATE_LEEWAY, last + _ESTIMATE_LEEWAY
+    return year, last
+
+
+def dates_conflict(tree_date: Any, s_date: Any) -> bool:
+    """
+    Return True when merging two dates into one would lose what the tree's
+    says: they contradict each other, or they differ and neither is the more
+    exact ("about 1850" and "before 1851").
+
+    An incoming date without a year, such as a text, is no conflict: the
+    tree's then stays.
+    """
+    if tree_date.is_empty() or s_date.is_empty() or not s_date.get_year():
+        return False
+    if not tree_date.get_year():
+        return True  # a text the incoming date would replace
+    if tree_date.get_calendar() != s_date.get_calendar():
+        tree_date, s_date = tree_date.to_calendar("gregorian"), s_date.to_calendar(
+            "gregorian"
+        )
+    if _date_parts(tree_date) == _date_parts(s_date):
+        return False
+    if all(
+        date.get_modifier() == Date.MOD_NONE and date.get_quality() == Date.QUAL_NONE
+        for date in (tree_date, s_date)
+    ):
+        return not _dates_fit(tree_date, s_date)
+    tree_first, tree_last = _year_span(tree_date)
+    s_first, s_last = _year_span(s_date)
+    if tree_first > s_last or s_first > tree_last:
+        return True
+    return compare_date_specificity(s_date, tree_date) == 0
+
+
+def events_conflict(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
+    """
+    Return True when a birth or death of the incoming person and the tree's
+    disagree on the date or the place, so that they have to be kept apart.
+    """
+    return dates_conflict(
+        tree_event.get_date_object(), s_event.get_date_object()
+    ) or not _places_fit(tree_db, tree_event, s_db, s_event)
+
+
 def _places_fit(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
     """Return True when two events' places can be the same place."""
     tree_place = safe_get_place(tree_db, tree_event.get_place_handle())

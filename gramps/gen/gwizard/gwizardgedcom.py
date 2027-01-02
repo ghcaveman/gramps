@@ -80,9 +80,10 @@ from .gwizard_base import (
     CandidateMatcher,
     SAME_ID_SCORE,
     all_surnames,
+    ancestry_ids,
     compare_date_specificity,
-    compare_place_specificity,
     differ_only_in_gender,
+    given_names_agree,
     is_empty_event,
     is_same_spouse,
     safe_get,
@@ -100,9 +101,9 @@ from .gwizard_base import (
     source_signature,
     name_covers,
     parent_age_problem,
+    person_birth_date,
     person_birth_year,
     place_covers,
-    places_agree,
     relative_match_problem,
     tidy_source_title,
 )
@@ -112,12 +113,14 @@ from .gwizard_filemerge_sources import find_same_record
 from .gwizard_filemerge_events import (
     event_additions,
     event_covers,
+    events_conflict,
     has_new_pictures,
     names_one_page,
     event_type_key,
     pair_events,
     pair_family_events,
     person_event_handles,
+    same_known_date,
 )
 from .gwizard_filemerge_media import (
     TargetMediaIndex,
@@ -153,7 +156,14 @@ def format_link_preview(entries: list[dict[str, Any]]) -> str:
             if member["is_self"]:
                 status = _("this person")
             elif member["in_tree"]:
-                status = _("in your tree")
+                # Say who, so that a wrong match can be seen before linking.
+                status = (
+                    _("in your tree as %s") % member["tree_name"]
+                    if member.get("tree_name")
+                    else _("in your tree")
+                )
+            elif member.get("tree_name"):
+                status = _("not linked; may be %s in your tree") % member["tree_name"]
             else:
                 status = _("not in your tree yet")
             lines.append(
@@ -208,6 +218,34 @@ def format_link_summary(
         for entry in summary
         if entry["status"] in statuses
     )
+
+
+def same_birth_day(s_db: Any, source: Any, t_db: Any, target: Any) -> bool:
+    """Return True when two people were born on the same full date."""
+    dates = [person_birth_date(s_db, source), person_birth_date(t_db, target)]
+    return all(date is not None and date.get_day() for date in dates) and (
+        same_known_date(dates[0], dates[1])
+    )
+
+
+def merge_problems(context: dict[str, Any]) -> tuple[str, str] | None:
+    """
+    Return the title and text that tell the user what the last apply step left
+    out: relatives not linked, and records that could not be copied. None when
+    it left out nothing.
+    """
+    links = format_link_summary(context.get("link_summary") or [])
+    copies = "\n".join(context.get("copy_problems") or [])
+    if not copies:
+        return (_("Some relationships were not linked"), links) if links else None
+    text = _(
+        "These could not be copied from the incoming file. The rest was "
+        "merged; the log has the reason:"
+    )
+    text += "\n\n" + copies
+    if links:
+        text += "\n\n" + _("Some relationships were not linked") + ":\n\n" + links
+    return _("Some details were not copied"), text
 
 
 # ------------------------------------------------------------
@@ -1408,7 +1446,35 @@ class GedGWizard(GWizardBase):
         Return the person in the tree that an incoming person without a match
         most likely is, for the user to decide on, or None.
         """
-        return self.gender_conflict(s_handle) or self.likely_spouse(s_handle)
+        return (
+            self.gender_conflict(s_handle)
+            or self.likely_spouse(s_handle)
+            or self.doubtful_pair(s_handle)
+        )
+
+    def doubtful_pair(self, s_handle: PersonHandle) -> PersonHandle | None:
+        """
+        Return the person the compare window paired an incoming one with by
+        itself although their given names differ, such as James with John, or
+        None. Nobody is linked through such a pair until the user decides.
+        """
+        if s_handle in (self.context.get("person_map") or {}):
+            return None
+        paired = (self.context.get("pair_map") or {}).get(s_handle)
+        target = safe_get_person(self.db, paired)
+        if (
+            target is None
+            or (self.context.get("chosen_pairs") or {}).get(s_handle) == paired
+            or self.context.get("merging_pair") == (s_handle, paired)
+        ):
+            return None
+        source = safe_get_person(self.context.get("source_db"), s_handle)
+        if source is None or (
+            ancestry_ids(source) & ancestry_ids(target)
+            or given_names_agree(source, target)
+        ):
+            return None
+        return cast(PersonHandle, paired)
 
     def likely_spouse(self, s_handle: PersonHandle) -> PersonHandle | None:
         """
@@ -1540,9 +1606,11 @@ class GedGWizard(GWizardBase):
         pair_map = self.context.get("pair_map") or {}
         if s_handle in pair_map:
             paired = pair_map[s_handle]
-            if paired and safe_get_person(self.db, paired) is not None:
-                return paired
-            return None
+            target = safe_get_person(self.db, paired) if paired else None
+            if target is None:
+                return None
+            # A doubtful one is remembered by _best_target_person.
+            return None if self.doubtful_pair(s_handle) else paired
         rel = safe_get_person(source_db, s_handle)
         if not rel:
             return None
@@ -1565,7 +1633,11 @@ class GedGWizard(GWizardBase):
             target = safe_get_person(self.db, handle)
             problem = relative_match_problem(rel, source_db, target, self.db)
             if not problem:
-                return handle
+                if given_names_agree(rel, target):
+                    return handle
+                # Another member of the family, unless born the same day.
+                if refused is None and same_birth_day(source_db, rel, self.db, target):
+                    refused = (handle, "given_name")
             if problem == "birth_year" and refused is None:
                 refused = (handle, problem)
         if refused is not None:
@@ -1898,6 +1970,19 @@ class GedGWizard(GWizardBase):
             missing.append(handle)
         return missing
 
+    def _name_and_birth(self, t_handle: PersonHandle | None) -> str:
+        """Return a tree person's name and birth year, '' for nobody."""
+        person = safe_get_person(self.db, t_handle)
+        if person is None or not t_handle:
+            return ""
+        year = person_birth_year(self.db, person)
+        name = name_displayer.display(person)
+        return (
+            _("%(name)s (born %(year)d)") % {"name": name, "year": year}
+            if year
+            else str(name)
+        )
+
     def link_preview(self, source_person_handle: PersonHandle) -> list[dict[str, Any]]:
         """
         Describe, without changing anything, how the families of an
@@ -1905,7 +1990,8 @@ class GedGWizard(GWizardBase):
 
         Returns one entry per family: ``label``, ``will_link`` (some other
         member is already in the tree) and ``members``, each with ``role``,
-        ``name``, ``in_tree`` and ``is_self``.
+        ``name``, ``in_tree``, ``is_self`` and ``tree_name``: the tree person
+        they match, or the one they may be when they are not linked.
         """
         source_db = self.context.get("source_db")
         s_person = (
@@ -1932,7 +2018,11 @@ class GedGWizard(GWizardBase):
                     continue
                 person = safe_get_person(source_db, handle)
                 is_self = handle == source_person_handle
-                in_tree = is_self or self._best_target_person(handle) is not None
+                t_handle = None if is_self else self._best_target_person(handle)
+                in_tree = is_self or t_handle is not None
+                shown = t_handle or (self.context.get("refused_matches") or {}).get(
+                    handle
+                )
                 if in_tree and not is_self:
                     others_in_tree += 1
                 members.append(
@@ -1941,6 +2031,7 @@ class GedGWizard(GWizardBase):
                         "name": name_displayer.display(person) if person else handle,
                         "in_tree": in_tree,
                         "is_self": is_self,
+                        "tree_name": self._name_and_birth(shown),
                     }
                 )
             parents = [m["name"] for m in members if m["role"] != "child"]
@@ -1979,6 +2070,20 @@ class GedGWizard(GWizardBase):
 
     def _apply(self, **kwargs: Any) -> bool:
         """
+        Apply resolutions (see _apply_choices). The two people being merged
+        stand for each other throughout, whatever their names.
+        """
+        self.context["merging_pair"] = (
+            kwargs.get("source_person_handle"),
+            kwargs.get("target_person_handle"),
+        )
+        try:
+            return self._apply_choices(**kwargs)
+        finally:
+            self.context.pop("merging_pair", None)
+
+    def _apply_choices(self, **kwargs: Any) -> bool:
+        """
         Apply resolutions by updating an existing person or adding as a new person in target db.
 
         :param source_person_handle: Handle of the person in the source database.
@@ -2014,6 +2119,9 @@ class GedGWizard(GWizardBase):
         link_summary: list[dict[str, str]] = []
         self.context["link_summary"] = link_summary
         self.context["refused_matches"] = {}
+        # What could not be copied, for the user to be told.
+        copy_problems: list[str] = []
+        self.context["copy_problems"] = copy_problems
         # Tree handles of the relatives this apply added as new people.
         added_relatives: list[str] = []
         self.context["added_relatives"] = added_relatives
@@ -2058,6 +2166,29 @@ class GedGWizard(GWizardBase):
             """Give ``obj`` a new handle when the target already uses its own."""
             if not obj.handle or exists(obj.handle):
                 obj.set_handle(create_id())
+
+        def copy_failed(kind: str, text: str | None) -> None:
+            """Log the error being handled, and note what was not copied."""
+            LOG.warning(
+                "Could not copy %s from the incoming file; it was skipped",
+                kind,
+                exc_info=True,
+            )
+            labels = {
+                "place": _("Place"),
+                "note": _("Note"),
+                "media": _("Media"),
+                "repo": _("Repository"),
+                "source": _("Source"),
+                "citation": _("Citation"),
+                "event": _("Event"),
+            }
+            words = " ".join((text or "").split())
+            if len(words) > 80:
+                words = words[:79] + "\u2026"
+            line = "%s: %s" % (labels[kind], words or _("no name"))
+            if line not in copy_problems:
+                copy_problems.append(line)
 
         def drop_tags(obj: Any) -> None:
             """
@@ -2160,6 +2291,7 @@ class GedGWizard(GWizardBase):
             if s_pl_handle in places_in_progress:
                 return None  # the incoming places enclose each other in a loop
             places_in_progress.add(s_pl_handle)
+            s_place = None
             try:
                 s_place = safe_get_place(source_db, s_pl_handle)
                 if not s_place:
@@ -2193,11 +2325,7 @@ class GedGWizard(GWizardBase):
                     place_index().setdefault(new_key, new_place.handle)
                 return remember("place", s_pl_handle, new_place.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "place",
-                    exc_info=True,
-                )
+                copy_failed("place", place_key(source_db, s_place) if s_place else "")
             finally:
                 places_in_progress.discard(s_pl_handle)
             return None
@@ -2233,6 +2361,7 @@ class GedGWizard(GWizardBase):
             hit = mapped_handle("note", s_note_handle, self.db.has_note_handle)
             if hit:
                 return hit
+            s_note = None
             try:
                 s_note = source_db.get_note_from_handle(s_note_handle)
                 if not s_note:
@@ -2260,11 +2389,7 @@ class GedGWizard(GWizardBase):
                     note_index()[key] = new_note.handle
                 return remember("note", s_note_handle, new_note.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "note",
-                    exc_info=True,
-                )
+                copy_failed("note", s_note.get() if s_note else "")
             return None
 
         def media_index() -> TargetMediaIndex:
@@ -2302,6 +2427,7 @@ class GedGWizard(GWizardBase):
             if ("media", s_media_handle) in copies_in_progress:
                 return None
             copies_in_progress.add(("media", s_media_handle))
+            s_media = None
             try:
                 s_media = source_db.get_media_from_handle(s_media_handle)
                 if not s_media:
@@ -2335,11 +2461,7 @@ class GedGWizard(GWizardBase):
                 media_index().add(new_media)
                 return remember("media", s_media_handle, new_media.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "media",
-                    exc_info=True,
-                )
+                copy_failed("media", s_media.get_path() if s_media else "")
             finally:
                 copies_in_progress.discard(("media", s_media_handle))
             return None
@@ -2376,6 +2498,7 @@ class GedGWizard(GWizardBase):
             hit = mapped_handle("repo", s_repo_handle, self.db.has_repository_handle)
             if hit:
                 return hit
+            s_repo = None
             try:
                 s_repo = source_db.get_repository_from_handle(s_repo_handle)
                 if not s_repo:
@@ -2402,11 +2525,7 @@ class GedGWizard(GWizardBase):
                     repository_index().setdefault(name_key, new_repo.handle)
                 return remember("repo", s_repo_handle, new_repo.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "repo",
-                    exc_info=True,
-                )
+                copy_failed("repo", s_repo.get_name() if s_repo else "")
             return None
 
         # Helper to copy source
@@ -2419,6 +2538,7 @@ class GedGWizard(GWizardBase):
             hit = mapped_handle("source", s_source_handle, self.db.has_source_handle)
             if hit:
                 return hit
+            s_source = None
             try:
                 s_source = safe_get_source(source_db, s_source_handle)
                 if not s_source:
@@ -2461,11 +2581,7 @@ class GedGWizard(GWizardBase):
                 source_matcher.add(new_source)
                 return remember("source", s_source_handle, new_source.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "source",
-                    exc_info=True,
-                )
+                copy_failed("source", s_source.get_title() if s_source else "")
             return None
 
         def add_new_media(
@@ -2571,6 +2687,7 @@ class GedGWizard(GWizardBase):
             if ("citation", s_citation_handle) in copies_in_progress:
                 return None
             copies_in_progress.add(("citation", s_citation_handle))
+            s_citation = None
             try:
                 s_citation = source_db.get_citation_from_handle(s_citation_handle)
                 if not s_citation:
@@ -2605,11 +2722,7 @@ class GedGWizard(GWizardBase):
                 self.db.add_citation(new_citation, trans)
                 return remember("citation", s_citation_handle, new_citation.handle)
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "citation",
-                    exc_info=True,
-                )
+                copy_failed("citation", s_citation.get_page() if s_citation else "")
             finally:
                 copies_in_progress.discard(("citation", s_citation_handle))
             return None
@@ -2690,6 +2803,7 @@ class GedGWizard(GWizardBase):
             """Copy a source event into the target database and return its handle."""
             if not s_evt_handle:
                 return None
+            s_event = None
             try:
                 s_event = safe_get_event(source_db, s_evt_handle)
                 if not s_event:
@@ -2706,11 +2820,7 @@ class GedGWizard(GWizardBase):
                 self.db.add_event(new_event, trans)
                 return new_event.handle
             except Exception:
-                LOG.warning(
-                    "Could not copy %s from the incoming file; it was skipped",
-                    "event",
-                    exc_info=True,
-                )
+                copy_failed("event", str(s_event.get_type()) if s_event else "")
             return None
 
         def citation_signature(
@@ -2772,15 +2882,21 @@ class GedGWizard(GWizardBase):
                 if signature is not None:
                     existing[signature] = new_handle
 
+        def fuller_place(s_pl: Any, t_pl: Any) -> bool:
+            """Return True when an incoming place says all the tree's does, and more."""
+            return place_covers(s_pl, t_pl, source_db, self.db) and not place_covers(
+                t_pl, s_pl, self.db, source_db
+            )
+
         def upgrade_tree_event(t_evt: Any, s_evt: Any, trans: Any) -> None:
             """
             Merge the incoming event ``s_evt`` into the tree's event
             ``t_evt`` without losing anything the tree event holds:
 
-            - the date and the place are taken from the incoming event
-              unless the tree's are more specific (an empty incoming date or
-              place never clears the tree's); of two places that each have
-              a detail, such as a ward and a district, the tree's stays;
+            - the date is taken from the incoming event only when it is the
+              more exact, and the place only when it names all of the tree's
+              and more, so a different date or place never replaces the
+              tree's;
             - the description is filled in only when the tree's is empty;
             - the incoming citations, notes and media are added, skipping
               any the event already has (a citation of the same source and
@@ -2796,23 +2912,14 @@ class GedGWizard(GWizardBase):
                 if (
                     not t_date
                     or t_date.is_empty()
-                    or compare_date_specificity(s_date, t_date) >= 0
+                    or compare_date_specificity(s_date, t_date) > 0
                 ):
                     t_evt.set_date_object(copy.deepcopy(s_date))
             s_place_handle = s_evt.get_place_handle()
             if s_place_handle:
                 s_pl = safe_get_place(source_db, s_place_handle)
                 t_pl = safe_get_place(self.db, t_evt.get_place_handle())
-                # A tree place that already names all of the incoming one's
-                # levels stays, however the two are stored.
-                if t_pl is None or (
-                    not place_covers(t_pl, s_pl, self.db, source_db)
-                    and compare_place_specificity(s_pl, t_pl, source_db, self.db) >= 0
-                    and (
-                        place_covers(s_pl, t_pl, source_db, self.db)
-                        or not places_agree(t_pl, s_pl, self.db, source_db)
-                    )
-                ):
+                if t_pl is None or fuller_place(s_pl, t_pl):
                     new_place = get_or_create_place(s_place_handle, trans)
                     if new_place:
                         t_evt.set_place_handle(new_place)
@@ -2856,9 +2963,9 @@ class GedGWizard(GWizardBase):
             """
             Fill the copied incoming event ``new_evt``, which replaces the
             shared tree event ``t_evt`` for one person, with what the tree
-            event holds: its date or place when more specific, its
-            description when the incoming one is empty, and its own
-            citations and notes.
+            event holds: its date and place unless the incoming one is more
+            exact, its description when the incoming one is empty, and its
+            own citations, notes, pictures and attributes.
             """
             s_date = s_evt.get_date_object()
             t_date = t_evt.get_date_object()
@@ -2870,9 +2977,10 @@ class GedGWizard(GWizardBase):
                 new_evt.set_date_object(copy.deepcopy(t_date))
             s_pl = safe_get_place(source_db, s_evt.get_place_handle())
             t_pl = safe_get_place(self.db, t_evt.get_place_handle())
-            if t_evt.get_place_handle() and (
+            if t_pl is not None and (
                 s_pl is None
-                or compare_place_specificity(s_pl, t_pl, source_db, self.db) < 0
+                or not new_evt.get_place_handle()
+                or not fuller_place(s_pl, t_pl)
             ):
                 new_evt.set_place_handle(t_evt.get_place_handle())
             if not new_evt.get_description() and t_evt.get_description():
@@ -2883,6 +2991,17 @@ class GedGWizard(GWizardBase):
             for handle in t_evt.get_note_list():
                 if handle not in new_evt.get_note_list():
                     new_evt.add_note(handle)
+            have_media = {mref.ref for mref in new_evt.get_media_list()}
+            for mref in t_evt.get_media_list():
+                if mref.ref not in have_media:
+                    new_evt.add_media_reference(copy.deepcopy(mref))
+            known = {
+                (str(attribute.get_type()), attribute.get_value())
+                for attribute in new_evt.get_attribute_list()
+            }
+            for attribute in t_evt.get_attribute_list():
+                if (str(attribute.get_type()), attribute.get_value()) not in known:
+                    new_evt.add_attribute(copy.deepcopy(attribute))
 
         def remap_citations_notes(obj: Any) -> None:
             """Copy the citations and notes of ``obj`` into the target tree."""
@@ -3045,6 +3164,16 @@ class GedGWizard(GWizardBase):
                 return _(
                     "%(incoming)s was not linked or added: probably the same "
                     "person as %(tree)s in your tree. Merge the two first"
+                ) % {"incoming": source_name(s_rel), "tree": target_name(t_rel)}
+            if (
+                s_obj is not None
+                and t_obj is not None
+                and not given_names_agree(s_obj, t_obj)
+            ):
+                return _(
+                    "%(incoming)s was not linked or added: the closest match, "
+                    "%(tree)s, has another first name. Select %(incoming)s in "
+                    "the compare window, then merge the two or click Not a Match"
                 ) % {"incoming": source_name(s_rel), "tree": target_name(t_rel)}
             s_year = person_birth_year(source_db, safe_get_person(source_db, s_rel))
             t_year = person_birth_year(self.db, safe_get_person(self.db, t_rel))
@@ -4079,37 +4208,6 @@ class GedGWizard(GWizardBase):
                         return primary.ref
                     return None
 
-                def vital_dates_conflict(target_event: Any, source_event: Any) -> bool:
-                    """Return True when vital-event dates are materially incompatible."""
-                    target_date = target_event.get_date_object()
-                    source_date = source_event.get_date_object()
-                    if not target_date or not source_date:
-                        return False
-                    target_year = target_date.get_year()
-                    source_year = source_date.get_year()
-                    if not target_year or not source_year:
-                        return False
-                    if abs(target_year - source_year) > 1:
-                        return True
-                    target_month = target_date.get_month()
-                    source_month = source_date.get_month()
-                    if (
-                        target_year == source_year
-                        and target_month
-                        and source_month
-                        and target_month != source_month
-                    ):
-                        return True
-                    target_day = target_date.get_day()
-                    source_day = source_date.get_day()
-                    return bool(
-                        target_year == source_year
-                        and target_month == source_month
-                        and target_day
-                        and source_day
-                        and target_day != source_day
-                    )
-
                 def event_key(db: Any, event: Any) -> tuple[str, int, str, str]:
                     """Return an event's type, date, date text and place."""
                     place = safe_get_place(db, event.get_place_handle())
@@ -4213,8 +4311,9 @@ class GedGWizard(GWizardBase):
                             )
                         return
 
-                    if t_evt and vital_dates_conflict(t_evt, s_evt):
-                        # Keep incompatible vital evidence with its own date.
+                    if t_evt and events_conflict(self.db, t_evt, source_db, s_evt):
+                        # Keep evidence that disagrees on the date or place
+                        # as an alternate event; the tree's stays as it is.
                         if merged_again(s_evt_h, s_evt, t_evt):
                             return
                         new_evt_h = copy_event(s_evt_h, trans)
@@ -4224,7 +4323,7 @@ class GedGWizard(GWizardBase):
                                     s_evt_h,
                                     new_evt_h,
                                     trans,
-                                    EventRoleType.UNKNOWN,
+                                    EventRoleType.PRIMARY,
                                 )
                             )
                             LOG.info(
@@ -4591,5 +4690,12 @@ class GedGWizard(GWizardBase):
                     reconcile_family(sf_handle, trans)
                 except Exception:
                     LOG.warning("Could not link family %s", sf_handle, exc_info=True)
+                    link_summary.append(
+                        {
+                            "status": "conflict",
+                            "family": sf_handle,
+                            "detail": _("could not be linked (see the log)"),
+                        }
+                    )
 
         return True
