@@ -176,7 +176,8 @@ def rank_candidates(
             ):
                 continue
         score = SAME_ID_SCORE if same_id else score_fn(source, target)
-        # A negative score means the genders disagree: never a candidate.
+        # A negative score means they cannot be one person: the genders
+        # disagree, or one was born after the other had died.
         if score < 0 or score < min_score:
             continue
         # With a 0% minimum a zero score still lists; otherwise it must
