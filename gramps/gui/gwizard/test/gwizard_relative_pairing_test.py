@@ -435,6 +435,26 @@ class DialogRelativeRowsTest(unittest.TestCase):
         keys, _cells = self._rows()
         self.assertIn("child:" + source_anna, keys)
 
+    def test_the_same_person_on_both_sides_offers_nothing(self) -> None:
+        """With the same people in both files there is nothing to merge."""
+        self._load_parents(self.PARENTS_SOURCE, self.PARENTS_SOURCE)
+        keys, _cells = self._rows()
+        self.assertEqual(keys, [])
+        self.assertFalse(self.dialog.offers_anything())
+
+    def test_a_value_to_merge_is_offered(self) -> None:
+        """A child the tree lacks is something to merge."""
+        source_anna = self._find(self.source_db, "Anna").handle
+        self.gwizard.context["pair_map"] = {source_anna: None}
+        self._rows()
+        self.assertTrue(self.dialog.offers_anything())
+
+    def test_a_relative_to_compare_is_offered(self) -> None:
+        """Dad has no arrow, but Anna and Wanda have a "Compare..." button."""
+        keys, _cells = self._rows()
+        self.assertEqual(keys, [])
+        self.assertTrue(self.dialog.offers_anything())
+
     def test_pair_map_decides_which_person_a_relative_is(self) -> None:
         """The window's pairing, not the name, decides who is already linked."""
         source_anna = self._find(self.source_db, "Anna").handle

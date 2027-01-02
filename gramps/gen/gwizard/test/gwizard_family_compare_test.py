@@ -427,6 +427,33 @@ class GWizardFamilyCompareTest(unittest.TestCase):
 
         self.assertEqual(dates, ["1899-05-03", "1899-05-24"])
 
+    def test_one_record_is_one_marriage(self) -> None:
+        """
+        A marriage whose date was corrected in the tree does not come back
+        with the wrong one from a file that cites the same page.
+        """
+        cited = "1 MARR\n2 DATE %s\n2 SOUR @S1@\n3 PAGE %s\n"
+        page = "The Example Times; 28 Feb 1920; Springfield, Ohio; image 280492"
+        for tree_page, count in ((page, 1), (page.replace("280492", "77"), 2)):
+            with self.subTest(count=count):
+                self._open(
+                    linked(events=cited % ("ABT FEB 1920", tree_page)).replace(
+                        TRLR, CENSUS_SOURCE + TRLR
+                    ),
+                    linked(events=cited % ("DEC 1920", page)).replace(
+                        TRLR, CENSUS_SOURCE + TRLR
+                    ),
+                )
+                (entry,) = self._entries()
+                self.assertEqual("events" in entry["differences"], count == 2)
+                self._merge_family(link_all=True)
+                dates = [
+                    self.db.get_event_from_handle(ref.ref).get_date_object()
+                    for ref in self._tree_family().get_event_ref_list()
+                ]
+                self.assertEqual(len(dates), count)
+                self.assertEqual(dates[0].get_month(), 2)
+
     def test_another_town_is_another_marriage(self) -> None:
         """A marriage in Salem does not change the one in Reno."""
         dates = self._merged_marriages(
