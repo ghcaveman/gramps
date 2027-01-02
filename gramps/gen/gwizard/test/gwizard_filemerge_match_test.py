@@ -349,6 +349,14 @@ class ScopeTest(_Base):
             set(self.handles(ranked)), {self.same.handle, self.sounds.handle}
         )
 
+    def test_a_shared_surname_alone_is_no_match(self) -> None:
+        """An unnamed child is listed only when the birth year agrees too."""
+        undated = make_person(self.target_db, "", "Smith")
+        dated = make_person(self.target_db, "", "Smith", Person.FEMALE, 1900)
+        handles = self.handles(self.rank(self.finder(), self.source))
+        self.assertIn(dated.handle, handles)
+        self.assertNotIn(undated.handle, handles)
+
     def test_surname_and_initial_needs_both(self) -> None:
         """Surname and initial needs both."""
         make_person(self.target_db, "Anne", "Smith", Person.FEMALE, 1900)
