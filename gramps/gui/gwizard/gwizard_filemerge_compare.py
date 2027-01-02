@@ -55,6 +55,7 @@ from gramps.gen.const import GRAMPS_LOCALE as glocale
 from gramps.gen.display.name import displayer as name_displayer
 from gramps.gen.gwizard.gwizard_base import (
     CandidateMatcher,
+    RecordCache,
     safe_get_family,
     safe_get_person,
 )
@@ -69,6 +70,7 @@ from gramps.gen.gwizard.gwizard_filemerge_match import (
     pair_greedy,
     score_percent,
 )
+from gramps.gen.gwizard.gwizard_filemerge_refresh import TreeChanges, concerned_people
 from gramps.gen.lib import Person
 from gramps.gen.types import PersonHandle
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow, _Progress
@@ -81,6 +83,9 @@ from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow, _Progress
 LOG = logging.getLogger(__name__)
 
 _ = glocale.translation.gettext
+
+# A refresh that checks more people than this shows a progress meter.
+_SLOW_REFRESH = 300
 
 # Column of the panel TreeStores that the left panel shows as "Diff" and the
 # right panel shows as "Match".
@@ -108,6 +113,9 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
     # Matches the user decided in this window: incoming person -> tree person,
     # or None for nobody. Kept when the lists are rebuilt after a merge.
     _chosen: dict[PersonHandle, PersonHandle | None] | None = None
+
+    # The tree records changed since the lists were last brought up to date.
+    _changes: TreeChanges | None = None
 
     def __init__(
         self,
@@ -322,6 +330,10 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         """
         self._prepare_right_panel()
         target_db = self.dbstate.db
+        # Listen from before the first record is read, so nothing is missed.
+        if self._changes is None:
+            self._changes = TreeChanges(target_db)
+        self._changes.clear()
         source_db = self.source_db
         matcher = CandidateMatcher(target_db)
         self._source_profiles: dict[str, Any] = {}
@@ -459,6 +471,11 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
             person = safe_get_person(source_db, handle)
             if person:
                 self._rank_for(person)
+        self._pair_people()
+
+    def _pair_people(self) -> None:
+        """Choose the automatic matches from the ranked candidates."""
+        source_db = self.source_db
         self._pair_map, self._pair_map_rev = pair_greedy(
             self._ranked,
             source_db.iter_person_handles(),
@@ -468,6 +485,105 @@ class GWizardFileMergeCompareWindow(GWizardCompareWindow):
         # Shared with the apply step so relatives link to the people shown
         # as paired here (see the base compare window).
         self.gwizard.context["pair_map"] = self._pair_map
+
+    # ------------------------------------------------------------------
+    # Refreshing after a merge
+    # ------------------------------------------------------------------
+    def clean_up(self) -> None:
+        """Stop listening for changes when the window closes."""
+        if self._changes is not None:
+            self._changes.close()
+            self._changes = None
+        GWizardCompareWindow.clean_up(self)
+
+    def _refresh_people(self) -> None:
+        """
+        Bring the lists up to date after a merge, checking again only the
+        people it concerns. Everything is rebuilt when it is not known what
+        changed.
+        """
+        changed = self._changes.take_people() if self._changes is not None else None
+        if changed is not None:
+            try:
+                self._refresh_changed(changed)
+                return
+            except Exception:
+                LOG.warning("Quick refresh failed; rebuilding", exc_info=True)
+        GWizardCompareWindow._refresh_people(self)
+
+    def _refresh_changed(self, changed: set[PersonHandle]) -> None:
+        """
+        Match again the incoming people these tree people can be a candidate
+        of, and check for differences again where the answer may be another.
+        """
+        assert self._finder is not None
+        source_db = self.source_db
+        target_db = self.dbstate.db
+        moved: set[PersonHandle] = set()
+        keys: set[tuple[str, str]] = set()
+        for handle in changed:
+            found = self._finder.update_target(
+                handle, safe_get_person(target_db, handle), target_db
+            )
+            if found:
+                moved.add(handle)
+                keys |= found
+        if moved:
+            for handle in list(self._ranked):
+                person = safe_get_person(source_db, handle)
+                if person is not None and self._finder.rank_may_change(
+                    self._source_profile(self._matcher, person),
+                    match_key(person),
+                    self._ranked[handle],
+                    moved,
+                    keys,
+                    self._rejected.get(handle, set()),
+                ):
+                    del self._ranked[handle]
+                    self._rank_for(person)
+        # A match the user picked may have been added to its list.
+        for handle in self._chosen or {}:
+            self._ranked.pop(handle, None)
+            person = safe_get_person(source_db, handle)
+            if person is not None:
+                self._rank_for(person)
+        old_pairs = self._pair_map
+        self._pair_people()
+        # Listed anew for whoever is selected next.
+        self._right_source = None
+
+        concerned = concerned_people(
+            source_db, target_db, changed, old_pairs, self._pair_map
+        )
+        listed = {entry["source_handle"] for entry in self.diff_list}
+        progress = (
+            _Progress(str(_("Comparing people")), len(concerned), self._progress_parent)
+            if len(concerned) > _SLOW_REFRESH
+            else None
+        )
+        cache = RecordCache()
+        try:
+            for handle in concerned:
+                if progress is not None:
+                    progress.step()
+                with cache.reading():
+                    differs = self._pair_differs(handle, self._pair_map.get(handle))
+                if differs:
+                    listed.add(handle)
+                else:
+                    listed.discard(handle)
+                self._mark_row(
+                    self.left_panel["store"], handle, "*" if differs else "o"
+                )
+        finally:
+            if progress is not None:
+                progress.close()
+        self.diff_list = [
+            {"source_handle": handle, "target_handle": self._pair_map.get(handle)}
+            for handle in map(PersonHandle, self._source_order)
+            if handle in listed
+        ]
+        self.diff_index = -1
 
     def _pair_differs(
         self, source_handle: PersonHandle, target_handle: PersonHandle | None
