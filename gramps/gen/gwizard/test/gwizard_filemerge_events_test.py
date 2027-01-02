@@ -85,6 +85,7 @@ from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_base import (
     compare_place_specificity,
     place_covers,
+    place_holds,
     places_agree,
     place_parts,
 )
@@ -287,6 +288,45 @@ class EventPairingTest(unittest.TestCase):
             self._place(self.tree, ("Springfield, Springfield, Ohio, USA",))
         )
         self.assertEqual(place_parts(self.tree, nested), place_parts(self.tree, flat))
+
+    def test_place_parts_writes_abbreviations_in_full(self) -> None:
+        """States in capitals and "Co." are written in full."""
+        for text, expected in (
+            ("Reno, NV", ["reno", "nevada"]),
+            ("Reno, N.V., USA", ["reno", "nevada", "united states"]),
+            ("Washoe CO NV", ["washoe county", "nevada"]),
+            ("Washoe CO, NV", ["washoe county", "nevada"]),
+            ("Denver, CO", ["denver", "colorado"]),
+            ("Casa La, Italy", ["casa la", "italy"]),
+            ("OR", ["or"]),
+        ):
+            with self.subTest(text=text):
+                place = self.tree.get_place_from_handle(self._place(self.tree, (text,)))
+                self.assertEqual(place_parts(self.tree, place), expected)
+
+    def test_place_holds(self) -> None:
+        """Only places that cannot be the same one are in conflict."""
+        for tree, incoming, expected in (
+            ("Springfield, Ohio", "Dayton, OH", True),
+            ("Ohio, USA", "Ohio City, Kansas", True),
+            ("Clark CO OH", "Clark, Ohio", False),
+            ("Clark County, Ohio", "Springfield, Clark, Ohio", False),
+            ("City Hospital, Dayton, OH", "Dayton, Dayton, Ohio, USA", False),
+            ("Dayton Ohio", "Dayton, Ohio, United States", False),
+            ("", "Dayton, Ohio", False),
+        ):
+            with self.subTest(tree=tree, incoming=incoming):
+                first = self.tree.get_place_from_handle(self._place(self.tree, (tree,)))
+                second = self.incoming.get_place_from_handle(
+                    self._place(self.incoming, (incoming,))
+                )
+                self.assertEqual(
+                    not (
+                        place_holds(first, second, self.tree, self.incoming)
+                        or place_holds(second, first, self.incoming, self.tree)
+                    ),
+                    expected,
+                )
 
     def test_place_covers(self) -> None:
         """A place covers one whose levels it names in the same order."""
