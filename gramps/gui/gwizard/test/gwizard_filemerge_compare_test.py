@@ -681,6 +681,72 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self._rebuild()
         self.assertEqual(self.window._pair_map[john], self.t_near.handle)
 
+    def _state(self) -> tuple[Any, ...]:
+        """Return what the window knows about matches and differences."""
+        store = self.window.left_panel["store"]
+        return (
+            [tuple(sorted(entry.items())) for entry in self.window.diff_list],
+            dict(self.window._pair_map),
+            {key: list(value) for key, value in self.window._ranked.items()},
+            {row: store.get_value(at, 7) for row, at in self._left_rows().items()},
+        )
+
+    def _left_rows(self) -> dict[Any, Any]:
+        """Return the left panel's rows by person."""
+        rows: dict[Any, Any] = self.window.left_panel["store"]._gwizard_row_iters
+        return rows
+
+    def test_a_quick_refresh_equals_a_rebuild(self) -> None:
+        """After a merge, an added person and an edit, without a rebuild."""
+        john, mary = self.by_name["John"], self.by_name["Mary"]
+
+        def merge() -> None:
+            """Merge John's birth."""
+            self.gwizard.run_step(
+                "apply",
+                source_person_handle=john,
+                target_person_handle=self.t_exact.handle,
+                resolutions={"birth_event": "source"},
+            )
+
+        def add() -> None:
+            """Add Mary, whom the tree lacks."""
+            self.gwizard.run_step(
+                "apply",
+                source_person_handle=mary,
+                target_person_handle=None,
+                resolutions={},
+            )
+
+        def edit() -> None:
+            """Rename someone in the tree by hand."""
+            person = self.db.get_person_from_handle(self.t_near.handle)
+            person.get_primary_name().set_first_name("Peter")
+            with DbTxn("edit", self.db) as trans:
+                self.db.commit_person(person, trans)
+
+        for change in (merge, add, edit, self.db.undo):
+            with self.subTest(change=getattr(change, "__name__", "")):
+                change()
+                with patch.object(
+                    self.window,
+                    "select_category",
+                    side_effect=AssertionError("rebuilt"),
+                    create=True,
+                ):
+                    self.window._refresh_people()
+                quick = self._state()
+                self.window.diff_list = []
+                self._rebuild()
+                self.assertEqual(quick, self._state())
+
+    def test_an_unknown_change_rebuilds(self) -> None:
+        """After an import the lists are made anew."""
+        self.db.request_rebuild()
+        with patch.object(self.window, "select_category", create=True) as rebuild:
+            self.window._refresh_people()
+        rebuild.assert_called_once_with("person", select_first=False)
+
     def test_unlinked_relatives_message_is_escaped(self) -> None:
         """A name with "&" does not blank the message after Add as New."""
         window = self.window

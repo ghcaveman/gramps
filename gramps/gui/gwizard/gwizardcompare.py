@@ -2392,15 +2392,16 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         # are instead of being rebuilt.
         if not changed:
             return
-        # The incoming/source file is immutable, but rebuilding the compare
-        # models is necessary because the tree-side match and diff state may
-        # have changed. Preserve the incoming person that initiated the merge
-        # so the refresh does not jump back to the first row.
-        # Rebuild both panels so the merged data and the diff list
-        # reflect the new state.
-        self.select_category("person", select_first=False)
+        # The incoming file never changes, but who is matched and who differs
+        # may have. Stay on the incoming person that initiated the merge, so
+        # the refresh does not jump back to the first row.
+        self._refresh_people()
         if not self._return_to_person(source_handle):
             self._select_first_diff()
+
+    def _refresh_people(self) -> None:
+        """Bring the lists up to date after a merge, selecting nobody."""
+        self.select_category("person", select_first=False)
 
     def _reject_pair(
         self, source_handle: PersonHandle, target_handle: PersonHandle
@@ -2486,9 +2487,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             ErrorDialog(_("Add as New failed"), str(exc), parent=self)
             return
         self.present()
-        # Rebuild, then come back to the person just added (now matched
+        # Refresh, then come back to the person just added (now matched
         # to the new person in the tree) instead of the first difference.
-        self.select_category("person", select_first=False)
+        self._refresh_people()
         if not self._return_to_person(source_handle):
             self._select_first_diff()
         problems = merge_problems(self.gwizard.context)
