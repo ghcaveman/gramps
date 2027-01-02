@@ -36,6 +36,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import types
 import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -161,7 +162,18 @@ from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import make_database
 from gramps.gen.gwizard.gwizard_filemerge_match import MatchSettings
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
-from gramps.gen.lib import Date, Event, EventRef, EventType, Name, Person, Surname
+from gramps.gen.gwizard.gwizard_base import RecordCache, safe_get_person
+from gramps.gen.lib import (
+    ChildRef,
+    Date,
+    Event,
+    EventRef,
+    EventType,
+    Family,
+    Name,
+    Person,
+    Surname,
+)
 from gramps.gui.gwizard.gwizard_filemerge_compare import GWizardFileMergeCompareWindow
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
 from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
@@ -287,6 +299,14 @@ def _panel() -> dict[str, Any]:
     }
 
 
+def _rows_differ(window: Any, source: Any, target: Any, relatives: bool = True) -> bool:
+    """Say whether two people differ by the rows of the compare step."""
+    rows = window.gwizard.run_step(
+        "compare", source_person_handle=source, target_person_handle=target
+    )
+    return any(row.status != "match" for row in rows)
+
+
 def _harness_class() -> type:
     """A plain class carrying the compare windows' methods, no widgets."""
     members: dict[str, Any] = {}
@@ -297,6 +317,8 @@ def _harness_class() -> type:
     # Widget-only work is not under test here.
     members["_set_detail_sections"] = lambda self, panel, handle: None
     members["_clear_details"] = lambda self, panel: None
+    # Building the merge window to see what it offers needs a display.
+    members["_has_something_to_merge"] = _rows_differ
     members["_update_diff_status"] = lambda self: None
     members["_schedule_reveal"] = lambda self: None
     return type("CompareHarness", (), members)
@@ -515,6 +537,62 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self.assertNotIn(johnny, self.diff_sources())
         self.assertEqual(self.window.diff_index, before - 1)
 
+    def test_the_list_asks_the_merge_window(self) -> None:
+        """Only matched people whose merge window has a value are listed."""
+        john, johnny = self.by_name["John"], self.by_name["Johnny"]
+        calls = []
+
+        def offers(source: Any, target: Any, relatives: bool = True) -> bool:
+            """Offer something for John alone, and note the question."""
+            calls.append((source, relatives))
+            return bool(source == john)
+
+        self.window._has_something_to_merge = offers
+        self.window.diff_list = []
+        self.window._compare_people(FakeStore(), FakeStore())
+        self.assertIn(john, self.diff_sources())
+        self.assertNotIn(johnny, self.diff_sources())
+        # Mary has no match: she is listed to be added, without asking.
+        self.assertIn(self.by_name["Mary"], self.diff_sources())
+        self.assertEqual(calls, [(john, False), (johnny, False)])
+
+    def test_records_are_read_once_inside_the_cache(self) -> None:
+        """The cache serves repeated reads, and only while it is in use."""
+        cache = RecordCache()
+        john = self.by_name["John"]
+        with cache.reading():
+            first = safe_get_person(self.source_db, john)
+            self.assertIs(safe_get_person(self.source_db, john), first)
+            self.assertIsNone(safe_get_person(self.source_db, "gone"))
+            # The same handle in another database is another record.
+            self.assertIsNone(safe_get_person(self.db, john))
+        self.assertIsNot(safe_get_person(self.source_db, john), first)
+        cache.MAX_RECORDS = 1
+        with cache.reading():
+            safe_get_person(self.source_db, self.by_name["Mary"])
+        self.assertEqual(len(cache.records), 1)
+
+    def test_a_changed_match_checks_the_relatives_again(self) -> None:
+        """A parent may now have a child to link, so it joins the list."""
+        john, johnny = self.by_name["John"], self.by_name["Johnny"]
+        family = Family()
+        family.set_father_handle(john)
+        ref = ChildRef()
+        ref.ref = johnny
+        family.add_child_ref(ref)
+        with DbTxn("family", self.source_db) as trans:
+            self.source_db.add_family(family, trans)
+            father = self.source_db.get_person_from_handle(john)
+            father.add_family_handle(family.handle)
+            self.source_db.commit_person(father, trans)
+            child = self.source_db.get_person_from_handle(johnny)
+            child.add_parent_family_handle(family.handle)
+            self.source_db.commit_person(child, trans)
+        self.assertNotIn(john, self.diff_sources())
+        self.window._has_something_to_merge = lambda *args, **kwargs: True
+        self.window._choose_target(johnny, None)
+        self.assertIn(john, self.diff_sources())
+
     def _merge_button_enabled(self, target: Any, offers: Any) -> bool:
         """Return the Merge button's state for a merge window that offers this."""
         for name in ("btn_prev", "btn_next", "btn_merge_dialog", "btn_add_new"):
@@ -522,6 +600,9 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self.window.diff_label = MagicMock()
         pair = (self.by_name["John"], target)
         self.window._get_selected_pair = lambda: pair
+        self.window._has_something_to_merge = types.MethodType(
+            GWizardCompareWindow._has_something_to_merge, self.window
+        )
         with patch.object(
             GWizardMergeDialog, "pair_offers_anything", side_effect=offers
         ):
