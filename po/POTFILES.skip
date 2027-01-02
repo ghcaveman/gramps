@@ -344,6 +344,7 @@ gramps/gen/utils/test/unknown_test.py
 #
 gramps/gui/__init__.py
 gramps/gui/basesidebar.py
+gramps/gui/buttonorder.py
 gramps/gui/dbguielement.py
 gramps/gui/ddtargets.py
 gramps/gui/display.py
