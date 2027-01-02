@@ -862,6 +862,28 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._btn_apply.connect("clicked", self.cb_apply)
         self._btn_apply.set_sensitive(self._mergeable_count > 0)
         bar.pack_start(self._btn_apply, False, False, 0)
+        # These two stand apart from the others, at the left of the window.
+        self._btn_select_all = Gtk.Button(label=_("Select All"))
+        self._btn_select_all.set_tooltip_text(
+            _(
+                "Choose every incoming value offered, except those with a "
+                "\u26a0 warning and citations without a page: these are for "
+                "you to choose one by one. Nothing is saved until you click "
+                "Apply.\n"
+                "Relatives with a Compare... button come first: open each of "
+                "them, and apply or cancel there."
+            )
+        )
+        self._btn_select_all.connect("clicked", self.cb_select_all)
+        self._btn_select_none = Gtk.Button(label=_("Select None"))
+        self._btn_select_none.set_tooltip_text(_("Take back every choice made here."))
+        self._btn_select_none.connect("clicked", self.cb_select_none)
+        for button in (self._btn_select_all, self._btn_select_none):
+            bar.pack_start(button, False, False, 0)
+            bar.set_child_secondary(button, True)
+        # Its text can be long; the other buttons need not be as wide.
+        bar.set_child_non_homogeneous(self._btn_select_all, True)
+        self._update_buttons()
 
         self.show_all()
 
@@ -1258,6 +1280,12 @@ class GWizardMergeDialog(Gtk.Dialog):
             if key is not None:
                 # A birth or death is listed twice; its first row decides.
                 self._sources_only.setdefault(key, keeps_event)
+            if not hasattr(self, "_one_by_one"):
+                self._one_by_one: set[str] = set()
+            if key is not None and (
+                warning or key.startswith(BLANK_CITATION_KIND + ":")
+            ):
+                self._one_by_one.add(key)
             if new_source and not condensed:
                 left_text += "\n<small><b>%s</b></small>" % GLib.markup_escape_text(
                     _("new source ▶")
@@ -2082,7 +2110,44 @@ class GWizardMergeDialog(Gtk.Dialog):
             % name_displayer.display(s_rel)
         )
         btn.connect("clicked", self.cb_compare_relative, s_rel.handle, t_rel.handle)
+        if not hasattr(self, "_compare_rows"):
+            self._compare_rows: list[
+                tuple[tuple[PersonHandle, PersonHandle], Gtk.Button]
+            ] = []
+        self._compare_rows.append(((s_rel.handle, t_rel.handle), btn))
         return btn
+
+    def _is_compared(self, pair: tuple[PersonHandle, PersonHandle]) -> bool:
+        """
+        Return True when the user is done with a relative: their window was
+        opened from any merge window and closed, or they were merged already.
+        """
+        context = self.gwizard.context
+        return (
+            pair in context.get("compared_relatives", ())
+            or (context.get("person_map") or {}).get(pair[0]) == pair[1]
+        )
+
+    def _update_buttons(self) -> None:
+        """
+        Enable the buttons at the bottom. "Select All" waits until every
+        relative with a "Compare..." button has been looked at.
+        """
+        waiting = set()
+        for pair, button in getattr(self, "_compare_rows", []):
+            if self._is_compared(pair):
+                button.set_label(_("\u2713 Compare..."))
+            else:
+                waiting.add(pair)
+        can_merge = self._mergeable_count > 0
+        self._btn_apply.set_sensitive(can_merge)
+        self._btn_select_none.set_sensitive(can_merge)
+        self._btn_select_all.set_sensitive(can_merge and not waiting)
+        self._btn_select_all.set_label(
+            _("Select All (%d to compare first)") % len(waiting)
+            if can_merge and waiting
+            else _("Select All")
+        )
 
     def cb_compare_relative(
         self, _button: Gtk.Button, s_handle: PersonHandle, t_handle: PersonHandle
@@ -2091,6 +2156,10 @@ class GWizardMergeDialog(Gtk.Dialog):
         Open the merge window for a relative. What is merged there is saved
         at once; the choices made in this window are kept.
         """
+        # Closing the window without merging anything counts as well.
+        self.gwizard.context.setdefault("compared_relatives", set()).add(
+            (s_handle, t_handle)
+        )
         try:
             dialog = GWizardMergeDialog(
                 self.dbstate,
@@ -2102,6 +2171,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             )
         except HandleError as error:
             show_copyable_error(_("Cannot open this person"), str(error), parent=self)
+            self._update_buttons()
             return
         try:
             response = dialog.run()
@@ -2112,6 +2182,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         if changed:
             self.tree_changed = True
             self._refresh()
+        else:
+            self._update_buttons()
 
     def _refresh(self) -> None:
         """Show the tree as it is now, keeping the choices still offered."""
@@ -2127,6 +2199,8 @@ class GWizardMergeDialog(Gtk.Dialog):
         self._key_buttons = {}
         self._alternate_keys = set()
         self._sources_only = {}
+        self._one_by_one = set()
+        self._compare_rows = []
         self._mergeable_count = 0
         self._missing_relatives = {}
         self._relatives_check = None
@@ -2145,7 +2219,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 button.set_label(
                     choice_label(choice, self._sources_only.get(key, False))
                 )
-        self._btn_apply.set_sensitive(self._mergeable_count > 0)
+        self._update_buttons()
         self.show_all()
 
     def cb_field_clicked(
@@ -2170,6 +2244,28 @@ class GWizardMergeDialog(Gtk.Dialog):
         )
         for shown in getattr(self, "_key_buttons", {}).get(key) or [button]:
             shown.set_label(label)
+
+    def cb_select_all(self, _button: Gtk.Button) -> None:
+        """
+        Choose the incoming value of every row that has a button. Choices
+        already made, such as +ALT, stay; so do the rows that are to be
+        chosen one by one.
+        """
+        for key, buttons in getattr(self, "_key_buttons", {}).items():
+            if key in self._resolutions or key in self._one_by_one:
+                continue
+            self._resolutions[key] = "source"
+            for button in buttons:
+                button.set_label(
+                    choice_label("source", self._sources_only.get(key, False))
+                )
+
+    def cb_select_none(self, _button: Gtk.Button) -> None:
+        """Take back every choice, which keeps the tree's values."""
+        self._resolutions.clear()
+        for buttons in getattr(self, "_key_buttons", {}).values():
+            for button in buttons:
+                button.set_label(choice_label(None))
 
     def _find_dangling_references(self) -> dict[str, list[str]]:
         """
