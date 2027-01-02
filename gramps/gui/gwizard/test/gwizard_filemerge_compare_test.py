@@ -740,6 +740,24 @@ class FileMergeCompareWindowTest(unittest.TestCase):
                 self._rebuild()
                 self.assertEqual(quick, self._state())
 
+    def test_a_match_picked_before_counts_in_the_next_refresh(self) -> None:
+        """Picking a match moves the baseline only once it is checked."""
+        john = self.by_name["John"]
+        before = dict(self.window._checked_pairs)
+        self.window._show_candidates(john)
+        self.window._choose_target(john, self.t_near.handle)
+        self.assertEqual(self.window._checked_pairs, before)
+        with patch(
+            "gramps.gui.gwizard.gwizard_filemerge_compare.concerned_people",
+            return_value=set(),
+        ) as concerned:
+            self.window._refresh_people()
+        old, new, decided = concerned.call_args.args[3:]
+        self.assertEqual(old[john], self.t_exact.handle)
+        self.assertEqual(new[john], self.t_near.handle)
+        self.assertEqual(decided, {john})
+        self.assertEqual(self.window._checked_pairs, self.window._pair_map)
+
     def test_an_unknown_change_rebuilds(self) -> None:
         """After an import the lists are made anew."""
         self.db.request_rebuild()
