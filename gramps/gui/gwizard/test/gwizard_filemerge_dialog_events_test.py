@@ -460,6 +460,68 @@ class MergeDialogSourcesOnlyTest(MergeDialogTestCase):
 
 # ------------------------------------------------------------
 #
+# MergeDialogSelectAllTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(HAS_GTK, "needs GTK and a display")
+class MergeDialogSelectAllTest(MergeDialogTestCase):
+    """All the rows can be chosen, or given up, at once."""
+
+    def _open_mary(self) -> None:
+        """Open a Mary with a new birth, residence, job and undated death."""
+        incoming = (
+            "1 OCCU Teacher\n1 RESI\n2 DATE 1950\n2 PLAC Ohio\n1 DEAT\n2 PLAC Ohio\n"
+            "2 SOUR @S0@\n"
+        )
+        text = cited_ged([("Ohio Census", "Page 4")])
+        self._open(cited_ged([]), text.replace("0 @S0@ SOUR", incoming + "0 @S0@ SOUR"))
+
+    def _labels(self) -> dict[str, set[str]]:
+        """Return what the buttons of each field show."""
+        return {
+            key: {button.get_label() for button in buttons}
+            for key, buttons in self.dialog._key_buttons.items()
+        }
+
+    def test_all_then_none(self) -> None:
+        """Every row is chosen but the doubtful death, and given up again."""
+        self._open_mary()
+        offered = set(self.dialog._key_buttons)
+        self.assertIn("death_event", offered)
+        self.assertGreater(len(offered), 3)
+        self.dialog._btn_select_all.clicked()
+        self.assertEqual(
+            set(self.dialog._resolutions), offered - self.dialog._one_by_one
+        )
+        self.assertNotIn("death_event", self.dialog._resolutions)
+        labels = self._labels()
+        self.assertEqual(labels["death_event"], {"=>"})
+        self.assertEqual(labels["birth_event"], {"\u2713 Sources"})
+        self.dialog._btn_select_none.clicked()
+        self.assertEqual(self.dialog._resolutions, {})
+        self.assertEqual(set().union(*self._labels().values()), {"=>"})
+
+    def test_choices_already_made_stay(self) -> None:
+        """A birth set to +ALT and a death chosen by hand are kept."""
+        self._open_mary()
+        for key, clicks in (("birth_event", 2), ("death_event", 1)):
+            for _click in range(clicks):
+                self.dialog._key_buttons[key][0].clicked()
+        self.dialog._btn_select_all.clicked()
+        self.assertEqual(self.dialog._resolutions["birth_event"], "alternate")
+        self.assertEqual(self.dialog._resolutions["death_event"], "source")
+        self.assertEqual(self._labels()["birth_event"], {"+ALT"})
+
+    def test_nothing_to_select(self) -> None:
+        """Two equal people leave the buttons greyed out."""
+        text = cited_ged([("Ohio Census", "Page 4")])
+        self._open(text, text)
+        self.assertFalse(self.dialog._btn_select_all.get_sensitive())
+        self.assertFalse(self.dialog._btn_select_none.get_sensitive())
+
+
+# ------------------------------------------------------------
+#
 # MergeDialogDeathTest
 #
 # ------------------------------------------------------------
@@ -609,7 +671,8 @@ class MergeDialogRelativeTest(MergeDialogTestCase):
         return [
             child
             for child in dialog._grid.get_children()
-            if isinstance(child, Gtk.Button) and child.get_label() == "Compare..."
+            if isinstance(child, Gtk.Button)
+            and child.get_label() in ("Compare...", "\u2713 Compare...")
         ]
 
     def _birthplace(self) -> str:
@@ -734,6 +797,31 @@ class MergeDialogRelativeTest(MergeDialogTestCase):
         )
         (row,) = [row for row in self._rows() if "Robin" in row[0] + row[2]]
         self.assertNotIn("male in", row[2])
+
+    def test_select_all_waits_for_the_comparison(self) -> None:
+        """
+        "Select All" is greyed out until the father's window has been opened
+        and closed, whether or not anything was merged there.
+        """
+        for act, left in (
+            (self._merge_birth, []),
+            (lambda _dialog: Gtk.ResponseType.CANCEL, ["\u2713 Compare..."]),
+        ):
+            with self.subTest(left=left):
+                self._open_family("Ohio, USA", FULL_PLACE)
+                select_all = self.dialog._btn_select_all
+                self.assertFalse(select_all.get_sensitive())
+                self.assertEqual(
+                    select_all.get_label(), "Select All (1 to compare first)"
+                )
+                # Choosing by hand and applying need not wait.
+                self.assertTrue(self.dialog._btn_apply.get_sensitive())
+                self._click_compare(act)
+                self.assertTrue(select_all.get_sensitive())
+                self.assertEqual(select_all.get_label(), "Select All")
+                self.assertEqual(
+                    [b.get_label() for b in self._compare_buttons(self.dialog)], left
+                )
 
     def test_cancelling_changes_nothing(self) -> None:
         """Closing the father's window leaves the tree and the row alone."""
