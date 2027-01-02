@@ -186,5 +186,69 @@ class SaveTreeCsvTest(unittest.TestCase):
         error.assert_called_once()
 
 
+# ------------------------------------------------------------
+#
+# ButtonOrderTest
+#
+# ------------------------------------------------------------
+@unittest.skipUnless(_HAS_GTK_DISPLAY, "needs a Gtk display")
+class ButtonOrderTest(unittest.TestCase):
+    """order_dialog_buttons follows gtk-alternative-button-order."""
+
+    def _order(
+        self, windows: bool, buttons: list[tuple[str, int]], help_response: Any = None
+    ) -> list[str]:
+        """Return the labels of a dialog's buttons, in the order shown."""
+        from gi.repository import Gtk
+        from gramps.gui.gwizard.gwizard_filemerge_widgets import order_dialog_buttons
+
+        settings = Gtk.Settings.get_default()
+        before = settings.props.gtk_alternative_button_order
+        self.addCleanup(settings.set_property, "gtk-alternative-button-order", before)
+        settings.props.gtk_alternative_button_order = windows
+        dialog = Gtk.Dialog()
+        self.addCleanup(dialog.destroy)
+        for label, response in buttons:
+            dialog.add_button(label, response)
+        order_dialog_buttons(dialog, help_response)
+        area = dialog.get_action_area()
+        children = area.get_children()
+        # GTK shows the secondary ones first.
+        children.sort(key=lambda child: not area.get_child_secondary(child))
+        return [child.get_label() for child in children]
+
+    def test_two_buttons(self) -> None:
+        """OK stands after Cancel on Linux and before it on Windows."""
+        from gi.repository import Gtk
+
+        buttons = [
+            ("Cancel", int(Gtk.ResponseType.CANCEL)),
+            ("OK", int(Gtk.ResponseType.OK)),
+        ]
+        self.assertEqual(self._order(False, buttons), ["Cancel", "OK"])
+        self.assertEqual(self._order(True, buttons), ["OK", "Cancel"])
+
+    def test_help_comes_last_on_windows(self) -> None:
+        """Help is first on Linux, and at the far right on Windows."""
+        from gi.repository import Gtk
+
+        for response, given in ((int(Gtk.ResponseType.HELP), None), (6, 6)):
+            with self.subTest(response=response):
+                buttons = [
+                    ("Help", response),
+                    ("Close", int(Gtk.ResponseType.CLOSE)),
+                    ("Export", 1),
+                    ("Merge", 2),
+                ]
+                self.assertEqual(
+                    self._order(False, buttons, given),
+                    ["Help", "Close", "Export", "Merge"],
+                )
+                self.assertEqual(
+                    self._order(True, buttons, given),
+                    ["Merge", "Export", "Close", "Help"],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
