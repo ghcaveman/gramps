@@ -222,6 +222,11 @@ class RecordCache:
             self.records[key] = getattr(db, getter_name)(handle)
         return self.records[key]
 
+    def forget(self, db: Any) -> None:
+        """Drop the records of one database, because it may have changed."""
+        for key in [key for key in self.records if key[0] == id(db)]:
+            del self.records[key]
+
 
 _RECORD_CACHE: ContextVar[RecordCache | None] = ContextVar(
     "gwizard_record_cache", default=None
@@ -233,17 +238,25 @@ _RECORD_CACHE: ContextVar[RecordCache | None] = ContextVar(
 # Safe handle lookups
 #
 # ------------------------------------------------------------
+def read_record(db: Any, handle: AnyHandle, getter_name: str) -> Any:
+    """
+    Call a database getter, through the RecordCache in use if there is one.
+    Like the getter itself it raises HandleError for a missing handle.
+    """
+    cache = _RECORD_CACHE.get()
+    if cache is not None:
+        return cache.get(db, handle, getter_name)
+    return getattr(db, getter_name)(handle)
+
+
 def safe_get(
     db: Any, handle: AnyHandle | None, getter_name: str, what: str
 ) -> Any | None:
     """Call a database getter, returning None for a missing or stale handle."""
     if not handle:
         return None
-    cache = _RECORD_CACHE.get()
     try:
-        if cache is not None:
-            return cache.get(db, handle, getter_name)
-        return getattr(db, getter_name)(handle)
+        return read_record(db, handle, getter_name)
     except HandleError:
         LOG.debug("Stale %s handle ignored: %s", what, handle)
         return None
@@ -517,6 +530,11 @@ _DIVISION_RE = re.compile(
 )
 
 
+# ------------------------------------------------------------
+#
+# _Level
+#
+# ------------------------------------------------------------
 class _Level(NamedTuple):
     """The name of one level of a place, taken apart."""
 
@@ -2214,4 +2232,4 @@ def _score_record(
 def record_match_text(result: RecordScore) -> str:
     """Return Match column text, such as "92%" or "92% (name only)"."""
     text = f"{result.score:.0f}%"
-    return text if result.compared_years else f"{text} (name only)"
+    return text if result.compared_years else _("%s (name only)") % text

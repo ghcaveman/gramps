@@ -117,6 +117,7 @@ from gramps.gen.gwizard.gwizard_filemerge_recordscan import (
 from gramps.gen.types import CitationHandle, PersonHandle, PlaceHandle
 
 _ = glocale.translation.sgettext
+ngettext = glocale.translation.ngettext
 LOG = logging.getLogger(__name__)
 
 # Saved results older than this many days are asked for again, by default.
@@ -1366,4 +1367,4 @@ def result_age_text(searched_at: float, now: float | None = None) -> str:
         return _("today")
     if days == 1:
         return _("yesterday")
-    return _("%d days ago") % days
+    return ngettext("%d day ago", "%d days ago", days) % days
