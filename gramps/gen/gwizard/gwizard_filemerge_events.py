@@ -85,8 +85,11 @@ _FIRST_TYPES = ("birth", "death")
 
 # Names other programs give an event type Gramps has, by its name with the
 # spaces and case dropped. Ancestry and RootsMagic write "Military" for what
-# Gramps calls "Military Service". Not translated, like the ones above.
+# Gramps calls "Military Service". A christening and a baptism are one event
+# under two names: two GEDCOM files often give the same church record as CHR
+# and as BAPM. Not translated, like the ones above.
 _SAME_TYPES = {
+    "christening": "baptism",
     "military": "militaryservice",
     "_milt": "militaryservice",
 }
