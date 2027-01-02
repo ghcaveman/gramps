@@ -116,6 +116,10 @@ _ONCE_PER_COUPLE = (
 # The same for a person, besides birth and death.
 _ONCE_PER_PERSON = (EventType.BURIAL, EventType.CREMATION)
 
+# Where a person lived. A census gives this as "1950" in one file and as the
+# day the census taker called, "12 Apr 1950", in another.
+_HOME_TYPES = (EventType.RESIDENCE, EventType.CENSUS)
+
 EventPair = tuple[EventHandle | None, EventHandle | None]
 
 
@@ -256,13 +260,18 @@ def event_covers(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool
     """
     Return True when the tree's event has the incoming event's date, place
     and description, or more detailed ones.
+
+    A person is born and dies once, so the place of a birth or death may be
+    written more loosely: "Clark County, Ohio" has all of "Clark, Ohio",
+    which for other events could be a town of that name.
     """
+    covers = place_holds if event_kind(s_event) in ("birth", "death") else place_covers
     description = _folded(s_event.get_description())
     return (
         event_kind(tree_event) == event_kind(s_event)
         and description in ("", _folded(tree_event.get_description()))
         and date_covers(tree_event.get_date_object(), s_event.get_date_object())
-        and place_covers(
+        and covers(
             safe_get_place(tree_db, tree_event.get_place_handle()),
             safe_get_place(s_db, s_event.get_place_handle()),
             tree_db,
@@ -431,6 +440,33 @@ def _pair_rank(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> int:
     return 0
 
 
+def _same_home(tree_db: Any, tree_event: Any, s_db: Any, s_event: Any) -> bool:
+    """
+    Return True when two residences can be one whose date is less exact on
+    one side: "1950" and "12 Apr 1950", in the same town.
+
+    A person can have several homes in a year, so this only holds for two
+    that have no other candidate; see pair_events.
+    """
+    tree_date = tree_event.get_date_object()
+    s_date = s_event.get_date_object()
+    texts = {_folded(event.get_description()) for event in (tree_event, s_event)}
+    return (
+        s_event.get_type() in _HOME_TYPES
+        and event_kind(tree_event) == event_kind(s_event)
+        and not tree_date.is_empty()
+        and not s_date.is_empty()
+        and (date_covers(tree_date, s_date) or date_covers(s_date, tree_date))
+        and len(texts - {""}) < 2
+        and places_agree(
+            safe_get_place(tree_db, tree_event.get_place_handle()),
+            safe_get_place(s_db, s_event.get_place_handle()),
+            tree_db,
+            s_db,
+        )
+    )
+
+
 def pair_events(
     s_db: Any,
     s_handles: list[EventHandle],
@@ -442,10 +478,12 @@ def pair_events(
 
     Events that read the same pair first, then those where one side has
     the other's details and more, then those where each side has some of
-    the details (see _pair_rank). Returns (incoming, tree) handles, None
-    for a missing side, by event type (see event_order_key) and then by
-    date, place and description; a pair stands where its incoming event
-    sorts.
+    the details (see _pair_rank). Last come residences dated less exactly on
+    one side, if only those two can be the same (see _same_home).
+
+    Returns (incoming, tree) handles, None for a missing side, by event type
+    (see event_order_key) and then by date, place and description; a pair
+    stands where its incoming event sorts.
     """
 
     def grouped(
@@ -496,6 +534,23 @@ def pair_events(
                     found[s_handle] = candidate
                     unpaired.remove(candidate)
                     break
+
+    homes = [
+        (s_handle, candidate)
+        for s_handle, tree_handle in rows
+        if s_handle is not None and tree_handle is None and s_handle not in found
+        for candidate in unpaired
+        if _same_home(
+            tree_db,
+            safe_get_event(tree_db, candidate),
+            s_db,
+            safe_get_event(s_db, s_handle),
+        )
+    ]
+    for s_handle, candidate in homes:
+        if sum(s_handle == s or candidate == tree for s, tree in homes) == 1:
+            found[s_handle] = candidate
+
     taken = set(found.values())
     pairs: list[EventPair] = [
         (s_handle, found.get(s_handle, tree) if s_handle else tree)
