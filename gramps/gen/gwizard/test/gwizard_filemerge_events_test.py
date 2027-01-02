@@ -642,6 +642,26 @@ class EventPairingTest(unittest.TestCase):
         self.assertTrue(self._known(undated, t_undated))
         self.assertTrue(self._known(dated, t_dated))
 
+    def test_christening_and_baptism_are_one_type(self) -> None:
+        """One church record is one event; another day is another event."""
+        incoming = self._event(
+            self.incoming,
+            EventType.BAPTISM,
+            (1904, 8, 28),
+            "Ohio",
+            source="Church Records",
+        )
+        later = self._event(self.incoming, EventType.BAPTISM, (1921, 8, 27), "Ohio")
+        tree = self._event(
+            self.tree, EventType.CHRISTEN, (1904, 8, 28), "Ohio", source="Index"
+        )
+        self.assertCountEqual(self._pairs(), [(incoming, tree), (later, None)])
+        person = self._apply(**{"event_" + incoming: "source"})
+        self.assertEqual([r.ref for r in person.get_event_ref_list()], [tree])
+        event = self.tree.get_event_from_handle(tree)
+        self.assertEqual(event.get_type(), EventType.CHRISTEN)
+        self.assertEqual(len(event.get_citation_list()), 2)
+
     def test_same_spelling_of_a_type_pairs_first(self) -> None:
         """Of two like events, the one with the same type name is chosen."""
         s_first = self._event(self.incoming, "Military", (1865, 3, 2), "Ohio")
