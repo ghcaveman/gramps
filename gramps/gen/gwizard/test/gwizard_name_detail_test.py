@@ -41,7 +41,7 @@ from typing import Any
 #
 # -------------------------------------------------------------------------
 from gramps.gen.db.utils import import_as_dict
-from gramps.gen.gwizard.gwizard_base import name_covers
+from gramps.gen.gwizard.gwizard_base import name_covers, split_name_remark
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
 from gramps.gen.lib import NameType
 from gramps.gen.user import User
@@ -165,6 +165,46 @@ class NameMergeTest(unittest.TestCase):
         )
         # The old name is part of the new one, so it is not kept again.
         self.assertEqual(self._names(person), [])
+
+    def test_a_remark_goes_to_a_note(self) -> None:
+        """ "(Twin)" is not a name: it is kept in a note, and only once."""
+        person = self._merge("Thomas (Twin) /Baker/", {"given_name": "source"})
+        self.assertEqual(person.get_primary_name().get_first_name(), "Thomas Edward")
+        self.assertEqual(self._names(person), [])
+        (note,) = person.get_note_list()
+        self.assertIn("Thomas (Twin)", self.db.get_note_from_handle(note).get())
+        assert self.gwizard is not None
+        (s_handle,) = self.gwizard.context["source_db"].iter_person_handles()
+        self.gwizard.run_step(
+            "apply",
+            source_person_handle=s_handle,
+            target_person_handle=person.handle,
+            resolutions={"given_name": "source"},
+        )
+        person = self.db.get_person_from_handle(person.handle)
+        self.assertEqual(person.get_note_list(), [note])
+
+    def test_a_name_is_taken_without_its_remark(self) -> None:
+        """A fuller name comes without the remark."""
+        person = self._merge(
+            "Thomas Edward Lee (Twin) /Baker/", {"given_name": "source"}
+        )
+        self.assertEqual(
+            person.get_primary_name().get_first_name(), "Thomas Edward Lee"
+        )
+
+    def test_split_name_remark(self) -> None:
+        """Only text in a closed pair of parentheses is a remark."""
+        for given, expected in (
+            ("Anna (Twin)", ("Anna", "Twin")),
+            ("Anna (Twin) Marie", ("Anna Marie", "Twin")),
+            ("Anna", ("Anna", "")),
+            ("(Twin)", ("(Twin)", "")),
+            ("Anna (Twin", ("Anna (Twin", "")),
+            ("", ("", "")),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(split_name_remark(given), expected)
 
     def test_different_given_name_keeps_the_old_one(self) -> None:
         """Different given name keeps the old one."""
