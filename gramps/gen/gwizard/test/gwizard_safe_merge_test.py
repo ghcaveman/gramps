@@ -47,7 +47,7 @@ from typing import Any
 from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import import_as_dict
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard
-from gramps.gen.lib import EventType, Note, Person
+from gramps.gen.lib import EventType, Note, Person, Place, PlaceName
 from gramps.gen.user import User
 
 # The tree: John Smith with a sourced, annotated birth, a residence, a
@@ -202,6 +202,26 @@ class SafeMergeTest(unittest.TestCase):
     # ------------------------------------------------------------------
     # blank incoming values
     # ------------------------------------------------------------------
+    def test_birthplaces_that_disagree_are_both_kept(self) -> None:
+        """The tree's birthplace stays, and the incoming birth is added once."""
+        john = self._john(self.db)
+        with DbTxn("Place", self.db) as trans:
+            place = Place()
+            place.set_name(PlaceName(value="Dayton, Ohio"))
+            birth = self.db.get_event_from_handle(john.get_birth_ref().ref)
+            birth.set_place_handle(self.db.add_place(place, trans))
+            self.db.commit_event(birth, trans)
+        for _again in range(2):
+            john = self._apply({"birth_event": "source"})
+        self.assertEqual(john.get_birth_ref().ref, birth.handle)
+        names = [
+            self.db.get_place_from_handle(event.get_place_handle())
+            .get_name()
+            .get_value()
+            for event in self._events(self.db, john, EventType.BIRTH)
+        ]
+        self.assertEqual(names, ["Dayton, Ohio", "Reno, NV"])
+
     def test_unknown_gender_does_not_replace_known(self) -> None:
         """An incoming Unknown gender leaves the tree's gender as it is."""
         john = self._apply({"gender": "source"})
