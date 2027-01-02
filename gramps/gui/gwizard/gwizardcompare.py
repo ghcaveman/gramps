@@ -117,6 +117,11 @@ except ImportError:  # Gramps < 6.1 has no gramps.gen.fs package
         return ""
 
 
+# -------------------------------------------------------------------------
+#
+# Gramps modules that need GTK
+#
+# -------------------------------------------------------------------------
 from gramps.gui.managedwindow import ManagedWindow
 from gramps.gui.dialog import ErrorDialog
 from gramps.gui.gwizard.gwizard_filemerge_launcher import truncate_display_name
@@ -1118,8 +1123,9 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         tree = Gtk.TreeView(model=store)
         col_diff = Gtk.TreeViewColumn(_("Diff"), Gtk.CellRendererText(), text=7)
         col_diff.set_resizable(False)
-        col_diff.set_min_width(30)
-        col_diff.set_max_width(40)
+        # Room for the arrow and the indent of the group rows, then the mark.
+        col_diff.set_min_width(60)
+        col_diff.set_max_width(70)
         tree.append_column(col_diff)
         col_main = Gtk.TreeViewColumn(_("Record"), Gtk.CellRendererText(), text=1)
         col_main.set_resizable(True)
