@@ -44,9 +44,10 @@ from typing import Any
 # Gramps modules
 #
 # -------------------------------------------------------------------------
+from gramps.gen.db import DbTxn
 from gramps.gen.db.utils import import_as_dict
 from gramps.gen.gwizard.gwizardgedcom import GedGWizard, format_link_summary
-from gramps.gen.lib import EventType
+from gramps.gen.lib import EventType, Person
 from gramps.gen.user import User
 from gramps.gen.types import PersonHandle
 
@@ -932,6 +933,185 @@ class GenderConflictTest(_MergeTreeTestCase):
                 child = self._one(gwizard.context["source_db"], incoming[0], "Baker")
                 self._merge(gwizard, {"child:%s" % child.handle: "source"})
                 self.assertEqual(self.db.get_number_of_people(), 3)
+
+
+# ------------------------------------------------------------
+#
+# LikelySpouseTest
+#
+# ------------------------------------------------------------
+class LikelySpouseTest(_MergeTreeTestCase):
+    """A wife without a surname, or with the married one, is not added twice."""
+
+    COUPLE = (
+        "0 @I1@ INDI\n1 NAME Thomas /Baker/\n1 SEX M\n1 BIRT\n2 DATE 1950\n"
+        "1 FAMS @F1@\n"
+        "0 @I2@ INDI\n1 NAME %s\n1 SEX F\n1 FAMS @F1@\n%s"
+    )
+    FAMILY = "0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n"
+    CHILD = "0 @I3@ INDI\n1 NAME William /Baker/\n1 SEX M\n1 FAMC @F1@\n"
+
+    def _load(
+        self, tree: str, incoming: str, tree_more: str = "", incoming_more: str = ""
+    ) -> GedGWizard:
+        """Open the tree and the file, each given by the wife's name."""
+        self._open_tree(self.COUPLE % (tree, tree_more) + self.FAMILY)
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        records = self.COUPLE % (incoming, incoming_more) + self.CHILD
+        family = self.FAMILY + "1 CHIL @I3@\n"
+        gwizard.run_step(
+            "connect", gedcom_path=self._write(HEADER + records + family + TRLR)
+        )
+        gwizard.run_step("load")
+        # The compare window found nobody for the wife.
+        gwizard.context["pair_map"] = {
+            self._source(gwizard, "Thomas"): self._tree("Thomas"),
+            self._source(gwizard, "Mary"): None,
+        }
+        return gwizard
+
+    @staticmethod
+    def _first(db: Any, first: str) -> PersonHandle:
+        """Return the handle of the person whose given name starts so."""
+        return next(
+            person.handle
+            for person in db.iter_people()
+            if person.get_primary_name().first_name.startswith(first)
+        )
+
+    def _source(self, gwizard: GedGWizard, first: str) -> PersonHandle:
+        """Return the handle of an incoming person."""
+        return self._first(gwizard.context["source_db"], first)
+
+    def _tree(self, first: str) -> PersonHandle:
+        """Return the handle of a person in the tree."""
+        return self._first(self.db, first)
+
+    def _merge(self, gwizard: GedGWizard, resolutions: dict[str, str]) -> None:
+        """Merge the two Thomases, adding the relatives the tree lacks."""
+        gwizard.run_step(
+            "apply",
+            source_person_handle=self._source(gwizard, "Thomas"),
+            target_person_handle=self._tree("Thomas"),
+            resolutions=resolutions,
+            add_missing_relatives=True,
+        )
+
+    def test_the_wife_is_recognized(self) -> None:
+        """No surname, the married one, or a given name spelled otherwise."""
+        born = "1 BIRT\n2 DATE FEB 1952\n"
+        for tree, incoming, more in (
+            ("Mary //", "Mary /Cole/", ""),
+            ("Mary /Cole/", "Mary //", ""),
+            ("Mary A. /Baker/", "Mary A. /Cole/", ""),
+            ("Mary /Cole/", "Mary /Baker/", ""),
+            ("Mary Ann-Mari //", "Mary Ann-Marie /Cole/", born),
+        ):
+            with self.subTest(tree=tree, incoming=incoming):
+                gwizard = self._load(tree, incoming, more, more)
+                mary = self._source(gwizard, "Mary")
+                self.assertEqual(gwizard.near_match(mary), self._tree("Mary"))
+                thomas = self._source(gwizard, "Thomas")
+                self.assertNotIn(mary, gwizard.missing_relatives(thomas))
+
+    def test_another_wife_is_not(self) -> None:
+        """Another name, birth or death is a second wife."""
+        for tree, incoming, tree_more, incoming_more in (
+            ("Ann /Cole/", "Mary /Cole/", "", ""),
+            ("Mary /Cole/", "Mary /Dunn/", "", ""),
+            ("Mary Ann //", "Mary Jane /Cole/", "", ""),
+            (
+                "Mary //",
+                "Mary /Cole/",
+                "1 BIRT\n2 DATE 1930\n",
+                "1 BIRT\n2 DATE 1952\n",
+            ),
+            (
+                "Mary //",
+                "Mary /Cole/",
+                "1 DEAT\n2 DATE 1980\n",
+                "1 DEAT\n2 DATE 2010\n",
+            ),
+        ):
+            with self.subTest(tree=tree, incoming=incoming, more=tree_more):
+                gwizard = self._load(tree, incoming, tree_more, incoming_more)
+                mary = self._source(gwizard, "Mary")
+                self.assertIsNone(gwizard.near_match(mary))
+
+    def test_no_route_adds_the_wife_again(self) -> None:
+        """Choosing her, the family or all families adds no second Mary."""
+        for route in ("spouse", "family", "link_families"):
+            with self.subTest(route=route):
+                gwizard = self._load("Mary //", "Mary /Cole/")
+                thomas = gwizard.context["source_db"].get_person_from_handle(
+                    self._source(gwizard, "Thomas")
+                )
+                key = {
+                    "spouse": "spouse:%s" % self._source(gwizard, "Mary"),
+                    "family": "family:%s" % thomas.get_family_handle_list()[0],
+                    "link_families": "link_families",
+                }[route]
+                self._merge(gwizard, {key: "source"})
+                names = [p.get_primary_name().first_name for p in self.db.iter_people()]
+                self.assertEqual(names.count("Mary"), 1)
+                text = format_link_summary(gwizard.context["link_summary"])
+                self.assertIn("probably the same person as", text)
+
+    def test_user_can_say_they_are_two_people(self) -> None:
+        """After "Not a Match" she is added as the user wants."""
+        gwizard = self._load("Mary //", "Mary /Cole/")
+        mary = self._source(gwizard, "Mary")
+        gwizard.context["chosen_pairs"] = {mary: None}
+        self._merge(gwizard, {"spouse:%s" % mary: "source"})
+        names = [p.get_primary_name().first_name for p in self.db.iter_people()]
+        self.assertEqual(names.count("Mary"), 2)
+
+    def test_the_child_waits_for_the_mother(self) -> None:
+        """William joins no family without a mother; he comes after Mary."""
+        for route in ("child", "link_families"):
+            for in_tree in (False, True):
+                with self.subTest(route=route, in_tree=in_tree):
+                    gwizard = self._load("Mary //", "Mary /Cole/")
+                    william = self._source(gwizard, "William")
+                    if in_tree:
+                        son = Person()
+                        son.set_gender(Person.MALE)
+                        source_son = gwizard.context["source_db"]
+                        name = source_son.get_person_from_handle(william)
+                        son.set_primary_name(name.get_primary_name())
+                        with DbTxn("add", self.db) as trans:
+                            self.db.add_person(son, trans)
+                        gwizard.context["pair_map"][william] = son.handle
+                    key = "child:%s" % william if route == "child" else route
+                    self._merge(gwizard, {key: "source"})
+                    (family,) = self.db.iter_families()
+                    self.assertEqual(family.get_child_ref_list(), [])
+                    people = self.db.get_number_of_people()
+                    self.assertEqual(people, 3 if in_tree else 2)
+                    if not in_tree:
+                        text = format_link_summary(gwizard.context["link_summary"])
+                        self.assertIn("merge Cole, Mary first", text)
+
+                    # Once the two Marys are one, William has his family.
+                    gwizard.context["pair_map"].pop(self._source(gwizard, "Mary"))
+                    gwizard.context["person_map"] = {
+                        self._source(gwizard, "Mary"): self._tree("Mary")
+                    }
+                    self._merge(gwizard, {key: "source"})
+                    (family,) = self.db.iter_families()
+                    self.assertEqual(len(family.get_child_ref_list()), 1)
+
+    def test_a_surname_that_only_sounds_alike_is_no_match(self) -> None:
+        """ "Dwyer" without a given name is not "Henry Dayer"."""
+        self._open_tree("0 @I1@ INDI\n1 NAME Henry /Dayer/\n1 SEX M\n")
+        gwizard = GedGWizard(self.db)
+        self._wizards.append(gwizard)
+        path = self._write(HEADER + "0 @I1@ INDI\n1 NAME /Dwyer/\n1 SEX M\n" + TRLR)
+        gwizard.run_step("connect", gedcom_path=path)
+        gwizard.run_step("load")
+        (handle,) = gwizard.context["source_db"].get_person_handles()
+        self.assertIsNone(gwizard.target_person_for(handle))
 
 
 if __name__ == "__main__":
