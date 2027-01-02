@@ -580,19 +580,19 @@ def pair_relatives(
     return paired + source_only + [(None, t_rel) for t_rel in unused]
 
 
-def pair_gender_conflicts(
-    rows: list[tuple[Any, Any]], conflict: Any
+def pair_near_matches(
+    rows: list[tuple[Any, Any]], near_match: Any
 ) -> list[tuple[Any, Any]]:
     """
-    Put an incoming relative beside the tree's relative who differs from it
-    only in gender. ``conflict`` maps the handle of an incoming person to the
-    handle of that person in the tree, or to None.
+    Put an incoming relative beside the tree's relative who is most likely
+    the same person, though not a match. ``near_match`` maps the handle of an
+    incoming person to the handle of that person in the tree, or to None.
     """
     rows = list(rows)
     for index, (s_rel, t_rel) in enumerate(rows):
         if s_rel is None or t_rel is not None:
             continue
-        wanted = conflict(s_rel.handle)
+        wanted = near_match(s_rel.handle)
         for position, (other, tree_rel) in enumerate(rows):
             if wanted and other is None and tree_rel and tree_rel.handle == wanted:
                 rows[index] = (s_rel, tree_rel)
@@ -1138,7 +1138,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             is_sources: bool = False,
             more_detail: tuple[bool, bool] = (False, False),
             relatives: tuple[Person | None, Person | None] = (None, None),
-            gender_note: str = "",
+            near_note: str = "",
             warning: str = "",
             changes: Sequence[str] = (),
         ) -> None:
@@ -1157,7 +1157,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             is known in more detail than the other: each such side says so.
             ``relatives`` are the incoming and the tree's relative of the row.
             When the incoming one has more detail, a button opens the two.
-            ``gender_note`` says that the two relatives differ in gender, so
+            ``near_note`` says why the two relatives are only a near match, so
             that they were not matched: it is shown, and the button offered.
             ``warning`` is a reason not to take the incoming value.
             ``changes`` are lines on what merging the row would do. They stand
@@ -1230,10 +1230,10 @@ class GWizardMergeDialog(Gtk.Dialog):
                         GLib.markup_escape_text(note)
                     )
 
-            if gender_note:
+            if near_note:
                 same = False
                 right_text += "\n<small><b>%s</b></small>" % (
-                    GLib.markup_escape_text("\u26a0 " + gender_note)
+                    GLib.markup_escape_text("\u26a0 " + near_note)
                 )
 
             if right_note:
@@ -1352,7 +1352,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             s_rel, t_rel = relatives
             if (
                 btn is None
-                and (more_detail[0] or gender_note)
+                and (more_detail[0] or near_note)
                 and s_rel is not None
                 and t_rel is not None
                 and s_rel.handle not in getattr(self, "_open_people", ())
@@ -1601,7 +1601,7 @@ class GWizardMergeDialog(Gtk.Dialog):
             """Remember a relative row whose relative the tree lacks."""
             if self.gwizard.target_person_for(s_rel.handle) is not None:
                 return
-            # A match refused only for its birth year or gender is not added.
+            # A near match is for the user to decide on: it is not added.
             if s_rel.handle in (self.gwizard.context.get("refused_matches") or {}):
                 return
             if not hasattr(self, "_missing_relatives"):
@@ -1616,14 +1616,16 @@ class GWizardMergeDialog(Gtk.Dialog):
                 return False, False
             return compare_person_detail(s_rel, sd, t_rel, td)
 
-        def gender_note(s_rel: Person | None, t_rel: Person | None) -> str:
-            """Return the remark for two relatives who differ in gender."""
+        def near_note(s_rel: Person | None, t_rel: Person | None) -> str:
+            """Return the remark for two relatives who are a near match."""
             if s_rel is None or t_rel is None:
                 return ""
             if self.gwizard.target_person_for(s_rel.handle) is not None:
                 return ""
-            if self.gwizard.gender_conflict(s_rel.handle) != t_rel.handle:
+            if self.gwizard.near_match(s_rel.handle) != t_rel.handle:
                 return ""
+            if self.gwizard.gender_conflict(s_rel.handle) != t_rel.handle:
+                return _("probably the same person: compare and merge the two")
             if t_rel.get_gender() == Person.MALE:
                 return _("same name, but male in your tree and female in the file")
             return _("same name, but female in your tree and male in the file")
@@ -1645,7 +1647,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 settled = set(context.get("chosen_pairs") or {})
                 settled.update(context.get("person_map") or {})
                 rows = pair_known_parents(rows, sd, td, settled)
-            rows = pair_gender_conflicts(rows, self.gwizard.gender_conflict)
+            rows = pair_near_matches(rows, self.gwizard.near_match)
             for s_rel, t_rel in rows:
                 t_text = self._related_text(t_rel, td) if t_rel else ""
                 s_text = self._related_text(s_rel, sd) if s_rel else ""
@@ -1664,7 +1666,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                     right_obj=rel_sources(td, right, t_rel, role),
                     more_detail=relative_detail(s_rel, t_rel),
                     relatives=(s_rel, t_rel),
-                    gender_note=gender_note(s_rel, t_rel),
+                    near_note=near_note(s_rel, t_rel),
                 )
 
         # ---------- Children ----------
@@ -1672,7 +1674,7 @@ class GWizardMergeDialog(Gtk.Dialog):
         t_items = rel_items(td, right, "child")
         s_items = rel_items(sd, left, "child")
         rows = pair_relatives(s_items, t_items, self.gwizard.target_person_for)
-        for s_rel, t_rel in pair_gender_conflicts(rows, self.gwizard.gender_conflict):
+        for s_rel, t_rel in pair_near_matches(rows, self.gwizard.near_match):
             t_text = self._related_text(t_rel, td) if t_rel else ""
             s_text = self._related_text(s_rel, sd) if s_rel else ""
             child_key = "child:" + s_rel.handle if s_rel and not t_rel else None
@@ -1688,7 +1690,7 @@ class GWizardMergeDialog(Gtk.Dialog):
                 right_obj=rel_sources(td, right, t_rel, "child"),
                 more_detail=relative_detail(s_rel, t_rel),
                 relatives=(s_rel, t_rel),
-                gender_note=gender_note(s_rel, t_rel),
+                near_note=near_note(s_rel, t_rel),
             )
 
         # ---------- Events & Other Records ----------
