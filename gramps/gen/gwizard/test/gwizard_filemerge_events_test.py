@@ -259,6 +259,20 @@ class EventPairingTest(unittest.TestCase):
 
         self.assertEqual(self._pairs(), [(incoming, tree)])
 
+    def test_burial_in_a_cemetery_is_the_one_in_its_town(self) -> None:
+        """A cemetery in a town pairs with a burial that names only the town."""
+        tree = self._event(
+            self.tree, EventType.BURIAL, (0, 0, 0), "Oak Cemetery, Dayton, Clark, Ohio"
+        )
+        incoming = self._event(
+            self.incoming,
+            EventType.BURIAL,
+            (0, 0, 0),
+            "Dayton, Clark County, Ohio, United States of America",
+        )
+
+        self.assertEqual(self._pairs(), [(incoming, tree)])
+
     def test_burials_in_two_years_stay_apart(self) -> None:
         """A burial of 1950 is not that of 1978."""
         tree = self._event(self.tree, EventType.BURIAL, (1950, 0, 0), *PATH)
@@ -285,6 +299,17 @@ class EventPairingTest(unittest.TestCase):
             ((full,), ("Ohio", "United States"), True),
             ((full,), ("United States",), True),
             ((full,), (), True),
+            # "County" is optional, and so is the country in the exact place.
+            (
+                ("Oak Cemetery, Springfield, Clark, Ohio",),
+                ("Springfield, Clark County, Ohio, USA",),
+                True,
+            ),
+            (("Springfield, Clark, Ohio",), ("Clark, Ohio, United States",), True),
+            (("Springfield, Ohio",), ("Springfield County, Ohio",), False),
+            (("Springfield, Ohio",), ("Springfield, Clark, Ohio, USA",), False),
+            (("Springfield, Ohio",), ("Springfield, Canada",), False),
+            (("Ohio",), ("Ohio", "United States"), False),
             (("Dayton, Ohio, United States",), PATH, False),
             (("Springfield, Illinois, United States",), PATH, False),
             (("Springfield",), PATH, False),
