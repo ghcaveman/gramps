@@ -23,6 +23,7 @@ Small widgets shared by every GWizard tool.
 
 SelectableLabel and show_copyable_error let users select and copy text
 (status lines, error details) so they can paste it into a bug report.
+order_dialog_buttons puts a dialog's buttons in the platform's order.
 save_tree_as_csv saves any results table as a CSV file, and
 results_csv_name suggests its file name for an archive search.
 install_worker_safe_error_popups keeps an error logged in a worker thread
@@ -106,6 +107,53 @@ class SelectableLabel(Gtk.Label):
 
         if size_request is not None:
             self.set_size_request(*size_request)
+
+
+# ------------------------------------------------------------
+#
+# windows_button_order
+#
+# ------------------------------------------------------------
+def windows_button_order() -> bool:
+    """
+    Return True when dialogs put the affirmative button before Cancel, as on
+    Windows, and not after it. Gramps sets this from its own preference where
+    it has one, so it is read each time a window opens.
+    """
+    settings = Gtk.Settings.get_default()
+    return bool(settings and settings.props.gtk_alternative_button_order)
+
+
+# ------------------------------------------------------------
+#
+# order_dialog_buttons
+#
+# ------------------------------------------------------------
+def order_dialog_buttons(dialog: Any, help_response: int | None = None) -> None:
+    """
+    Put the buttons of a dialog in the platform's order. Call it once, after
+    the last add_button().
+
+    Add the buttons in the Linux order: Close or Cancel first and the main
+    action last. Where the Windows order is set they are turned round, with
+    Help at the end. GTK does this by itself only for its ready-made pairs,
+    such as Yes and No.
+
+    :param help_response: The response id of the Help button, when it is not
+        GTK's own.
+    """
+    if not windows_button_order():
+        return
+    area = dialog.get_action_area()
+    for button in area.get_children():
+        area.reorder_child(button, 0)
+    help_button = dialog.get_widget_for_response(
+        Gtk.ResponseType.HELP if help_response is None else help_response
+    )
+    if help_button is not None:
+        # GTK keeps a Help button at the other side of the window.
+        area.set_child_secondary(help_button, False)
+        area.reorder_child(help_button, -1)
 
 
 # ------------------------------------------------------------
@@ -219,6 +267,7 @@ def choose_report_save_path(
     chooser.add_buttons(
         _("_Cancel"), Gtk.ResponseType.CANCEL, _("_Save"), Gtk.ResponseType.OK
     )
+    order_dialog_buttons(chooser)
     chooser.set_do_overwrite_confirmation(True)
     chooser.set_current_folder(folder)
     chooser.set_current_name(default_name)
