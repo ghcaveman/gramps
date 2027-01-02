@@ -28,7 +28,7 @@
 
 GWizard File Merge is a Family Tree Processing tool that compares an external genealogy file — GEDCOM, Gramps XML, or any other format an installed Gramps importer handles — side-by-side with the open Family Tree. It displays every person from the incoming file on the left panel and shows only the similar people from your Family Tree on the right panel, ranked by similarity score. You can review each incoming person against matched tree people and merge selected differences person by person, or add an incoming person as a brand-new record. Matches are suggested automatically based on name, surname and birth date, with parents, spouses and children telling namesakes apart. Names in other languages and short forms count as the same given name, such as Giuseppe, Joseph and Joe. Differing fields are offered one by one for review and merge.
 
-The tool never changes the incoming file; it only reads it and operates on the open Family Tree database. Changed settings stay in effect until Gramps is closed. All merges are applied in a single database transaction that is rolled back if anything fails.
+The tool never changes the incoming file; it only reads it and operates on the open Family Tree database. Changed match settings stay in effect until Gramps is closed. Your choices of matches are saved in the Gramps user folder, not in the tree. All merges are applied in a single database transaction that is rolled back if anything fails.
 
 == Usage ==
 
@@ -111,6 +111,7 @@ The following GUI controls are available in the comparison window:
 * '''Merge...''' button — opens the field-by-field merge dialog for the selected matched person pair
 * '''Not a Match''' button — shown when the selected incoming person has a match; rejects that tree person so you can pick another or add the incoming person as new
 * '''Add as New...''' button — replaces '''Not a Match''' when the selected incoming person has no match; opens the Add as New Person dialog
+* '''Saved Choices''' button — shows how many people you picked, rejected or merged a match for; click it to forget this for one person or for everyone in the file
 * '''File filters''' — in the '''Select File to Compare''' chooser, '''All supported files''' (based on installed importers) or '''All files'''
 
 No separate tool options dialog appears — the tool's options class defines no configurable options, so the tool launches directly from the menu with its default settings.
@@ -127,7 +128,8 @@ No separate tool options dialog appears — the tool's options class defines no 
 * Progress meter while loading, and error handling for files that cannot be read
 * Configurable match tolerances (minimum match percentage, birth year window, scope, maximum shown)
 * Pairing control: each tree person can be matched with at most one incoming person
-* Settings persist until Gramps is closed
+* The matches you picked, "Not a Match" and finished merges are kept for the next time you open the same file, or a newer export of it, with the same tree
+* Match settings persist until Gramps is closed
 
 == Prerequisites ==
 * Gramps 5.2 to 6.2
