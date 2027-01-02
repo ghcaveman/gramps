@@ -758,6 +758,72 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         self.assertEqual(decided, {john})
         self.assertEqual(self.window._checked_pairs, self.window._pair_map)
 
+    def _with_saved_choices(self, path: str) -> Any:
+        """Return a new window that saves in, and restores from, a file."""
+        window = self._window(MatchSettings())
+        window._chosen = None
+        self.gwizard.context["person_map"] = {}
+        with patch(
+            "gramps.gui.gwizard.gwizard_filemerge_compare.choices_path",
+            return_value=path,
+        ):
+            window._restore_choices()
+        window._populate_people(window.left_panel["store"], window.right_panel["store"])
+        window._show_candidates(self.by_name["John"])
+        return window
+
+    def test_decisions_are_there_in_the_next_window(self) -> None:
+        """A picked match, a rejected person and a merge; then forgotten."""
+        john, mary = self.by_name["John"], self.by_name["Mary"]
+        johnny = self.by_name["Johnny"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "tree.json")
+            window = self._with_saved_choices(path)
+            window._reject_pair(john, self.t_exact.handle)
+            window._choose_target(john, self.t_near.handle)
+            self.gwizard.context["person_map"][mary] = self.t_other.handle
+            window._refresh_people()
+
+            window = self._with_saved_choices(path)
+            self.assertEqual(window._chosen, {john: self.t_near.handle})
+            self.assertEqual(window._rejected, {john: {self.t_exact.handle}})
+            self.assertEqual(window._pair_map[john], self.t_near.handle)
+            self.assertEqual(window._pair_map[mary], self.t_other.handle)
+            self.assertEqual(window._saved.count(), 2)
+
+            window._forget_choices(john)
+            self.assertEqual(window._pair_map[john], self.t_exact.handle)
+            self.assertEqual(window._pair_map[johnny], self.t_near.handle)
+            self.assertEqual(window._pair_map[mary], self.t_other.handle)
+            window._forget_choices(None)
+            self.assertIsNone(window._pair_map[mary])
+            self.assertEqual(self._with_saved_choices(path)._saved.count(), 0)
+
+    def test_a_match_who_has_left_the_tree_is_not_restored(self) -> None:
+        """The person is matched by score again."""
+        john = self.by_name["John"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "tree.json")
+            window = self._with_saved_choices(path)
+            window._choose_target(john, self.t_near.handle)
+            with DbTxn("remove", self.db) as trans:
+                self.db.remove_person(self.t_near.handle, trans)
+            window = self._with_saved_choices(path)
+            self.assertEqual(window._pair_map[john], self.t_exact.handle)
+
+    def test_a_failed_save_is_said_once(self) -> None:
+        """And the window goes on working."""
+        john = self.by_name["John"]
+        window = self._with_saved_choices("")
+        window._saved.save = MagicMock(return_value=False)
+        with patch(
+            "gramps.gui.gwizard.gwizard_filemerge_compare.WarningDialog"
+        ) as warning:
+            window._choose_target(john, self.t_near.handle)
+            window._choose_target(john, self.t_exact.handle)
+        warning.assert_called_once()
+        self.assertEqual(window._pair_map[john], self.t_exact.handle)
+
     def test_an_unknown_change_rebuilds(self) -> None:
         """After an import the lists are made anew."""
         self.db.request_rebuild()
