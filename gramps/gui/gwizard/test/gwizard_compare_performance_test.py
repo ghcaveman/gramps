@@ -270,7 +270,7 @@ class ProfileScoringTest(unittest.TestCase):
             (
                 make_person(self.db, "Marta", "Ericsdotter"),
                 make_person(self.db, "Martha", "Ericsdotter"),
-                1.6,
+                1.9,  # was 1.6, before Marta was known to be Martha
             ),
         ]
         for first, second, expected in cases:

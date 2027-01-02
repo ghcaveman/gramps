@@ -43,7 +43,6 @@ from gramps.gen.gwizard.gwizard_filemerge_match import (
     SCOPES,
     FileMergeCandidateFinder,
     MatchSettings,
-    match_key,
 )
 from gramps.gen.gwizard.gwizard_filemerge_refresh import (
     TreeChanges,
@@ -190,6 +189,17 @@ class RefreshTest(unittest.TestCase):
             set(self.line),
         )
 
+    def test_a_relative_who_changes_changes_the_match(self) -> None:
+        """Renaming a son changes what his father is matched by."""
+        finder = FileMergeCandidateFinder(CandidateMatcher(self.db), MatchSettings())
+        for handle in self.db.iter_person_handles():
+            finder.add_target(handle, self.db.get_person_from_handle(handle), self.db)
+        self._rename(self.line[1], "Bert", "Keller")
+        near = with_family(self.db, {self.line[1]})
+        moved, _keys = finder.update_targets(near, self.db)
+        self.assertEqual(moved, set(self.line[:3]))
+        self.assertEqual(finder.family(self.line[0]).children[0].names, ("bert",))
+
     def test_an_updated_index_ranks_like_a_new_one(self) -> None:
         """After people change, are added or go, every scope agrees."""
         sources = [
@@ -206,38 +216,37 @@ class RefreshTest(unittest.TestCase):
                     finder.add_target(
                         handle, self.db.get_person_from_handle(handle), self.db
                     )
-                self.assertEqual(
-                    finder.update_target(
-                        target, self.db.get_person_from_handle(target), self.db
-                    ),
-                    set(),
-                )
+                self.assertEqual(finder.update_targets([target], self.db)[0], set())
                 for name in (("Anna", "Roth"), ("Otto", "Stein"), None):
                     before = {
-                        one.handle: finder.rank(matcher.profile(one), match_key(one))
+                        one.handle: finder.rank(matcher.profile(one), one, self.db)
                         for one in sources
                     }
                     if name:
                         self._rename(target, *name)
-                        person = self.db.get_person_from_handle(target)
                     else:
-                        person = None
                         with DbTxn("remove", self.db) as trans:
                             self.db.remove_person(target, trans)
-                    keys = finder.update_target(target, person, self.db)
+                    moved, keys = finder.update_targets([target], self.db)
+                    self.assertEqual(moved, {target})
                     fresh = FileMergeCandidateFinder(matcher, settings)
                     for handle in self.db.iter_person_handles():
                         fresh.add_target(
                             handle, self.db.get_person_from_handle(handle), self.db
                         )
                     for one in sources:
-                        profile, key = matcher.profile(one), match_key(one)
-                        wanted = fresh.rank(profile, key)
-                        self.assertEqual(finder.rank(profile, key), wanted)
+                        profile = matcher.profile(one)
+                        wanted = fresh.rank(profile, one, self.db)
+                        self.assertEqual(finder.rank(profile, one, self.db), wanted)
                         if wanted != before[one.handle]:
                             self.assertTrue(
                                 finder.rank_may_change(
-                                    profile, key, before[one.handle], {target}, keys
+                                    profile,
+                                    one,
+                                    self.db,
+                                    before[one.handle],
+                                    moved,
+                                    keys,
                                 )
                             )
 
