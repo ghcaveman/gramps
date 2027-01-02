@@ -1334,9 +1334,12 @@ class RecordScanDialog(Gtk.Dialog):
         self._refresh_merged()
         if not self.status_label.get_text():
             self.status_label.set_text(
-                _(
+                ngettext(
+                    "%d person. Click a Scan button to search a record source; "
+                    "double-click a score to open its merge window.",
                     "%d people. Click a Scan button to search a record source; "
-                    "double-click a score to open its merge window."
+                    "double-click a score to open its merge window.",
+                    len(self.items),
                 )
                 % len(self.items)
             )
@@ -1567,7 +1570,15 @@ class RecordScanDialog(Gtk.Dialog):
             "online, %(saved)d from saved results."
         ) % {"done": done, "total": total, "new": searched, "saved": done - searched}
         if errors:
-            message += " " + _("%d searches failed; scan again to retry them.") % errors
+            message += (
+                " "
+                + ngettext(
+                    "%d search failed; scan again to retry it.",
+                    "%d searches failed; scan again to retry them.",
+                    errors,
+                )
+                % errors
+            )
         waited = waits_text(self.scanner, sources)
         if waited:
             message += " " + waited
@@ -1931,7 +1942,12 @@ class RecordScanDialog(Gtk.Dialog):
             )
             return
         self.status_label.set_text(
-            _("Saved %(count)d people to %(path)s.") % {"count": count, "path": path}
+            ngettext(
+                "Saved %(count)d person to %(path)s.",
+                "Saved %(count)d people to %(path)s.",
+                count,
+            )
+            % {"count": count, "path": path}
         )
 
     def export_csv(self, path: str) -> int:
