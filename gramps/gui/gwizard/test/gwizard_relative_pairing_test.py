@@ -592,6 +592,25 @@ class DialogRelativeRowsTest(unittest.TestCase):
                 )
                 self.assertEqual(self._parent_keys(), ["father:" + self.father])
 
+    def test_a_likely_wife_is_shown_beside_the_trees(self) -> None:
+        """Maria, without a surname, stands beside Maria Jones, with a warning."""
+        self._load_parents()
+        self.father = self._find(self.source_db, "Dad").handle
+        source = self.PARENTS_SOURCE.replace("1 FAMC @F1@", "1 FAMS @F1@").replace(
+            family("F1", "F", "M", ["D"]), family("F1", "D", "M", [])
+        )
+        target = self.PARENTS_TARGET.replace("1 FAMC @F1@", "1 FAMS @F1@").replace(
+            family("F1", "F", "M", ["D"]), family("F1", "D", "M", [])
+        )
+        self._load_parents(source, target)
+        self.gwizard.context["pair_map"][self._find(self.source_db, "Dad").handle] = (
+            self._find(self.db, "Dad").handle
+        )
+        keys, cells = self._rows()
+        self.assertEqual([key for key in keys if key.startswith("spouse:")], [])
+        self.assertTrue(any("probably the same person" in c[0] for c in cells))
+        self.assertEqual(getattr(self.dialog, "_missing_relatives", {}), {})
+
 
 if __name__ == "__main__":
     unittest.main()
