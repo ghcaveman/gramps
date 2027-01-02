@@ -983,7 +983,9 @@ class CandidateMatcher:
             if source.surnames == target.surnames:
                 surname_score = 1.0
             elif source.soundex is not None and source.soundex == target.soundex:
-                surname_score = 0.75
+                # A surname that only sounds alike says little by itself:
+                # "Dayer" with no given name is not "Henry Dwyer".
+                surname_score = 0.75 if source.given and target.given else 0.25
             if given_score == 0.0 and source.given and target.given:
                 surname_score = min(surname_score, 0.25)
             score += surname_score
@@ -1089,7 +1091,7 @@ def is_estimated_date(date: Any) -> bool:
     return date.get_modifier() != date.MOD_NONE or date.get_quality() != date.QUAL_NONE
 
 
-def _all_surnames(person: Any) -> set[str]:
+def all_surnames(person: Any) -> set[str]:
     """Return every surname of a person (primary and alternate names)."""
     found: set[str] = set()
     names = [person.get_primary_name()] + list(person.get_alternate_names())
@@ -1107,8 +1109,8 @@ def surnames_agree(source: Any, target: Any) -> bool:
     any of their names. A side with no surname at all does not rule a match
     out (it cannot be checked).
     """
-    s_names = _all_surnames(source)
-    t_names = _all_surnames(target)
+    s_names = all_surnames(source)
+    t_names = all_surnames(target)
     if not s_names or not t_names:
         return True
     if s_names & t_names:
@@ -1138,6 +1140,13 @@ def relative_match_problem(
         return "missing"
     if not surnames_agree(source, target):
         return "surname"
+    if not _birth_years_fit(source, source_db, target, target_db):
+        return "birth_year"
+    return ""
+
+
+def _birth_years_fit(source: Any, source_db: Any, target: Any, target_db: Any) -> bool:
+    """Return False when two birth years are known and too far apart."""
     s_date = person_birth_date(source_db, source)
     t_date = person_birth_date(target_db, target)
     s_year = person_birth_year(source_db, source)
@@ -1148,9 +1157,8 @@ def relative_match_problem(
             if is_estimated_date(s_date) or is_estimated_date(t_date)
             else RELATIVE_BIRTH_YEAR_SPREAD
         )
-        if abs(s_year - t_year) > spread:
-            return "birth_year"
-    return ""
+        return abs(s_year - t_year) <= spread
+    return True
 
 
 def relative_match_plausible(
@@ -1212,10 +1220,56 @@ def is_same_parent(source: Any, source_db: Any, target: Any, target_db: Any) -> 
     s_text, t_text = " ".join(s_given), " ".join(t_given)
     if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
         return False
-    if not _all_surnames(source) or not _all_surnames(target):
+    if not all_surnames(source) or not all_surnames(target):
         first = s_given[0].casefold()
         if len(first.rstrip(".")) < 2 or first != t_given[0].casefold():
             return False
+    s_year = _death_year(source_db, source)
+    t_year = _death_year(target_db, target)
+    return not (s_year and t_year and abs(s_year - t_year) > DEATH_YEARS_APART)
+
+
+def is_same_spouse(
+    source: Any,
+    source_db: Any,
+    target: Any,
+    target_db: Any,
+    partner_surnames: set[str],
+) -> bool:
+    """
+    Return True when an incoming spouse is most likely the spouse the tree
+    has for the same partner, though name matching did not say so.
+
+    It cannot when one record has no surname ("Mary" and "Mary Cole") or has
+    the married one ("Mary Baker" and "Mary Cole", the wife of a Baker).
+    ``partner_surnames`` are the surnames of the partner they share, in lower
+    case. The first given names must be the same word, and the genders, birth
+    years and death years must not disagree. The other given names must not
+    either, unless both were born in the same year ("Ann-Mari" and
+    "Ann-Marie").
+    """
+    if source is None or target is None:
+        return False
+    if {source.get_gender(), target.get_gender()} == {Person.MALE, Person.FEMALE}:
+        return False
+    s_given = (source.get_primary_name().get_first_name() or "").split()
+    t_given = (target.get_primary_name().get_first_name() or "").split()
+    if not s_given or not t_given or s_given[0].casefold() != t_given[0].casefold():
+        return False
+    if len(s_given[0].rstrip(".")) < 2:
+        return False
+    s_year = person_birth_year(source_db, source)
+    t_year = person_birth_year(target_db, target)
+    s_text, t_text = " ".join(s_given), " ".join(t_given)
+    if not (name_covers(t_text, s_text) or name_covers(s_text, t_text)):
+        if not s_year or s_year != t_year:
+            return False
+    if not surnames_agree(source, target) and not any(
+        all_surnames(person) <= partner_surnames for person in (source, target)
+    ):
+        return False
+    if not _birth_years_fit(source, source_db, target, target_db):
+        return False
     s_year = _death_year(source_db, source)
     t_year = _death_year(target_db, target)
     return not (s_year and t_year and abs(s_year - t_year) > DEATH_YEARS_APART)
