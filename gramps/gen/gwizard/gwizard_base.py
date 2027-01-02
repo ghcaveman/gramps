@@ -434,6 +434,9 @@ _COUNTRY_NAMES = {
     "united states of america": "united states",
 }
 
+# Countries that are often left out of a place.
+_COUNTRIES = frozenset(_COUNTRY_NAMES.values())
+
 
 def place_parts(db: Any, place: Any) -> list[str]:
     """
@@ -567,18 +570,44 @@ def place_covers(fuller: Any, other: Any, fuller_db: Any, other_db: Any) -> bool
     return _parts_cover(place_parts(fuller_db, fuller), place_parts(other_db, other))
 
 
+def _without_county(level: str) -> str:
+    """Return "broward" for "broward county"; other levels as they are."""
+    return level.removesuffix(" county") or level
+
+
 def _parts_cover(have: list[str], wanted: list[str]) -> bool:
-    """Return whether levels of place_parts cover others; see place_covers."""
+    """
+    Return whether levels of place_parts cover others; see place_covers.
+
+    "Reno, Washoe, Nevada" covers "Washoe County, Nevada, United States"
+    too: below a town the word "county" is optional, and a country the more
+    exact place leaves out is no detail it lacks.
+    """
     if not wanted:
         return True
     if not have:
         return False
+    if (
+        wanted[-1] in _COUNTRIES
+        and not _COUNTRIES.intersection(have)
+        and len(have) >= len(wanted) > 1
+        and _parts_cover(have, wanted[:-1])
+    ):
+        return True
 
     def contains(names: list[str]) -> bool:
         """Return True when the levels hold these names in this order."""
-        levels = iter(have)
+        levels = iter(enumerate(have))
         return all(
-            any(_level_covers(level, name) for level in levels) for name in names
+            any(
+                _level_covers(level, name)
+                or (
+                    index > 0
+                    and _level_covers(_without_county(level), _without_county(name))
+                )
+                for index, level in levels
+            )
+            for name in names
         )
 
     if len(wanted) == 1:
@@ -1088,7 +1117,9 @@ class CandidateMatcher:
         if source.surnames and target.surnames:
             surname_score = 0.0
             if source.surnames == target.surnames:
-                surname_score = 1.0
+                # An unnamed person shares the surname with the whole family,
+                # so it takes a birth date as well to tell who this is.
+                surname_score = 1.0 if source.given and target.given else 0.5
             elif source.soundex is not None and source.soundex == target.soundex:
                 # A surname that only sounds alike says little by itself:
                 # "Dayer" with no given name is not "Henry Dwyer".
