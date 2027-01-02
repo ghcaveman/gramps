@@ -74,8 +74,10 @@ def make_person(
     surname: str,
     gender: int = Person.UNKNOWN,
     birth_year: int | None = None,
+    death_year: int | None = None,
+    death_modifier: int = Date.MOD_NONE,
 ) -> Person:
-    """Add a person (with an optional birth year) to ``db``."""
+    """Add a person (with an optional birth and death year) to ``db``."""
     person = Person()
     name = Name()
     name.set_first_name(given)
@@ -95,6 +97,16 @@ def make_person(
             ref = EventRef()
             ref.ref = event.handle
             person.set_birth_ref(ref)
+        if death_year:
+            event = Event()
+            event.set_type(EventType.DEATH)
+            date = Date()
+            date.set(modifier=death_modifier, value=(0, 0, death_year, False))
+            event.set_date_object(date)
+            db.add_event(event, trans)
+            ref = EventRef()
+            ref.ref = event.handle
+            person.set_death_ref(ref)
         db.add_person(person, trans)
     return person
 
@@ -241,6 +253,36 @@ class RankTest(_Base):
         source = make_person(self.source_db, "John", "Smith", Person.MALE)
         ranked = self.rank(self.finder(min_percent=0, birth_window=0), source)
         self.assertEqual(len(ranked), 1)
+
+    def test_born_after_the_other_died_is_never_a_candidate(self) -> None:
+        """A woman born in 1926 is not one who died in 1845, either way."""
+        for source, target, found in (
+            ({"birth_year": 1926}, {"death_year": 1845}, False),
+            ({"death_year": 1845}, {"birth_year": 1926}, False),
+            ({"birth_year": 1926}, {"death_year": 1990}, True),
+            ({"birth_year": 1845}, {"death_year": 1845}, True),
+            ({"birth_year": 1850}, {"death_year": 1845}, False),
+            (
+                {"birth_year": 1850},
+                {"death_year": 1845, "death_modifier": Date.MOD_ABOUT},
+                True,
+            ),
+            (
+                {"birth_year": 1926},
+                {"death_year": 1845, "death_modifier": Date.MOD_AFTER},
+                True,
+            ),
+        ):
+            with self.subTest(source=source, target=target):
+                incoming = self.matcher.profile(
+                    make_person(self.source_db, "Mary", "Noble", **source),
+                    self.source_db,
+                )
+                tree = self.matcher.profile(
+                    make_person(self.target_db, "Mary", "Noble", **target)
+                )
+                score = self.matcher.score_profiles(incoming, tree)
+                self.assertEqual(score > 0, found)
 
     def test_other_gender_is_never_a_candidate(self) -> None:
         """Other gender is never a candidate."""
