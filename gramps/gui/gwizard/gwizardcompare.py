@@ -2453,7 +2453,7 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
             self._reject_pair(pair[0], pair[1])
             return
         source_handle = pair[0]
-        from gramps.gen.gwizard.gwizardgedcom import format_link_summary
+        from gramps.gen.gwizard.gwizardgedcom import merge_problems
         from gramps.gui.dialog import WarningDialog
         from .gwizardmergedialog import GWizardAddNewDialog
 
@@ -2491,12 +2491,12 @@ class GWizardCompareWindow(ManagedWindow, Gtk.Window):
         self.select_category("person", select_first=False)
         if not self._return_to_person(source_handle):
             self._select_first_diff()
-        problems = format_link_summary(self.gwizard.context.get("link_summary", []))
+        problems = merge_problems(self.gwizard.context)
         if problems:
             WarningDialog(
-                _("Some relationships were not linked"),
+                problems[0],
                 # The dialog reads this text as Pango markup.
-                GLib.markup_escape_text(problems),
+                GLib.markup_escape_text(problems[1]),
                 parent=self,
             )
 
