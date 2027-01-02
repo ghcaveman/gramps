@@ -512,6 +512,21 @@ class MergeDialogSelectAllTest(MergeDialogTestCase):
         self.assertEqual(self.dialog._resolutions["death_event"], "source")
         self.assertEqual(self._labels()["birth_event"], {"+ALT"})
 
+    def test_button_order_follows_the_platform(self) -> None:
+        """Apply comes last, or before Cancel where that is the order."""
+        settings = Gtk.Settings.get_default()
+        before = settings.props.gtk_alternative_button_order
+        self.addCleanup(settings.set_property, "gtk-alternative-button-order", before)
+        for windows, order in (
+            (False, ["Select All", "Select None", "Cancel", "Apply"]),
+            (True, ["Select All", "Select None", "Apply", "Cancel"]),
+        ):
+            with self.subTest(windows=windows):
+                settings.props.gtk_alternative_button_order = windows
+                self._open_mary()
+                buttons = self.dialog._btn_apply.get_parent().get_children()
+                self.assertEqual([b.get_label() for b in buttons], order)
+
     def test_nothing_to_select(self) -> None:
         """Two equal people leave the buttons greyed out."""
         text = cited_ged([("Ohio Census", "Page 4")])
