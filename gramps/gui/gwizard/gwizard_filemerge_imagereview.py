@@ -67,7 +67,10 @@ from gramps.gen.gwizard.gwizard_filemerge_imagefetch import (
     use_existing_image,
 )
 from gramps.gen.types import CitationHandle, MediaHandle
-from gramps.gui.gwizard.gwizard_filemerge_widgets import SelectableLabel
+from gramps.gui.gwizard.gwizard_filemerge_widgets import (
+    SelectableLabel,
+    order_dialog_buttons,
+)
 
 _ = glocale.translation.sgettext
 LOG = logging.getLogger(__name__)
@@ -164,6 +167,7 @@ class ImageReviewDialog(Gtk.Dialog):
         )
         self.btn_attach = self.add_button(_("_Attach"), RESPONSE_ATTACH)
         self.btn_attach.get_style_context().add_class("suggested-action")
+        order_dialog_buttons(self)
 
     # -----------------------------------------------------------------
     # Duplicates
