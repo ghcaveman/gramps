@@ -174,6 +174,7 @@ from gramps.gen.lib import (
     Person,
     Surname,
 )
+from gramps.gen.types import PersonHandle
 from gramps.gui.gwizard.gwizard_filemerge_compare import GWizardFileMergeCompareWindow
 from gramps.gui.gwizard.gwizardcompare import GWizardCompareWindow
 from gramps.gui.gwizard.gwizardmergedialog import GWizardMergeDialog
@@ -563,7 +564,7 @@ class FileMergeCompareWindowTest(unittest.TestCase):
         with cache.reading():
             first = safe_get_person(self.source_db, john)
             self.assertIs(safe_get_person(self.source_db, john), first)
-            self.assertIsNone(safe_get_person(self.source_db, "gone"))
+            self.assertIsNone(safe_get_person(self.source_db, PersonHandle("gone")))
             # The same handle in another database is another record.
             self.assertIsNone(safe_get_person(self.db, john))
         self.assertIsNot(safe_get_person(self.source_db, john), first)
